@@ -1,0 +1,163 @@
+import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Activity,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Flame,
+  Globe2,
+  SplitSquareHorizontal,
+} from 'lucide-react';
+
+import { AppShell } from '@/components/AppShell';
+import { MediaViralPage } from '@/pages/MediaViralPage';
+
+type ViralZoneView = 'radar' | 'breakdown' | 'adapt' | 'monitor';
+
+const VIRAL_ENTRIES: Array<{
+  id: ViralZoneView;
+  label: string;
+  desc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    id: 'radar',
+    label: '热点发现与选题',
+    desc: '定向抓取爆款榜 · 自动滤杂讯 · 一键立项',
+    icon: Flame,
+  },
+  {
+    id: 'breakdown',
+    label: '单片与整剧拆解 (L1-L3)',
+    desc: '双片帧级拉片 · 视觉预扫描 · 整剧聚合',
+    icon: SplitSquareHorizontal,
+  },
+  {
+    id: 'adapt',
+    label: '翻拍改编与多语变体',
+    desc: '四维查重门禁 · 共享槽位 · 多语批量量产',
+    icon: Globe2,
+  },
+  {
+    id: 'monitor',
+    label: '发布回流与配方迭代',
+    desc: '播放增速监测 · 完播回流 · 胜率因子学习',
+    icon: Activity,
+  },
+];
+
+const BEGINNER_SIX_STEPS: Array<{ step: string; title: string; detail: string; view: ViralZoneView }> = [
+  { step: '01', title: '定向抓爆款', detail: '选赛道与播放门槛，滤掉新闻杂讯', view: 'radar' },
+  { step: '02', title: '授权导参考', detail: '导入单片或整季授权视频/链接', view: 'breakdown' },
+  { step: '03', title: 'L1-L3 拆骨架', detail: '只提炼景别节奏，按需深化关键镜', view: 'breakdown' },
+  { step: '04', title: '原创本土改写', detail: '生成目标市场剧本并过四维原创查重', view: 'adapt' },
+  { step: '05', title: '多语共享量产', detail: '复用中段槽位批量产出多版本变体', view: 'adapt' },
+  { step: '06', title: '监察回流迭代', detail: '追踪真实播放与完播，自动优化配方', view: 'monitor' },
+];
+
+export const ViralRemakeZonePage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [showGuide, setShowGuide] = useState(false);
+
+  const rawView = (searchParams.get('view') || searchParams.get('tab') || 'radar') as ViralZoneView;
+  const activeView: ViralZoneView = VIRAL_ENTRIES.some((e) => e.id === rawView) ? rawView : 'radar';
+
+  const selectView = (next: ViralZoneView) => {
+    setSearchParams({ view: next }, { replace: true });
+  };
+
+  return (
+    <AppShell>
+      <div data-testid="viral-remake-zone-page" className="mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8">
+        {/* Crisp Goal-Direct Viral Remake Zone Header */}
+        <header className="space-y-4 border-b border-[var(--border-subtle)] pb-5">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="eyebrow-label">VIRAL REMAKE &amp; GLOBAL LOCALIZATION STUDIO</div>
+              <h1 className="mt-0.5 text-[24px] font-semibold tracking-tight text-[var(--text)]">爆款复刻专区</h1>
+              <p className="mt-1 text-[13px] text-[var(--muted)]">
+                从全球热点雷达、L1–L3 单片/整剧拆解到四维原创改编、多语变体量产与发布回流迭代的独立工作台。
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="viral-guide-toggle-btn"
+              onClick={() => setShowGuide((v) => !v)}
+              className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
+                showGuide
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>新手六步向导</span>
+              {showGuide ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+
+          {/* Optional Collapsible 6-Step Beginner Guide */}
+          {showGuide && (
+            <div
+              data-testid="viral-beginner-guide"
+              className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 md:grid-cols-3 lg:grid-cols-6"
+            >
+              {BEGINNER_SIX_STEPS.map((st) => (
+                <button
+                  key={st.step}
+                  type="button"
+                  onClick={() => selectView(st.view)}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5 text-left transition hover:border-[var(--accent)]"
+                >
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="timecode font-semibold text-[var(--accent)]">STEP {st.step}</span>
+                  </div>
+                  <div className="mt-1 text-[12.5px] font-semibold text-[var(--text)]">{st.title}</div>
+                  <div className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{st.detail}</div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* 4-Entry Goal-Direct Navigation Bar */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {VIRAL_ENTRIES.map((entry) => {
+              const Icon = entry.icon;
+              const active = activeView === entry.id;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  data-testid={`media-tab-${entry.id}`}
+                  onClick={() => selectView(entry.id)}
+                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-all ${
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/55 text-[var(--text)] shadow-xs'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                        : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold text-[var(--text)]">{entry.label}</div>
+                    <div className="truncate text-[11px] text-[var(--muted)]">{entry.desc}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </header>
+
+        {/* Zero-Duplication Embedded Viral Workspace */}
+        <MediaViralPage zoneMode="viral" />
+      </div>
+    </AppShell>
+  );
+};

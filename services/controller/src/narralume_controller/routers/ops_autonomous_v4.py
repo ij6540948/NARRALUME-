@@ -819,13 +819,15 @@ def batch_produce_series_episodes(series_id: str, db: Session = Depends(get_db))
     ser = db.get(SeriesModel, series_id)
     if not ser:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "系列不存在"})
-    eps = db.scalars(select(ProjectModel).where(ProjectModel.series_id == series_id)).all()
+    eps = db.scalars(select(ProjectModel).where(ProjectModel.series_id == series_id).order_by(ProjectModel.episode_number.asc(), ProjectModel.created_at.asc())).all()
     pol = get_automation_policies()
+    from adapters.series_continuity import get_entity_locks, is_shot_protected
     dispatched: list[dict[str, Any]] = []
-    for ep in eps[: int(pol.get("max_parallel_episodes", 4))]:
-        shots = db.scalars(select(ShotModel).where(ShotModel.project_id == ep.id)).all()
+    for ep in eps:
+        proj_locks = get_entity_locks(db, ep)
+        shots = db.scalars(select(ShotModel).where(ShotModel.project_id == ep.id).order_by(ShotModel.order_index)).all()
         for sh in shots:
-            if sh.locked or (sh.camera or {}).get("non_auto_redo"):
+            if is_shot_protected(sh, proj_locks):
                 continue
             from adapters.capability_registry import load_capability_registry
 

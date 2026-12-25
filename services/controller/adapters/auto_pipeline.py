@@ -219,9 +219,12 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
 
 
 def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: WorkflowRunModel, capability: str = "video.generate") -> dict[str, Any]:
+    from adapters.series_continuity import get_entity_locks, is_shot_protected, resolve_effective_creative_instructions, resolve_effective_reference_packs, resolve_effective_style_bible
+
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
     chars = _project_characters(db, proj)
-    packs = db.scalars(select(ReferencePackModel).where(ReferencePackModel.project_id == proj.id)).all()
+    packs = resolve_effective_reference_packs(db, proj)
+    proj_locks = get_entity_locks(db, proj)
     char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars)
     char_ref_ids = _authorized_ref_ids(db, proj, [aid for c in chars for aid in (c.ref_asset_ids or []) if aid])
     pack_ref_ids = _authorized_ref_ids(db, proj, [aid for pk in packs for aid in (pk.ref_asset_ids or []) if aid])
@@ -248,14 +251,17 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
         dur_f = max(24, int(sh.duration_frames or studio_td.get("default_shot_frames", 144)))
         shot_positions[sh.id] = (cursor_frame, dur_f)
         cursor_frame += dur_f
-        if sh.locked or bool((sh.camera or {}).get("non_auto_redo")):
+        if is_shot_protected(sh, proj_locks):
             reused_count += 1
             continue
         fplan = plan_video_generation_frames(dur_f, project_fps=proj_fps, gen_fps=gen_fps, max_single_pass_frames=max_single, explicit_frames=explicit_frames)
-        sb_doc = settings_map.get("shooting_style_bible") if isinstance(settings_map.get("shooting_style_bible"), dict) else {}
+        sb_doc = resolve_effective_style_bible(db, proj)
         sb_tags = "；".join(str(sb_doc[k]) for k in ("visual_tone", "lighting_rules", "lens_language") if sb_doc.get(k))
         sb_neg = ", ".join(str(x) for x in (sb_doc.get("forbidden_elements") or []) if x)
+        cont_note = resolve_effective_creative_instructions(db, proj, shot=sh)
         prompt_text = f"{sh.prompt} | 角色一致：{char_ctx}" if (char_ctx and char_ctx not in sh.prompt) else sh.prompt
+        if cont_note and cont_note not in prompt_text:
+            prompt_text = f"{prompt_text} | 连续性：{cont_note}"
         if sb_tags and sb_tags not in prompt_text:
             prompt_text = f"{prompt_text} | 风格圣经：{sb_tags}"
         if pack_notes and pack_notes not in prompt_text:

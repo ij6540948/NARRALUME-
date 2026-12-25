@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Activity,
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
   Cpu,
+  Database,
+  ExternalLink,
+  HardDriveDownload,
   KeyRound,
   Layers,
   Link2,
+  Loader2,
   Monitor,
   Moon,
   Radar,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
@@ -28,7 +34,7 @@ import { CloudAccountsPanel } from '@/components/CloudAccountsPanel';
 import { ModelsQueueOpsPanel } from '@/components/ModelsQueueOpsPanel';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioSettingsTemplatesPanel } from '@/components/StudioSettingsTemplatesPanel';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi, type TemporalOpsActionResult, type TemporalOpsStatus } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const BUDGET_STORAGE_KEY = 'narralume.radar.budget';
@@ -107,6 +113,58 @@ export const SettingsComputePage: React.FC = () => {
   const [radarPaidEnabled, setRadarPaidEnabled] = useState(initBudget.enabled);
   const [radarCapUsd, setRadarCapUsd] = useState(initBudget.capUsd);
   const [radarProvider, setRadarProvider] = useState(initBudget.provider);
+
+  // Temporal Production Durable Orchestration & Database Protection Diagnostics
+  const [temporalOps, setTemporalOps] = useState<TemporalOpsStatus | null>(null);
+  const [temporalOpsLoading, setTemporalOpsLoading] = useState(false);
+  const [temporalActionBusy, setTemporalActionBusy] = useState<string | null>(null);
+  const [temporalActionResult, setTemporalActionResult] = useState<TemporalOpsActionResult | null>(null);
+
+  const loadTemporalOps = async () => {
+    if (!backendOnline) return;
+    setTemporalOpsLoading(true);
+    try {
+      const data = await narralumeApi.getTemporalOps();
+      setTemporalOps(data);
+    } catch {
+      // keep previous state or empty
+    } finally {
+      setTemporalOpsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (backendOnline && activeTab === 'system') {
+      void loadTemporalOps();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendOnline, activeTab, reloadTick]);
+
+  const handleRunTemporalAction = async (
+    action: 'health_check' | 'backup_now' | 'restart_stack' | 'backup_business_sqlite',
+  ) => {
+    if (!backendOnline) {
+      setToast('主控端未连接，启动主控服务后可执行备份与运维操作');
+      return;
+    }
+    setTemporalActionBusy(action);
+    try {
+      const res = await narralumeApi.runTemporalOpsAction(action);
+      setTemporalActionResult(res);
+      const labelMap: Record<typeof action, string> = {
+        backup_business_sqlite: '业务库 narralume.db 备份完成',
+        backup_now: 'Temporal PostgreSQL 备份执行完成',
+        health_check: 'Temporal 服务健康检测完成',
+        restart_stack: 'Temporal 服务栈重启命令执行完成',
+      };
+      setToast(res.ok ? labelMap[action] : `${labelMap[action]}（返回异常，请查看诊断输出）`);
+      await loadTemporalOps();
+    } catch (err) {
+      setToast(`运维操作失败：${formatApiError(err)}`);
+    } finally {
+      setTemporalActionBusy(null);
+    }
+  };
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -890,6 +948,238 @@ export const SettingsComputePage: React.FC = () => {
         {/* TAB 5: SYSTEM MAINTENANCE, RADAR BUDGET & BACKUP */}
         {activeTab === 'system' && (
           <div className="space-y-5">
+            {/* Temporal Production Durable Orchestration & Database Protection Diagnostics */}
+            <section data-testid="settings-temporal-ops-panel" className="surface-card space-y-4 p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
+                    <Database className="h-4.5 w-4.5 text-[var(--accent)]" />
+                    <span>Temporal 正式耐久编排与数据库保护</span>
+                    {(() => {
+                      const h = temporalOps?.health;
+                      const isProdPg = Boolean(
+                        h?.connected &&
+                          (h.external_cluster_connected || h.active_engine === 'temporal' || h.active_engine === 'temporal_production_pg'),
+                      );
+                      const isDevOnly = !isProdPg && h?.active_engine === 'temporal_dev_test_only';
+                      const badgeText = !temporalOps
+                        ? backendOnline
+                          ? '待检测'
+                          : '主控未连接'
+                        : isProdPg
+                          ? 'temporal_production_pg · 正式集群在线'
+                          : isDevOnly
+                            ? 'temporal_dev_test_only · 仅开发测试模式'
+                            : 'temporal_production_offline · 正式集群离线';
+                      return (
+                        <span
+                          data-testid="temporal-ops-status-badge"
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                            isProdPg
+                              ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                              : isDevOnly
+                                ? 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                                : 'bg-[var(--error)]/15 text-[var(--error)]'
+                          }`}
+                        >
+                          {badgeText}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                    实时监测主控 Temporal + PostgreSQL 耐久编排集群、一致性盘点与业务库 narralume.db 热备份。
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    data-testid="temporal-ops-ui-link"
+                    href={String(temporalOps?.health?.temporal_ui_url || (temporalOps?.config?.temporal_ui_url as string | undefined) || 'http://127.0.0.1:8233')}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>打开 Temporal Web UI (8233)</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void loadTemporalOps()}
+                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${temporalOpsLoading ? 'animate-spin' : ''}`} />
+                    <span>刷新</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Connection & Consistency Audit Summary Cards */}
+              <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
+                  <div className="text-[11px] text-[var(--muted)]">编排端点与命名空间</div>
+                  <div className="timecode mt-1 font-semibold text-[var(--text)]">
+                    {temporalOps?.health?.endpoint || '127.0.0.1:7233'}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[var(--muted-dim)]">
+                    namespace: {temporalOps?.health?.namespace || 'default'} · SDK {temporalOps?.health?.temporal_sdk || '-'}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
+                  <div className="text-[11px] text-[var(--muted)]">活跃耐久工作流</div>
+                  <div className="timecode mt-1 text-[20px] font-semibold text-[var(--text)]">
+                    {temporalOps?.consistency_audit?.active_workflow_runs ?? 0}
+                  </div>
+                  <div className="text-[11px] text-[var(--muted-dim)]">进行中 / 等待算力 / 等待门禁</div>
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
+                  <div className="text-[11px] text-[var(--muted)]">一致性盘点 · 缺失工件</div>
+                  <div
+                    className={`timecode mt-1 text-[20px] font-semibold ${
+                      (temporalOps?.consistency_audit?.missing_artifact_records?.length ?? 0) > 0
+                        ? 'text-[var(--error)]'
+                        : 'text-[var(--success)]'
+                    }`}
+                  >
+                    {temporalOps?.consistency_audit?.missing_artifact_records?.length ?? 0}
+                  </div>
+                  <div className="text-[11px] text-[var(--muted-dim)]">已成功任务的磁盘文件校验</div>
+                </div>
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
+                  <div className="text-[11px] text-[var(--muted)]">一致性盘点 · 孤立租约任务</div>
+                  <div
+                    className={`timecode mt-1 text-[20px] font-semibold ${
+                      (temporalOps?.consistency_audit?.orphaned_leased_jobs?.length ?? 0) > 0
+                        ? 'text-[var(--warning)]'
+                        : 'text-[var(--success)]'
+                    }`}
+                  >
+                    {temporalOps?.consistency_audit?.orphaned_leased_jobs?.length ?? 0}
+                  </div>
+                  <div className="text-[11px] text-[var(--muted-dim)]">离线算力机残留租约检测</div>
+                </div>
+              </div>
+
+              {/* 1-Click Backup & Temporal Stack Maintenance Buttons */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="temporal-ops-backup-sqlite-btn"
+                  disabled={temporalActionBusy !== null}
+                  onClick={() => void handleRunTemporalAction('backup_business_sqlite')}
+                  className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-medium disabled:opacity-50"
+                >
+                  {temporalActionBusy === 'backup_business_sqlite' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <HardDriveDownload className="h-3.5 w-3.5" />
+                  )}
+                  <span>立即备份业务库 narralume.db</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="temporal-ops-backup-pg-btn"
+                  disabled={temporalActionBusy !== null}
+                  onClick={() => void handleRunTemporalAction('backup_now')}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                >
+                  {temporalActionBusy === 'backup_now' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Database className="h-3.5 w-3.5" />
+                  )}
+                  <span>立即备份 Temporal PG</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="temporal-ops-health-btn"
+                  disabled={temporalActionBusy !== null}
+                  onClick={() => void handleRunTemporalAction('health_check')}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                >
+                  {temporalActionBusy === 'health_check' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Activity className="h-3.5 w-3.5" />
+                  )}
+                  <span>检测服务健康</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="temporal-ops-restart-btn"
+                  disabled={temporalActionBusy !== null}
+                  onClick={() => void handleRunTemporalAction('restart_stack')}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                >
+                  {temporalActionBusy === 'restart_stack' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  )}
+                  <span>重启 Temporal 栈</span>
+                </button>
+              </div>
+
+              {temporalActionResult && (
+                <div
+                  data-testid="temporal-ops-action-result"
+                  className={`space-y-1.5 rounded-xl border p-3 text-[12px] ${
+                    temporalActionResult.ok
+                      ? 'border-[var(--success)]/40 bg-[var(--success)]/8 text-[var(--text)]'
+                      : 'border-[var(--error)]/40 bg-[var(--error)]/8 text-[var(--error)]'
+                  }`}
+                >
+                  <div className="font-medium">
+                    操作「{temporalActionResult.action}」{temporalActionResult.ok ? '执行成功' : `返回码 ${temporalActionResult.exit_code ?? '错误'}`}
+                    {temporalActionResult.backup_path ? ` · ${temporalActionResult.backup_path}` : ''}
+                    {typeof temporalActionResult.size === 'number'
+                      ? ` (${(temporalActionResult.size / 1024).toFixed(1)} KB)`
+                      : ''}
+                  </div>
+                  {(temporalActionResult.stdout || temporalActionResult.stderr) && (
+                    <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--surface)] p-2 font-mono text-[11px] text-[var(--muted)]">
+                      {[temporalActionResult.stdout, temporalActionResult.stderr].filter(Boolean).join('\n')}
+                    </pre>
+                  )}
+                </div>
+              )}
+
+              {/* Existing PostgreSQL Backups List */}
+              <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5 text-[12px]">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-[var(--text)]">
+                    Temporal PostgreSQL 历史备份 ({temporalOps?.backups?.length ?? 0})
+                  </span>
+                  {temporalOps?.consistency_audit?.checked_at && (
+                    <span className="timecode text-[11px] text-[var(--muted-dim)]">
+                      盘点时间：{temporalOps.consistency_audit.checked_at.slice(0, 19).replace('T', ' ')}
+                    </span>
+                  )}
+                </div>
+                {!temporalOps?.backups || temporalOps.backups.length === 0 ? (
+                  <div className="text-[11.5px] text-[var(--muted)]">
+                    暂无 PostgreSQL 归档备份（点击「立即备份 Temporal PG」将在 ~/.narralume/backups/temporal_pg 生成加密压缩快照）。
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {temporalOps.backups.map((bk) => (
+                      <div
+                        key={bk.name}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface)] px-3 py-1.5 text-[11.5px]"
+                      >
+                        <span className="timecode truncate text-[var(--text)]">{bk.name}</span>
+                        <span className="timecode shrink-0 text-[var(--muted)]">
+                          {bk.size >= 1024 * 1024
+                            ? `${(bk.size / (1024 * 1024)).toFixed(2)} MB`
+                            : `${Math.max(1, Math.round(bk.size / 1024))} KB`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+
             <section className="surface-card space-y-4 p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>

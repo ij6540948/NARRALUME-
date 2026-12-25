@@ -1,13 +1,15 @@
-"""Single-subscription & local LLM/VLM cognition router for NARRALUME (reads endpoints/CLIs from studio_settings.json)."""
+"""Single-subscription & local LLM/VLM cognition router with scoped per-(vendor, account, session) rate-limit backoff."""
 from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import re
 import shutil
 import socket
 import subprocess
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,15 +22,86 @@ import litellm
 from adapters.studio_config import load_studio_settings
 
 _LOCAL_LLM_CACHE: dict[str, Any] = {"ts": 0.0, "base": "", "result": None}
+_SCOPED_COOLDOWNS: dict[str, float] = {}
+_SCOPED_LOCK = threading.Lock()
+
+
+class ScopedAccountRateLimitedError(RuntimeError):
+    """Scoped rate-limit exception for one (vendor, account_id, session) — NEVER a global pause."""
+
+    def __init__(self, message: str, *, scope_key: str, vendor: str, account_id: str | None, retry_after_seconds: int, sticky_context: bool = False) -> None:
+        super().__init__(message)
+        self.scope_key, self.vendor, self.account_id = scope_key, vendor, account_id
+        self.retry_after_seconds, self.sticky_context = max(1, int(retry_after_seconds)), bool(sticky_context)
 
 
 def _router_cfg() -> dict[str, Any]:
     return dict(load_studio_settings().get("cognition_router") or {})
 
 
+def _load_ai_pool_routing() -> dict[str, Any]:
+    """Load editable `ai_pool_routing` from `config/automation_strategies.json` (plus user override)."""
+    merged: dict[str, Any] = {}
+    try:
+        from narralume_controller import config as ctrl_config
+        from narralume_controller.paths import find_resource
+
+        for fp in (find_resource("config", "automation_strategies.json"), ctrl_config.settings.resolved_data_dir() / "config" / "automation_strategies.json"):
+            if fp and fp.is_file() and isinstance((doc := json.loads(fp.read_text(encoding="utf-8"))), dict) and isinstance(doc.get("ai_pool_routing"), dict):
+                merged.update(doc["ai_pool_routing"])
+    except Exception:
+        pass
+    return merged
+
+
+def _normalize_vendor(hint: str | None) -> str:
+    low = (hint or "").strip().lower()
+    for keys, norm in ((("claude", "anthropic"), "anthropic_claude"), (("gemini", "google"), "google_gemini"), (("codex", "openai"), "openai_codex")):
+        if any(k in low for k in keys):
+            return norm
+    return low or "unknown"
+
+
+def _build_scope_key(vendor: str, account_id: str | None, session_id: str | None = None) -> str:
+    return f"{_normalize_vendor(vendor)}:{account_id or 'default'}:{session_id or 'default'}"
+
+
+def is_scope_cooling_down(vendor: str, account_id: str | None, session_id: str | None = None) -> int:
+    key, now = _build_scope_key(vendor, account_id, session_id), time.monotonic()
+    with _SCOPED_LOCK:
+        until = _SCOPED_COOLDOWNS.get(key, 0.0)
+        if until <= now:
+            _SCOPED_COOLDOWNS.pop(key, None)
+            return 0
+        return max(1, int(math.ceil(until - now)))
+
+
+def _mark_scope_cooldown(vendor: str, account_id: str | None, session_id: str | None, seconds: int) -> str:
+    key = _build_scope_key(vendor, account_id, session_id)
+    with _SCOPED_LOCK:
+        _SCOPED_COOLDOWNS[key] = time.monotonic() + max(1, int(seconds))
+    return key
+
+
+def clear_scoped_cooldown(scope_key: str | None = None) -> None:
+    with _SCOPED_LOCK:
+        _SCOPED_COOLDOWNS.clear() if scope_key is None else _SCOPED_COOLDOWNS.pop(scope_key, None)
+
+
+def _match_rate_limit(vendor: str, error_text: str, routing: dict[str, Any]) -> tuple[bool, int]:
+    from adapters.account_vault import is_quota_error
+
+    low, pats_map = (error_text or "").lower(), routing.get("cli_rate_limit_patterns") or {}
+    pats = list(pats_map.get(_normalize_vendor(vendor)) or []) or [p for pl in pats_map.values() if isinstance(pl, list) for p in pl]
+    default_s = int(routing.get("default_quota_cooldown_seconds") or 900)
+    if not (any(str(p).lower() in low for p in pats if p) or is_quota_error(error_text)):
+        return False, default_s
+    m = re.search(r"retry[-_\s]?after[:=\s]+(\d+)", low)
+    return True, max(1, int(m.group(1))) if m else default_s
+
+
 def _local_llm_candidates() -> list[tuple[str, str]]:
-    raw = _router_cfg().get("local_llm_candidates") or [("http://127.0.0.1:8080/v1", "llama.cpp")]
-    return [(str(x[0]), str(x[1])) for x in raw if isinstance(x, (list, tuple)) and len(x) >= 2]
+    return [(str(x[0]), str(x[1])) for x in (_router_cfg().get("local_llm_candidates") or [("http://127.0.0.1:8080/v1", "llama.cpp")]) if isinstance(x, (list, tuple)) and len(x) >= 2]
 
 
 def _official_cli_map() -> dict[str, tuple[str, list[str]]]:
@@ -46,23 +119,19 @@ def _port_open(url: str, timeout: float = 0.08) -> bool:
 
 
 def _discover_local_openai_server() -> dict[str, Any] | None:
-    explicit_base = os.getenv("NARRALUME_LITELLM_API_BASE", "").strip()
-    explicit_model = os.getenv("NARRALUME_LITELLM_MODEL", "").strip()
-    now = time.monotonic()
+    explicit_base, explicit_model, now = os.getenv("NARRALUME_LITELLM_API_BASE", "").strip(), os.getenv("NARRALUME_LITELLM_MODEL", "").strip(), time.monotonic()
     if now - _LOCAL_LLM_CACHE["ts"] < 20.0 and _LOCAL_LLM_CACHE["base"] == explicit_base:
         return _LOCAL_LLM_CACHE["result"]
-    candidates = ([(explicit_base.rstrip("/"), "configured_base")] if explicit_base else []) + _local_llm_candidates()
     found: dict[str, Any] | None = None
-    for base, label in candidates:
+    for base, label in ([(explicit_base.rstrip("/"), "configured_base")] if explicit_base else []) + _local_llm_candidates():
         if not _port_open(base):
             continue
         try:
             r = httpx.get(f"{base}/models", timeout=0.6)
-            if r.status_code != 200:
-                continue
-            models = [m.get("id") for m in (r.json().get("data") or []) if isinstance(m, dict) and m.get("id")]
-            found = {"api_base": base, "provider": label, "model": explicit_model or (f"openai/{models[0]}" if models else "openai/local-model"), "models": models[:12]}
-            break
+            if r.status_code == 200:
+                models = [m.get("id") for m in (r.json().get("data") or []) if isinstance(m, dict) and m.get("id")]
+                found = {"api_base": base, "provider": label, "model": explicit_model or (f"openai/{models[0]}" if models else "openai/local-model"), "models": models[:12]}
+                break
         except Exception:
             continue
     _LOCAL_LLM_CACHE.update({"ts": now, "base": explicit_base, "result": found})
@@ -70,40 +139,26 @@ def _discover_local_openai_server() -> dict[str, Any] | None:
 
 
 def probe_provider_capabilities(active_provider_id: str | None = None) -> dict[str, Any]:
-    cli_bins = sorted({spec[0] for spec in _official_cli_map().values()})
-    cli_found = {b: p for b in cli_bins if (p := shutil.which(b) or shutil.which(f"{b}.cmd") or shutil.which(f"{b}.exe"))}
+    cli_found = {b: p for b in sorted({s[0] for s in _official_cli_map().values()}) if (p := shutil.which(b) or shutil.which(f"{b}.cmd") or shutil.which(f"{b}.exe"))}
     env_model = os.getenv("NARRALUME_LITELLM_MODEL", "").strip() or None
     has_key = bool(any(os.getenv(k) for k in ("NARRALUME_SUBSCRIPTION_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY")))
     local_srv = _discover_local_openai_server()
     caps = ["handoff_envelope.v1", "screenwriting_playbooks"]
     if cli_found or (env_model and has_key) or local_srv:
         caps.extend(["director.plan", "script.generate", "storyboard.plan", "script.adapt", "quality.semantic", "structured_json", "vision.deep", "take.critic", "workflow.architect"])
-    return {
-        "active_provider_id": active_provider_id, "official_clis": cli_found, "litellm_configured": bool(env_model and has_key),
-        "litellm_model": env_model, "local_llm": local_srv, "live_llm_available": bool(cli_found or (env_model and has_key) or local_srv),
-        "capabilities": sorted(set(caps)), "probed_at": datetime.now(timezone.utc).isoformat(),
-    }
+    return {"active_provider_id": active_provider_id, "official_clis": cli_found, "litellm_configured": bool(env_model and has_key), "litellm_model": env_model, "local_llm": local_srv, "live_llm_available": bool(cli_found or (env_model and has_key) or local_srv), "capabilities": sorted(set(caps)), "probed_at": datetime.now(timezone.utc).isoformat()}
 
 
 def extract_json_object(raw_text: str) -> dict[str, Any] | None:
     text = (raw_text or "").strip()
     if not text:
         return None
-    if (fenced := re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL)):
+    for cand in ([m.group(1)] if (m := re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL)) else []) + ([text[s : e + 1]] if (s := text.find("{")) >= 0 and (e := text.rfind("}")) > s else []):
         try:
-            obj = json.loads(fenced.group(1))
-            if isinstance(obj, dict):
+            if isinstance((obj := json.loads(cand)), dict):
                 return obj
         except Exception:
-            pass
-    start, end = text.find("{"), text.rfind("}")
-    if start >= 0 and end > start:
-        try:
-            obj = json.loads(text[start : end + 1])
-            if isinstance(obj, dict):
-                return obj
-        except Exception:
-            pass
+            continue
     return None
 
 
@@ -122,23 +177,18 @@ def _run_official_cli(exe: str, flags: list[str], system_prompt: str, user_promp
     exe_low, extra_flags, img_note = Path(exe).stem.lower(), [], ""
     if valid_imgs:
         if "codex" in exe_low:
-            for ip in valid_imgs:
-                extra_flags.extend(["-i", str(ip)])
-            img_note = "\n\n已附带关键帧图像输入，请结合画面内容完成分析。"
+            extra_flags, img_note = [tok for ip in valid_imgs for tok in ("-i", str(ip))], "\n\n已附带关键帧图像输入，请结合画面内容完成分析。"
         elif "gemini" in exe_low:
             img_note = "\n\n请重点观察以下关键帧画面文件并结合视觉内容分析：" + " ".join(f"@{ip.as_posix()}" for ip in valid_imgs)
         else:
-            for d in sorted({str(ip.parent) for ip in valid_imgs}):
-                extra_flags.extend(["--add-dir", d])
-            img_note = "\n\n请读取并视觉分析以下本地关键帧图片：\n" + "\n".join(f"- {ip}" for ip in valid_imgs)
+            extra_flags, img_note = [tok for d in sorted({str(ip.parent) for ip in valid_imgs}) for tok in ("--add-dir", d)], "\n\n请读取并视觉分析以下本地关键帧图片：\n" + "\n".join(f"- {ip}" for ip in valid_imgs)
     combined = f"{system_prompt}\n\n---\n\n{user_prompt}{img_note}\n\n严格仅输出合法 JSON 对象，不要附加多余解释。"
     if "codex" in exe_low:
         cmd, stdin_payload = [exe, *flags, *extra_flags, "-"], combined
     elif "claude" in exe_low:
         cmd, stdin_payload = [exe, *flags, *extra_flags], combined
     else:
-        cmd = [exe, *flags, *extra_flags, "请严格按标准输入中的完整指令执行并返回合法 JSON。"] if len(combined) > 3000 else [exe, *flags, *extra_flags, combined]
-        stdin_payload = combined if len(combined) > 3000 else None
+        cmd, stdin_payload = ([exe, *flags, *extra_flags, "请严格按标准输入中的完整指令执行并返回合法 JSON。"], combined) if len(combined) > 3000 else ([exe, *flags, *extra_flags, combined], None)
     res = subprocess.run(cmd, input=stdin_payload, capture_output=True, text=True, timeout=timeout_s, check=False, encoding="utf-8", errors="replace", env=env)
     if res.returncode != 0:
         raise RuntimeError(f"CLI exited {res.returncode}: {(res.stderr or res.stdout)[-300:]}")
@@ -170,19 +220,64 @@ def _persist_account_cooldown(account_id: str | None, minutes: int = 30) -> bool
         return False
 
 
-def invoke_cognition_json(
-    system_prompt: str,
-    user_prompt: str,
-    *,
-    active_provider: dict[str, Any] | None = None,
-    account_credentials: dict[str, Any] | None = None,
-    history: list[dict[str, str]] | None = None,
-    image_paths: list[Path] | None = None,
-    provider_model: str | None = None,
-    timeout_s: float = 35.0,
-) -> dict[str, Any]:
-    from adapters.account_vault import build_isolated_cli_env, is_quota_error
+def _invoke_candidate(cand: dict[str, Any], sys_p: str, usr_p: str, active_provider: dict[str, Any] | None, history: list[dict[str, str]] | None, image_paths: list[Path] | None, provider_model: str | None, timeout_s: float, routing: dict[str, Any]) -> tuple[dict[str, Any] | None, bool, int, list[str]]:
+    from adapters.account_vault import build_isolated_cli_env
 
+    errors: list[str] = []
+    vendor = _normalize_vendor(cand.get("vendor") or cand.get("cli_binary") or (active_provider or {}).get("provider_id"))
+    cli_hint = str(cand.get("cli_binary") or cand.get("vendor") or (active_provider or {}).get("provider_id") or "")
+    use_cli = (cand.get("auth_mode", "official_cli") != "api_key" and bool(cli_hint)) or bool(active_provider and active_provider.get("official_flow_id") == "official_cli" and not cand.get("api_key"))
+    if use_cli and (cli_spec := _resolve_cli_for_provider(cli_hint)):
+        exe, flags = cli_spec
+        cli_env = build_isolated_cli_env(vendor, cand.get("cli_config_dir"), cand.get("api_key")) if cand else None
+        try:
+            raw = _run_official_cli(exe, flags, sys_p, usr_p, timeout_s, env=cli_env, image_paths=image_paths)
+            if (parsed := extract_json_object(raw)) is not None:
+                return {"ok": True, "data": parsed, "raw_text": raw, "route_source": f"official_cli:{Path(exe).stem}:{cand.get('label', 'default')}", "model": str(cand.get("label") or (active_provider or {}).get("provider_id") or Path(exe).stem), "account_id": cand.get("account_id"), "vendor": vendor, "multimodal_cli": bool(image_paths), "quota_exhausted": False, "errors": errors}, False, 0, errors
+            errors.append("official_cli returned non-JSON output")
+        except Exception as exc:
+            is_rl, retry_s = _match_rate_limit(vendor, str(exc), routing)
+            errors.append(f"official_cli failed: {exc}")
+            if is_rl:
+                return None, True, retry_s, errors
+        if cand.get("auth_mode") == "official_cli" and not cand.get("api_key"):
+            return None, False, 0, errors
+
+    cli_only = bool(cand and cand.get("auth_mode") == "official_cli" and not cand.get("api_key"))
+    model = provider_model or cand.get("model") or ("" if cli_only else os.getenv("NARRALUME_LITELLM_MODEL", "").strip()) or None
+    api_base = os.getenv("NARRALUME_LITELLM_API_BASE", "").strip() or None
+    api_key = cand.get("api_key") or (None if cli_only else next((os.getenv(k) for k in ("NARRALUME_SUBSCRIPTION_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY") if os.getenv(k)), None))
+    route_tag = f"litellm:{model}" + (f":{cand['label']}" if cand.get("label") else "") if model else "litellm"
+    if not api_key and not cli_only and (local := _discover_local_openai_server()):
+        api_base, model, api_key, route_tag = local["api_base"], model or local["model"], "local-narralume-llm", f"local_llm:{local['provider']}:{model or local['model']}"
+    if model and api_key:
+        msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_p}, *[{"role": "assistant" if t.get("role") in {"director", "assistant"} else "user", "content": txt} for t in (history or [])[-8:] if (txt := str(t.get("text") or t.get("content") or "").strip())]]
+        msgs.append({"role": "user", "content": [{"type": "text", "text": usr_p}, *[{"type": "image_url", "image_url": {"url": u}} for ip in image_paths[:4] if (u := _encode_image_data_url(ip))]]} if image_paths else {"role": "user", "content": usr_p})
+        kw: dict[str, Any] = {"model": model, "messages": msgs, "timeout": timeout_s, "temperature": 0.4, "api_key": api_key, **({"api_base": api_base} if api_base else {})}
+        for attempt in range(2):
+            try:
+                raw = str(litellm.completion(**kw).choices[0].message.content or "").strip()
+                if (parsed := extract_json_object(raw)) is not None:
+                    return {"ok": True, "data": parsed, "raw_text": raw, "route_source": route_tag, "model": model, "account_id": cand.get("account_id"), "vendor": vendor, "quota_exhausted": False, "errors": errors}, False, 0, errors
+                if attempt == 0:
+                    msgs.extend([{"role": "assistant", "content": raw[:800]}, {"role": "user", "content": "请严格只输出一个完整合法的 JSON 对象，不要包含解释性文字。"}])
+                    kw["messages"] = msgs
+                else:
+                    errors.append("litellm returned non-JSON after retry")
+            except Exception as exc:
+                is_rl, retry_s = _match_rate_limit(vendor, str(exc), routing)
+                errors.append(f"litellm attempt {attempt + 1} failed: {exc}")
+                return None, is_rl, retry_s, errors
+    return None, False, 0, errors
+
+
+def invoke_cognition_json(
+    system_prompt: str, user_prompt: str, *, active_provider: dict[str, Any] | None = None,
+    account_credentials: dict[str, Any] | None = None, history: list[dict[str, str]] | None = None,
+    image_paths: list[Path] | None = None, provider_model: str | None = None, timeout_s: float = 35.0,
+    task_role: str | None = None, session_id: str | None = None, allow_handoff: bool | None = None,
+    raise_on_scoped_rate_limit: bool = False,
+) -> dict[str, Any]:
     try:
         from narralume_controller import config as ctrl_config
 
@@ -191,59 +286,40 @@ def invoke_cognition_json(
     except Exception:
         pass
 
-    errors, quota_exhausted = [], False
-    acct = account_credentials or (active_provider or {}).get("account_credentials") or {}
-    cli_hint = str(acct.get("cli_binary") or (active_provider or {}).get("provider_id") or "")
-    use_cli = (acct.get("auth_mode", "official_cli") != "api_key" and bool(cli_hint)) or bool(active_provider and active_provider.get("official_flow_id") == "official_cli")
-    if use_cli and (cli_spec := _resolve_cli_for_provider(cli_hint)):
-        exe, flags = cli_spec
-        cli_env = build_isolated_cli_env(str(acct.get("vendor") or ""), acct.get("cli_config_dir"), acct.get("api_key")) if acct else None
-        try:
-            raw = _run_official_cli(exe, flags, system_prompt, user_prompt, timeout_s, env=cli_env, image_paths=image_paths)
-            if (parsed := extract_json_object(raw)) is not None:
-                return {"ok": True, "data": parsed, "raw_text": raw, "route_source": f"official_cli:{Path(exe).stem}:{acct.get('label', 'default')}", "model": str(acct.get("label") or (active_provider or {}).get("provider_id") or Path(exe).stem), "account_id": acct.get("account_id"), "multimodal_cli": bool(image_paths), "quota_exhausted": False, "errors": errors}
-            errors.append("official_cli returned non-JSON output")
-        except Exception as exc:
-            quota_exhausted = quota_exhausted or is_quota_error(str(exc))
-            errors.append(f"official_cli failed: {exc}")
+    routing = _load_ai_pool_routing()
+    role = (task_role or (active_provider or {}).get("role") or "").strip() or None
+    is_sticky = bool(role and role in set(routing.get("sticky_context_tasks") or []))
+    can_handoff = bool(allow_handoff) if allow_handoff is not None else (not is_sticky)
+    primary = dict(account_credentials or (active_provider or {}).get("account_credentials") or {})
+    fallbacks = [dict(x) for x in ((active_provider or {}).get("fallback_accounts") or []) if isinstance(x, dict)]
+    affinity = list((routing.get("role_vendor_affinity") or {}).get(role or "") or [])
+    if affinity and fallbacks:
+        fallbacks.sort(key=lambda fb: affinity.index(v) if (v := _normalize_vendor(fb.get("vendor") or fb.get("cli_binary"))) in affinity else len(affinity))
+    eligible = [primary, *fallbacks] if can_handoff else [primary]
 
-    model = provider_model or acct.get("model") or os.getenv("NARRALUME_LITELLM_MODEL", "").strip() or None
-    api_base = os.getenv("NARRALUME_LITELLM_API_BASE", "").strip() or None
-    api_key = acct.get("api_key") or next((os.getenv(k) for k in ("NARRALUME_SUBSCRIPTION_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY") if os.getenv(k)), None)
-    route_tag = f"litellm:{model}" + (f":{acct['label']}" if acct.get("label") else "") if model else "litellm"
-    if not api_key and (local := _discover_local_openai_server()):
-        api_base, model, api_key, route_tag = local["api_base"], model or local["model"], "local-narralume-llm", f"local_llm:{local['provider']}:{model or local['model']}"
+    all_errors, rl_count, last_rl, primary_id = [], 0, None, primary.get("account_id")
+    for idx, cand in enumerate(eligible):
+        vendor = _normalize_vendor(cand.get("vendor") or cand.get("cli_binary") or (active_provider or {}).get("provider_id"))
+        acct_id = cand.get("account_id")
+        if (rem := is_scope_cooling_down(vendor, acct_id, session_id)) > 0:
+            skey = _build_scope_key(vendor, acct_id, session_id)
+            rl_count, last_rl = rl_count + 1, (skey, vendor, acct_id, rem)
+            all_errors.append(f"scope cooling down: {skey} ({rem}s)")
+            continue
+        res, is_rl, retry_s, errs = _invoke_candidate(cand, system_prompt, user_prompt, active_provider, history, image_paths, provider_model, timeout_s, routing)
+        all_errors.extend(errs)
+        if res is not None:
+            res["scope_key"], res["context_handoff_occurred"] = _build_scope_key(vendor, acct_id, session_id), idx > 0
+            if idx > 0:
+                res["failover_from_account_id"] = primary_id
+            return res
+        if is_rl:
+            rl_count += 1
+            skey = _mark_scope_cooldown(vendor, acct_id, session_id, retry_s)
+            if acct_id:
+                _persist_account_cooldown(str(acct_id), minutes=max(1, math.ceil(retry_s / 60)))
+            last_rl = (skey, vendor, acct_id, retry_s)
 
-    if model and api_key:
-        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
-        for turn in (history or [])[-8:]:
-            if (txt := str(turn.get("text") or turn.get("content") or "").strip()):
-                messages.append({"role": "assistant" if turn.get("role") in {"director", "assistant"} else "user", "content": txt})
-        if image_paths:
-            parts: list[dict[str, Any]] = [{"type": "text", "text": user_prompt}] + [{"type": "image_url", "image_url": {"url": u}} for ip in image_paths[:4] if (u := _encode_image_data_url(ip))]
-            messages.append({"role": "user", "content": parts})
-        else:
-            messages.append({"role": "user", "content": user_prompt})
-        kwargs: dict[str, Any] = {"model": model, "messages": messages, "timeout": timeout_s, "temperature": 0.4, "api_key": api_key, **({"api_base": api_base} if api_base else {})}
-        for attempt in range(2):
-            try:
-                raw = str(litellm.completion(**kwargs).choices[0].message.content or "").strip()
-                if (parsed := extract_json_object(raw)) is not None:
-                    return {"ok": True, "data": parsed, "raw_text": raw, "route_source": route_tag, "model": model, "account_id": acct.get("account_id"), "quota_exhausted": False, "errors": errors}
-                if attempt == 0:
-                    messages.extend([{"role": "assistant", "content": raw[:800]}, {"role": "user", "content": "请严格只输出一个完整合法的 JSON 对象，不要包含解释性文字。"}])
-                    kwargs["messages"] = messages
-                else:
-                    errors.append("litellm returned non-JSON after retry")
-            except Exception as exc:
-                quota_exhausted = quota_exhausted or is_quota_error(str(exc))
-                errors.append(f"litellm attempt {attempt + 1} failed: {exc}")
-                break
-
-    if quota_exhausted and acct.get("account_id"):
-        _persist_account_cooldown(str(acct["account_id"]))
-    if quota_exhausted and (fallbacks := list((active_provider or {}).get("fallback_accounts") or [])):
-        retry_res = invoke_cognition_json(system_prompt, user_prompt, active_provider={**(active_provider or {}), "account_credentials": fallbacks[0], "fallback_accounts": fallbacks[1:]}, history=history, image_paths=image_paths, provider_model=provider_model, timeout_s=timeout_s)
-        retry_res["failover_from_account_id"] = acct.get("account_id")
-        return retry_res
-    return {"ok": False, "data": None, "raw_text": "", "route_source": "offline_playbook_synthesis", "model": None, "account_id": acct.get("account_id"), "quota_exhausted": quota_exhausted, "errors": errors, "handoff_available": True}
+    if raise_on_scoped_rate_limit and last_rl is not None and rl_count >= len(eligible):
+        raise ScopedAccountRateLimitedError(f"Scoped account rate-limited ({last_rl[0]}, retry_after={last_rl[3]}s, sticky={is_sticky})", scope_key=last_rl[0], vendor=last_rl[1], account_id=last_rl[2], retry_after_seconds=last_rl[3], sticky_context=is_sticky)
+    return {"ok": False, "data": None, "raw_text": "", "route_source": "scoped_rate_limited" if last_rl else "offline_playbook_synthesis", "model": None, "account_id": primary_id, "quota_exhausted": bool(last_rl), "context_handoff_occurred": False, "errors": all_errors, "handoff_available": True, **({"rate_limit_scope": last_rl[0], "retry_after_seconds": last_rl[3]} if last_rl else {})}

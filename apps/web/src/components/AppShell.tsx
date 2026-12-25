@@ -437,9 +437,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   const isHomeRoute = location.pathname === '/';
   const heroOverlayMode = isHomeRoute && !mainScrolled;
 
-  // Airy 5-item editorial top spatial links (localized via tUi)
+  // Airy 6-item editorial top spatial links (localized via tUi)
   const spatialNav = [
-    { key: 'home', label: tUi(locale, 'nav_create'), active: isHomeRoute, run: () => navigate('/') },
+    { key: 'home', label: tUi(locale, 'nav_home'), active: isHomeRoute, run: () => navigate('/') },
     {
       key: 'studio',
       label: tUi(locale, 'nav_studio'),
@@ -447,6 +447,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       run: () => navigate(`/projects/${currentProjectId}/${currentModeFromPath}`),
     },
     { key: 'projects', label: tUi(locale, 'nav_projects'), active: location.pathname === '/projects', run: () => navigate('/projects') },
+    { key: 'viral', label: tUi(locale, 'nav_viral'), active: location.pathname === '/viral', run: () => navigate('/viral') },
     { key: 'media', label: tUi(locale, 'nav_media_global'), active: location.pathname === '/media', run: () => navigate('/media?tab=assets') },
     { key: 'wall', label: tUi(locale, 'nav_wall'), active: location.pathname === '/wall', run: () => navigate('/wall') },
   ];
@@ -480,10 +481,10 @@ export const AppShell: React.FC<AppShellProps> = ({
     {
       group: '爆款出海与全网监察',
       items: [
-        { label: '全球热点趋势雷达', desc: '追踪各国爆款选题风向并一键立项', keywords: '热点 趋势 选题 爆款', availKey: 'always_ready', icon: Radar, run: () => navigate('/media?tab=radar') },
-        { label: '双片逐镜拆解（拉片）', desc: '拆解节奏钩子、镜头节拍与对白结构', keywords: '拆解 拉片 复刻 节奏 钩子', availKey: 'always_ready', icon: SplitSquareHorizontal, run: () => navigate('/media?tab=breakdown') },
-        { label: '跨市场多语量产', desc: '原创本土化改编 · 英/日/西多语批量变体', keywords: '出海 多语言 英语 日语 本土化 批量 变体', availKey: 'always_ready', icon: Globe2, run: () => navigate('/media?tab=adapt') },
-        { label: '全网浏览量与完播率监察', desc: 'YouTube/抖音/TikTok 播放增速预警与回流', keywords: '监测 监察 播放量 观看率 完播率 回流', availKey: 'always_ready', icon: Activity, run: () => navigate('/media?tab=monitor') },
+        { label: '全球热点趋势雷达', desc: '追踪各国爆款选题风向并一键立项', keywords: '热点 趋势 选题 爆款', availKey: 'always_ready', icon: Radar, run: () => navigate('/viral?view=radar') },
+        { label: '双片逐镜拆解（拉片）', desc: '拆解节奏钩子、镜头节拍与对白结构', keywords: '拆解 拉片 复刻 节奏 钩子', availKey: 'always_ready', icon: SplitSquareHorizontal, run: () => navigate('/viral?view=breakdown') },
+        { label: '跨市场多语量产', desc: '原创本土化改编 · 英/日/西多语批量变体', keywords: '出海 多语言 英语 日语 本土化 批量 变体', availKey: 'always_ready', icon: Globe2, run: () => navigate('/viral?view=adapt') },
+        { label: '全网浏览量与完播率监察', desc: 'YouTube/抖音/TikTok 播放增速预警与回流', keywords: '监测 监察 播放量 观看率 完播率 回流', availKey: 'always_ready', icon: Activity, run: () => navigate('/viral?view=monitor') },
         { label: '工作室副屏大屏', desc: '独立副屏实时监看全网播放与 GPU 算力', keywords: '大屏 副屏 监控墙', availKey: 'always_ready', icon: Monitor, run: () => navigate('/wall') },
       ],
     },
@@ -523,8 +524,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     { label: '打开独立全屏预览窗口', hint: '预览', run: () => navigate(`/preview/${currentProjectId}`) },
     { label: '打开 30 岗位 AI 专家团队与订阅账号池', hint: 'AI大脑', run: () => navigate('/settings') },
     { label: '打开可视化 DAG 工作流编排画布', hint: '工作流', run: () => navigate(`/projects/${currentProjectId}/auto`) },
-    { label: '打开爆款拆解与批量复创工坊', hint: '爆款', run: () => navigate('/media') },
-    { label: '打开全网发布浏览量与完播率监察', hint: '监察', run: () => navigate('/media?tab=monitor') },
+    { label: '打开爆款拆解与批量复创工坊', hint: '爆款', run: () => navigate('/viral?view=breakdown') },
+    { label: '打开全网发布浏览量与完播率监察', hint: '监察', run: () => navigate('/viral?view=monitor') },
     { label: '打开专业工作室副屏大屏模式 (/wall)', hint: '大屏', run: () => navigate('/wall') },
     { label: '打开专业多轨调色 / 字幕 / 品牌叠层工具', hint: '剪辑', run: () => navigate(`/projects/${currentProjectId}/manual`) },
     { label: '打开算力节点与模型设置', hint: '设置', run: () => navigate('/settings') },
@@ -1547,7 +1548,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           { key: 'm-home', label: '首页', icon: Home, active: location.pathname === '/', run: () => navigate('/') },
           { key: 'm-studio', label: '工作台', icon: LayoutGrid, active: isStudioRoute, run: () => navigate(`/projects/${currentProjectId}/${currentModeFromPath}`) },
           { key: 'm-tools', label: '工坊', icon: Wand2, active: studioDrawerOpen, run: () => openStudioTool('image') },
-          { key: 'm-viral', label: '爆款', icon: Globe2, active: location.pathname === '/media', run: () => navigate('/media?tab=adapt') },
+          { key: 'm-viral', label: '爆款', icon: Globe2, active: location.pathname === '/viral', run: () => navigate('/viral?view=adapt') },
           { key: 'm-settings', label: '设置', icon: Settings, active: location.pathname === '/settings', run: () => navigate('/settings') },
         ].map((item) => {
           const MIcon = item.icon;

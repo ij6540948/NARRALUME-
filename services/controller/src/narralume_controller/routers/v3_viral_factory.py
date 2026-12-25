@@ -5,12 +5,14 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import control_run_child_jobs
@@ -26,6 +28,20 @@ from adapters.viral_breakdown import (
 )
 from adapters.viral_cohorts_io import analyze_cross_platform_and_contrast
 from adapters.viral_factory_exec import dispatch_batch_factory_jobs, estimate_plan_gpu_cost
+from adapters.viral_series_breakdown import (
+    aggregate_series_references,
+    backfill_early_foreshadow_shots,
+    build_analysis_coverage,
+    extract_visual_clue_index,
+    get_breakdown_profile,
+    ingest_authorized_series_urls,
+    is_reference_revoked,
+    revoke_reference_authorization,
+    run_rea_video_visual_prescan,
+    select_shots_for_deep_analysis,
+    sync_recipe_with_latest_aux_results,
+    validate_reference_permission,
+)
 
 from ..config import settings
 from ..db import get_db
@@ -576,6 +592,288 @@ def get_trend_deep_analytics(metric: str = "views", db: Session = Depends(get_db
     return {**base, "ai_strategic_brief": ai_brief, "ai_route_source": ai_route, "data_as_of": datetime.now(timezone.utc).isoformat()}
 
 
+def _guard_reference_permission(permission: str, action: str, *, revoked: bool = False) -> dict[str, Any]:
+    try:
+        return validate_reference_permission(permission, action, revoked=revoked)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail={"code": "forbidden", "message": str(exc)}) from exc
+
+
+def _resolve_reference_video_path(db: Session, ref: ReferenceModel) -> Path | None:
+    if not ref.source_asset_id:
+        return None
+    asset = db.get(AssetModel, ref.source_asset_id)
+    if not asset or not str(asset.mime or "").startswith("video/"):
+        return None
+    p = _vault().object_path(asset.sha256)
+    return p if p.is_file() else None
+
+
+def _deepen_reference_shots(
+    db: Session,
+    ref: ReferenceModel,
+    *,
+    shot_ids: list[str] | None = None,
+    goal_profile: str | None = None,
+    force_full_shot: bool = False,
+    run_visual_prescan: bool = False,
+    only_unindexed: bool = True,
+) -> dict[str, Any]:
+    if not isinstance(ref.analysis_data, dict) or not ref.analysis_data.get("shots"):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "请先完成 L1 参考拆解后再执行增量深化"})
+    analysis = json.loads(json.dumps(ref.analysis_data))
+    eff_profile = goal_profile or str(analysis.get("goal_profile") or "structure_study")
+    resolved_profile, _ = get_breakdown_profile(eff_profile)
+    _guard_reference_permission(ref.permission, resolved_profile, revoked=is_reference_revoked(ref))
+
+    vault = _vault()
+    src_path = _resolve_reference_video_path(db, ref)
+    proj_obj = db.get(ProjectModel, ref.project_id)
+    proj_lang = str(((proj_obj.settings or {}).get("language") if proj_obj else None) or "zh")
+    if run_visual_prescan and src_path:
+        work_dir = vault.exports_dir / f"ref_anl_{ref.id[:8]}"
+        ps = run_rea_video_visual_prescan(src_path, work_dir / "rea_prescan", lang=proj_lang, use_vlm=False)
+        if ps.get("executed"):
+            analysis["visual_prescan_executed"] = True
+            analysis["visual_clue_index"] = ps.get("visual_clue_index")
+
+    existing_shots = [s for s in (analysis.get("shots") or []) if isinstance(s, dict)]
+    selected = select_shots_for_deep_analysis(
+        existing_shots,
+        goal_profile=resolved_profile,
+        force_full_shot=force_full_shot,
+        explicit_shot_ids=shot_ids or None,
+    )
+    existing_cov = build_analysis_coverage(analysis, goal_profile=resolved_profile)
+    vlm_ids = list(existing_cov["vlm_analyzed_shot_ids"])
+    vlm_set = set(vlm_ids)
+    target_shots = [s for s in selected if str(s.get("shot_id")) not in vlm_set] if (only_unindexed and not shot_ids) else selected
+
+    shot_semantics = dict(analysis.get("shot_semantics") or {})
+    evidence = list(analysis.get("evidence") or [])
+    newly_analyzed: list[str] = []
+    failed_batches: list[dict[str, Any]] = []
+    active_dict = resolve_active_cognition_provider(db, role="viral_breakdown")
+
+    if target_shots:
+        from adapters.agent_registry import run_specialist_agent
+
+        shots_by_id = {str(s.get("shot_id")): s for s in existing_shots}
+        for b_idx, b_start in enumerate(range(0, len(target_shots), 8)):
+            batch = target_shots[b_start : b_start + 8]
+            batch_kfs: list[Path] = []
+            for sh in batch:
+                for aid in (sh.get("keyframe_asset_ids") or [])[:1]:
+                    a_row = db.get(AssetModel, aid)
+                    if a_row:
+                        kf_p = vault.object_path(a_row.sha256)
+                        if kf_p.is_file():
+                            batch_kfs.append(kf_p)
+            ai_res = run_specialist_agent(
+                "viral_breakdown",
+                f"增量 L3 深析目标镜头（共 {len(batch)} 镜，不重跑 L1）：{json.dumps(batch, ensure_ascii=False)[:4000]}",
+                active_provider=active_dict,
+                extra_rules='严格返回 JSON：{"shot_semantics":[{"shot_id":"shot_001","framing":"...","emotion":"...","function":"hook|escalation|turning_point|payoff|foreshadow"}],"evidence":[{"shot_id":"shot_001","field":"turning_point|foreshadow|camera_rhythm","text":"...","confidence":0.82}]}',
+                image_paths=batch_kfs or None,
+                required_keys=["shot_semantics"],
+            )
+            if ai_res.get("ok") and isinstance(ai_res.get("data"), dict):
+                data = ai_res["data"]
+                sem_by_id = {str(x.get("shot_id")): x for x in (data.get("shot_semantics") or []) if isinstance(x, dict)}
+                for sh in batch:
+                    sid = str(sh.get("shot_id") or "")
+                    if sid in sem_by_id:
+                        shot_semantics[sid] = sem_by_id[sid]
+                        if sid not in vlm_set:
+                            vlm_ids.append(sid)
+                            vlm_set.add(sid)
+                        if sid not in newly_analyzed:
+                            newly_analyzed.append(sid)
+                for ev in (data.get("evidence") or [])[:8]:
+                    if isinstance(ev, dict) and str(ev.get("text") or "").strip():
+                        msh = shots_by_id.get(str(ev.get("shot_id") or "").strip())
+                        evidence.append({
+                            "field": str(ev.get("field") or "deep_shot_beat"),
+                            "source_sha256": ref.immutable_source_hash,
+                            "start_tick": int((msh or batch[0]).get("start_tick", 0)),
+                            "end_tick": int((msh or batch[-1]).get("end_tick", 0)),
+                            "kind": "inferred",
+                            "text": str(ev.get("text") or "").strip(),
+                            "confidence": max(0.1, min(0.95, float(ev.get("confidence") or 0.78))),
+                            "method": str(ai_res.get("route_source") or "cognition"),
+                            "engine_lock": "rea-video+cognition",
+                            "asset_ids": [],
+                            "documented_source": "vendor/rea-video",
+                        })
+            else:
+                failed_batches.append({"batch_index": b_idx, "shot_ids": [str(s.get("shot_id")) for s in batch], "reason": str(ai_res.get("error") or ai_res.get("route_source") or "cognition_failed")})
+                if b_idx == 0 and (not active_dict or str(ai_res.get("route_source", "")).startswith("local_")):
+                    break
+
+    analysis["goal_profile"] = resolved_profile
+    analysis["vlm_analyzed_shot_ids"] = vlm_ids
+    analysis["shot_semantics"] = shot_semantics
+    analysis["evidence"] = evidence
+    coverage = build_analysis_coverage(analysis, goal_profile=resolved_profile)
+    analysis["analysis_coverage"] = coverage
+    if coverage["visual_semantics_analyzed"]:
+        analysis["semantics_status"] = "COMPLETE" if not coverage["unindexed_shot_ids"] else "PARTIAL"
+        ts = dict(analysis.get("track_status") or {})
+        ts["semantics"] = "COMPLETE" if not coverage["unindexed_shot_ids"] else "WAITING"
+        analysis["track_status"] = ts
+    ref.analysis_revision = int(ref.analysis_revision or 1) + 1
+    analysis["revision"] = ref.analysis_revision
+    ref.analysis_data = analysis
+    flag_modified(ref, "analysis_data")
+    db.flush()
+    return {
+        "reference_id": ref.id,
+        "revision": ref.analysis_revision,
+        "l1_rerun": False,
+        "goal_profile": resolved_profile,
+        "requested_shot_ids": [str(s.get("shot_id")) for s in target_shots],
+        "newly_analyzed_shot_ids": newly_analyzed,
+        "failed_batches": failed_batches,
+        "visual_prescan_executed": bool(analysis.get("visual_prescan_executed")),
+        "analysis_coverage": coverage,
+    }
+
+
+def _run_reference_analysis(db: Session, ref: ReferenceModel, req: ReferenceAnalyzeReq) -> dict[str, Any]:
+    _guard_reference_permission(ref.permission, req.goal_profile or "analyze", revoked=is_reference_revoked(ref))
+    resolved_profile, profile_cfg = get_breakdown_profile(req.goal_profile)
+    vault = _vault()
+    src_path = _resolve_reference_video_path(db, ref)
+    run_vis_sem = bool(profile_cfg.get("run_visual_semantics", True)) or bool(req.force_full_shot)
+    active_dict = resolve_active_cognition_provider(db, role="viral_breakdown") if run_vis_sem else None
+
+    work_dir = vault.exports_dir / f"ref_anl_{ref.id[:8]}"
+    proj_obj = db.get(ProjectModel, ref.project_id)
+    proj_lang = str(((proj_obj.settings or {}).get("language") if proj_obj else None) or "zh")
+    decomposed = analyze_reference_media(src_path, work_dir, ref.immutable_source_hash, active_provider=active_dict, lang=proj_lang, requested_tracks=req.requested_tracks)
+    shots = decomposed["shots"]
+    for sh_idx, kf_path in decomposed["keyframe_files"]:
+        if kf_path.is_file():
+            _, fsize, fsha = vault.store_bytes(kf_path.read_bytes())
+            kf_asset = AssetModel(
+                project_id=ref.project_id,
+                sha256=fsha,
+                size=fsize,
+                mime="image/png",
+                original_name=kf_path.name,
+                source={"origin": "reference_keyframe", "reference_id": ref.id, "shot_index": sh_idx},
+            )
+            db.add(kf_asset)
+            db.flush()
+            shots[sh_idx]["keyframe_asset_ids"].append(kf_asset.id)
+
+    # Dispatch real 3050 aux jobs for ASR & OCR when real video asset exists
+    aux_jobs: dict[str, str] = {}
+    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
+    if ref.source_asset_id and src_path:
+        for track_key, cap in (("asr", "asr.transcribe"), ("ocr", "ocr.extract")):
+            if track_key in req.requested_tracks or "audio" in req.requested_tracks or resolved_profile == "pure_dubbing_localize":
+                aj = JobModel(
+                    project_id=ref.project_id,
+                    kind=cap,
+                    input_digest=canonical_sha256({"ref_id": ref.id, "cap": cap, "sha": ref.immutable_source_hash}),
+                    input_assets=[ref.source_asset_id],
+                    params={"reference_id": ref.id},
+                    state="queued" if aux_workers else "WAITING_DEVICE",
+                    wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行语音/字幕提取",
+                    idempotency_key=f"ref-{ref.id}-{cap}-{uuid.uuid4().hex[:6]}",
+                )
+                db.add(aj)
+                db.flush()
+                aux_jobs[track_key] = aj.id
+
+    media_obs = bool(decomposed.get("media_observed"))
+    sem_st = str(decomposed.get("semantics_status") or "NOT_RUN")
+    track_status = {
+        "shots": "COMPLETE" if media_obs else "NOT_RUN",
+        "keyframes": "COMPLETE" if decomposed["keyframe_files"] else ("NOT_APPLICABLE" if media_obs else "NOT_RUN"),
+        "audio_rhythm": "COMPLETE" if decomposed["audio_features"] else ("NOT_APPLICABLE" if media_obs else "NOT_RUN"),
+        "asr": "WAITING" if "asr" in aux_jobs else "NOT_RUN",
+        "ocr": "WAITING" if "ocr" in aux_jobs else "NOT_RUN",
+        "semantics": sem_st if sem_st in {"COMPLETE", "NOT_RUN", "BLOCKED", "WAITING", "NOT_APPLICABLE"} else "WAITING",
+    }
+    schema_shots = [{"shot_id": s["shot_id"], "start_tick": s["start_tick"], "end_tick": s["end_tick"], "keyframe_asset_ids": s["keyframe_asset_ids"]} for s in shots]
+    schema_evidence = [{k: v for k, v in ev.items() if k != "shot_id"} for ev in (decomposed["evidence"] or [])]
+    evidence_shot_bindings = [
+        {"index": idx, "field": ev.get("field"), "shot_id": ev.get("shot_id"), "start_tick": ev.get("start_tick"), "end_tick": ev.get("end_tick")}
+        for idx, ev in enumerate(decomposed["evidence"] or [])
+    ]
+    analysis = {
+        "reference_id": ref.id,
+        "revision": ref.analysis_revision,
+        "source_sha256": ref.immutable_source_hash,
+        "timebase": decomposed["timebase"],
+        "origin_tick": 0,
+        "end_tick": schema_shots[-1]["end_tick"] if schema_shots else 0,
+        "shots": schema_shots,
+        "evidence": schema_evidence,
+        "track_status": track_status,
+    }
+    errs = validate_domain_def("Analysis", analysis)
+    if errs:
+        raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
+
+    want_prescan = bool(profile_cfg.get("run_rea_video_prescan", False)) if req.run_visual_prescan is None else bool(req.run_visual_prescan)
+    prescan_executed = False
+    visual_clue_index: dict[str, Any] | None = None
+    if want_prescan and src_path and media_obs:
+        bd_json = work_dir / "rea_video_run" / "breakdown.json"
+        if req.run_visual_prescan is not True and decomposed.get("rea_video_executed") and bd_json.is_file():
+            try:
+                bd_obj = json.loads(bd_json.read_text(encoding="utf-8"))
+                visual_clue_index = extract_visual_clue_index(bd_obj, engine=f"rea-video/{(bd_obj.get('tool') or {}).get('version', '0.1.0')}")
+                prescan_executed = True
+            except Exception:
+                prescan_executed = False
+        if not prescan_executed and (req.run_visual_prescan is True or not (decomposed.get("narrative_summary") or {}).get("rea_video_error")):
+            ps = run_rea_video_visual_prescan(src_path, work_dir / "rea_prescan", lang=proj_lang, use_vlm=False)
+            prescan_executed = bool(ps.get("executed"))
+            if prescan_executed:
+                visual_clue_index = ps.get("visual_clue_index")
+
+    vlm_shot_ids = [s["shot_id"] for s in shots if isinstance(s.get("semantics"), dict) and s.get("semantics")]
+    analysis["evidence_shot_bindings"] = evidence_shot_bindings
+    analysis["media_observed"] = media_obs
+    analysis["rea_video_executed"] = bool(decomposed.get("rea_video_executed"))
+    analysis["visual_prescan_executed"] = prescan_executed
+    if visual_clue_index is not None:
+        analysis["visual_clue_index"] = visual_clue_index
+    analysis["goal_profile"] = resolved_profile
+    analysis["force_full_shot"] = bool(req.force_full_shot)
+    analysis["semantics_status"] = sem_st
+    analysis["semantics_coverage"] = decomposed.get("semantics_coverage")
+    analysis["vlm_analyzed_shot_ids"] = vlm_shot_ids
+    analysis["shot_semantics"] = {s["shot_id"]: s["semantics"] for s in shots if isinstance(s.get("semantics"), dict) and s.get("semantics")}
+    analysis["selected_deep_shot_ids"] = [s["shot_id"] for s in select_shots_for_deep_analysis(shots, goal_profile=resolved_profile, force_full_shot=req.force_full_shot)] if media_obs else []
+    analysis["keyframe_dhashes"] = decomposed.get("keyframe_dhashes") or []
+    analysis["audio_features"] = decomposed["audio_features"]
+    analysis["aux_jobs"] = aux_jobs
+    analysis["narrative_summary"] = decomposed["narrative_summary"]
+    analysis["shot_forensics"] = [
+        {"shot_id": s["shot_id"], "transition_in": s.get("transition_in"), "rea_forensics": s.get("rea_forensics")}
+        for s in shots
+        if s.get("rea_forensics")
+    ]
+    coverage = build_analysis_coverage(analysis, goal_profile=resolved_profile)
+    analysis["analysis_coverage"] = coverage
+    ref.analysis_data = analysis
+    flag_modified(ref, "analysis_data")
+    ref.video_md = decomposed.get("rea_video_md") or render_video_md_blueprint(ref.id, analysis)
+    db.flush()
+
+    deferred_ids = list((decomposed.get("semantics_coverage") or {}).get("deferred_vlm_shot_ids") or [])
+    if media_obs and deferred_ids and active_dict and (req.force_full_shot or resolved_profile == "authorized_full_remake"):
+        deep_res = _deepen_reference_shots(db, ref, shot_ids=deferred_ids, goal_profile=resolved_profile, force_full_shot=True, only_unindexed=True)
+        coverage = deep_res["analysis_coverage"]
+        analysis = ref.analysis_data
+    return {"run_id": f"anl-{ref.id[:8]}", "staged_results": analysis, "video_md": ref.video_md, "aux_jobs": aux_jobs, "analysis_coverage": coverage}
+
+
 # 68. POST /api/v3/references
 class ReferenceCreateReq(BaseModel):
     project_id: str
@@ -586,19 +884,18 @@ class ReferenceCreateReq(BaseModel):
 
 @router.post("/references")
 def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
-    if req.permission not in {"owned", "licensed", "public_reference_abstract_only"}:
-        raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "缺少合法素材授权声明"})
+    _guard_reference_permission(req.permission, "register")
     asset_id = req.source_asset_id_or_metadata.get("asset_id")
     download_notice: str | None = None
     src_url = str(req.source_asset_id_or_metadata.get("url") or "").strip()
-    if not asset_id and src_url and req.permission in {"owned", "licensed"} and bool(req.source_asset_id_or_metadata.get("auto_download", False)):
+    if bool(req.source_asset_id_or_metadata.get("auto_download", False)):
+        _guard_reference_permission(req.permission, "download")
+    if not asset_id and src_url and bool(req.source_asset_id_or_metadata.get("auto_download", False)):
         vault = _vault()
         dl_dir = vault.exports_dir / f"ref_dl_{uuid.uuid4().hex[:8]}"
         try:
             dl = fetch_authorized_media_ytdlp(src_url, str(dl_dir), req.permission)
-            from pathlib import Path as _P
-
-            dl_path = _P(str(dl.get("path") or ""))
+            dl_path = Path(str(dl.get("path") or ""))
             if dl_path.is_file() and dl_path.stat().st_size > 100:
                 _, fsize, fsha = vault.store_bytes(dl_path.read_bytes())
                 dl_asset = AssetModel(
@@ -631,11 +928,149 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
     return {"reference_id": ref.id, "source_asset_id": asset_id, "immutable_source_hash": ref.immutable_source_hash, "download_notice": download_notice}
 
 
+# 68b. POST /api/v3/references/series-ingest
+class SeriesIngestReq(BaseModel):
+    project_id: str
+    permission: str
+    series_title: str = ""
+    urls: list[str] = Field(default_factory=list)
+    asset_ids: list[str] = Field(default_factory=list)
+    allow_playlist: bool = True
+    max_episodes: int = 100
+    goal_profile: str = "structure_study"
+    auto_analyze: bool = False
+    force_full_shot: bool = False
+
+
+@router.post("/references/series-ingest")
+def ingest_reference_series(req: SeriesIngestReq, db: Session = Depends(get_db)):
+    if req.urls:
+        _guard_reference_permission(req.permission, "series_ingest")
+    _guard_reference_permission(req.permission, req.goal_profile or "register")
+    vault = _vault()
+    created_ref_ids: list[str] = []
+    if req.urls:
+        dl_dir = vault.exports_dir / f"series_dl_{uuid.uuid4().hex[:8]}"
+        try:
+            items = ingest_authorized_series_urls(req.urls, dl_dir, req.permission, allow_playlist=req.allow_playlist, max_episodes=req.max_episodes)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail={"code": "forbidden", "message": str(exc)}) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail={"code": "series_ingest_failed", "message": str(exc)[:300]}) from exc
+        for item in items:
+            fp = Path(str(item.get("path") or ""))
+            if not fp.is_file():
+                continue
+            _, fsize, fsha = vault.store_bytes(fp.read_bytes())
+            asset = AssetModel(
+                project_id=req.project_id,
+                sha256=fsha,
+                size=fsize,
+                mime="video/mp4",
+                original_name=fp.name,
+                source={"origin": "authorized_series_ingest", "url": item.get("url"), "permission": req.permission, "episode_number": item.get("episode_number")},
+            )
+            db.add(asset)
+            db.flush()
+            ref = ReferenceModel(
+                project_id=req.project_id,
+                source_asset_id=asset.id,
+                permission=req.permission,
+                immutable_source_hash=asset.sha256,
+                analysis_data={"series_title": req.series_title, "episode_number": item.get("episode_number"), "goal_profile": req.goal_profile},
+            )
+            db.add(ref)
+            db.flush()
+            created_ref_ids.append(ref.id)
+
+    for idx, aid in enumerate(req.asset_ids[: max(0, req.max_episodes - len(created_ref_ids))], start=len(created_ref_ids) + 1):
+        asset = db.get(AssetModel, aid)
+        if not asset:
+            continue
+        ref = ReferenceModel(
+            project_id=req.project_id,
+            source_asset_id=asset.id,
+            permission=req.permission,
+            immutable_source_hash=asset.sha256,
+            analysis_data={"series_title": req.series_title, "episode_number": idx, "goal_profile": req.goal_profile},
+        )
+        db.add(ref)
+        db.flush()
+        created_ref_ids.append(ref.id)
+
+    if req.auto_analyze:
+        anl_req = ReferenceAnalyzeReq(goal_profile=req.goal_profile, force_full_shot=req.force_full_shot)
+        for rid in created_ref_ids:
+            ref_obj = db.get(ReferenceModel, rid)
+            if ref_obj:
+                _run_reference_analysis(db, ref_obj, anl_req)
+    db.commit()
+    agg = aggregate_series_references(db, req.project_id, created_ref_ids, series_title=req.series_title, goal_profile=req.goal_profile)
+    return {
+        "project_id": req.project_id,
+        "series_title": agg["series_title"],
+        "permission": req.permission,
+        "ingested_count": len(created_ref_ids),
+        "reference_ids": created_ref_ids,
+        "aggregate": agg,
+    }
+
+
+# 68c. POST /api/v3/references/series-aggregate
+class SeriesAggregateReq(BaseModel):
+    project_id: str
+    reference_ids: list[str] = Field(default_factory=list)
+    series_title: str = ""
+    goal_profile: str = "structure_study"
+
+
+@router.post("/references/series-aggregate")
+def aggregate_reference_series_api(req: SeriesAggregateReq, db: Session = Depends(get_db)):
+    ref_ids = list(req.reference_ids or [])
+    if not ref_ids:
+        rows = db.scalars(select(ReferenceModel).where(ReferenceModel.project_id == req.project_id).order_by(ReferenceModel.created_at)).all()
+        ref_ids = [r.id for r in rows]
+    return aggregate_series_references(db, req.project_id, ref_ids, series_title=req.series_title, goal_profile=req.goal_profile)
+
+
+# 68d. POST /api/v3/references/backfill-foreshadow
+class BackfillForeshadowReq(BaseModel):
+    project_id: str | None = None
+    reference_ids: list[str] = Field(default_factory=list)
+    clue_keywords: list[str] = Field(default_factory=list)
+    auto_deepen: bool = True
+    goal_profile: str | None = None
+
+
+@router.post("/references/backfill-foreshadow")
+def backfill_foreshadow_api(req: BackfillForeshadowReq, db: Session = Depends(get_db)):
+    refs: list[ReferenceModel] = []
+    if req.reference_ids:
+        refs = [r for rid in req.reference_ids if (r := db.get(ReferenceModel, rid)) is not None]
+    elif req.project_id:
+        refs = list(db.scalars(select(ReferenceModel).where(ReferenceModel.project_id == req.project_id).order_by(ReferenceModel.created_at)).all())
+    targets = backfill_early_foreshadow_shots(db, refs, req.clue_keywords)
+    deepened: list[dict[str, Any]] = []
+    if req.auto_deepen and targets:
+        grouped: dict[str, list[str]] = {}
+        for t in targets:
+            grouped.setdefault(t["reference_id"], []).append(t["shot_id"])
+        for rid, sids in grouped.items():
+            ref = db.get(ReferenceModel, rid)
+            if ref and not is_reference_revoked(ref) and isinstance(ref.analysis_data, dict) and ref.analysis_data.get("shots"):
+                deepened.append(_deepen_reference_shots(db, ref, shot_ids=sids, goal_profile=req.goal_profile, only_unindexed=False))
+        db.commit()
+    return {"clue_keywords": req.clue_keywords, "matched_count": len(targets), "targets": targets, "deepened": deepened}
+
+
 # 69. POST /api/v3/references/{reference_id}/analyze
 class ReferenceAnalyzeReq(BaseModel):
     requested_tracks: list[str] = Field(default_factory=lambda: ["shots", "audio", "semantics"])
     engine_policy: str = "pyscenedetect_rea_video"
     consent_id: str | None = None
+    goal_profile: str = "structure_study"
+    force_full_shot: bool = False
+    run_visual_prescan: bool | None = None
 
 
 @router.post("/references/{reference_id}/analyze")
@@ -643,107 +1078,52 @@ def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session =
     ref = db.get(ReferenceModel, reference_id)
     if not ref:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考视频不存在"})
-    vault = _vault()
-    src_path = None
-    if ref.source_asset_id:
-        asset = db.get(AssetModel, ref.source_asset_id)
-        if asset:
-            p = vault.object_path(asset.sha256)
-            if p.is_file() and asset.mime.startswith("video/"):
-                src_path = p
-    active_dict = resolve_active_cognition_provider(db, role="viral_breakdown")
-
-    work_dir = vault.exports_dir / f"ref_anl_{ref.id[:8]}"
-    proj_obj = db.get(ProjectModel, ref.project_id)
-    proj_lang = str(((proj_obj.settings or {}).get("language") if proj_obj else None) or "zh")
-    decomposed = analyze_reference_media(src_path, work_dir, ref.immutable_source_hash, active_provider=active_dict, lang=proj_lang, requested_tracks=req.requested_tracks)
-    shots = decomposed["shots"]
-    for sh_idx, kf_path in decomposed["keyframe_files"]:
-        if kf_path.is_file():
-            _, fsize, fsha = vault.store_bytes(kf_path.read_bytes())
-            kf_asset = AssetModel(
-                project_id=ref.project_id,
-                sha256=fsha,
-                size=fsize,
-                mime="image/png",
-                original_name=kf_path.name,
-                source={"origin": "reference_keyframe", "reference_id": ref.id, "shot_index": sh_idx},
-            )
-            db.add(kf_asset)
-            db.flush()
-            shots[sh_idx]["keyframe_asset_ids"].append(kf_asset.id)
-
-    # Dispatch real 3050 aux jobs for ASR & OCR when real video asset exists
-    aux_jobs: dict[str, str] = {}
-    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
-    if ref.source_asset_id and src_path:
-        for track_key, cap in (("asr", "asr.transcribe"), ("ocr", "ocr.extract")):
-            if track_key in req.requested_tracks or "audio" in req.requested_tracks:
-                aj = JobModel(
-                    project_id=ref.project_id,
-                    kind=cap,
-                    input_digest=canonical_sha256({"ref_id": ref.id, "cap": cap, "sha": ref.immutable_source_hash}),
-                    input_assets=[ref.source_asset_id],
-                    params={"reference_id": ref.id},
-                    state="queued" if aux_workers else "WAITING_DEVICE",
-                    wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行语音/字幕提取",
-                    idempotency_key=f"ref-{ref.id}-{cap}-{uuid.uuid4().hex[:6]}",
-                )
-                db.add(aj)
-                db.flush()
-                aux_jobs[track_key] = aj.id
-
-    media_obs = bool(decomposed.get("media_observed"))
-    sem_st = str(decomposed.get("semantics_status") or "NOT_RUN")
-    track_status = {
-        "shots": "COMPLETE" if media_obs else "NOT_RUN",
-        "keyframes": "COMPLETE" if decomposed["keyframe_files"] else ("NOT_APPLICABLE" if media_obs else "NOT_RUN"),
-        "audio_rhythm": "COMPLETE" if decomposed["audio_features"] else ("NOT_APPLICABLE" if media_obs else "NOT_RUN"),
-        "asr": "WAITING" if "asr" in aux_jobs else "NOT_RUN",
-        "ocr": "WAITING" if "ocr" in aux_jobs else "NOT_RUN",
-        "semantics": sem_st if sem_st in {"COMPLETE", "NOT_RUN", "BLOCKED", "WAITING", "NOT_APPLICABLE"} else "WAITING",
-    }
-    schema_shots = [{"shot_id": s["shot_id"], "start_tick": s["start_tick"], "end_tick": s["end_tick"], "keyframe_asset_ids": s["keyframe_asset_ids"]} for s in shots]
-    schema_evidence = [
-        {k: v for k, v in ev.items() if k != "shot_id"}
-        for ev in (decomposed["evidence"] or [])
-    ]
-    evidence_shot_bindings = [
-        {"index": idx, "field": ev.get("field"), "shot_id": ev.get("shot_id"), "start_tick": ev.get("start_tick"), "end_tick": ev.get("end_tick")}
-        for idx, ev in enumerate(decomposed["evidence"] or [])
-    ]
-    analysis = {
-        "reference_id": ref.id,
-        "revision": ref.analysis_revision,
-        "source_sha256": ref.immutable_source_hash,
-        "timebase": decomposed["timebase"],
-        "origin_tick": 0,
-        "end_tick": schema_shots[-1]["end_tick"] if schema_shots else 0,
-        "shots": schema_shots,
-        "evidence": schema_evidence,
-        "track_status": track_status,
-    }
-    errs = validate_domain_def("Analysis", analysis)
-    if errs:
-        raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
-    analysis["evidence_shot_bindings"] = evidence_shot_bindings
-    analysis["media_observed"] = media_obs
-    analysis["rea_video_executed"] = bool(decomposed.get("rea_video_executed"))
-    analysis["semantics_status"] = sem_st
-    analysis["semantics_coverage"] = decomposed.get("semantics_coverage")
-    analysis["keyframe_dhashes"] = decomposed.get("keyframe_dhashes") or []
-    analysis["audio_features"] = decomposed["audio_features"]
-    analysis["aux_jobs"] = aux_jobs
-    analysis["narrative_summary"] = decomposed["narrative_summary"]
-    analysis["shot_forensics"] = [
-        {"shot_id": s["shot_id"], "transition_in": s.get("transition_in"), "rea_forensics": s.get("rea_forensics")}
-        for s in shots
-        if s.get("rea_forensics")
-    ]
-    ref.analysis_data = analysis
-    ref.video_md = decomposed.get("rea_video_md") or render_video_md_blueprint(ref.id, analysis)
+    res = _run_reference_analysis(db, ref, req)
     db.commit()
-    return {"run_id": f"anl-{ref.id[:8]}", "staged_results": analysis, "video_md": ref.video_md, "aux_jobs": aux_jobs}
+    return res
+
+
+# 69b. POST /api/v3/references/{reference_id}/deepen
+class ReferenceDeepenReq(BaseModel):
+    shot_ids: list[str] = Field(default_factory=list)
+    goal_profile: str | None = None
+    force_full_shot: bool = False
+    run_visual_prescan: bool = False
+    only_unindexed: bool = True
+
+
+@router.post("/references/{reference_id}/deepen")
+def deepen_reference_analysis(reference_id: str, req: ReferenceDeepenReq, db: Session = Depends(get_db)):
+    ref = db.get(ReferenceModel, reference_id)
+    if not ref:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考视频不存在"})
+    res = _deepen_reference_shots(
+        db,
+        ref,
+        shot_ids=req.shot_ids or None,
+        goal_profile=req.goal_profile,
+        force_full_shot=req.force_full_shot,
+        run_visual_prescan=req.run_visual_prescan,
+        only_unindexed=req.only_unindexed,
+    )
+    db.commit()
+    return res
+
+
+# 69c. POST /api/v3/references/{reference_id}/revoke-authorization
+class RevokeAuthorizationReq(BaseModel):
+    reason: str = "creator_revoked"
+
+
+@router.post("/references/{reference_id}/revoke-authorization")
+def revoke_reference_authorization_api(reference_id: str, req: RevokeAuthorizationReq, db: Session = Depends(get_db)):
+    ref = db.get(ReferenceModel, reference_id)
+    if not ref:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考视频不存在"})
+    res = revoke_reference_authorization(db, ref, req.reason)
+    emit_event(db, "reference.authorization_revoked", res, project_id=ref.project_id)
+    db.commit()
+    return res
 
 
 # 70. GET /api/v3/references/{reference_id}/analysis
@@ -752,7 +1132,14 @@ def get_reference_analysis(reference_id: str, revision: int | None = None, db: S
     ref = db.get(ReferenceModel, reference_id)
     if not ref or not ref.analysis_data:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "拆解结果不存在"})
-    return {**ref.analysis_data, "video_md": ref.video_md}
+    cov = build_analysis_coverage(ref.analysis_data, goal_profile=str(ref.analysis_data.get("goal_profile") or "structure_study"))
+    return {
+        **ref.analysis_data,
+        "video_md": ref.video_md,
+        "analysis_coverage": cov,
+        "permission": ref.permission,
+        "authorization_revoked": is_reference_revoked(ref),
+    }
 
 
 # 71. POST /api/v3/references/{reference_id}/analysis/commands
@@ -825,6 +1212,10 @@ class RecipeCreateReq(BaseModel):
 
 @router.post("/recipes")
 def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
+    for ref_id in req.reference_analysis_ids or []:
+        ref_chk = db.get(ReferenceModel, ref_id)
+        if ref_chk:
+            _guard_reference_permission(ref_chk.permission, "recipe", revoked=is_reference_revoked(ref_chk))
     traits: list[dict[str, Any]] = list(req.editable_features or [])
     conflicts: list[str] = []
     timebases: set[str] = set()
@@ -933,6 +1324,17 @@ def recipe_commands(recipe_id: str, req: RecipeCmdReq, db: Session = Depends(get
     return {"recipe_id": rec.id, "revision": rec.revision, "traits": rec.traits}
 
 
+# 74b. POST /api/v3/recipes/{recipe_id}/sync-aux
+@router.post("/recipes/{recipe_id}/sync-aux")
+def sync_recipe_aux_api(recipe_id: str, db: Session = Depends(get_db)):
+    rec = db.get(RecipeModel, recipe_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "配方不存在"})
+    res = sync_recipe_with_latest_aux_results(db, rec)
+    db.commit()
+    return res
+
+
 # 75. POST /api/v3/recipes/{recipe_id}/adapt
 class RecipeAdaptReq(BaseModel):
     target_market: str = "US"
@@ -978,6 +1380,9 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
     src_audio: dict[str, Any] | None = None
     for ref_id in rec.analysis_revision_ids or []:
         r_obj = db.get(ReferenceModel, ref_id)
+        if r_obj:
+            adapt_action = req.mode if req.mode in {"remake", "authorized_full_remake", "dubbing", "pure_dubbing_localize", "dubbing_localize"} else "adapt"
+            _guard_reference_permission(r_obj.permission, adapt_action, revoked=is_reference_revoked(r_obj))
         if r_obj and isinstance(r_obj.analysis_data, dict):
             src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []) if e.get("kind") != "unknown")
             for sh_item in (r_obj.analysis_data.get("shots") or []):
@@ -1156,6 +1561,13 @@ def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
     plan = db.get(ProductionPlanModel, req.plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批量生产计划不存在"})
+    adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+    rec_for_plan = db.get(RecipeModel, adapt.recipe_id) if adapt else None
+    if rec_for_plan:
+        for ref_id in rec_for_plan.analysis_revision_ids or []:
+            r_chk = db.get(ReferenceModel, ref_id)
+            if r_chk and is_reference_revoked(r_chk):
+                _guard_reference_permission(r_chk.permission, "production", revoked=True)
     workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="RUNNING" if workers else "WAITING_DEVICE", job_ids=[])
     db.add(run)

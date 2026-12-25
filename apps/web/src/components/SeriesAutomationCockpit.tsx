@@ -1,0 +1,1908 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clapperboard,
+  Cpu,
+  Download,
+  ExternalLink,
+  FileUp,
+  Layers,
+  ListOrdered,
+  Loader2,
+  Lock,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Unlock,
+  XCircle,
+} from 'lucide-react';
+
+import {
+  formatApiError,
+  narralumeApi,
+  type AutomationRecipeItem,
+  type AutomationStrategiesCatalog,
+  type SeriesAutomationStatus,
+  type SeriesContinuityEntry,
+  type SeriesImpactScopeResult,
+  type StudioProductionQueueItem,
+} from '@/lib/api';
+import { useStudioStore } from '@/store/useStudioStore';
+
+interface SeriesRecordLite {
+  id: string;
+  title: string;
+  logline?: string;
+  genre?: string;
+}
+
+interface SeriesAutomationCockpitProps {
+  initialView?: 'series' | 'queue';
+  currentProjectId?: string;
+}
+
+type CockpitTab = 'launch' | 'script' | 'continuity' | 'queue';
+
+const PROGRESSIVE_STAGES: Array<{
+  id: 'concepts' | 'series_bible' | 'series_outline' | 'episode_script';
+  step: string;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'concepts', step: '01', label: '故事方向', desc: '验证核心冲突、强钩子卖点与受众定位' },
+  { id: 'series_bible', step: '02', label: '剧集圣经', desc: '固化世界观、视觉影调与全剧角色卡' },
+  { id: 'series_outline', step: '03', label: '分集大纲', desc: '编排全剧集数结构与每集结尾悬念' },
+  { id: 'episode_script', step: '04', label: '单集剧本', desc: '输出可执行分场对白剧本用于直接排产' },
+];
+
+const ENTITY_TYPES = [
+  { id: 'character_state', label: '角色状态' },
+  { id: 'costume', label: '服装外观' },
+  { id: 'prop_state', label: '关键道具' },
+  { id: 'scene_state', label: '场景环境' },
+  { id: 'plot_debt', label: '剧情伏笔/债' },
+  { id: 'foreshadow', label: '视觉伏笔' },
+  { id: 'episode_summary', label: '分集前情' },
+  { id: 'lock', label: '保护锁' },
+];
+
+const EP_STATE_LABEL: Record<string, string> = {
+  SUCCEEDED: '已完成',
+  NEEDS_REVIEW: '待复核',
+  RUNNING: '生产中',
+  DISPATCHING: '派发中',
+  WAITING_DEVICE: '等待算力机',
+  WAITING_AI_BRAIN: '等待 AI 大脑',
+  WAITING_AI_QUOTA: '等待 AI 配额',
+  WAITING_AI_HANDOFF: '等待人工/AI 交接',
+  WAITING_APPROVAL: '待人工审批',
+  WAITING_MANUAL: '已暂停',
+  PAUSED: '已暂停',
+  FAILED: '失败',
+  PARTIAL_FAILED: '部分失败',
+  CANCELLED: '已取消',
+  DRAFT: '待排产',
+  IDLE: '待命',
+  QUEUED: '排队中',
+  COMPLETED: '已完成',
+};
+
+export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = ({
+  initialView = 'series',
+  currentProjectId,
+}) => {
+  const navigate = useNavigate();
+  const { backendOnline, projects, setToast } = useStudioStore();
+
+  const [activeTab, setActiveTab] = useState<CockpitTab>(initialView === 'queue' ? 'queue' : 'launch');
+  const [seriesList, setSeriesList] = useState<SeriesRecordLite[]>([]);
+  const [selectedSeriesId, setSelectedSeriesId] = useState<string>('');
+  const [showNewSeriesForm, setShowNewSeriesForm] = useState(false);
+  const [newSeriesTitle, setNewSeriesTitle] = useState('');
+  const [newSeriesLogline, setNewSeriesLogline] = useState('');
+  const [newSeriesGenre, setNewSeriesGenre] = useState('short_drama');
+
+  // Strategies catalog & recipe selection
+  const [catalog, setCatalog] = useState<AutomationStrategiesCatalog | null>(null);
+  const [selectedRecipeId, setSelectedRecipeId] = useState<string>('existing_script_direct');
+  const [showAdvancedStrategy, setShowAdvancedStrategy] = useState(false);
+  const [qualityTier, setQualityTier] = useState<string>('efficiency_draft_then_upscale');
+  const [deliveryMode, setDeliveryMode] = useState<string>('single_master');
+  const [verificationGate, setVerificationGate] = useState<string>('outline_and_cast');
+  const [schedulingStrategy, setSchedulingStrategy] = useState<string>('current_ep_model_affinity');
+  const [generationMode, setGenerationMode] = useState<string>('auto_by_model');
+  const [epFrom, setEpFrom] = useState<string>('');
+  const [epTo, setEpTo] = useState<string>('');
+  const [authReceipt, setAuthReceipt] = useState<string>('studio_owner_approved');
+  const [budgetMinutes, setBudgetMinutes] = useState<number>(180);
+
+  // Live Series Automation Status
+  const [seriesStatus, setSeriesStatus] = useState<SeriesAutomationStatus | null>(null);
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
+
+  // Script Importer & 4-stage Progressive Planner
+  const [scriptFile, setScriptFile] = useState<File | null>(null);
+  const [scriptRawText, setScriptRawText] = useState('');
+  const [scriptTargetEps, setScriptTargetEps] = useState<string>('');
+  const [preserveVerbatim, setPreserveVerbatim] = useState(true);
+  const [createEpProjects, setCreateEpProjects] = useState(true);
+  const [ingestResult, setIngestResult] = useState<Record<string, unknown> | null>(null);
+
+  const [planMarket, setPlanMarket] = useState('CN');
+  const [planTargetEps, setPlanTargetEps] = useState<number>(12);
+  const [planSourceText, setPlanSourceText] = useState('');
+  const [planFeedback, setPlanFeedback] = useState('');
+  const [planStageResults, setPlanStageResults] = useState<Record<string, Record<string, unknown>>>({});
+  const [activePlanStage, setActivePlanStage] = useState<string>('concepts');
+
+  // Continuity Ledger (CAS) & Impact Scope
+  const [continuityItems, setContinuityItems] = useState<SeriesContinuityEntry[]>([]);
+  const [contFilterEp, setContFilterEp] = useState<string>('');
+  const [contIncludeDrafts, setContIncludeDrafts] = useState(true);
+  const [casConflictMsg, setCasConflictMsg] = useState<string | null>(null);
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [editingExpectedVersion, setEditingExpectedVersion] = useState<number | null>(null);
+  const [contEntityType, setContEntityType] = useState('character_state');
+  const [contEntityId, setContEntityId] = useState('');
+  const [contStateKind, setContStateKind] = useState('attribute');
+  const [contFromEp, setContFromEp] = useState<number>(1);
+  const [contToEp, setContToEp] = useState<string>('');
+  const [contSceneId, setContSceneId] = useState('');
+  const [contShotId, setContShotId] = useState('');
+  const [contNote, setContNote] = useState('');
+  const [contLocked, setContLocked] = useState(false);
+
+  const [impactProjectId, setImpactProjectId] = useState<string>('');
+  const [impactInputs, setImpactInputs] = useState<string>('script');
+  const [impactPreview, setImpactPreview] = useState<SeriesImpactScopeResult | null>(null);
+
+  // Multi-Series Production Queue
+  const [queueItems, setQueueItems] = useState<StudioProductionQueueItem[]>([]);
+  const [queueTargetType, setQueueTargetType] = useState<'series' | 'project'>('series');
+  const [queueTargetId, setQueueTargetId] = useState<string>('');
+  const [queuePriority, setQueuePriority] = useState<number>(50);
+  const [queueReceipt, setQueueReceipt] = useState<string>('studio_owner_approved');
+  const [queueLaunchRelay, setQueueLaunchRelay] = useState<boolean>(true);
+
+  useEffect(() => {
+    setActiveTab(initialView === 'queue' ? 'queue' : 'launch');
+  }, [initialView]);
+
+  const applyRecipeDefaults = useCallback((recipe: AutomationRecipeItem) => {
+    setSelectedRecipeId(recipe.id);
+    if (recipe.default_quality_tier) setQualityTier(recipe.default_quality_tier);
+    if (recipe.default_delivery_mode) setDeliveryMode(recipe.default_delivery_mode);
+    if (recipe.default_verification_gate) setVerificationGate(recipe.default_verification_gate);
+    if (recipe.default_generation_mode) setGenerationMode(recipe.default_generation_mode);
+  }, []);
+
+  const loadInitialCatalogAndSeries = useCallback(async () => {
+    if (!backendOnline) return;
+    const [serRes, catRes, qRes] = await Promise.all([
+      narralumeApi.listSeries().catch(() => ({ items: [] })),
+      narralumeApi.getAutomationStrategies().catch(() => null),
+      narralumeApi.listStudioProductionQueue().catch(() => ({ items: [] })),
+    ]);
+    const list = (serRes.items || []).map((s) => ({
+      id: String(s.id || ''),
+      title: String(s.title || '未命名剧集'),
+      logline: typeof s.logline === 'string' ? s.logline : '',
+      genre: typeof s.genre === 'string' ? s.genre : '',
+    }));
+    setSeriesList(list);
+    setSelectedSeriesId((prev) => (prev && list.some((x) => x.id === prev) ? prev : list[0]?.id || ''));
+    setQueueTargetId((prev) => prev || list[0]?.id || currentProjectId || projects[0]?.id || '');
+    if (catRes) {
+      setCatalog(catRes);
+      const firstRec = catRes.commercial_recipes?.[0];
+      if (firstRec) {
+        setSelectedRecipeId((prev) => prev || firstRec.id);
+      }
+      const defSched = String(catRes.dynamic_admission?.default_scheduling_strategy || '');
+      if (defSched) setSchedulingStrategy(defSched);
+    }
+    setQueueItems(qRes.items || []);
+  }, [backendOnline, currentProjectId, projects]);
+
+  useEffect(() => {
+    void loadInitialCatalogAndSeries();
+  }, [loadInitialCatalogAndSeries]);
+
+  const refreshSeriesStatus = useCallback(
+    async (sid = selectedSeriesId) => {
+      if (!backendOnline || !sid) {
+        setSeriesStatus(null);
+        return;
+      }
+      setStatusLoading(true);
+      try {
+        const st = await narralumeApi.getSeriesAutomationStatus(sid);
+        setSeriesStatus(st);
+        if (!impactProjectId && st.episodes?.[0]?.project_id) {
+          setImpactProjectId(st.episodes[0].project_id);
+        }
+      } catch {
+        setSeriesStatus(null);
+      } finally {
+        setStatusLoading(false);
+      }
+    },
+    [backendOnline, selectedSeriesId, impactProjectId],
+  );
+
+  const refreshContinuity = useCallback(
+    async (sid = selectedSeriesId) => {
+      if (!backendOnline || !sid) {
+        setContinuityItems([]);
+        return;
+      }
+      try {
+        const epNum = contFilterEp.trim() ? Number(contFilterEp) : undefined;
+        const res = await narralumeApi.listSeriesContinuity(sid, {
+          episode_number: epNum && !Number.isNaN(epNum) ? epNum : undefined,
+          include_drafts: contIncludeDrafts,
+        });
+        setContinuityItems(res.items || []);
+      } catch {
+        setContinuityItems([]);
+      }
+    },
+    [backendOnline, selectedSeriesId, contFilterEp, contIncludeDrafts],
+  );
+
+  const refreshQueue = useCallback(async () => {
+    if (!backendOnline) return;
+    try {
+      const res = await narralumeApi.listStudioProductionQueue();
+      setQueueItems(res.items || []);
+    } catch {
+      // ignore transient error
+    }
+  }, [backendOnline]);
+
+  useEffect(() => {
+    if (!selectedSeriesId || !backendOnline) return;
+    void refreshSeriesStatus(selectedSeriesId);
+    if (activeTab === 'continuity') {
+      void refreshContinuity(selectedSeriesId);
+    }
+  }, [selectedSeriesId, backendOnline, activeTab, refreshSeriesStatus, refreshContinuity]);
+
+  // Poll live series status every 5s when visible and running/waiting
+  useEffect(() => {
+    if (!backendOnline || !selectedSeriesId || activeTab !== 'launch') return;
+    const activeState = String(seriesStatus?.state || '').toUpperCase();
+    const shouldPoll =
+      activeState === 'RUNNING' ||
+      activeState === 'DISPATCHING' ||
+      activeState.startsWith('WAITING') ||
+      (seriesStatus?.counts?.running ?? 0) > 0;
+    if (!shouldPoll) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void refreshSeriesStatus(selectedSeriesId);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [backendOnline, selectedSeriesId, activeTab, seriesStatus?.state, seriesStatus?.counts?.running, refreshSeriesStatus]);
+
+  const buildCurrentStrategyPayload = (): Record<string, unknown> => ({
+    recipe_id: selectedRecipeId,
+    quality_tier: qualityTier,
+    delivery_mode: deliveryMode,
+    verification_gate: verificationGate,
+    scheduling_strategy: schedulingStrategy,
+    generation_mode: generationMode,
+  });
+
+  const handleCreateSeries = async () => {
+    if (!newSeriesTitle.trim()) {
+      setToast('请填写新剧集名称');
+      return;
+    }
+    if (!backendOnline) {
+      setToast('启动主控端服务后可创建剧集系列');
+      return;
+    }
+    setActionBusy('create_series');
+    try {
+      const created = await narralumeApi.createSeries({
+        title: newSeriesTitle.trim(),
+        logline: newSeriesLogline.trim() || `${newSeriesTitle.trim()} 系列连续量产项目`,
+        genre: newSeriesGenre,
+      });
+      const newId = String(created.id || '');
+      setNewSeriesTitle('');
+      setNewSeriesLogline('');
+      setShowNewSeriesForm(false);
+      await loadInitialCatalogAndSeries();
+      if (newId) {
+        setSelectedSeriesId(newId);
+        setQueueTargetId(newId);
+      }
+      setToast(`已创建剧集系列《${String(created.title || newSeriesTitle)}》`);
+    } catch (err) {
+      setToast(`创建剧集失败：${formatApiError(err)}`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleStartSeriesAutomation = async () => {
+    if (!selectedSeriesId || !backendOnline) {
+      setToast('请先选择或创建一个剧集系列并确保主控在线');
+      return;
+    }
+    setActionBusy('start_series');
+    try {
+      const res = await narralumeApi.startSeriesAutomation(selectedSeriesId, {
+        episode_from: epFrom.trim() ? Number(epFrom) : null,
+        episode_to: epTo.trim() ? Number(epTo) : null,
+        strategy: buildCurrentStrategyPayload(),
+        budget_cap: { max_gpu_minutes: budgetMinutes },
+        authorization_receipt: authReceipt.trim() || 'studio_owner_approved',
+        priority: 100,
+      });
+      setToast(
+        `已启动 Temporal 整剧连续量产（覆盖 ${res.project_count} 集 · 工作流 ${res.temporal_workflow_id.slice(0, 22)}…）`,
+      );
+      await Promise.all([refreshSeriesStatus(selectedSeriesId), refreshQueue()]);
+    } catch (err) {
+      setToast(`启动整剧量产失败：${formatApiError(err)}`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleControlSeries = async (action: 'pause' | 'resume' | 'cancel' | 'approve_pilot') => {
+    if (!selectedSeriesId || !backendOnline) return;
+    setActionBusy(`ctrl_${action}`);
+    try {
+      const res = await narralumeApi.controlSeriesAutomation(selectedSeriesId, action);
+      const labels: Record<typeof action, string> = {
+        pause: '已发送暂停信号至 Temporal 整剧工作流',
+        resume: '已发送恢复继续信号至 Temporal 整剧工作流',
+        approve_pilot: '已批准样片放量，后续剧集将按调度策略自动推进',
+        cancel: '已发送安全取消信号，已完成剧集与锁定镜头受保护',
+      };
+      setToast(res.ok ? labels[action] : `控制指令已送达（信号回执：${res.signal}）`);
+      await Promise.all([refreshSeriesStatus(selectedSeriesId), refreshQueue()]);
+    } catch (err) {
+      setToast(`发送整剧控制信号失败：${formatApiError(err)}`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleIngestScript = async () => {
+    if (!selectedSeriesId || !backendOnline) {
+      setToast('请先选择目标剧集系列');
+      return;
+    }
+    if (!scriptFile && !scriptRawText.trim()) {
+      setToast('请上传剧本文档（.docx / .pdf / .fountain / .fdx / .txt）或在下方粘贴文本');
+      return;
+    }
+    setActionBusy('ingest_script');
+    try {
+      const fd = new FormData();
+      if (scriptFile) fd.append('file', scriptFile);
+      if (scriptRawText.trim()) fd.append('raw_text', scriptRawText);
+      if (scriptTargetEps.trim()) fd.append('target_episodes', scriptTargetEps.trim());
+      fd.append('create_episode_projects', String(createEpProjects));
+      fd.append('preserve_original_verbatim', String(preserveVerbatim));
+      const res = await narralumeApi.ingestSeriesScript(selectedSeriesId, fd);
+      setIngestResult(res);
+      setToast(`剧本导入完成：识别 ${String(res.episode_count ?? 0)} 集，角色 ${Array.isArray(res.characters) ? res.characters.length : 0} 位`);
+      await refreshSeriesStatus(selectedSeriesId);
+    } catch (err) {
+      setToast(`剧本导入提示：${formatApiError(err)}`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleRunProgressiveStage = async (
+    stage: 'concepts' | 'series_bible' | 'series_outline' | 'episode_script',
+  ) => {
+    if (!selectedSeriesId || !backendOnline) {
+      setToast('请先选择剧集系列并连接主控服务');
+      return;
+    }
+    setActivePlanStage(stage);
+    setActionBusy(`plan_${stage}`);
+    try {
+      const res = await narralumeApi.runSeriesProgressivePlan(selectedSeriesId, {
+        stage,
+        market: planMarket,
+        source_text: planSourceText.trim(),
+        target_episodes: planTargetEps,
+        user_feedback: planFeedback.trim(),
+      });
+      setPlanStageResults((prev) => ({ ...prev, [stage]: res }));
+      const waitingAi =
+        String(res.status || '').toUpperCase() === 'WAITING_AI_BRAIN' ||
+        Boolean(res.is_template_draft) ||
+        Boolean(res.waiting_ai_brain);
+      setToast(
+        waitingAi
+          ? '当前未连接外接 AI 大脑：已按规范诚实标示 WAITING_AI_BRAIN / 草稿骨架状态'
+          : `阶段「${PROGRESSIVE_STAGES.find((s) => s.id === stage)?.label || stage}」策划完成`,
+      );
+    } catch (err) {
+      const errMsg = formatApiError(err);
+      setPlanStageResults((prev) => ({
+        ...prev,
+        [stage]: { status: 'ERROR', message: errMsg },
+      }));
+      setToast(`渐进策划提示：${errMsg}`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleSaveContinuityEntry = async () => {
+    if (!selectedSeriesId || !backendOnline) return;
+    if (!contEntityId.trim()) {
+      setToast('请填写实体名称或 ID（如：林夏 / 怀表 / 第1集主场景）');
+      return;
+    }
+    setActionBusy('save_continuity');
+    setCasConflictMsg(null);
+    try {
+      await narralumeApi.upsertSeriesContinuity(selectedSeriesId, {
+        entry_id: editingEntryId || undefined,
+        expected_version: editingEntryId ? editingExpectedVersion : undefined,
+        entity_type: contEntityType,
+        entity_id: contEntityId.trim(),
+        state_kind: contStateKind.trim() || 'attribute',
+        effective_from_ep: Math.max(1, contFromEp),
+        effective_to_ep: contToEp.trim() ? Number(contToEp) : null,
+        effective_from_scene_id: contSceneId.trim() || null,
+        effective_from_shot_id: contShotId.trim() || null,
+        locked: contLocked,
+        payload: { note: contNote.trim() || `${contEntityId.trim()} 连续性设定` },
+        force_unlock: Boolean(editingEntryId),
+      });
+      setEditingEntryId(null);
+      setEditingExpectedVersion(null);
+      setContEntityId('');
+      setContSceneId('');
+      setContShotId('');
+      setContNote('');
+      setContLocked(false);
+      setToast('已原子化写入连续性台账 (CAS)');
+      await Promise.all([refreshContinuity(selectedSeriesId), refreshSeriesStatus(selectedSeriesId)]);
+    } catch (err) {
+      const raw = String(err);
+      if (raw.includes('HTTP 409') || raw.includes('version_conflict')) {
+        setCasConflictMsg(`乐观锁版本冲突（CAS 拒绝静默覆盖）：${formatApiError(err)}。请先刷新最新台账再提交。`);
+      } else if (raw.includes('HTTP 423') || raw.includes('entity_locked')) {
+        setCasConflictMsg(`保护锁拦截：${formatApiError(err)}`);
+      } else {
+        setToast(`写入连续性台账失败：${formatApiError(err)}`);
+      }
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleToggleContinuityLock = async (entry: SeriesContinuityEntry) => {
+    if (!selectedSeriesId || !backendOnline) return;
+    setActionBusy(`lock_${entry.id}`);
+    setCasConflictMsg(null);
+    try {
+      await narralumeApi.upsertSeriesContinuity(selectedSeriesId, {
+        entry_id: entry.id,
+        expected_version: entry.version,
+        entity_type: entry.entity_type,
+        entity_id: entry.entity_id,
+        state_kind: entry.state_kind,
+        effective_from_ep: entry.effective_from_ep,
+        effective_to_ep: entry.effective_to_ep,
+        effective_from_scene_id: entry.effective_from_scene_id,
+        effective_from_shot_id: entry.effective_from_shot_id,
+        effective_order_index: entry.effective_order_index,
+        locked: !entry.locked,
+        force_unlock: entry.locked,
+        payload: entry.payload,
+      });
+      setToast(entry.locked ? `已解锁连续性条目「${entry.entity_id}」` : `已锁定连续性条目「${entry.entity_id}」（禁止自动覆盖）`);
+      await refreshContinuity(selectedSeriesId);
+    } catch (err) {
+      const raw = String(err);
+      if (raw.includes('HTTP 409') || raw.includes('version_conflict')) {
+        setCasConflictMsg(`乐观锁版本冲突：${formatApiError(err)}`);
+      } else {
+        setToast(`切换锁定状态失败：${formatApiError(err)}`);
+      }
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handlePreviewImpact = async () => {
+    if (!selectedSeriesId || !impactProjectId || !backendOnline) {
+      setToast('请先选择需要预演影响范围的分集工程');
+      return;
+    }
+    setActionBusy('impact_scope');
+    try {
+      const tokens = impactInputs
+        .split(/[,，;\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await narralumeApi.previewSeriesImpactScope(selectedSeriesId, {
+        project_id: impactProjectId,
+        changed_inputs: tokens.length ? tokens : ['script'],
+      });
+      setImpactPreview(res);
+    } catch (err) {
+      setToast(`影响范围预演失败：${formatApiError(err)}`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleEnqueueQueueItem = async () => {
+    if (!backendOnline) {
+      setToast('启动主控端服务后可加入多剧目接力排产队列');
+      return;
+    }
+    const tid = queueTargetId || (queueTargetType === 'series' ? selectedSeriesId : currentProjectId || projects[0]?.id || '');
+    if (!tid) {
+      setToast('请先选择需要排产的剧集或单集工程');
+      return;
+    }
+    const labelTitle =
+      queueTargetType === 'series'
+        ? seriesList.find((s) => s.id === tid)?.title || tid
+        : projects.find((p) => p.id === tid)?.title || tid;
+    setActionBusy('enqueue_queue');
+    try {
+      const res = await narralumeApi.enqueueStudioProductionQueue({
+        target_type: queueTargetType,
+        target_id: tid,
+        title: labelTitle,
+        priority: queuePriority,
+        authorization_receipt: queueReceipt.trim() || 'studio_owner_approved',
+        strategy: buildCurrentStrategyPayload(),
+        budget_cap: { max_gpu_minutes: budgetMinutes },
+        launch_relay_now: queueLaunchRelay,
+      });
+      setToast(
+        res.relay_started
+          ? `已入队《${labelTitle}》并立即启动多剧目 Temporal 接力编排`
+          : `已将《${labelTitle}》加入多剧目授权排产队列（状态：${res.state}）`,
+      );
+      await refreshQueue();
+    } catch (err) {
+      setToast(`加入排产队列失败：${formatApiError(err)}`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleCancelQueueItem = async (itemId: string) => {
+    if (!backendOnline) return;
+    setActionBusy(`cancel_q_${itemId}`);
+    try {
+      await narralumeApi.cancelStudioProductionQueueItem(itemId);
+      setToast('已取消该多剧目排产项并向 Temporal 发送安全停止信号');
+      await refreshQueue();
+    } catch (err) {
+      setToast(`取消排产项失败：${formatApiError(err)}`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const recipes = catalog?.commercial_recipes || [];
+  const activeStageRes = planStageResults[activePlanStage];
+  const activeStageWaitingAi = Boolean(
+    activeStageRes &&
+      (String(activeStageRes.status || '').toUpperCase() === 'WAITING_AI_BRAIN' ||
+        activeStageRes.is_template_draft ||
+        activeStageRes.waiting_ai_brain),
+  );
+
+  return (
+    <div data-testid="series-automation-cockpit" className="space-y-5">
+      {/* Top Series Selector + Cockpit Sub-Navigation */}
+      <section className="surface-card space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
+              <Clapperboard className="h-4.5 w-4.5 text-[var(--accent)]" />
+              <span>整剧连续量产与多剧目编排驾驶舱</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                data-testid="series-cockpit-select"
+                value={selectedSeriesId}
+                onChange={(e) => setSelectedSeriesId(e.target.value)}
+                className="min-w-[200px] rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text)]"
+              >
+                {seriesList.length === 0 ? (
+                  <option value="">暂无剧集系列（点击右侧新建）</option>
+                ) : (
+                  seriesList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))
+                )}
+              </select>
+              <button
+                type="button"
+                data-testid="series-cockpit-new-btn"
+                onClick={() => setShowNewSeriesForm((v) => !v)}
+                className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>新建系列</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] p-1 text-[12px]">
+            {(
+              [
+                { id: 'launch', label: '配方与剧集矩阵', icon: Layers },
+                { id: 'script', label: '剧本导入与四阶策划', icon: BookOpen },
+                { id: 'continuity', label: '动态连续性台账', icon: ShieldCheck },
+                { id: 'queue', label: `多剧目接力队列 (${queueItems.length})`, icon: ListOrdered },
+              ] as const
+            ).map((t) => {
+              const Icon = t.icon;
+              const isAct = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  data-testid={`series-tab-${t.id}`}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 font-medium transition ${
+                    isAct ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {showNewSeriesForm && (
+          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 p-3.5 text-[12px] md:grid-cols-[1fr_1.4fr_150px_auto]">
+            <input
+              type="text"
+              data-testid="series-new-title-input"
+              value={newSeriesTitle}
+              onChange={(e) => setNewSeriesTitle(e.target.value)}
+              placeholder="输入剧集名称（如：霓虹海岸 24 集短剧）"
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[var(--text)]"
+            />
+            <input
+              type="text"
+              value={newSeriesLogline}
+              onChange={(e) => setNewSeriesLogline(e.target.value)}
+              placeholder="一句话核心梗概（可选）"
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[var(--text)]"
+            />
+            <select
+              value={newSeriesGenre}
+              onChange={(e) => setNewSeriesGenre(e.target.value)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+            >
+              <option value="short_drama">都市悬疑短剧</option>
+              <option value="scifi_cinema">科幻电影短片</option>
+              <option value="commercial_brand">商业品牌系列</option>
+              <option value="overseas_remake">出海翻拍/译制</option>
+            </select>
+            <button
+              type="button"
+              data-testid="series-create-submit-btn"
+              disabled={actionBusy === 'create_series'}
+              onClick={() => void handleCreateSeries()}
+              className="btn-iris rounded-full px-4 py-1.5 font-medium disabled:opacity-50"
+            >
+              {actionBusy === 'create_series' ? '创建中…' : '创建并进入'}
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* TAB 1: 5 COMMERCIAL RECIPES + LIVE TRANSPARENT SERIES EPISODE MATRIX */}
+      {activeTab === 'launch' && (
+        <div className="space-y-5">
+          {/* 5 Commercial Recipes Selector (Zero cramped parameter wall) */}
+          <section data-testid="series-recipes-section" className="surface-card space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[15.5px] font-semibold text-[var(--text)]">选择商业生产配方（5 种开箱即用方案）</div>
+                <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                  直接选定最贴合当前项目的商业模板；画质档位、交付模式、确认门禁与 6 卡调度策略均已解耦，可按需展开微调。
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="series-toggle-advanced-strategy-btn"
+                onClick={() => setShowAdvancedStrategy((v) => !v)}
+                className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+              >
+                {showAdvancedStrategy ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                <span>进阶阶段与 6 卡调度设置</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-5">
+              {(recipes.length > 0
+                ? recipes
+                : [
+                    {
+                      id: 'existing_script_direct',
+                      label: '已有剧本整剧直产',
+                      tagline: '完整保留原文、人物、对白与分场，不魔改故事，直接进入连续排产',
+                      default_scope: 'full_series',
+                      default_source: 'complete_script',
+                      default_script_strategy: 'complete_script_first',
+                      default_generation_mode: 'auto_by_model',
+                      default_verification_gate: 'outline_and_cast',
+                      default_quality_tier: 'efficiency_draft_then_upscale',
+                      default_delivery_mode: 'single_master',
+                    },
+                  ]
+              ).map((rec) => {
+                const active = selectedRecipeId === rec.id;
+                return (
+                  <button
+                    key={rec.id}
+                    type="button"
+                    data-testid={`series-recipe-${rec.id}`}
+                    onClick={() => applyRecipeDefaults(rec)}
+                    className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 text-left transition-all ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]/60 ring-1 ring-[var(--accent)]/35'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg)]/55 hover:border-[var(--border)]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[13px] font-semibold text-[var(--text)]">{rec.label}</span>
+                        {active && (
+                          <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-medium text-[var(--on-accent)]">
+                            已选
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--muted)]">{rec.tagline}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-1 pt-1 text-[10px] text-[var(--muted-dim)]">
+                      <span className="rounded bg-[var(--surface)] px-1.5 py-0.5">{rec.default_quality_tier}</span>
+                      <span className="rounded bg-[var(--surface)] px-1.5 py-0.5">{rec.default_delivery_mode}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Expandable Decoupled Progressive Controls */}
+            {showAdvancedStrategy && (
+              <div
+                data-testid="series-advanced-strategy-panel"
+                className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-4 text-[12px] md:grid-cols-3"
+              >
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--muted)]">画质与成本档位 (Quality Tier)</span>
+                  <select
+                    value={qualityTier}
+                    onChange={(e) => setQualityTier(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                  >
+                    {(catalog?.quality_tiers || [
+                      { id: 'efficiency_draft_then_upscale', label: '效率优先（极速草稿 + 过检超分）' },
+                      { id: 'balanced_standard', label: '均衡商用（标准 480p + 按需精修）' },
+                      { id: 'cinematic_premium', label: '精品优先（多候选择优 + 专业混音母版）' },
+                    ]).map((opt) => (
+                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--muted)]">成片交付模式 (Delivery Mode)</span>
+                  <select
+                    value={deliveryMode}
+                    onChange={(e) => setDeliveryMode(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                  >
+                    {(catalog?.delivery_modes || [
+                      { id: 'single_master', label: '标准单版本母版交付' },
+                      { id: 'multi_language_localize', label: '多语种本土化交付包' },
+                      { id: 'multi_variant_matrix', label: '多钩子 / 多画幅变体矩阵' },
+                    ]).map((opt) => (
+                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--muted)]">人工确认门禁 (Verification Gate)</span>
+                  <select
+                    value={verificationGate}
+                    onChange={(e) => setVerificationGate(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                  >
+                    {(catalog?.verification_gates || [
+                      { id: 'none_unattended', label: '已授权无人值守（保留自动质检/预算/锁保护）' },
+                      { id: 'outline_and_cast', label: '大纲 + 人物定妆与试音确认' },
+                      { id: 'first_episode_pilot', label: '首集样片确认后自动放量' },
+                      { id: 'three_episode_pilot', label: '前 3 集样片确认' },
+                    ]).map((opt) => (
+                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--muted)]">6 卡机群调度策略</span>
+                  <select
+                    value={schedulingStrategy}
+                    onChange={(e) => setSchedulingStrategy(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                  >
+                    {(catalog?.scheduling_strategies || [
+                      { id: 'current_ep_model_affinity', label: '当前集优先 + 同模型亲和聚批' },
+                      { id: 'cross_ep_model_affinity', label: '跨集同模型聚批 + 交付优先' },
+                      { id: 'dynamic_multi_series', label: '多集与多剧动态任务供给' },
+                    ]).map((opt) => (
+                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--muted)]">画面生成路径 (Generation Mode)</span>
+                  <select
+                    value={generationMode}
+                    onChange={(e) => setGenerationMode(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                  >
+                    {(catalog?.workflow_generation_modes || [
+                      { id: 'auto_by_model', label: '按所选主力模型自动匹配最优路径（推荐）' },
+                      { id: 't2i_then_i2v', label: '定妆首帧审定 → 图生视频 (T2I→I2V)' },
+                      { id: 'native_t2v', label: '原生文生视频直出 (T2V)' },
+                      { id: 'audio_lipsync_only', label: '纯译制配音、口型与字幕（不重生成画面）' },
+                    ]).map((opt) => (
+                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="font-medium text-[var(--muted)]">起始集（可选）</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={epFrom}
+                      onChange={(e) => setEpFrom(e.target.value)}
+                      placeholder="第 1 集"
+                      className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-medium text-[var(--muted)]">结束集（可选）</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={epTo}
+                      onChange={(e) => setEpTo(e.target.value)}
+                      placeholder="全部"
+                      className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                    />
+                  </label>
+                </div>
+
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--muted)]">授权排产回执</span>
+                  <input
+                    type="text"
+                    value={authReceipt}
+                    onChange={(e) => setAuthReceipt(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                  />
+                </label>
+
+                <label className="space-y-1 md:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-[var(--muted)]">单批算力预算封顶</span>
+                    <span className="timecode font-semibold text-[var(--text)]">{budgetMinutes} 分钟</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={30}
+                    max={720}
+                    step={30}
+                    value={budgetMinutes}
+                    onChange={(e) => setBudgetMinutes(Number(e.target.value))}
+                    className="w-full accent-[var(--accent)]"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-4 py-3 text-[12px]">
+              <div className="text-[var(--muted)]">
+                当前配置：
+                <strong className="text-[var(--text)]">
+                  {recipes.find((r) => r.id === selectedRecipeId)?.label || selectedRecipeId}
+                </strong>
+                {' · '}
+                门禁 <span className="text-[var(--text)]">{verificationGate}</span> · 调度{' '}
+                <span className="text-[var(--text)]">{schedulingStrategy}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQueueTargetType('series');
+                    setQueueTargetId(selectedSeriesId);
+                    setActiveTab('queue');
+                  }}
+                  className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  加入多剧目接力队列
+                </button>
+                <button
+                  type="button"
+                  data-testid="series-start-automation-btn"
+                  disabled={!selectedSeriesId || actionBusy !== null}
+                  onClick={() => void handleStartSeriesAutomation()}
+                  className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[12.5px] font-semibold disabled:opacity-50"
+                >
+                  {actionBusy === 'start_series' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                  <span>启动整剧连续量产 (Temporal)</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Live Transparent Series Episode Matrix */}
+          <section data-testid="series-episode-matrix" className="surface-card space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[15.5px] font-semibold text-[var(--text)]">
+                    实时整剧剧集生产矩阵 {seriesStatus ? `· ${seriesStatus.title}` : ''}
+                  </span>
+                  {seriesStatus && (
+                    <span
+                      data-testid="series-workflow-state-badge"
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        seriesStatus.state === 'RUNNING'
+                          ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                          : seriesStatus.state === 'COMPLETED' || seriesStatus.state === 'SUCCEEDED'
+                            ? 'bg-[var(--success)]/18 text-[var(--success)]'
+                            : seriesStatus.state.startsWith('WAITING') || seriesStatus.state === 'PAUSED'
+                              ? 'bg-[var(--warning)]/18 text-[var(--warning)]'
+                              : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                      }`}
+                    >
+                      {EP_STATE_LABEL[seriesStatus.state] || seriesStatus.state}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--muted)]">
+                  {seriesStatus ? (
+                    <>
+                      <span className="timecode">
+                        共 {seriesStatus.counts.total} 集 · 完成 {seriesStatus.counts.succeeded} · 生产中{' '}
+                        {seriesStatus.counts.running} · 等待 {seriesStatus.counts.waiting} · 失败 {seriesStatus.counts.failed}
+                      </span>
+                      <span>· 连续性台账 {seriesStatus.continuity_entries_count} 条</span>
+                      {seriesStatus.temporal_workflow_id && (
+                        <span className="timecode text-[var(--muted-dim)]">
+                          WF: {seriesStatus.temporal_workflow_id}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span>请选择或新建剧集系列，导入剧本后即可在此实时监控全部剧集与 GPU 分配。</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Real Temporal Signal Controls */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="series-ctrl-pause-btn"
+                  disabled={!selectedSeriesId || actionBusy !== null}
+                  onClick={() => void handleControlSeries('pause')}
+                  className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
+                >
+                  <Pause className="h-3 w-3" />
+                  <span>暂停</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="series-ctrl-resume-btn"
+                  disabled={!selectedSeriesId || actionBusy !== null}
+                  onClick={() => void handleControlSeries('resume')}
+                  className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
+                >
+                  <Play className="h-3 w-3" />
+                  <span>继续</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="series-ctrl-approve-pilot-btn"
+                  disabled={!selectedSeriesId || actionBusy !== null}
+                  onClick={() => void handleControlSeries('approve_pilot')}
+                  className="btn-iris flex items-center gap-1 rounded-full px-3.5 py-1 text-[11.5px] font-medium disabled:opacity-45"
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>批准样片放量</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="series-ctrl-cancel-btn"
+                  disabled={!selectedSeriesId || actionBusy !== null}
+                  onClick={() => void handleControlSeries('cancel')}
+                  className="flex items-center gap-1 rounded-full border border-[var(--error)]/45 px-3 py-1 text-[11.5px] text-[var(--error)] hover:bg-[var(--error)]/10 disabled:opacity-45"
+                >
+                  <XCircle className="h-3 w-3" />
+                  <span>取消</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void refreshSeriesStatus(selectedSeriesId)}
+                  className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]"
+                  title="刷新剧集矩阵状态"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${statusLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            {/* Online Workers Strip */}
+            {seriesStatus && seriesStatus.online_workers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                <span className="flex items-center gap-1 text-[var(--muted)]">
+                  <Cpu className="h-3.5 w-3.5" /> 在线 GPU 节点：
+                </span>
+                {seriesStatus.online_workers.map((w) => (
+                  <span
+                    key={w.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/70 px-2.5 py-0.5 text-[var(--text)]"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
+                    <span className="font-medium">{w.gpu_name || w.id}</span>
+                    <span className="text-[var(--muted-dim)]">({w.pool})</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Episode Matrix Grid */}
+            {!seriesStatus || seriesStatus.episodes.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/45 p-8 text-center text-[12.5px] text-[var(--muted)]">
+                当前系列下暂无分集工程。请切换到「剧本导入与四阶策划」导入 `.docx`/`.pdf`/`.fountain`/`.fdx`/`.txt` 多集剧本自动拆集，或先创建单集工程。
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {seriesStatus.episodes.map((ep) => {
+                  const stLbl = EP_STATE_LABEL[ep.state] || ep.state;
+                  const isOk = ep.state === 'SUCCEEDED' || ep.state === 'NEEDS_REVIEW';
+                  const isRun = ep.state === 'RUNNING' || ep.state === 'DISPATCHING';
+                  const isFail = ep.state === 'FAILED' || ep.state === 'PARTIAL_FAILED';
+                  return (
+                    <div
+                      key={ep.project_id}
+                      data-testid={`series-ep-card-${ep.episode_number}`}
+                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5 text-[12px]"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="timecode shrink-0 rounded bg-[var(--surface-raised)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--text)]">
+                              EP {String(ep.episode_number).padStart(2, '0')}
+                            </span>
+                            <span className="truncate font-semibold text-[var(--text)]">{ep.title}</span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {ep.locked && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--text)]">
+                                <Lock className="h-2.5 w-2.5" /> 已锁
+                              </span>
+                            )}
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                                isOk
+                                  ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                                  : isRun
+                                    ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                                    : isFail
+                                      ? 'bg-[var(--error)]/15 text-[var(--error)]'
+                                      : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                              }`}
+                            >
+                              {stLbl}
+                            </span>
+                          </div>
+                        </div>
+
+                        {ep.active_jobs.length > 0 ? (
+                          <div className="space-y-1 rounded-lg bg-[var(--surface)] p-2 text-[11px]">
+                            {ep.active_jobs.slice(0, 3).map((jb) => (
+                              <div key={jb.job_id} className="flex items-center justify-between gap-2 text-[var(--muted)]">
+                                <span className="truncate text-[var(--text)]">
+                                  {jb.kind} · {jb.worker_id ? `节点 ${jb.worker_id.slice(0, 10)}` : '排队等待 GPU'}
+                                </span>
+                                <span className="timecode shrink-0">
+                                  {typeof jb.progress === 'number' ? `${Math.round(jb.progress * 100)}%` : jb.state}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-[var(--muted-dim)]">
+                            {ep.run_id ? `最近批次：${ep.run_id.slice(0, 10)}` : '尚未启动生产批次'}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/projects/${ep.project_id}/auto`)}
+                          className="flex items-center gap-1 text-[11.5px] font-medium text-[var(--text)] hover:underline"
+                        >
+                          <span>进入单集工作台</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </button>
+                        {ep.download_url && (
+                          <a
+                            href={ep.download_url}
+                            download={`${ep.project_id}_ep${ep.episode_number}.mp4`}
+                            className="flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                          >
+                            <Download className="h-3 w-3" />
+                            <span>母版 MP4</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: MULTI-EPISODE SCRIPT DOCUMENT IMPORTER + 4-STAGE PROGRESSIVE PLANNER */}
+      {activeTab === 'script' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {/* Left: Verbatim Multi-Episode Script Importer */}
+          <section data-testid="series-script-importer" className="surface-card space-y-4 p-5">
+            <div>
+              <div className="flex items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
+                <FileUp className="h-4 w-4 text-[var(--accent)]" />
+                <span>多集剧本文档无损导入</span>
+              </div>
+              <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                支持 `.docx` / `.pdf` / `.fountain` / `.fdx` / `.txt` / `.md` / `.epub`，开启原文保留后绝不魔改你的台词与分场，扫描版 PDF 将诚实提示需先 OCR。
+              </p>
+            </div>
+
+            <div className="space-y-3 text-[12px]">
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/55 p-4 text-center transition hover:border-[var(--accent)]">
+                <FileUp className="h-5 w-5 text-[var(--muted)]" />
+                <span className="font-medium text-[var(--text)]">
+                  {scriptFile ? `已选文件：${scriptFile.name}` : '点击选择剧本文档 (.docx / .pdf / .fountain / .fdx / .txt)'}
+                </span>
+                <input
+                  type="file"
+                  accept=".docx,.pdf,.fountain,.fdx,.txt,.md,.epub,.json"
+                  className="hidden"
+                  onChange={(e) => setScriptFile(e.target.files?.[0] || null)}
+                />
+              </label>
+
+              <textarea
+                rows={5}
+                data-testid="series-script-raw-input"
+                value={scriptRawText}
+                onChange={(e) => setScriptRawText(e.target.value)}
+                placeholder="或直接粘贴完整多集剧本 / 小说章节文本（例如：第1集 霓虹重逢 … 第2集 失踪的钥匙 …）"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-[12.5px] text-[var(--text)]"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text)]">
+                    <input
+                      type="checkbox"
+                      data-testid="series-script-verbatim-toggle"
+                      checked={preserveVerbatim}
+                      onChange={(e) => setPreserveVerbatim(e.target.checked)}
+                      className="accent-[var(--accent)]"
+                    />
+                    <span>严格保留原文与对白不改写</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text)]">
+                    <input
+                      type="checkbox"
+                      checked={createEpProjects}
+                      onChange={(e) => setCreateEpProjects(e.target.checked)}
+                      className="accent-[var(--accent)]"
+                    />
+                    <span>自动拆建各分集工程</span>
+                  </label>
+                </div>
+                <label className="flex items-center gap-1.5 text-[var(--muted)]">
+                  <span>目标集数</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={scriptTargetEps}
+                    onChange={(e) => setScriptTargetEps(e.target.value)}
+                    placeholder="自动"
+                    className="timecode w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-right text-[var(--text)]"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                data-testid="series-ingest-script-btn"
+                disabled={!selectedSeriesId || actionBusy !== null}
+                onClick={() => void handleIngestScript()}
+                className="btn-iris flex w-full items-center justify-center gap-1.5 rounded-full py-2 text-[12.5px] font-semibold disabled:opacity-50"
+              >
+                {actionBusy === 'ingest_script' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileUp className="h-3.5 w-3.5" />}
+                <span>导入剧本并自动生成分集</span>
+              </button>
+
+              {ingestResult && (
+                <div
+                  data-testid="series-ingest-result"
+                  className="space-y-1.5 rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 p-3 text-[12px]"
+                >
+                  <div className="font-semibold text-[var(--text)]">
+                    导入成功：识别 {String(ingestResult.episode_count ?? 0)} 集 · 提取角色{' '}
+                    {Array.isArray(ingestResult.characters) ? (ingestResult.characters as string[]).join('、') || '无' : '无'}
+                  </div>
+                  <div className="text-[11px] text-[var(--muted)]">
+                    已同步分集工程 {Array.isArray(ingestResult.episodes_created_or_updated) ? ingestResult.episodes_created_or_updated.length : 0} 个，可切回「配方与剧集矩阵」立即排产。
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Right: 4-Stage Progressive Planner */}
+          <section data-testid="series-progressive-planner" className="surface-card space-y-4 p-5">
+            <div>
+              <div className="flex items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
+                <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+                <span>四阶渐进式低成本剧集策划</span>
+              </div>
+              <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                按「故事方向 → 剧集圣经 → 分集大纲 → 单集剧本」逐阶定稿，避免一次性跑歪返工；若外接 AI 大脑离线将诚实呈现 `WAITING_AI_BRAIN` 状态。
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PROGRESSIVE_STAGES.map((st) => {
+                const done = Boolean(planStageResults[st.id]);
+                const active = activePlanStage === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    data-testid={`series-plan-stage-${st.id}`}
+                    disabled={!selectedSeriesId || actionBusy !== null}
+                    onClick={() => void handleRunProgressiveStage(st.id)}
+                    className={`rounded-xl border p-2.5 text-left transition ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]/55'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--border)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <span className="timecode font-semibold text-[var(--accent)]">{st.step}</span>
+                      {actionBusy === `plan_${st.id}` ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />
+                      ) : done ? (
+                        <CheckCircle2 className="h-3 w-3 text-[var(--success)]" />
+                      ) : null}
+                    </div>
+                    <div className="mt-1 text-[12.5px] font-semibold text-[var(--text)]">{st.label}</div>
+                    <div className="mt-0.5 line-clamp-2 text-[10.5px] text-[var(--muted)]">{st.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 text-[12px]">
+              <label className="space-y-1">
+                <span className="text-[var(--muted)]">目标发行市场</span>
+                <select
+                  value={planMarket}
+                  onChange={(e) => setPlanMarket(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                >
+                  <option value="CN">中文国内市场 (CN)</option>
+                  <option value="US">北美英语市场 (US)</option>
+                  <option value="JP">日本市场 (JP)</option>
+                  <option value="KR">韩国市场 (KR)</option>
+                  <option value="EU">欧洲市场 (EU)</option>
+                  <option value="SEA">东南亚市场 (SEA)</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--muted)]">规划总集数</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={planTargetEps}
+                  onChange={(e) => setPlanTargetEps(Math.max(1, Number(e.target.value) || 12))}
+                  className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                />
+              </label>
+            </div>
+
+            <textarea
+              rows={2}
+              value={planSourceText}
+              onChange={(e) => setPlanSourceText(e.target.value)}
+              placeholder="输入核心故事创意、小说梗概或本阶段补充素材…"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[12px] text-[var(--text)]"
+            />
+            <input
+              type="text"
+              value={planFeedback}
+              onChange={(e) => setPlanFeedback(e.target.value)}
+              placeholder="本轮修改指令（可选，例如：加强第 1 集前 3 秒反转、人物性格更冷峻）"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+            />
+
+            {activeStageRes && (
+              <div
+                data-testid="series-plan-stage-output"
+                className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3.5 text-[12px]"
+              >
+                {activeStageWaitingAi && (
+                  <div
+                    data-testid="series-plan-waiting-ai-banner"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--warning)]/45 bg-[var(--warning)]/12 px-3 py-2 text-[11.5px] text-[var(--text)]"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
+                      <span>
+                        <strong>WAITING_AI_BRAIN</strong>：当前未连接在线 AI 大脑，以下仅展示诚实骨架草稿或待接管提示，绝不伪装为 AI 生成。
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/settings?tab=ai')}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium hover:border-[var(--accent)]"
+                    >
+                      去连接 AI 大脑 →
+                    </button>
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+                  <span>
+                    阶段：{PROGRESSIVE_STAGES.find((s) => s.id === activePlanStage)?.label || activePlanStage}
+                  </span>
+                  <span className="timecode">{String(activeStageRes.status || activeStageRes.route_source || 'READY')}</span>
+                </div>
+                {typeof activeStageRes.handoff_prompt === 'string' && activeStageRes.handoff_prompt.trim() && (
+                  <details className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5 text-[11px]">
+                    <summary className="flex cursor-pointer items-center justify-between font-medium text-[var(--text)]">
+                      <span>展开可复制给外部网页 AI 的标准编剧交接提示词</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigator.clipboard?.writeText(String(activeStageRes.handoff_prompt || '')).catch(() => {});
+                          setToast('已复制该阶段标准编剧交接提示词');
+                        }}
+                        className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10.5px] hover:border-[var(--accent)]"
+                      >
+                        复制提示词
+                      </button>
+                    </summary>
+                    <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[10.5px] text-[var(--muted)]">
+                      {String(activeStageRes.handoff_prompt)}
+                    </pre>
+                  </details>
+                )}
+                {activeStageRes.data !== undefined && (
+                  <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--surface)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--text)]">
+                    {JSON.stringify(activeStageRes.data, null, 2)}
+                  </pre>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 3: ATOMIC DYNAMIC CONTINUITY LEDGER (CAS) + IMPACT SCOPE PREVIEW */}
+      {activeTab === 'continuity' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.35fr_1fr]">
+          <section data-testid="series-continuity-ledger" className="surface-card space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[15.5px] font-semibold text-[var(--text)]">原子化动态连续性台账 (SQLite CAS)</div>
+                <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                  同时追踪跨集（第 X–Y 集）与集内（Scene / Shot）角色外貌、服装、伤痕道具与伏笔状态；每次写入均带版本号防并发静默覆盖。
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-[11.5px]">
+                <input
+                  type="number"
+                  min={1}
+                  value={contFilterEp}
+                  onChange={(e) => setContFilterEp(e.target.value)}
+                  placeholder="按集号筛选"
+                  className="timecode w-24 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[var(--text)]"
+                />
+                <label className="flex cursor-pointer items-center gap-1 text-[var(--muted)]">
+                  <input
+                    type="checkbox"
+                    checked={contIncludeDrafts}
+                    onChange={(e) => setContIncludeDrafts(e.target.checked)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>含草稿</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void refreshContinuity(selectedSeriesId)}
+                  className="rounded-full border border-[var(--border)] px-2.5 py-1 hover:border-[var(--accent)]"
+                >
+                  刷新
+                </button>
+              </div>
+            </div>
+
+            {casConflictMsg && (
+              <div
+                data-testid="continuity-cas-conflict-banner"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--error)]/45 bg-[var(--error)]/10 px-3.5 py-2.5 text-[12px] text-[var(--error)]"
+              >
+                <span>{casConflictMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCasConflictMsg(null);
+                    setEditingEntryId(null);
+                    void refreshContinuity(selectedSeriesId);
+                  }}
+                  className="rounded-full border border-[var(--error)]/45 bg-[var(--surface)] px-3 py-0.5 text-[11px] font-medium"
+                >
+                  重新读取最新版
+                </button>
+              </div>
+            )}
+
+            {continuityItems.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/45 p-8 text-center text-[12.5px] text-[var(--muted)]">
+                当前系列尚无连续性台账记录。可在右侧手动添加角色/服装/道具/伏笔设定，或随分集完成自动写入。
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {continuityItems.map((entry) => {
+                  const noteStr = String(
+                    entry.payload?.note || entry.payload?.summary || JSON.stringify(entry.payload || {}),
+                  );
+                  return (
+                    <div
+                      key={entry.id}
+                      data-testid={`continuity-entry-${entry.id}`}
+                      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text)]">
+                            {ENTITY_TYPES.find((t) => t.id === entry.entity_type)?.label || entry.entity_type}
+                          </span>
+                          <span className="font-semibold text-[var(--text)]">{entry.entity_id}</span>
+                          <span className="timecode rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text)]">
+                            v{entry.version}
+                          </span>
+                          <span className="timecode text-[11px] text-[var(--muted)]">
+                            第 {entry.effective_from_ep} 集{entry.effective_to_ep ? `–${entry.effective_to_ep} 集` : '起'}
+                          </span>
+                          {entry.effective_from_scene_id && (
+                            <span className="rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                              场 {entry.effective_from_scene_id}
+                            </span>
+                          )}
+                          {entry.effective_from_shot_id && (
+                            <span className="rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                              镜 {entry.effective_from_shot_id}
+                            </span>
+                          )}
+                        </div>
+                        <div className="line-clamp-2 text-[11.5px] text-[var(--muted)]">{noteStr}</div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingEntryId(entry.id);
+                            setEditingExpectedVersion(entry.version);
+                            setContEntityType(entry.entity_type);
+                            setContEntityId(entry.entity_id);
+                            setContStateKind(entry.state_kind);
+                            setContFromEp(entry.effective_from_ep);
+                            setContToEp(entry.effective_to_ep ? String(entry.effective_to_ep) : '');
+                            setContSceneId(entry.effective_from_scene_id || '');
+                            setContShotId(entry.effective_from_shot_id || '');
+                            setContNote(String(entry.payload?.note || entry.payload?.summary || ''));
+                            setContLocked(entry.locked);
+                          }}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`continuity-lock-btn-${entry.id}`}
+                          disabled={actionBusy !== null}
+                          onClick={() => void handleToggleContinuityLock(entry)}
+                          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+                            entry.locked
+                              ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {entry.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                          <span>{entry.locked ? '已锁定' : '锁定'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <div className="space-y-5">
+            {/* Create / Edit Continuity Entry Form */}
+            <section className="surface-card space-y-3 p-5 text-[12px]">
+              <div className="flex items-center justify-between">
+                <div className="text-[14.5px] font-semibold text-[var(--text)]">
+                  {editingEntryId ? `编辑条目 (CAS 预期 v${editingExpectedVersion})` : '新增连续性条目'}
+                </div>
+                {editingEntryId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingEntryId(null);
+                      setEditingExpectedVersion(null);
+                    }}
+                    className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
+                  >
+                    取消编辑
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <select
+                  value={contEntityType}
+                  onChange={(e) => setContEntityType(e.target.value)}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                >
+                  {ENTITY_TYPES.map((t) => (
+                    <option key={t.id} value={t.id}>{t.label}</option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  data-testid="continuity-entity-id-input"
+                  value={contEntityId}
+                  onChange={(e) => setContEntityId(e.target.value)}
+                  placeholder="实体名（如：林夏 / 怀表）"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                />
+                <label className="space-y-1">
+                  <span className="text-[11px] text-[var(--muted)]">生效起始集</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={contFromEp}
+                    onChange={(e) => setContFromEp(Math.max(1, Number(e.target.value) || 1))}
+                    className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] text-[var(--muted)]">生效结束集（留空永久）</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={contToEp}
+                    onChange={(e) => setContToEp(e.target.value)}
+                    placeholder="持续生效"
+                    className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                  />
+                </label>
+                <input
+                  type="text"
+                  value={contSceneId}
+                  onChange={(e) => setContSceneId(e.target.value)}
+                  placeholder="集内起始场次 scene_id（可选）"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                />
+                <input
+                  type="text"
+                  value={contShotId}
+                  onChange={(e) => setContShotId(e.target.value)}
+                  placeholder="集内起始镜头 shot_id（可选）"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                />
+              </div>
+
+              <textarea
+                rows={2}
+                data-testid="continuity-note-input"
+                value={contNote}
+                onChange={(e) => setContNote(e.target.value)}
+                placeholder="填写状态详情（如：左手腕佩戴银色旧怀表，第 4 集雨夜起风衣换为深灰羊绒大衣）"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[var(--text)]"
+              />
+
+              <div className="flex items-center justify-between">
+                <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text)]">
+                  <input
+                    type="checkbox"
+                    checked={contLocked}
+                    onChange={(e) => setContLocked(e.target.checked)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>写入后立即锁定（禁止自动流程覆盖）</span>
+                </label>
+                <button
+                  type="button"
+                  data-testid="continuity-save-btn"
+                  disabled={!selectedSeriesId || actionBusy !== null}
+                  onClick={() => void handleSaveContinuityEntry()}
+                  className="btn-iris rounded-full px-4 py-1.5 font-medium disabled:opacity-50"
+                >
+                  {editingEntryId ? 'CAS 更新条目' : '写入台账'}
+                </button>
+              </div>
+            </section>
+
+            {/* Impact Scope Preview */}
+            <section className="surface-card space-y-3 p-5 text-[12px]">
+              <div className="text-[14.5px] font-semibold text-[var(--text)]">修改影响范围预演（保护锁定镜头）</div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <select
+                  value={impactProjectId}
+                  onChange={(e) => setImpactProjectId(e.target.value)}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                >
+                  <option value="">选择分集工程…</option>
+                  {(seriesStatus?.episodes || []).map((ep) => (
+                    <option key={ep.project_id} value={ep.project_id}>
+                      第 {ep.episode_number} 集 · {ep.title}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={impactInputs}
+                  onChange={(e) => setImpactInputs(e.target.value)}
+                  placeholder="变更项：script / style / character:林夏"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={!selectedSeriesId || !impactProjectId || actionBusy !== null}
+                onClick={() => void handlePreviewImpact()}
+                className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-1.5 font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
+              >
+                预演受影响镜头与跳过锁定项
+              </button>
+              {impactPreview && (
+                <div className="space-y-1 rounded-xl bg-[var(--bg)]/65 p-3 text-[11.5px] text-[var(--muted)]">
+                  <div>需重拍视频镜头：{impactPreview.video_shot_ids.length} 镜 · 需重配音频：{impactPreview.audio_shot_ids.length} 镜</div>
+                  <div className="text-[var(--success)]">
+                    已锁定自动跳过保护：{impactPreview.skipped_locked_shot_ids.length} 镜
+                  </div>
+                  <div>涉及流水线阶段：{impactPreview.affected_steps.join(' / ')}</div>
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: MULTI-SERIES AUTHORIZED PRODUCTION QUEUE */}
+      {activeTab === 'queue' && (
+        <section data-testid="studio-production-queue-panel" className="surface-card space-y-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
+                <ListOrdered className="h-4.5 w-4.5 text-[var(--accent)]" />
+                <span>多剧目授权接力队列 (Temporal Studio Relay)</span>
+              </div>
+              <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                将多个已获授权的剧集或工程按优先级排入接力队列，6 张主力显卡完成当前剧集后自动无缝接力下一部。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshQueue()}
+              className="flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1 text-[12px] text-[var(--text)] hover:border-[var(--accent)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>刷新队列</span>
+            </button>
+          </div>
+
+          {/* Enqueue Bar */}
+          <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3.5 text-[12px] md:grid-cols-[130px_1.3fr_110px_1fr_auto]">
+            <select
+              value={queueTargetType}
+              onChange={(e) => {
+                const nextType = e.target.value as 'series' | 'project';
+                setQueueTargetType(nextType);
+                setQueueTargetId(nextType === 'series' ? selectedSeriesId || seriesList[0]?.id || '' : currentProjectId || projects[0]?.id || '');
+              }}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+            >
+              <option value="series">整部剧集</option>
+              <option value="project">单集工程</option>
+            </select>
+
+            <select
+              data-testid="queue-target-select"
+              value={queueTargetId}
+              onChange={(e) => setQueueTargetId(e.target.value)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+            >
+              {queueTargetType === 'series'
+                ? seriesList.map((s) => (
+                    <option key={s.id} value={s.id}>{s.title}</option>
+                  ))
+                : projects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.title}</option>
+                  ))}
+            </select>
+
+            <input
+              type="number"
+              min={1}
+              max={999}
+              value={queuePriority}
+              onChange={(e) => setQueuePriority(Math.max(1, Number(e.target.value) || 50))}
+              title="数值越小优先级越高"
+              placeholder="优先级"
+              className="timecode rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+            />
+
+            <input
+              type="text"
+              value={queueReceipt}
+              onChange={(e) => setQueueReceipt(e.target.value)}
+              placeholder="授权回执（如：studio_owner_approved）"
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+            />
+
+            <button
+              type="button"
+              data-testid="queue-enqueue-launch-btn"
+              disabled={actionBusy !== null}
+              onClick={() => void handleEnqueueQueueItem()}
+              className="btn-iris flex items-center justify-center gap-1.5 rounded-full px-4 py-1.5 font-semibold disabled:opacity-50"
+            >
+              {actionBusy === 'enqueue_queue' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+              <span>{queueLaunchRelay ? '入队并启动接力' : '加入排产队列'}</span>
+            </button>
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--muted)]">
+            <input
+              type="checkbox"
+              checked={queueLaunchRelay}
+              onChange={(e) => setQueueLaunchRelay(e.target.checked)}
+              className="accent-[var(--accent)]"
+            />
+            <span>入队后立即触发 Temporal 多剧目接力工作流（按优先级数值从小到大依次执行）</span>
+          </label>
+
+          {/* Queue List */}
+          {queueItems.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/45 p-8 text-center text-[12.5px] text-[var(--muted)]">
+              当前暂无多剧目接力排产项。选择上方剧集并点击「入队并启动接力」即可开始连续自动量产。
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {queueItems.map((item) => {
+                const cancelled = item.state === 'CANCELLED';
+                const running = item.state === 'RUNNING';
+                const done = item.state === 'COMPLETED' || item.state === 'SUCCEEDED';
+                return (
+                  <div
+                    key={item.id}
+                    data-testid={`queue-item-${item.id}`}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-4 py-3 text-[12px]"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="timecode rounded bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text)]">
+                          P{item.priority}
+                        </span>
+                        <span className="font-semibold text-[var(--text)]">{item.title}</span>
+                        <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+                          {item.target_type === 'series' ? '整部剧' : item.target_type === 'viral_batch' ? '爆款批次' : '单集工程'}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                            running
+                              ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                              : done
+                                ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                                : cancelled
+                                  ? 'bg-[var(--surface-raised)] text-[var(--muted-dim)]'
+                                  : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                          }`}
+                        >
+                          {EP_STATE_LABEL[item.state] || item.state}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted)]">
+                        <span>授权回执：{item.authorization_receipt}</span>
+                        {item.temporal_workflow_id && (
+                          <span className="timecode">Temporal WF: {item.temporal_workflow_id}</span>
+                        )}
+                        {item.last_error && <span className="text-[var(--error)]">错误：{item.last_error}</span>}
+                      </div>
+                    </div>
+
+                    {!cancelled && !done && (
+                      <button
+                        type="button"
+                        data-testid={`queue-cancel-btn-${item.id}`}
+                        disabled={actionBusy !== null}
+                        onClick={() => void handleCancelQueueItem(item.id)}
+                        className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--error)]/45 px-3 py-1 text-[11.5px] text-[var(--error)] hover:bg-[var(--error)]/10 disabled:opacity-45"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>取消排产</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+};

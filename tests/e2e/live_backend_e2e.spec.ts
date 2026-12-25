@@ -267,9 +267,46 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     await page.waitForTimeout(250);
 
     await page.goto(`${LIVE_URL}/settings?tab=system`, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('settings-temporal-ops-panel')).toBeVisible();
+    await page.getByTestId('temporal-ops-backup-sqlite-btn').click();
+    await expect(page.getByTestId('temporal-ops-action-result')).toBeVisible({ timeout: 10000 });
     await page.getByTestId('system-diagnostics-btn').click();
     await page.getByTestId('system-portable-backup-btn').click();
     await page.waitForTimeout(400);
+
+    expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
+    expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);
+  });
+
+  test('6. V5 Independent Viral Zone (/viral), legacy /media redirect & Series Continuous Cockpit (/auto)', async ({ page }) => {
+    const { consoleErrors, failedHttp } = attachErrorCollectors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Legacy /media?tab=radar redirects cleanly into the independent /viral business zone
+    await page.goto(`${LIVE_URL}/media?tab=radar`, { waitUntil: 'networkidle' });
+    await expect(page).toHaveURL(/\/viral/);
+    await expect(page.getByTestId('viral-remake-zone-page')).toBeVisible();
+    await page.getByTestId('viral-guide-toggle-btn').click();
+    await expect(page.getByTestId('viral-beginner-guide')).toBeVisible();
+    await page.getByTestId('media-tab-breakdown').click();
+    await expect(page).toHaveURL(/\/viral\?view=breakdown/);
+
+    // Auto-Produce: default single-episode intact + switch to Series Continuous Cockpit & Continuity Ledger
+    await page.goto(`${LIVE_URL}/auto`, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('auto-scope-switcher')).toBeVisible();
+    await page.getByTestId('auto-scope-series').click();
+    await expect(page.getByTestId('series-automation-cockpit')).toBeVisible();
+    await page.getByTestId('series-cockpit-new-btn').click();
+    await page.getByTestId('series-new-title-input').fill('CI实测五十集连载剧');
+    await page.getByTestId('series-create-submit-btn').click();
+    await expect(page.getByTestId('series-recipes-section')).toBeVisible({ timeout: 10000 });
+
+    await page.getByTestId('series-tab-continuity').click();
+    await expect(page.getByTestId('series-continuity-ledger')).toBeVisible();
+    await page.getByTestId('continuity-entity-id-input').fill('主角林川');
+    await page.getByTestId('continuity-note-input').fill('第1集黑色风衣定妆');
+    await page.getByTestId('continuity-save-btn').click();
+    await expect(page.getByTestId('series-continuity-ledger')).toContainText('主角林川', { timeout: 10000 });
 
     expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     expect(failedHttp, `Failed HTTP responses: ${failedHttp.join('; ')}`).toEqual([]);

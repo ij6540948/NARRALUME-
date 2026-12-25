@@ -192,8 +192,19 @@
   },
   "orchestrator": {
     "backend": "temporal",
-    "temporal_address": "localhost:7233",
-    "allow_embedded_dev_fallback": false
+    "temporal_address": "127.0.0.1:7233",
+    "temporal_namespace": "default",
+    "temporal_ui_url": "http://127.0.0.1:8233",
+    "allow_embedded_dev_fallback": false,
+    "temporal_wsl_distro": "Ubuntu-24.04",
+    "temporal_wsl_memory_gb": 4,
+    "temporal_startup_delay_seconds": 30,
+    "temporal_backup_hour_local": 4,
+    "temporal_pg_image": "postgres:16-alpine",
+    "temporal_autosetup_image": "temporalio/auto-setup:1.25.2",
+    "temporal_server_image": "temporalio/server:1.25.2",
+    "temporal_admin_image": "temporalio/admin-tools:1.25.2",
+    "temporal_ui_image": "temporalio/ui:2.32.0"
   },
   "security": {
     "allowed_cors_origins": [

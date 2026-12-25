@@ -1,5 +1,213 @@
 import type { CreationMode, ProjectRecord, RealTakeItem, TimelineState, WorkflowRunState } from './types';
 
+export type ReferenceBreakdownProfileKey = 'structure_study' | 'pure_dubbing_localize' | 'authorized_full_remake';
+
+export interface AnalysisCoverageReport {
+  l1_structural_complete: boolean;
+  l2_visual_prescan_complete: boolean;
+  visual_semantics_analyzed: boolean;
+  vlm_analyzed_shot_ids: string[];
+  unindexed_shot_ids: string[];
+  coverage_level: string;
+  goal_profile: string;
+  target_coverage_level?: string;
+  rolling_l3_window?: number;
+  full_upfront_l3_supported?: boolean;
+  total_shots: number;
+  vlm_coverage_ratio: number;
+}
+
+export interface AutomationRecipeItem {
+  id: string;
+  label: string;
+  tagline: string;
+  default_scope: string;
+  default_source: string;
+  default_script_strategy: string;
+  default_generation_mode: string;
+  default_verification_gate: string;
+  default_quality_tier: string;
+  default_delivery_mode: string;
+  default_breakdown_profile?: ReferenceBreakdownProfileKey;
+}
+
+export interface AutomationStrategyOption {
+  id: string;
+  label: string;
+  [key: string]: unknown;
+}
+
+export interface AutomationStrategiesCatalog {
+  schema_version?: string;
+  commercial_recipes: AutomationRecipeItem[];
+  production_scopes?: AutomationStrategyOption[];
+  creative_sources?: AutomationStrategyOption[];
+  script_strategies?: AutomationStrategyOption[];
+  workflow_generation_modes?: AutomationStrategyOption[];
+  verification_gates?: AutomationStrategyOption[];
+  quality_tiers?: AutomationStrategyOption[];
+  delivery_modes?: AutomationStrategyOption[];
+  scheduling_strategies?: AutomationStrategyOption[];
+  reference_breakdown_profiles?: Record<
+    string,
+    {
+      label: string;
+      coverage_level: string;
+      run_rea_video_prescan?: boolean;
+      analyze_all_shots_vlm?: boolean;
+      key_shot_stride?: number;
+      rolling_l3_lookahead_episodes?: number;
+      allow_full_upfront_l3?: boolean;
+      run_visual_semantics?: boolean;
+      run_asr_ocr?: boolean;
+    }
+  >;
+  dynamic_admission?: Record<string, unknown>;
+}
+
+export interface TemporalOpsStatus {
+  health: {
+    active_engine: string;
+    configured_backend?: string;
+    temporal_sdk?: string;
+    endpoint?: string;
+    namespace?: string;
+    connected: boolean;
+    external_cluster_connected?: boolean;
+    allow_embedded_dev_fallback?: boolean;
+    temporal_ui_url?: string;
+    task_queues?: string[];
+  };
+  config: Record<string, unknown>;
+  consistency_audit: {
+    checked_at?: string;
+    active_workflow_runs: number;
+    missing_artifact_records: Array<{ job_id: string; asset_id: string; sha256: string }>;
+    orphaned_leased_jobs: string[];
+  };
+  backups: Array<{ name: string; size: number }>;
+  setup_script?: string;
+  compose_file?: string;
+}
+
+export interface TemporalOpsActionResult {
+  ok: boolean;
+  action: string;
+  backup_path?: string;
+  size?: number;
+  exit_code?: number;
+  stdout?: string;
+  stderr?: string;
+}
+
+export interface SeriesContinuityEntry {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  state_kind: string;
+  effective_from_ep: number;
+  effective_to_ep: number | null;
+  effective_from_scene_id: string | null;
+  effective_from_shot_id: string | null;
+  effective_order_index: number | null;
+  draft_state: string;
+  status: string;
+  locked: boolean;
+  version: number;
+  previous_version_id: string | null;
+  source_origin: string;
+  asset_version_ref: string | null;
+  payload: Record<string, unknown>;
+  updated_at: string | null;
+}
+
+export interface SeriesContinuityUpsertBody {
+  entry_id?: string | null;
+  expected_version?: number | null;
+  entity_type?: string;
+  entity_id: string;
+  state_kind?: string;
+  effective_from_ep?: number;
+  effective_to_ep?: number | null;
+  effective_from_scene_id?: string | null;
+  effective_from_shot_id?: string | null;
+  effective_order_index?: number | null;
+  draft_state?: string;
+  status?: string;
+  locked?: boolean;
+  source_origin?: string;
+  asset_version_ref?: string | null;
+  payload?: Record<string, unknown>;
+  force_unlock?: boolean;
+}
+
+export interface SeriesImpactScopeResult {
+  video_shot_ids: string[];
+  audio_shot_ids: string[];
+  skipped_locked_shot_ids: string[];
+  affected_steps: string[];
+  protected_locks: Record<string, unknown>;
+}
+
+export interface SeriesAutomationEpisodeRow {
+  project_id: string;
+  episode_number: number;
+  title: string;
+  state: string;
+  run_id: string | null;
+  master_asset_id: string | null;
+  download_url: string | null;
+  active_jobs: Array<{
+    job_id: string;
+    kind: string;
+    state: string;
+    worker_id: string | null;
+    progress: number | null;
+  }>;
+  locked: boolean;
+}
+
+export interface SeriesAutomationStatus {
+  series_id: string;
+  title: string;
+  queue_item_id: string | null;
+  temporal_workflow_id: string | null;
+  state: string;
+  temporal_live_progress: Record<string, unknown> | null;
+  counts: {
+    total: number;
+    succeeded: number;
+    running: number;
+    waiting: number;
+    failed: number;
+    draft: number;
+  };
+  continuity_entries_count: number;
+  online_workers: Array<{
+    id: string;
+    pool: string;
+    gpu_name: string;
+    active_attempt: string | null;
+  }>;
+  episodes: SeriesAutomationEpisodeRow[];
+  strategies_catalog_version?: string;
+}
+
+export interface StudioProductionQueueItem {
+  id: string;
+  target_type: 'series' | 'project' | 'viral_batch';
+  target_id: string;
+  title: string;
+  priority: number;
+  authorization_receipt: string;
+  strategy: Record<string, unknown>;
+  budget_cap: Record<string, unknown>;
+  temporal_workflow_id: string | null;
+  state: string;
+  last_error: string | null;
+  created_at: string | null;
+}
+
 const API_BASE = '';
 
 export function formatApiError(err: unknown): string {
@@ -953,10 +1161,19 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  analyzeReference: (refId: string, requestedTracks = ['shots', 'audio', 'semantics', 'asr', 'ocr']) =>
-    apiFetch<Record<string, unknown>>(`/api/v3/references/${refId}/analyze`, {
+  analyzeReference: (
+    refId: string,
+    requestedTracks = ['shots', 'audio', 'semantics', 'asr', 'ocr'],
+    extra?: {
+      goal_profile?: ReferenceBreakdownProfileKey;
+      engine_policy?: string;
+      force_full_shot?: boolean;
+      run_visual_prescan?: boolean;
+    },
+  ) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/references/${encodeURIComponent(refId)}/analyze`, {
       method: 'POST',
-      body: JSON.stringify({ requested_tracks: requestedTracks }),
+      body: JSON.stringify({ requested_tracks: requestedTracks, ...(extra ?? {}) }),
     }),
   referenceAnalysisCommand: (
     refId: string,
@@ -1380,4 +1597,178 @@ export const narralumeApi = {
     }
     return resp.json();
   },
+
+  // v3.0 M3+M4: Series Continuous Automation, Temporal Ops, Continuity Ledger, Production Queue & Multi-Episode Viral Studio
+  getAutomationStrategies: () => apiFetch<AutomationStrategiesCatalog>('/api/v1/automation/strategies'),
+  getTemporalOps: () => apiFetch<TemporalOpsStatus>('/api/v1/system/temporal-ops'),
+  runTemporalOpsAction: (action: 'health_check' | 'backup_now' | 'restart_stack' | 'backup_business_sqlite') =>
+    apiFetch<TemporalOpsActionResult>('/api/v1/system/temporal-ops/action', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  listSeriesContinuity: (
+    seriesId: string,
+    params?: { episode_number?: number; scene_id?: string; shot_id?: string; include_drafts?: boolean },
+  ) => {
+    const sp = new URLSearchParams();
+    if (params?.episode_number !== undefined) sp.set('episode_number', String(params.episode_number));
+    if (params?.scene_id) sp.set('scene_id', params.scene_id);
+    if (params?.shot_id) sp.set('shot_id', params.shot_id);
+    if (params?.include_drafts !== undefined) sp.set('include_drafts', String(params.include_drafts));
+    const qs = sp.toString();
+    return apiFetch<{ series_id: string; items: SeriesContinuityEntry[] }>(
+      `/api/v1/series/${encodeURIComponent(seriesId)}/continuity${qs ? `?${qs}` : ''}`,
+    );
+  },
+  upsertSeriesContinuity: (seriesId: string, body: SeriesContinuityUpsertBody) =>
+    apiFetch<{ id: string; version: number; previous_version_id: string | null; locked: boolean; status: string }>(
+      `/api/v1/series/${encodeURIComponent(seriesId)}/continuity`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  previewSeriesImpactScope: (seriesId: string, body: { project_id: string; changed_inputs: string[] }) =>
+    apiFetch<SeriesImpactScopeResult>(`/api/v1/series/${encodeURIComponent(seriesId)}/impact-scope`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  ingestSeriesScript: async (seriesId: string, formData: FormData): Promise<Record<string, unknown>> => {
+    const res = await fetch(`${API_BASE}/api/v1/series/${encodeURIComponent(seriesId)}/ingest-script`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Narralume-Csrf': '1' },
+      body: formData,
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`HTTP ${res.status}: ${text}`);
+    }
+    return (await res.json()) as Record<string, unknown>;
+  },
+  runSeriesProgressivePlan: (
+    seriesId: string,
+    body: {
+      stage: 'concepts' | 'series_bible' | 'series_outline' | 'episode_script' | 'continuity_audit' | 'format_adapt';
+      market?: string;
+      source_text?: string;
+      target_episodes?: number;
+      user_feedback?: string;
+    },
+  ) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/series/${encodeURIComponent(seriesId)}/progressive-plan`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  startSeriesAutomation: (
+    seriesId: string,
+    body: {
+      episode_project_ids?: string[] | null;
+      episode_from?: number | null;
+      episode_to?: number | null;
+      strategy?: Record<string, unknown>;
+      budget_cap?: Record<string, unknown>;
+      authorization_receipt?: string;
+      priority?: number;
+    },
+  ) =>
+    apiFetch<{
+      queue_item_id: string;
+      series_id: string;
+      target_project_ids: string[];
+      temporal_workflow_id: string;
+      temporal_run_id: string;
+      mode: string;
+      endpoint: string;
+      strategy: Record<string, unknown>;
+      project_count: number;
+    }>(`/api/v1/series/${encodeURIComponent(seriesId)}/automation/start`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getSeriesAutomationStatus: (seriesId: string) =>
+    apiFetch<SeriesAutomationStatus>(`/api/v1/series/${encodeURIComponent(seriesId)}/automation/status`),
+  controlSeriesAutomation: (seriesId: string, action: 'pause' | 'resume' | 'cancel' | 'approve_pilot') =>
+    apiFetch<{ ok: boolean; series_id: string; temporal_workflow_id: string; signal: string }>(
+      `/api/v1/series/${encodeURIComponent(seriesId)}/automation/control`,
+      { method: 'POST', body: JSON.stringify({ action }) },
+    ),
+  listStudioProductionQueue: () =>
+    apiFetch<{ items: StudioProductionQueueItem[] }>('/api/v1/studio/production-queue'),
+  enqueueStudioProductionQueue: (body: {
+    target_type?: 'series' | 'project' | 'viral_batch';
+    target_id: string;
+    title?: string;
+    priority?: number;
+    authorization_receipt?: string;
+    strategy?: Record<string, unknown>;
+    budget_cap?: Record<string, unknown>;
+    launch_relay_now?: boolean;
+  }) =>
+    apiFetch<{ id: string; state: string; relay_started: Record<string, unknown> | null }>(
+      '/api/v1/studio/production-queue',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  cancelStudioProductionQueueItem: (itemId: string) =>
+    apiFetch<{ id: string; state: string }>(`/api/v1/studio/production-queue/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    }),
+  ingestViralSeriesReferences: (body: {
+    project_id: string;
+    permission: 'owned' | 'licensed';
+    series_title?: string;
+    urls?: string[];
+    asset_ids?: string[];
+    allow_playlist?: boolean;
+    max_episodes?: number;
+    goal_profile?: ReferenceBreakdownProfileKey;
+    auto_analyze?: boolean;
+    force_full_shot?: boolean;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/v3/references/series-ingest', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deepenReferenceShots: (
+    refId: string,
+    body: {
+      shot_ids?: string[];
+      goal_profile?: ReferenceBreakdownProfileKey;
+      force_full_shot?: boolean;
+      run_visual_prescan?: boolean;
+      only_unindexed?: boolean;
+    },
+  ) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/references/${encodeURIComponent(refId)}/deepen`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  backfillReferenceForeshadow: (body: {
+    project_id?: string;
+    reference_ids?: string[];
+    clue_keywords: string[];
+    auto_deepen?: boolean;
+    goal_profile?: ReferenceBreakdownProfileKey;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/v3/references/backfill-foreshadow', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  revokeReferenceAuthorization: (refId: string, body: { reason?: string } = {}) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/references/${encodeURIComponent(refId)}/revoke-authorization`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  syncRecipeAuxResults: (recipeId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/recipes/${encodeURIComponent(recipeId)}/sync-aux`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  aggregateSeriesReferences: (body: {
+    project_id: string;
+    reference_ids?: string[];
+    series_title?: string;
+    goal_profile?: ReferenceBreakdownProfileKey;
+  }) =>
+    apiFetch<Record<string, unknown>>('/api/v3/references/series-aggregate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };

@@ -97,6 +97,7 @@ hiddenimports = [
     "narralume_controller.routers.lineage_export_ops_v3",
     "narralume_controller.routers.nle_models_v4",
     "narralume_controller.routers.ops_autonomous_v4",
+    "narralume_controller.routers.series_automation_v5",
     "narralume_controller.routers.studio_ai_v2",
     "narralume_controller.routers.studio_media_v3",
     "narralume_controller.routers.system_viral_v3",
@@ -110,6 +111,7 @@ hiddenimports = [
     "adapters.asset_vault",
     "adapters.auto_audio_dispatch",
     "adapters.auto_pipeline",
+    "adapters.auto_quality_post",
     "adapters.brand_motion",
     "adapters.capability_registry",
     "adapters.character_consistency",
@@ -138,9 +140,14 @@ hiddenimports = [
     "adapters.rea_video_bridge",
     "adapters.route_admission",
     "adapters.run_progression",
+    "adapters.script_ingest_planner",
     "adapters.script_storyboard",
+    "adapters.series_continuity",
     "adapters.smart_reframe",
     "adapters.studio_config",
+    "adapters.temporal_activities",
+    "adapters.temporal_facade",
+    "adapters.temporal_workflows",
     "adapters.timeline_compositor",
     "adapters.timeline_exchange",
     "adapters.trend_collector",
@@ -150,8 +157,13 @@ hiddenimports = [
     "adapters.viral_cohorts_io",
     "adapters.viral_factory_exec",
     "adapters.viral_master_compiler",
+    "adapters.viral_series_breakdown",
     "adapters.voice_dictation",
     "adapters.workbench_library",
+    "docx",
+    "pypdf",
+    "screenplain",
+    "screenplain.parsers.fountain",
 ]
 
 # 1. Built commercial frontend SPA
@@ -203,6 +215,8 @@ if ALEMBIC_INI.is_file():
 if SCRIPTS_DIR.is_dir():
     for ps1 in SCRIPTS_DIR.glob("install_*_engines.ps1"):
         datas.append((str(ps1), "scripts"))
+    if (SCRIPTS_DIR / "setup_master_temporal_wsl.ps1").is_file():
+        datas.append((str(SCRIPTS_DIR / "setup_master_temporal_wsl.ps1"), "scripts"))
     for mjs in ("openreel_edit_bridge.mjs", "openreel_edit_bridge.bundle.mjs"):
         if (SCRIPTS_DIR / mjs).is_file():
             datas.append((str(SCRIPTS_DIR / mjs), "scripts"))
@@ -271,6 +285,9 @@ for pkg in (
     "yt_dlp",
     "faster_whisper",
     "ctranslate2",
+    "docx",
+    "pypdf",
+    "screenplain",
 ):
     try:
         d = collect_data_files(pkg, include_py_files=True)

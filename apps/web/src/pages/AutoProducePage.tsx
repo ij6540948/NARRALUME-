@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   CheckCircle2,
   ChevronRight,
+  Clapperboard,
   Clock,
   Cpu,
   Download,
@@ -12,6 +13,7 @@ import {
   Hand,
   Layers,
   ListChecks,
+  ListOrdered,
   Lock,
   Maximize2,
   Monitor,
@@ -35,6 +37,7 @@ import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { LiveMiniTrackAssembly } from '@/components/LiveMiniTrackAssembly';
 import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaPreview } from '@/components/MediaPreview';
+import { SeriesAutomationCockpit } from '@/components/SeriesAutomationCockpit';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
@@ -45,7 +48,22 @@ import type { ShotItem } from '@/lib/types';
 
 export const AutoProducePage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { projectId } = useParams<{ projectId?: string }>();
+  const rawScope = searchParams.get('scope');
+  const [prodScope, setProdScope] = useState<'single' | 'series' | 'queue'>(
+    rawScope === 'series' || rawScope === 'queue' ? rawScope : 'single',
+  );
+  const handleScopeChange = (next: 'single' | 'series' | 'queue') => {
+    setProdScope(next);
+    if (next === 'single') {
+      const sp = new URLSearchParams(searchParams);
+      sp.delete('scope');
+      setSearchParams(sp, { replace: true });
+    } else {
+      setSearchParams({ scope: next }, { replace: true });
+    }
+  };
   const {
     projects,
     activeProjectId,
@@ -550,36 +568,74 @@ export const AutoProducePage: React.FC = () => {
   return (
     <AppShell inWorkspace>
       <div className="mx-auto flex max-w-[1840px] flex-col gap-4 px-5 pb-36 pt-4">
-        {/* Clean Sub-Tab Bar: 流水线全景 | 批量变体实验 | 质检与数据回流 */}
+        {/* Clean Top Production Scope Pill: 单集自动成片 (default) | 整部剧连续量产 | 多剧目授权接力 */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
-            {[
-              { id: 'pipeline', label: '流水线全景', icon: Layers },
-              { id: 'dag', label: '可视化自由编排', icon: SlidersHorizontal },
-              { id: 'variants', label: '批量变体实验', icon: FlaskConical },
-              { id: 'quality', label: '质检与数据回流', icon: BarChart3 },
-            ].map((t) => {
-              const Icon = t.icon;
-              const active = subTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  data-testid={`auto-subtab-${t.id}`}
-                  onClick={() => setSubTab(t.id as 'pipeline' | 'dag' | 'variants' | 'quality')}
-                  className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium transition-all ${
-                    active ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              data-testid="auto-scope-switcher"
+              className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 text-[12.5px] shadow-2xs"
+            >
+              {(
+                [
+                  { id: 'single', label: '单集自动成片', icon: Film },
+                  { id: 'series', label: '整部剧连续量产', icon: Clapperboard },
+                  { id: 'queue', label: '多剧目授权接力', icon: ListOrdered },
+                ] as const
+              ).map((sc) => {
+                const Icon = sc.icon;
+                const active = prodScope === sc.id;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    data-testid={`auto-scope-${sc.id}`}
+                    onClick={() => handleScopeChange(sc.id)}
+                    className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 font-medium transition-all ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
+                        : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{sc.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {prodScope === 'single' && (
+              <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
+                {[
+                  { id: 'pipeline', label: '流水线全景', icon: Layers },
+                  { id: 'dag', label: '可视化自由编排', icon: SlidersHorizontal },
+                  { id: 'variants', label: '批量变体实验', icon: FlaskConical },
+                  { id: 'quality', label: '质检与数据回流', icon: BarChart3 },
+                ].map((t) => {
+                  const Icon = t.icon;
+                  const active = subTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      data-testid={`auto-subtab-${t.id}`}
+                      onClick={() => setSubTab(t.id as 'pipeline' | 'dag' | 'variants' | 'quality')}
+                      className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium transition-all ${
+                        active ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="hidden text-[12px] text-[var(--muted)] xl:inline">
-              每一步产物与审批点全可视化 · 随时可暂停接管、锁定满意镜或单镜局部重拍
+              {prodScope === 'single'
+                ? '每一步产物与审批点全可视化 · 随时可暂停接管、锁定满意镜或单镜局部重拍'
+                : 'Temporal 原生耐久编排 · 跨集/集内连续性 CAS 保护 · 6 卡自动接力量产'}
             </span>
             <button
               type="button"
@@ -654,8 +710,16 @@ export const AutoProducePage: React.FC = () => {
           </div>
         )}
 
+        {/* SERIES CONTINUOUS AUTOMATION OR MULTI-SERIES RELAY QUEUE */}
+        {prodScope !== 'single' && (
+          <SeriesAutomationCockpit
+            initialView={prodScope === 'queue' ? 'queue' : 'series'}
+            currentProjectId={project.id}
+          />
+        )}
+
         {/* SUB-TAB 1: PIPELINE PANORAMA */}
-        {subTab === 'pipeline' && (
+        {prodScope === 'single' && subTab === 'pipeline' && (
           <>
             {/* Top Row: Hero Pipeline Status + Production Settings */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
@@ -1475,7 +1539,7 @@ export const AutoProducePage: React.FC = () => {
         )}
 
         {/* SUB-TAB 2: BATCH VARIANTS EXPERIMENT (Hypit SVML + Budget Cap + Reuse Rate) */}
-        {subTab === 'variants' && (
+        {prodScope === 'single' && subTab === 'variants' && (
           <div className="space-y-5">
             <section className="surface-card grid grid-cols-1 gap-5 p-5 lg:grid-cols-[1.2fr_1fr]">
               <div className="space-y-4">
@@ -1661,10 +1725,10 @@ export const AutoProducePage: React.FC = () => {
         )}
 
         {/* SUB-TAB 1B: VISUAL INTERACTIVE DAG WORKFLOW CANVAS (@xyflow/react) */}
-        {subTab === 'dag' && <WorkflowDagCanvas projectId={project.id} />}
+        {prodScope === 'single' && subTab === 'dag' && <WorkflowDagCanvas projectId={project.id} />}
 
         {/* SUB-TAB 3: QUALITY CHECKS & POST-PUBLISH FEEDBACK LOOP */}
-        {subTab === 'quality' && (
+        {prodScope === 'single' && subTab === 'quality' && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {/* Quality Audit + Cross-Shot Face/Costume Consistency + Human Review */}
             <section className="surface-card space-y-4 p-5">

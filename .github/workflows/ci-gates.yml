@@ -182,6 +182,7 @@ jobs:
           export NARRALUME_DATA_DIR="${RUNNER_TEMP}/narralume_live_e2e"
           export NARRALUME_STATIC_DIR="${GITHUB_WORKSPACE}/apps/web/dist"
           export NARRALUME_LIVE_URL="http://127.0.0.1:18099"
+          export NARRALUME_TEST_MODE="1"
           mkdir -p "$NARRALUME_DATA_DIR"
           (cd services/controller && uv run uvicorn narralume_controller.main:app --host 127.0.0.1 --port 18099) &
           CTRL_PID=$!

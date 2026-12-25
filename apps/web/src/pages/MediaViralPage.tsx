@@ -1,20 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowRight,
   BarChart3,
   Bookmark,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clapperboard,
   ExternalLink,
   Eye,
   EyeOff,
   Film,
   Flame,
+  FolderPlus,
   Globe2,
   Import,
   Layers,
   Loader2,
   Plus,
+  RefreshCw,
+  Search,
+  ShieldOff,
   Sparkles,
   SplitSquareHorizontal,
 } from 'lucide-react';
@@ -32,19 +39,69 @@ import {
   ViralOriginalityAuditCard,
   type ReferencePackOption,
 } from '@/components/viral/ViralBeatMapperAndMatrix';
-import { formatApiError, narralumeApi } from '@/lib/api';
+import {
+  formatApiError,
+  narralumeApi,
+  type AnalysisCoverageReport,
+  type ReferenceBreakdownProfileKey,
+} from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
-export const MediaViralPage: React.FC = () => {
+export interface MediaViralPageProps {
+  zoneMode?: 'assets' | 'viral';
+}
+
+const LEGACY_VIRAL_TABS = new Set(['radar', 'breakdown', 'adapt', 'monitor']);
+const GOAL_PROFILE_META: Record<ReferenceBreakdownProfileKey, { shortLabel: string; label: string; desc: string }> = {
+  structure_study: {
+    shortLabel: 'L1+L2 结构研究',
+    label: '爆款结构研究 (L1 + rea-video L2)',
+    desc: '全量本地切镜与音画 + rea-video 视觉预扫描 + 钩子/转折关键镜语义',
+  },
+  pure_dubbing_localize: {
+    shortLabel: 'L1/L2 纯译制',
+    label: '纯译制与海外本土化 (跳过视觉重制)',
+    desc: '聚焦对白 ASR、画面字幕 OCR 与口型节拍，跳过重型视觉翻拍分析',
+  },
+  authorized_full_remake: {
+    shortLabel: 'L1-L3 精准翻拍',
+    label: '授权精准翻拍 (L1 + L2 + 弹性 L3)',
+    desc: '全量视觉预扫描 + 逐镜 L3 深度语义与弹性深化，绝不静默降级抽样',
+  },
+};
+
+export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'assets' }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { projects, backendOnline, viralCampaign, setViralCampaign, createProjectFromPrompt, setToast } = useStudioStore();
-  const validTabs = ['assets', 'packs', 'radar', 'breakdown', 'adapt', 'monitor'] as const;
   const rawTab = searchParams.get('tab');
-  const qTab = (rawTab === 'refs' ? 'packs' : rawTab) as (typeof validTabs)[number] | null;
+  const rawView = searchParams.get('view') || rawTab;
+  const isLegacyViralRedirect = zoneMode === 'assets' && Boolean(rawTab && LEGACY_VIRAL_TABS.has(rawTab));
+  const validAssetsTabs = ['assets', 'packs'] as const;
+  const validViralTabs = ['radar', 'breakdown', 'adapt', 'monitor'] as const;
+  const normalizedAssetsTab = (rawTab === 'refs' ? 'packs' : rawTab) as (typeof validAssetsTabs)[number] | null;
+  const normalizedViralTab = rawView as (typeof validViralTabs)[number] | null;
   const tab: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor' =
-    qTab && validTabs.includes(qTab) ? qTab : 'assets';
+    zoneMode === 'viral'
+      ? normalizedViralTab && validViralTabs.includes(normalizedViralTab)
+        ? normalizedViralTab
+        : 'radar'
+      : normalizedAssetsTab && validAssetsTabs.includes(normalizedAssetsTab)
+        ? normalizedAssetsTab
+        : 'assets';
   const setTab = (next: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor') => {
+    if (zoneMode === 'viral') {
+      if (next === 'assets' || next === 'packs') {
+        navigate(`/media?tab=${next}`, { replace: true });
+        return;
+      }
+      setSearchParams({ view: next }, { replace: true });
+      return;
+    }
+    if (LEGACY_VIRAL_TABS.has(next)) {
+      navigate(`/viral?view=${next}`, { replace: true });
+      return;
+    }
     setSearchParams({ tab: next }, { replace: true });
   };
   const [uploadedAssets, setUploadedAssets] = useState<Array<Record<string, unknown>>>([]);
@@ -140,6 +197,22 @@ export const MediaViralPage: React.FC = () => {
   const [batchBusy, setBatchBusy] = useState(false);
   const [feedbackViews, setFeedbackViews] = useState('');
   const [feedbackReceipt, setFeedbackReceipt] = useState<string | null>(null);
+
+  // v3.0 M4 Viral Zone controls: L1-L3 depth, goal profile, incremental deepen, foreshadow backfill, revoke auth, aux sync & series ingest
+  const [breakdownProfile, setBreakdownProfile] = useState<ReferenceBreakdownProfileKey>('structure_study');
+  const [viralOpsBusy, setViralOpsBusy] = useState<string | null>(null);
+  const [viralOpsNotice, setViralOpsNotice] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [showForeshadowPanel, setShowForeshadowPanel] = useState(false);
+  const [foreshadowQuery, setForeshadowQuery] = useState('');
+  const [foreshadowResult, setForeshadowResult] = useState<Record<string, unknown> | null>(null);
+  const [showSeriesIngestPanel, setShowSeriesIngestPanel] = useState(false);
+  const [seriesIngestTitle, setSeriesIngestTitle] = useState('');
+  const [seriesIngestPermission, setSeriesIngestPermission] = useState<'owned' | 'licensed'>('owned');
+  const [seriesIngestUrls, setSeriesIngestUrls] = useState('');
+  const [seriesIngestAssetIds, setSeriesIngestAssetIds] = useState<string[]>([]);
+  const [seriesIngestAllowPlaylist, setSeriesIngestAllowPlaylist] = useState(true);
+  const [seriesIngestMaxEps, setSeriesIngestMaxEps] = useState(24);
+  const [seriesAggregateResult, setSeriesAggregateResult] = useState<Record<string, unknown> | null>(null);
 
   const pid = selectedSourceProjectId || projects[0]?.id || 'coast-light';
   const sourceProject = projects.find((p) => p.id === pid) || projects[0];
@@ -500,13 +573,25 @@ export const MediaViralPage: React.FC = () => {
         const nextAnalyzed = Array.from(new Set([...analyzedRefIds, ref.reference_id]));
         setAnalyzedRefIds(nextAnalyzed);
         setRefRevision(1);
-        const anl = (await narralumeApi.analyzeReference(ref.reference_id)) as {
+        const reqTracks =
+          breakdownProfile === 'pure_dubbing_localize'
+            ? ['audio', 'asr', 'ocr']
+            : ['shots', 'audio', 'semantics', 'asr', 'ocr'];
+        const anl = (await narralumeApi.analyzeReference(ref.reference_id, reqTracks, {
+          goal_profile: breakdownProfile,
+        })) as {
           video_md?: string;
           staged_results?: Record<string, unknown>;
           aux_jobs?: Record<string, string>;
+          analysis_coverage?: AnalysisCoverageReport;
         };
         setVideoMd(anl.video_md || '');
-        const staged = anl.staged_results || null;
+        const staged: Record<string, unknown> | null = anl.staged_results
+          ? {
+              ...anl.staged_results,
+              ...(anl.analysis_coverage ? { analysis_coverage: anl.analysis_coverage } : {}),
+            }
+          : null;
         setAnalysisData(staged);
         const shotsArr = Array.isArray(staged?.shots) ? (staged.shots as Array<{ keyframe_asset_ids?: string[] }>) : [];
         const kfId = shotsArr[0]?.keyframe_asset_ids?.[0];
@@ -575,6 +660,312 @@ export const MediaViralPage: React.FC = () => {
       setToast(`已融合 ${analyzedRefIds.length} 条参考视频结构并切换至多参考融合模式`);
     } catch (err) {
       setToast(`多参考融合失败：${String(err)}`);
+    }
+  };
+
+  // Resolve current playhead shot_id for incremental L3 deepening
+  const analyzedShotsList = Array.isArray(analysisData?.shots)
+    ? (analysisData.shots as Array<{ shot_id?: string; start_tick?: number; end_tick?: number }>)
+    : [];
+  const activePlayheadShot =
+    analyzedShotsList.find(
+      (s) => syncFrame >= Number(s.start_tick || 0) && syncFrame <= Number(s.end_tick || 0),
+    ) || analyzedShotsList[0];
+
+  const coverageInfo = (() => {
+    if (!analysisData) {
+      return {
+        tier: 'UNANALYZED',
+        label: '尚未拆解',
+        reaExecuted: false,
+        vlmSummary: '',
+        detail: '选择目标配置并执行拆解后显示真实 L1 / L2 / L3 覆盖度',
+      };
+    }
+    const rawCov = analysisData.analysis_coverage as AnalysisCoverageReport | string | undefined;
+    const covObj = rawCov && typeof rawCov === 'object' ? rawCov : null;
+    const covStr = typeof rawCov === 'string' ? rawCov : String(covObj?.coverage_level || '');
+    const mediaObs = Boolean(analysisData.media_observed);
+    const reaExec = Boolean(
+      analysisData.rea_video_executed || analysisData.visual_prescan_executed || covObj?.l2_visual_prescan_complete,
+    );
+    const semStatus = String(analysisData.semantics_status || '');
+    const vlmAnalyzedCount = covObj?.vlm_analyzed_shot_ids?.length ?? 0;
+    const totalCovShots = covObj?.total_shots ?? analyzedShotsList.length;
+    const vlmSummary =
+      covObj && totalCovShots > 0
+        ? `VLM ${vlmAnalyzedCount}/${totalCovShots} 镜`
+        : '';
+    if (!mediaObs) {
+      return {
+        tier: 'ABSTRACT',
+        label: '抽象骨架（无本地视频）',
+        reaExecuted: reaExec,
+        vlmSummary: '',
+        detail: '未观测本地视频帧，严禁伪造实测切镜',
+      };
+    }
+    if (covStr === 'L3_full_shot_deep' || covStr.toUpperCase().startsWith('L3') || semStatus === 'COMPLETE') {
+      return {
+        tier: 'L3',
+        label: `L3 全镜深度语义${vlmSummary ? ` · ${vlmSummary}` : ''}`,
+        reaExecuted: reaExec,
+        vlmSummary,
+        detail: `coverage_level=${covStr || 'L3_full_shot_deep'} · 已实测 ${totalCovShots} 镜`,
+      };
+    }
+    if (covStr === 'L2_dubbing_audio_only') {
+      return {
+        tier: 'L2',
+        label: 'L2 纯译制音画/字幕模式',
+        reaExecuted: reaExec,
+        vlmSummary,
+        detail: '聚焦对白 ASR、OCR 与口型节拍，已按配置跳过视觉重制语义',
+      };
+    }
+    if (covStr.toUpperCase().startsWith('L2') || reaExec || semStatus === 'PARTIAL') {
+      return {
+        tier: 'L2',
+        label: `L2 目标级拆解${vlmSummary ? ` · ${vlmSummary}` : ''}`,
+        reaExecuted: reaExec,
+        vlmSummary,
+        detail: `已实测 ${totalCovShots} 镜${reaExec ? ' · rea-video 视觉预扫描已完成' : ''}，可随时对当前镜头执行 L3 增量深化`,
+      };
+    }
+    return {
+      tier: 'L1',
+      label: `L1 本地切镜与音画 (${totalCovShots} 镜)`,
+      reaExecuted: reaExec,
+      vlmSummary,
+      detail: `coverage_level=${covStr || 'L1_structural'}`,
+    };
+  })();
+
+  const handleDeepenCurrentShotL3 = async () => {
+    if (!refId || !backendOnline) {
+      setToast('请先完成至少一次参考视频拆解后再执行 L3 增量深化');
+      return;
+    }
+    setViralOpsBusy('deepen');
+    setViralOpsNotice(null);
+    try {
+      const targetShotIds = activePlayheadShot?.shot_id ? [String(activePlayheadShot.shot_id)] : [];
+      const res = await narralumeApi.deepenReferenceShots(refId, {
+        shot_ids: targetShotIds,
+        goal_profile: breakdownProfile,
+        run_visual_prescan: breakdownProfile !== 'pure_dubbing_localize',
+        only_unindexed: false,
+      });
+      if (typeof res.revision === 'number') setRefRevision(res.revision);
+      const updated = (res.staged_results || res.analysis) as Record<string, unknown> | undefined;
+      if (updated && typeof updated === 'object') {
+        setAnalysisData({
+          ...updated,
+          ...(res.analysis_coverage ? { analysis_coverage: res.analysis_coverage } : {}),
+        });
+      } else if (res.analysis_coverage) {
+        setAnalysisData((prev) => ({
+          ...(prev || {}),
+          analysis_coverage: res.analysis_coverage,
+          visual_prescan_executed: Boolean(res.visual_prescan_executed ?? prev?.visual_prescan_executed),
+        }));
+      }
+      const newly = Array.isArray(res.newly_analyzed_shot_ids) ? (res.newly_analyzed_shot_ids as string[]) : [];
+      const failedB = Array.isArray(res.failed_batches) ? res.failed_batches.length : 0;
+      const msg =
+        newly.length > 0
+          ? `L3 增量深化完成：新增深析镜头 ${newly.join(', ')}（未重跑 L1 本地切镜）`
+          : failedB > 0
+            ? `L3 增量深化未获得在线 VLM 响应（失败批次 ${failedB}），请先在「设置 → AI 大脑」连接视觉模型`
+            : `已刷新目标镜头 ${targetShotIds.join(', ') || '当前片段'} 的 L3 覆盖状态`;
+      setViralOpsNotice({ kind: failedB > 0 && newly.length === 0 ? 'warn' : 'ok', text: msg });
+      setToast(msg);
+    } catch (err) {
+      const m = formatApiError(err);
+      setViralOpsNotice({ kind: 'err', text: `L3 增量深化失败：${m}` });
+      setToast(`L3 增量深化失败：${m}`);
+    } finally {
+      setViralOpsBusy(null);
+    }
+  };
+
+  const handleBackfillForeshadow = async () => {
+    const ids = analyzedRefIds.length > 0 ? analyzedRefIds : refId ? [refId] : [];
+    if (ids.length === 0 || !backendOnline) {
+      setToast('请先拆解或导入参考剧集后再执行跨集视觉伏笔回查');
+      return;
+    }
+    const keywords = foreshadowQuery
+      .split(/[,，;；、\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (keywords.length === 0) {
+      setToast('请输入至少一个需跨集回查的视觉伏笔/道具/角色关键词');
+      return;
+    }
+    setViralOpsBusy('foreshadow');
+    setViralOpsNotice(null);
+    try {
+      const res = await narralumeApi.backfillReferenceForeshadow({
+        reference_ids: ids,
+        project_id: pid,
+        clue_keywords: keywords,
+        auto_deepen: true,
+        goal_profile: breakdownProfile,
+      });
+      setForeshadowResult(res);
+      const count = Number(res.matched_count ?? (Array.isArray(res.targets) ? res.targets.length : 0));
+      const deepenedCnt = Array.isArray(res.deepened) ? res.deepened.length : 0;
+      const msg = `跨集视觉伏笔回查完成：关键词「${keywords.join(' / ')}」命中 ${count} 个前序镜头（自动深化 ${deepenedCnt} 集）`;
+      setViralOpsNotice({ kind: 'ok', text: msg });
+      setToast(msg);
+    } catch (err) {
+      const m = formatApiError(err);
+      setViralOpsNotice({ kind: 'err', text: `跨集伏笔回查失败：${m}` });
+      setToast(`跨集伏笔回查失败：${m}`);
+    } finally {
+      setViralOpsBusy(null);
+    }
+  };
+
+  const handleRevokeReferenceAuthorization = async () => {
+    if (!refId || !backendOnline) {
+      setToast('当前没有可撤回授权的活动参考素材');
+      return;
+    }
+    setViralOpsBusy('revoke');
+    setViralOpsNotice(null);
+    try {
+      const res = await narralumeApi.revokeReferenceAuthorization(refId, {
+        reason: 'creator_revoked_from_viral_studio',
+      });
+      const revokedId = refId;
+      setAnalyzedRefIds((prev) => prev.filter((id) => id !== revokedId));
+      setRefId(null);
+      setAnalysisData(null);
+      setVideoMd('');
+      setRefKeyframeUrl(null);
+      setRecipeId(null);
+      setRecipeTraits([]);
+      const msg = `已撤回参考 ${revokedId.slice(0, 8)} 授权（后续下载/拆解/翻拍派发已阻断${res.historical_projects_preserved ? '，既有合法历史项目完整保留' : ''}）`;
+      setViralOpsNotice({ kind: 'warn', text: msg });
+      setToast(msg);
+    } catch (err) {
+      const m = formatApiError(err);
+      setViralOpsNotice({ kind: 'err', text: `撤回授权失败：${m}` });
+      setToast(`撤回授权失败：${m}`);
+    } finally {
+      setViralOpsBusy(null);
+    }
+  };
+
+  const handleSyncRecipeAuxResults = async () => {
+    if (!recipeId || !backendOnline) {
+      setToast('请先生成配方后再同步异步配音/字幕结果');
+      return;
+    }
+    setViralOpsBusy('sync_aux');
+    setViralOpsNotice(null);
+    try {
+      const res = await narralumeApi.syncRecipeAuxResults(recipeId);
+      const added = Number(res.synced_traits_added || 0);
+      const dlgs = Number(res.aux_dialogue_count || 0);
+      const updatedRec = await narralumeApi.getRecipe(recipeId).catch(() => null);
+      if (updatedRec && Array.isArray(updatedRec.traits)) {
+        setRecipeTraits(updatedRec.traits as Array<Record<string, unknown>>);
+      }
+      const msg =
+        added > 0
+          ? `已同步异步 ASR/OCR 结果到配方：新增 ${added} 条特征（累计提取 ${dlgs} 条对白/字幕）`
+          : `配方已与最新辅助机结果同步（当前观测到 ${dlgs} 条对白/字幕，无新增待写入项）`;
+      setViralOpsNotice({ kind: 'ok', text: msg });
+      setToast(msg);
+    } catch (err) {
+      const m = formatApiError(err);
+      setViralOpsNotice({ kind: 'err', text: `同步异步结果失败：${m}` });
+      setToast(`同步异步结果失败：${m}`);
+    } finally {
+      setViralOpsBusy(null);
+    }
+  };
+
+  const handleIngestViralSeries = async () => {
+    if (!backendOnline) {
+      setToast('启动主控端后可导入多集授权参考剧集');
+      return;
+    }
+    const urls = seriesIngestUrls
+      .split(/\r?\n/)
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length === 0 && seriesIngestAssetIds.length === 0) {
+      setToast('请输入至少一条已授权的剧集/播放列表链接，或勾选本地多集视频资产');
+      return;
+    }
+    setViralOpsBusy('series_ingest');
+    setViralOpsNotice(null);
+    try {
+      const res = await narralumeApi.ingestViralSeriesReferences({
+        project_id: pid,
+        series_title: seriesIngestTitle.trim() || `${sourceProject?.title || '整剧'}授权参考`,
+        urls,
+        asset_ids: seriesIngestAssetIds,
+        permission: seriesIngestPermission,
+        goal_profile: breakdownProfile,
+        allow_playlist: seriesIngestAllowPlaylist,
+        max_episodes: seriesIngestMaxEps,
+        auto_analyze: true,
+      });
+      const newIds = Array.isArray(res.reference_ids) ? (res.reference_ids as string[]) : [];
+      if (newIds.length > 0) {
+        const merged = Array.from(new Set([...analyzedRefIds, ...newIds]));
+        setAnalyzedRefIds(merged);
+        if (!refId) setRefId(newIds[0]);
+      }
+      if (typeof res.recipe_id === 'string' && res.recipe_id) {
+        setRecipeId(res.recipe_id);
+      }
+      if (res.aggregate && typeof res.aggregate === 'object') {
+        setSeriesAggregateResult(res.aggregate as Record<string, unknown>);
+      }
+      const ingestedCount = Number(res.ingested_count ?? newIds.length ?? 0);
+      const msg = `整剧授权参考导入完成：已接入 ${ingestedCount} 集（授权级别：${seriesIngestPermission === 'owned' ? '自有版权' : '明确授权'}）`;
+      setViralOpsNotice({ kind: 'ok', text: msg });
+      setToast(msg);
+    } catch (err) {
+      const m = formatApiError(err);
+      setViralOpsNotice({ kind: 'err', text: `整剧授权参考导入失败：${m}` });
+      setToast(`整剧授权参考导入失败：${m}`);
+    } finally {
+      setViralOpsBusy(null);
+    }
+  };
+
+  const handleAggregateSeriesReferences = async () => {
+    const ids = analyzedRefIds.length > 0 ? analyzedRefIds : refId ? [refId] : [];
+    if (ids.length === 0 || !backendOnline) {
+      setToast('请先拆解或导入至少一集参考视频后再执行整剧聚合');
+      return;
+    }
+    setViralOpsBusy('series_aggregate');
+    setViralOpsNotice(null);
+    try {
+      const res = await narralumeApi.aggregateSeriesReferences({
+        project_id: pid,
+        reference_ids: ids,
+        series_title: seriesIngestTitle.trim() || `${sourceProject?.title || '多集'}参考拆解`,
+        goal_profile: breakdownProfile,
+      });
+      setSeriesAggregateResult(res);
+      const msg = `整剧跨集结构聚合完成：共 ${String(res.episode_count ?? ids.length)} 集 · 实测 ${String(res.total_shots_observed ?? 0)} 镜 · 对白 ${String(res.dialogue_lines_extracted ?? 0)} 句`;
+      setViralOpsNotice({ kind: 'ok', text: msg });
+      setToast(msg);
+    } catch (err) {
+      const m = formatApiError(err);
+      setViralOpsNotice({ kind: 'err', text: `整剧跨集聚合失败：${m}` });
+      setToast(`整剧跨集聚合失败：${m}`);
+    } finally {
+      setViralOpsBusy(null);
     }
   };
 
@@ -853,44 +1244,62 @@ export const MediaViralPage: React.FC = () => {
     monitor: { title: '全网发布浏览量与观看率监察', subtitle: '持续监控已发布至 YouTube / Shorts / 抖音 / TikTok / B站 / Reels 的真实播放量、小时增速、3秒留存与完播率。' },
   };
 
-  return (
-    <AppShell>
-      <div className="mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
-          <div>
-            <div className="eyebrow-label">MEDIA & VIRAL STUDIO</div>
-            <h1 className="mt-0.5 text-[24px] font-semibold tracking-tight text-[var(--text)]">{tabMeta[tab].title}</h1>
-            <p className="mt-1 text-[13px] text-[var(--muted)]">{tabMeta[tab].subtitle}</p>
+  if (isLegacyViralRedirect && rawTab) {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('tab');
+    nextParams.set('view', rawTab);
+    return <Navigate to={`/viral?${nextParams.toString()}`} replace />;
+  }
+
+  const videoLibraryAssets = libraryAssets.filter((a) => String(a.mime || '').startsWith('video/'));
+
+  const innerContent = (
+      <div className={zoneMode === 'viral' ? 'space-y-6' : 'mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8'}>
+        {zoneMode === 'assets' && (
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
+            <div>
+              <div className="eyebrow-label">STUDIO ASSET LIBRARY &amp; REFERENCE PACKS</div>
+              <h1 className="mt-0.5 text-[24px] font-semibold tracking-tight text-[var(--text)]">{tabMeta[tab].title}</h1>
+              <p className="mt-1 text-[13px] text-[var(--muted)]">{tabMeta[tab].subtitle}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[12px] shadow-2xs">
+                {[
+                  { id: 'assets', label: '素材库', icon: Film },
+                  { id: 'packs', label: '参考资产包', icon: Layers },
+                ].map((t) => {
+                  const Icon = t.icon;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      data-testid={`media-tab-${t.id}`}
+                      onClick={() => setTab(t.id as 'assets' | 'packs')}
+                      className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 font-medium transition-colors duration-150 ${
+                        tab === t.id
+                          ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
+                          : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                data-testid="assets-goto-viral-btn"
+                onClick={() => navigate('/viral')}
+                className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]"
+              >
+                <SplitSquareHorizontal className="h-3.5 w-3.5 text-[var(--muted)]" />
+                <span>进入爆款复刻专区</span>
+                <ArrowRight className="h-3.5 w-3.5 text-[var(--muted)]" />
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[12px] shadow-2xs">
-            {[
-              { id: 'assets', label: '素材库', icon: Film },
-              { id: 'packs', label: '参考包', icon: Layers },
-              { id: 'radar', label: '热点雷达', icon: BarChart3 },
-              { id: 'breakdown', label: '逐镜拆解', icon: SplitSquareHorizontal },
-              { id: 'adapt', label: '跨市场量产', icon: Globe2 },
-              { id: 'monitor', label: '发布监察', icon: Eye },
-            ].map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  data-testid={`media-tab-${t.id}`}
-                  onClick={() => setTab(t.id as 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor')}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 font-medium transition-colors duration-150 ${
-                    tab === t.id
-                      ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        )}
 
         {tab === 'assets' && (
           <AssetLibraryPanel
@@ -1691,44 +2100,368 @@ export const MediaViralPage: React.FC = () => {
         })()}
 
         {tab === 'breakdown' && (
-          <ViralBreakdownLogsheet
-            projectId={pid}
-            libraryAssets={libraryAssets}
-            selectedRefAssetId={selectedRefAssetId}
-            refKeyframeUrl={refKeyframeUrl}
-            sourcePreviewUrl={sourceProject?.shots?.[0]?.preview_url || sourceProject?.cover_url}
-            refUrl={refUrl}
-            refPermission={refPermission}
-            autoDownloadUrl={autoDownloadUrl}
-            syncFrame={syncFrame}
-            refId={refId}
-            analyzedRefIds={analyzedRefIds}
-            refRevision={refRevision}
-            analysisData={analysisData}
-            recipeTraits={recipeTraits}
-            recipeConflicts={recipeConflicts}
-            videoMd={videoMd}
-            busy={breakdownBusy}
-            onSelectRefAsset={(id) => {
-              setSelectedRefAssetId(id);
-              if (id) setRefKeyframeUrl(`/api/v1/assets/${id}/content`);
-            }}
-            onAssetUploaded={(created: VisualPickerAsset) => {
-              const lib = created as unknown as LibraryAsset;
-              setLibraryAssets((prev) => [lib, ...prev.filter((x) => x.id !== lib.id)]);
-              setUploadedAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
-              setSelectedRefAssetId(created.id);
-              setRefKeyframeUrl(`/api/v1/assets/${created.id}/content`);
-            }}
-            onRefUrlChange={setRefUrl}
-            onPermissionChange={setRefPermission}
-            onAutoDownloadChange={setAutoDownloadUrl}
-            onSyncFrameChange={setSyncFrame}
-            onAnalyze={handleAnalyzeReference}
-            onShotCommand={handleRefShotCommand}
-            onFuseReferences={handleFuseReferences}
-            onProceedAdapt={() => setTab('adapt')}
-          />
+          <div className="space-y-4">
+            {/* Compact L1-L3 Analysis Coverage, Goal Profile & Authorized Series Governance Strip */}
+            <section
+              data-testid="viral-breakdown-governance-bar"
+              className="surface-card space-y-3 p-4 text-[12px]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    data-testid="viral-analysis-coverage-badge"
+                    title={coverageInfo.detail}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold ${
+                      coverageInfo.tier === 'L3'
+                        ? 'border-[var(--success)]/45 bg-[var(--success)]/12 text-[var(--success)]'
+                        : coverageInfo.tier === 'L2'
+                          ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--text)]'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        coverageInfo.tier === 'L3'
+                          ? 'bg-[var(--success)]'
+                          : coverageInfo.tier === 'L2'
+                            ? 'bg-[var(--accent)]'
+                            : 'bg-[var(--muted-dim)]'
+                      }`}
+                    />
+                    <span>拆解覆盖：{coverageInfo.label}</span>
+                  </span>
+                  {coverageInfo.reaExecuted && (
+                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                      rea-video 视觉预扫描已执行
+                    </span>
+                  )}
+                  <label className="flex items-center gap-1.5">
+                    <span className="text-[var(--muted)]">拆解目标：</span>
+                    <select
+                      data-testid="viral-goal-profile-select"
+                      value={breakdownProfile}
+                      onChange={(e) => setBreakdownProfile(e.target.value as ReferenceBreakdownProfileKey)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text)]"
+                    >
+                      {(Object.keys(GOAL_PROFILE_META) as ReferenceBreakdownProfileKey[]).map((key) => (
+                        <option key={key} value={key}>
+                          {GOAL_PROFILE_META[key].label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="viral-deepen-shot-btn"
+                    disabled={!refId || viralOpsBusy !== null}
+                    onClick={() => void handleDeepenCurrentShotL3()}
+                    title={activePlayheadShot?.shot_id ? `当前镜头：${activePlayheadShot.shot_id}` : '深化当前镜头至 L3 视觉语义'}
+                    className="btn-iris flex items-center gap-1 rounded-full px-3 py-1 text-[11.5px] font-medium disabled:opacity-45"
+                  >
+                    {viralOpsBusy === 'deepen' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                    <span>增量深化当前镜头 (L3)</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="viral-backfill-foreshadow-btn"
+                    disabled={(analyzedRefIds.length === 0 && !refId) || viralOpsBusy !== null}
+                    onClick={() => setShowForeshadowPanel((v) => !v)}
+                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
+                  >
+                    <Search className="h-3 w-3" />
+                    <span>跨集视觉伏笔回查</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="viral-sync-aux-btn"
+                    disabled={!recipeId || viralOpsBusy !== null}
+                    onClick={() => void handleSyncRecipeAuxResults()}
+                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
+                  >
+                    {viralOpsBusy === 'sync_aux' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                    <span>同步异步配音/字幕结果到配方</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="viral-revoke-auth-btn"
+                    disabled={!refId || viralOpsBusy !== null}
+                    onClick={() => void handleRevokeReferenceAuthorization()}
+                    className="flex items-center gap-1 rounded-full border border-[var(--error)]/45 bg-[var(--error)]/8 px-3 py-1 text-[11.5px] font-medium text-[var(--error)] hover:bg-[var(--error)]/15 disabled:opacity-45"
+                  >
+                    {viralOpsBusy === 'revoke' ? <Loader2 className="h-3 w-3 animate-spin" /> : <ShieldOff className="h-3 w-3" />}
+                    <span>撤回参考授权</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="viral-series-ingest-toggle-btn"
+                    onClick={() => setShowSeriesIngestPanel((v) => !v)}
+                    className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    {showSeriesIngestPanel ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                    <FolderPlus className="h-3 w-3" />
+                    <span>整剧授权参考导入 ({analyzedRefIds.length})</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="text-[11.5px] text-[var(--muted)]">{GOAL_PROFILE_META[breakdownProfile].desc}</div>
+
+              {viralOpsNotice && (
+                <div
+                  data-testid="viral-ops-notice"
+                  className={`rounded-xl border px-3 py-2 text-[11.5px] ${
+                    viralOpsNotice.kind === 'err'
+                      ? 'border-[var(--error)]/45 bg-[var(--error)]/10 text-[var(--error)]'
+                      : viralOpsNotice.kind === 'warn'
+                        ? 'border-[var(--warning)]/45 bg-[var(--warning)]/10 text-[var(--text)]'
+                        : 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--text)]'
+                  }`}
+                >
+                  {viralOpsNotice.text}
+                </div>
+              )}
+
+              {/* Collapsible Cross-Episode Visual Foreshadow Backfill */}
+              {showForeshadowPanel && (
+                <div
+                  data-testid="viral-foreshadow-panel"
+                  className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={foreshadowQuery}
+                      onChange={(e) => setForeshadowQuery(e.target.value)}
+                      placeholder="输入需跨集回查的视觉伏笔/道具/线索（如：红色雨伞、怀表裂痕、灯塔密码）…"
+                      className="min-w-[220px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={viralOpsBusy !== null}
+                      onClick={() => void handleBackfillForeshadow()}
+                      className="btn-iris flex items-center gap-1 rounded-full px-4 py-1.5 text-[11.5px] font-medium disabled:opacity-50"
+                    >
+                      {viralOpsBusy === 'foreshadow' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Search className="h-3 w-3" />}
+                      <span>立即回查前面集数</span>
+                    </button>
+                  </div>
+                  {foreshadowResult && (
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5 text-[11.5px] text-[var(--muted)]">
+                      {Array.isArray(foreshadowResult.targets) && foreshadowResult.targets.length > 0 ? (
+                        <ul className="space-y-1">
+                          {(foreshadowResult.targets as Array<Record<string, unknown>>).slice(0, 8).map((t, i) => (
+                            <li key={i} className="text-[var(--text)]">
+                              • 参考 {String(t.reference_id || '').slice(0, 8)} · 镜头 {String(t.shot_id || '-')}：命中{' '}
+                              {Array.isArray(t.matched_keywords) ? (t.matched_keywords as string[]).join('、') : '线索'}
+                              {Array.isArray(t.matched_sources) && t.matched_sources.length > 0
+                                ? `（来源：${(t.matched_sources as string[]).join('/')}）`
+                                : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <span>已完成跨集视觉线索索引回查，未在前序已拆解镜头中命中对应关键词。</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Collapsible Multi-Episode Authorized Reference Series Ingest & Aggregate Panel */}
+              {showSeriesIngestPanel && (
+                <div
+                  data-testid="viral-series-ingest-panel"
+                  className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[13px] font-semibold text-[var(--text)]">多集授权参考剧集批量导入与跨集聚合</div>
+                      <div className="text-[11px] text-[var(--muted)]">
+                        仅限自有版权 (owned) 或明确授权 (licensed) 素材，支持整季播放列表或本地多集视频批量接入并按 {GOAL_PROFILE_META[breakdownProfile].shortLabel} 拆解。
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="viral-series-aggregate-btn"
+                      disabled={(analyzedRefIds.length === 0 && !refId) || viralOpsBusy !== null}
+                      onClick={() => void handleAggregateSeriesReferences()}
+                      className="rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-3.5 py-1 text-[11.5px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-45"
+                    >
+                      {viralOpsBusy === 'series_aggregate' ? '正在聚合整剧…' : '聚合整剧跨集结构'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                    <input
+                      type="text"
+                      value={seriesIngestTitle}
+                      onChange={(e) => setSeriesIngestTitle(e.target.value)}
+                      placeholder="参考剧集名称（如：都市悬疑短剧参考 S01）"
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                    />
+                    <select
+                      value={seriesIngestPermission}
+                      onChange={(e) => setSeriesIngestPermission(e.target.value as 'owned' | 'licensed')}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                    >
+                      <option value="owned">自有版权 (owned)</option>
+                      <option value="licensed">明确商业授权 (licensed)</option>
+                    </select>
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11.5px]">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text)]">
+                        <input
+                          type="checkbox"
+                          checked={seriesIngestAllowPlaylist}
+                          onChange={(e) => setSeriesIngestAllowPlaylist(e.target.checked)}
+                          className="accent-[var(--accent)]"
+                        />
+                        <span>解析合集列表</span>
+                      </label>
+                      <label className="flex items-center gap-1 text-[var(--muted)]">
+                        <span>上限</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={seriesIngestMaxEps}
+                          onChange={(e) => setSeriesIngestMaxEps(Math.max(1, Math.min(100, Number(e.target.value) || 24)))}
+                          className="timecode w-12 rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-right text-[var(--text)]"
+                        />
+                        <span>集</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={2}
+                    data-testid="viral-series-urls-input"
+                    value={seriesIngestUrls}
+                    onChange={(e) => setSeriesIngestUrls(e.target.value)}
+                    placeholder="每行粘贴一个已授权剧集或播放列表链接（可选；也可直接勾选下方本地多集视频）…"
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-[12px] text-[var(--text)]"
+                  />
+
+                  {videoLibraryAssets.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-[var(--muted)]">
+                        或勾选本地素材库多集视频（已选 {seriesIngestAssetIds.length} 集）：
+                      </div>
+                      <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+                        {videoLibraryAssets.slice(0, 20).map((a) => {
+                          const picked = seriesIngestAssetIds.includes(a.id);
+                          return (
+                            <button
+                              key={a.id}
+                              type="button"
+                              onClick={() =>
+                                setSeriesIngestAssetIds((prev) =>
+                                  prev.includes(a.id) ? prev.filter((x) => x !== a.id) : [...prev, a.id],
+                                )
+                              }
+                              className={`rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                                picked
+                                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                              }`}
+                            >
+                              {picked ? '✓ ' : '+ '}
+                              {a.original_name || a.id.slice(0, 8)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      data-testid="viral-series-ingest-submit-btn"
+                      disabled={viralOpsBusy !== null}
+                      onClick={() => void handleIngestViralSeries()}
+                      className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-medium disabled:opacity-50"
+                    >
+                      {viralOpsBusy === 'series_ingest' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderPlus className="h-3.5 w-3.5" />}
+                      <span>批量导入授权参考剧集</span>
+                    </button>
+                  </div>
+
+                  {seriesAggregateResult && (
+                    <div
+                      data-testid="viral-series-aggregate-result"
+                      className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 text-[11.5px]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text)]">
+                          整剧跨集聚合：{String(seriesAggregateResult.series_title || '多集参考')}
+                        </span>
+                        <span className="timecode text-[var(--muted)]">
+                          {String(seriesAggregateResult.episode_count || 0)} 集 · 实测 {String(seriesAggregateResult.total_shots_observed || 0)} 镜 ·{' '}
+                          {String(seriesAggregateResult.total_duration_s || 0)}s · 对白 {String(seriesAggregateResult.dialogue_lines_extracted || 0)} 句
+                        </span>
+                      </div>
+                      {Array.isArray(seriesAggregateResult.episodes) && seriesAggregateResult.episodes.length > 0 && (
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {(seriesAggregateResult.episodes as Array<Record<string, unknown>>).slice(0, 8).map((ep, i) => (
+                            <div key={i} className="rounded-lg bg-[var(--bg)]/70 px-2.5 py-1.5">
+                              <div className="font-medium text-[var(--text)]">
+                                第 {String(ep.episode_number ?? i + 1)} 集 · {String(ep.shot_count ?? 0)} 镜 / {String(ep.duration_s ?? 0)}s
+                              </div>
+                              <div className="truncate text-[11px] text-[var(--muted)]">
+                                {String(ep.narrative_arc || ep.hook_strategy || '已提取结构骨架')}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <ViralBreakdownLogsheet
+              projectId={pid}
+              libraryAssets={libraryAssets}
+              selectedRefAssetId={selectedRefAssetId}
+              refKeyframeUrl={refKeyframeUrl}
+              sourcePreviewUrl={sourceProject?.shots?.[0]?.preview_url || sourceProject?.cover_url}
+              refUrl={refUrl}
+              refPermission={refPermission}
+              autoDownloadUrl={autoDownloadUrl}
+              syncFrame={syncFrame}
+              refId={refId}
+              analyzedRefIds={analyzedRefIds}
+              refRevision={refRevision}
+              analysisData={analysisData}
+              recipeTraits={recipeTraits}
+              recipeConflicts={recipeConflicts}
+              videoMd={videoMd}
+              busy={breakdownBusy}
+              onSelectRefAsset={(id) => {
+                setSelectedRefAssetId(id);
+                if (id) setRefKeyframeUrl(`/api/v1/assets/${id}/content`);
+              }}
+              onAssetUploaded={(created: VisualPickerAsset) => {
+                const lib = created as unknown as LibraryAsset;
+                setLibraryAssets((prev) => [lib, ...prev.filter((x) => x.id !== lib.id)]);
+                setUploadedAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                setSelectedRefAssetId(created.id);
+                setRefKeyframeUrl(`/api/v1/assets/${created.id}/content`);
+              }}
+              onRefUrlChange={setRefUrl}
+              onPermissionChange={setRefPermission}
+              onAutoDownloadChange={setAutoDownloadUrl}
+              onSyncFrameChange={setSyncFrame}
+              onAnalyze={handleAnalyzeReference}
+              onShotCommand={handleRefShotCommand}
+              onFuseReferences={handleFuseReferences}
+              onProceedAdapt={() => setTab('adapt')}
+            />
+          </div>
         )}
 
         {tab === 'monitor' && <PublishMonitorPanel />}
@@ -1765,9 +2498,23 @@ export const MediaViralPage: React.FC = () => {
                       </span>
                       <span className="text-[14.5px] font-semibold text-[var(--text)]">选择改编蓝本工程</span>
                     </div>
-                    <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                      {recipeId ? '已关联拉片节奏配方' : '将自动从选中工程提炼结构'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                        {recipeId ? `已关联配方 · ${coverageInfo.label}` : '将自动从选中工程提炼结构'}
+                      </span>
+                      {recipeId && (
+                        <button
+                          type="button"
+                          data-testid="viral-adapt-sync-aux-btn"
+                          disabled={viralOpsBusy !== null}
+                          onClick={() => void handleSyncRecipeAuxResults()}
+                          className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
+                        >
+                          {viralOpsBusy === 'sync_aux' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                          <span>同步异步配音/字幕到配方</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     {projects.slice(0, 6).map((p) => {
@@ -2335,6 +3082,11 @@ export const MediaViralPage: React.FC = () => {
           );
         })()}
       </div>
-    </AppShell>
   );
+
+  if (zoneMode === 'viral') {
+    return innerContent;
+  }
+
+  return <AppShell>{innerContent}</AppShell>;
 };

@@ -1,0 +1,198 @@
+{
+  "schema_version": "narralume-automation-strategies/v2",
+  "commercial_recipes": [
+    {
+      "id": "existing_script_direct",
+      "label": "已有剧本整剧直产",
+      "tagline": "完整保留原文、人物、对白与分场，不魔改故事，直接进入连续排产",
+      "default_scope": "full_series",
+      "default_source": "complete_script",
+      "default_script_strategy": "complete_script_first",
+      "default_generation_mode": "auto_by_model",
+      "default_verification_gate": "outline_and_cast",
+      "default_quality_tier": "efficiency_draft_then_upscale",
+      "default_delivery_mode": "single_master"
+    },
+    {
+      "id": "idea_progressive_rolling",
+      "label": "创意渐进与滚动生产",
+      "tagline": "故事方向 → 剧集圣经 → 分集大纲 → 试稿定妆 → 已确认集先行入产、后续集并行编写",
+      "default_scope": "full_series",
+      "default_source": "original_idea",
+      "default_script_strategy": "rolling_write_produce",
+      "default_generation_mode": "auto_by_model",
+      "default_verification_gate": "first_episode_pilot",
+      "default_quality_tier": "efficiency_draft_then_upscale",
+      "default_delivery_mode": "single_master"
+    },
+    {
+      "id": "authorized_series_remake",
+      "label": "授权整剧精准翻拍",
+      "tagline": "全剧本地 L1 + rea-video 视觉预扫描 + 弹性 L3 逐镜深析 + 原片对照复刻",
+      "default_scope": "full_series",
+      "default_source": "authorized_remake",
+      "default_script_strategy": "rolling_write_produce",
+      "default_generation_mode": "auto_by_model",
+      "default_verification_gate": "first_episode_pilot",
+      "default_quality_tier": "balanced_standard",
+      "default_delivery_mode": "single_master",
+      "default_breakdown_profile": "authorized_full_remake"
+    },
+    {
+      "id": "viral_adapt_matrix",
+      "label": "爆款结构改编与多变体矩阵",
+      "tagline": "提取多参考爆款骨架，复用 Hypit 共享槽位与原创度审核，一鱼多吃产出多变体",
+      "default_scope": "single_episode",
+      "default_source": "viral_structure_adapt",
+      "default_script_strategy": "progressive_staged",
+      "default_generation_mode": "auto_by_model",
+      "default_verification_gate": "key_hook_shots",
+      "default_quality_tier": "efficiency_draft_then_upscale",
+      "default_delivery_mode": "multi_variant_matrix",
+      "default_breakdown_profile": "structure_study"
+    },
+    {
+      "id": "pure_dubbing_localize",
+      "label": "授权成片纯译制与海外本土化",
+      "tagline": "跳过视觉重制，直走多语对白翻译 → 情绪配音 → 口型同步 → 双语字幕 → 合规门禁",
+      "default_scope": "full_series",
+      "default_source": "dubbing_localize",
+      "default_script_strategy": "complete_script_first",
+      "default_generation_mode": "audio_lipsync_only",
+      "default_verification_gate": "none_unattended",
+      "default_quality_tier": "balanced_standard",
+      "default_delivery_mode": "multi_language_localize",
+      "default_breakdown_profile": "pure_dubbing_localize"
+    }
+  ],
+  "production_scopes": [
+    {"id": "single_task", "label": "单项专业工具"},
+    {"id": "single_shot", "label": "单镜头精修"},
+    {"id": "single_clip", "label": "单片段制作"},
+    {"id": "single_video", "label": "单条视频"},
+    {"id": "single_episode", "label": "单集自动成片"},
+    {"id": "episode_range", "label": "指定集数连续生产"},
+    {"id": "full_series", "label": "整部剧连续量产"},
+    {"id": "multi_series_queue", "label": "多剧目授权接力队列"},
+    {"id": "batch_variants", "label": "批量变体与多版本"}
+  ],
+  "creative_sources": [
+    {"id": "original_idea", "label": "原创故事创意"},
+    {"id": "complete_script", "label": "已有完整剧本"},
+    {"id": "partial_script", "label": "未完成剧本续写"},
+    {"id": "novel_ip_adapt", "label": "小说 / IP 改编"},
+    {"id": "series_sequel", "label": "已有项目续作"},
+    {"id": "authorized_remake", "label": "授权整部参考剧翻拍"},
+    {"id": "viral_structure_adapt", "label": "爆款结构改编"},
+    {"id": "multi_ref_fusion", "label": "多参考融合创作"},
+    {"id": "dubbing_localize", "label": "授权成片译制与海外本土化"},
+    {"id": "existing_recipe_assets", "label": "已有成熟配方与共享资产"}
+  ],
+  "script_strategies": [
+    {"id": "complete_script_first", "label": "完整剧本先行"},
+    {"id": "progressive_staged", "label": "渐进式低成本验证"},
+    {"id": "rolling_write_produce", "label": "滚动编剧与滚动生产"}
+  ],
+  "workflow_generation_modes": [
+    {"id": "auto_by_model", "label": "按所选主力模型自动匹配最优路径（推荐）"},
+    {"id": "t2i_then_i2v", "label": "定妆首帧审定 → 图生视频 (T2I→I2V)"},
+    {"id": "native_t2v", "label": "原生文生视频直出 (T2V)"},
+    {"id": "multi_ref_v2v", "label": "多参考音画同出 (MiniMax H3 / Wan VACE)"},
+    {"id": "fl2v_keyframe", "label": "首尾帧精准运镜 (FL2V)"},
+    {"id": "video_edit_retake", "label": "已有视频局部重绘与精修"},
+    {"id": "audio_lipsync_only", "label": "纯译制配音、口型与字幕（不重生成画面）"}
+  ],
+  "verification_gates": [
+    {"id": "none_unattended", "label": "已授权无人值守（保留自动质检/预算/锁保护）"},
+    {"id": "outline_and_cast", "label": "大纲 + 人物定妆与试音确认"},
+    {"id": "key_hook_shots", "label": "关键钩子镜头 / 低分预演确认"},
+    {"id": "first_episode_pilot", "label": "首集样片确认后自动放量"},
+    {"id": "three_episode_pilot", "label": "前 3 集样片确认（高风险精品可选）"},
+    {"id": "custom_episode_gate", "label": "自定义指定集数卡点确认"}
+  ],
+  "quality_tiers": [
+    {"id": "efficiency_draft_then_upscale", "label": "效率优先（极速草稿 + 过检超分）", "resolution_mode": "fast_draft_then_upscale", "candidates_per_shot": 1, "max_retries_per_shot": 2, "auto_upscale_after_qc": true},
+    {"id": "balanced_standard", "label": "均衡商用（标准 480p + 按需精修）", "resolution_mode": "standard_480p", "candidates_per_shot": 1, "max_retries_per_shot": 2, "auto_upscale_after_qc": true},
+    {"id": "cinematic_premium", "label": "精品优先（多候选择优 + 专业混音母版）", "resolution_mode": "direct_hd", "candidates_per_shot": 2, "max_retries_per_shot": 3, "auto_upscale_after_qc": false}
+  ],
+  "delivery_modes": [
+    {"id": "single_master", "label": "标准单版本母版交付"},
+    {"id": "multi_language_localize", "label": "多语种本土化交付包"},
+    {"id": "multi_variant_matrix", "label": "多钩子 / 多画幅变体矩阵（复用 Hypit 共享槽位）"}
+  ],
+  "scheduling_strategies": [
+    {"id": "current_ep_model_affinity", "label": "当前集优先 + 同模型亲和聚批（默认待实测验证）", "prefer_current_episode": true, "group_by_model_affinity": true, "allow_cross_episode_fill": true},
+    {"id": "cross_ep_model_affinity", "label": "跨集同模型聚批 + 交付优先", "prefer_current_episode": false, "group_by_model_affinity": true, "allow_cross_episode_fill": true},
+    {"id": "dynamic_multi_series", "label": "多集与多剧动态任务供给", "prefer_current_episode": false, "group_by_model_affinity": false, "allow_cross_episode_fill": true}
+  ],
+  "ai_pool_routing": {
+    "role_vendor_affinity": {
+      "series_bible": ["anthropic_claude", "google_gemini", "openai_codex"],
+      "series_outline": ["anthropic_claude", "google_gemini", "openai_codex"],
+      "episode_script": ["anthropic_claude", "google_gemini", "openai_codex"],
+      "continuity_audit": ["google_gemini", "anthropic_claude", "openai_codex"],
+      "storyboard_plan": ["google_gemini", "openai_codex", "anthropic_claude"],
+      "viral_deep_breakdown": ["google_gemini", "anthropic_claude", "openai_codex"],
+      "localize_translate": ["openai_codex", "google_gemini", "anthropic_claude"],
+      "qc_semantic": ["google_gemini", "anthropic_claude", "openai_codex"]
+    },
+    "sticky_context_tasks": ["series_bible", "episode_script", "continuity_audit"],
+    "handoff_safe_tasks": ["storyboard_plan", "localize_translate", "viral_deep_breakdown", "qc_semantic"],
+    "default_quota_cooldown_seconds": 900,
+    "max_quota_wait_cycles": 48,
+    "scope_rate_limit_to_affected_account": true,
+    "cli_rate_limit_patterns": {
+      "anthropic_claude": ["429", "rate_limit", "overloaded", "usage limit", "try again"],
+      "google_gemini": ["429", "RESOURCE_EXHAUSTED", "quota", "rate limit"],
+      "openai_codex": ["429", "rate_limit_exceeded", "insufficient_quota", "too many requests"]
+    },
+    "local_vlm_qc_policy": {
+      "require_blind_benchmark_pass": true,
+      "max_false_reject_rate": 0.08,
+      "max_false_accept_rate": 0.05,
+      "allowed_narrow_checks": ["black_frame", "artifact_corruption", "severe_face_distortion"]
+    }
+  },
+  "reference_breakdown_profiles": {
+    "structure_study": {
+      "label": "爆款结构研究（L1 全量 + rea-video 视觉预扫描 + L2 钩子/转折深析）",
+      "coverage_level": "L2_goal_targeted",
+      "run_rea_video_prescan": true,
+      "analyze_all_shots_vlm": false,
+      "key_shot_stride": 4,
+      "rolling_l3_lookahead_episodes": 2,
+      "allow_full_upfront_l3": false,
+      "run_visual_semantics": true,
+      "run_asr_ocr": true
+    },
+    "pure_dubbing_localize": {
+      "label": "纯译制 / 海外本土化（L1 语音/字幕/口型，跳过视觉翻拍分析）",
+      "coverage_level": "L2_dubbing_audio_only",
+      "run_rea_video_prescan": false,
+      "analyze_all_shots_vlm": false,
+      "key_shot_stride": 0,
+      "rolling_l3_lookahead_episodes": 0,
+      "allow_full_upfront_l3": false,
+      "run_visual_semantics": false,
+      "run_asr_ocr": true
+    },
+    "authorized_full_remake": {
+      "label": "授权精准翻拍（L1 + rea-video 视觉预扫描 + 弹性滚动或全量前置 L3，严禁降级抽样）",
+      "coverage_level": "L3_full_shot_deep",
+      "run_rea_video_prescan": true,
+      "analyze_all_shots_vlm": true,
+      "key_shot_stride": 1,
+      "rolling_l3_lookahead_episodes": 3,
+      "allow_full_upfront_l3": true,
+      "run_visual_semantics": true,
+      "run_asr_ocr": true
+    }
+  },
+  "dynamic_admission": {
+    "default_scheduling_strategy": "current_ep_model_affinity",
+    "min_free_disk_gb": 15.0,
+    "default_gpu_temperature_cap_c": 83.0,
+    "jobs_per_online_video_gpu": 2,
+    "continue_as_new_event_threshold": 400
+  }
+}

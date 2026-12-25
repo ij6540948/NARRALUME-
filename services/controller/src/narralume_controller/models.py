@@ -572,3 +572,49 @@ class PublishSnapshotModel(Base):
     completion_rate_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     metric_definitions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     note: Mapped[str] = mapped_column(Text, default="")
+
+
+class SeriesContinuityEntryModel(Base):
+    """Atomic cross-episode & intra-episode continuity ledger with optimistic version CAS, draft/lock & asset provenance."""
+
+    __tablename__ = "series_continuity_entries"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    series_id: Mapped[str] = mapped_column(String(64), ForeignKey("series.id", ondelete="CASCADE"), index=True)
+    entity_type: Mapped[str] = mapped_column(String(32), index=True)  # character_state | costume | prop_state | scene_state | plot_debt | foreshadow | lock | episode_summary
+    entity_id: Mapped[str] = mapped_column(String(128), index=True)
+    state_kind: Mapped[str] = mapped_column(String(64), default="attribute", index=True)
+    effective_from_ep: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    effective_to_ep: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    effective_from_scene_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    effective_from_shot_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    effective_order_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    draft_state: Mapped[str] = mapped_column(String(24), default="approved", index=True)  # draft | approved
+    status: Mapped[str] = mapped_column(String(32), default="active", index=True)  # active | resolved | superseded
+    locked: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    previous_version_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_origin: Mapped[str] = mapped_column(String(128), default="manual")  # manual | script | shot_commit | qc_review | rea_video_prescan
+    asset_version_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    updated_by_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class StudioProductionQueueModel(Base):
+    """Business authorization, priority, budget & Temporal Workflow projection table (NEVER a second scheduling engine)."""
+
+    __tablename__ = "studio_production_queue"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
+    target_type: Mapped[str] = mapped_column(String(32), index=True, default="series")  # series | project | viral_batch
+    target_id: Mapped[str] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    priority: Mapped[int] = mapped_column(Integer, default=100, index=True)
+    authorization_receipt: Mapped[str] = mapped_column(String(255), default="")
+    strategy: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    budget_cap: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    temporal_workflow_id: Mapped[str | None] = mapped_column(String(192), nullable=True, index=True)
+    state: Mapped[str] = mapped_column(String(32), default="QUEUED", index=True)  # Projected from Temporal: QUEUED | RUNNING | PAUSED | WAITING_GATE | WAITING_AI_QUOTA | SUCCEEDED | FAILED | CANCELLED
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

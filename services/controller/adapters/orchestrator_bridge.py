@@ -199,19 +199,25 @@ class _TemporalRuntimeManager:
 
         orch_cfg = dict(load_studio_settings().get("orchestrator") or {})
         temporal_addr = os.getenv("TEMPORAL_ADDRESS") or str(orch_cfg.get("temporal_address") or "127.0.0.1:7233")
-        namespace = os.getenv("TEMPORAL_NAMESPACE", "default")
+        namespace = os.getenv("TEMPORAL_NAMESPACE") or str(orch_cfg.get("temporal_namespace") or "default")
+        allow_dev_fallback = bool(orch_cfg.get("allow_embedded_dev_fallback", False)) or bool(os.getenv("PYTEST_CURRENT_TEST")) or os.getenv("NARRALUME_TEST_MODE") == "1" or os.getenv("NARRALUME_ALLOW_TEMPORAL_DEV") == "1"
         env, client = None, None
         try:
-            client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.0)
-            self._mode, self._endpoint = "temporal_cluster", temporal_addr
-        except Exception:
+            client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.2)
+            self._mode, self._endpoint = "temporal_production_pg", temporal_addr
+        except Exception as conn_exc:
+            if not allow_dev_fallback:
+                raise RuntimeError(f"正式 Temporal Server ({temporal_addr}) 未连接，且生产配置禁止静默降级至开发服务器；请前往「设置 → 系统维护」启动正式 Temporal + PostgreSQL 服务 ({conn_exc})") from conn_exc
             db_path = ctrl_config.settings.resolved_data_dir() / "temporal_durable.db"
             db_path.parent.mkdir(parents=True, exist_ok=True)
             env = await WorkflowEnvironment.start_local(namespace=namespace, dev_server_database_filename=str(db_path), dev_server_existing_path=_find_bundled_temporal_cli(), dev_server_log_level="error")
-            client, self._mode, self._endpoint = env.client, "temporal_local_durable", f"sqlite://{db_path.name}"
+            client, self._mode, self._endpoint = env.client, "temporal_dev_test_only", f"sqlite://{db_path.name}"
+
+        from adapters.temporal_activities import ALL_ACTIVITIES
+        from adapters.temporal_workflows import ALL_WORKFLOWS
 
         self._client, self._stop_evt = client, asyncio.Event()
-        workers = [Worker(client, task_queue=q, workflows=[NarralumeStepWorkflow], activities=[_temporal_execute_step_activity]) for q in _ALL_QUEUES]
+        workers = [Worker(client, task_queue=q, workflows=[NarralumeStepWorkflow, *ALL_WORKFLOWS], activities=[_temporal_execute_step_activity, *ALL_ACTIVITIES]) for q in _ALL_QUEUES]
         tasks = [asyncio.create_task(w.run()) for w in workers]
         await asyncio.sleep(0.05)
         with self._lock:
@@ -306,7 +312,8 @@ async def probe_orchestrator_health() -> dict[str, Any]:
         client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.0)
         return {"active_engine": "temporal", "configured_backend": backend, "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": True, "external_cluster_connected": True, "local_embedded_available": True, "service_client": bool(client.service_client), "task_queues": list(_ALL_QUEUES)}
     except Exception:
-        return {"active_engine": "prefect3" if backend == "prefect3" else "temporal_local_durable", "configured_backend": backend, "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": False, "external_cluster_connected": False, "local_embedded_available": True, "durable_mode": "temporal_local_sqlite", "task_queues": list(_ALL_QUEUES)}
+        allow_dev = bool(orch_cfg.get("allow_embedded_dev_fallback", False))
+        return {"active_engine": "prefect3" if backend == "prefect3" else ("temporal_dev_test_only" if allow_dev else "temporal_production_offline"), "configured_backend": backend, "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": False, "external_cluster_connected": False, "allow_embedded_dev_fallback": allow_dev, "temporal_ui_url": str(orch_cfg.get("temporal_ui_url") or "http://127.0.0.1:8233"), "task_queues": list(_ALL_QUEUES)}
 
 
 async def dispatch_durable_workflow(workflow_id: str, capability: str, payload: dict[str, Any], handler_name: str = "dag.validate_dispatch") -> dict[str, Any]:

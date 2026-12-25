@@ -1792,6 +1792,10 @@ def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: S
             advance_runs_on_job_complete(db, job)
     emit_event(db, "job.progress", {"job_id": job.id, "state": job.state, "progress": job.progress}, project_id=job.project_id)
     db.commit()
+    if req.state == "failed" and (wf_rid := (job.params or {}).get("workflow_run_id")):
+        if (wf_r := db.get(WorkflowRunModel, str(wf_rid))) is not None:
+            from adapters.temporal_facade import notify_temporal_on_run_update
+            notify_temporal_on_run_update(wf_r)
     return {"ack": True, "seq": req.seq}
 
 
@@ -1838,6 +1842,9 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
         db.flush()
         advance_runs_on_job_complete(db, job)
         db.commit()
+        if (wf_rid := (job.params or {}).get("workflow_run_id")) and (wf_r := db.get(WorkflowRunModel, str(wf_rid))):
+            from adapters.temporal_facade import notify_temporal_on_run_update
+            notify_temporal_on_run_update(wf_r)
         raise HTTPException(status_code=422, detail={"code": "invalid_artifacts", "message": job.wait_reason})
     commit_metrics = {k: req.metrics.get(k) for k in ("model_used", "oom_resolution_downscale", "artifact_count") if req.metrics.get(k) is not None}
     if commit_metrics:
@@ -2004,6 +2011,9 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
     advance_runs_on_job_complete(db, job)
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs, "kind": job.kind}, project_id=job.project_id)
     db.commit()
+    if (wf_rid := (job.params or {}).get("workflow_run_id")) and (wf_r := db.get(WorkflowRunModel, str(wf_rid))):
+        from adapters.temporal_facade import notify_temporal_on_run_update
+        notify_temporal_on_run_update(wf_r)
     return _serialize_job(job)
 
 
@@ -2835,6 +2845,15 @@ async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Se
         step_traces.append(tr)
         db.expire_all()
         run = db.get(WorkflowRunModel, run_id_str) or run
+        if run.state not in {"SUCCEEDED", "FAILED", "CANCELLED", "CANCELED"}:
+            try:
+                from adapters.temporal_facade import start_dag_temporal_workflow
+
+                dag_wf = start_dag_temporal_workflow(run_id_str, workflow_id, req.project_id)
+                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"], "dag_temporal_run_id": dag_wf["temporal_run_id"]}
+                run.outputs = {**(run.outputs or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"]}
+            except Exception:
+                pass
     else:
         # Unify built-in auto-film-v1 onto canonical DAG schema via stateless crash-recoverable Temporal Activities!
         pre_out, tr_pre = execute_step_via_temporal(
@@ -2847,6 +2866,15 @@ async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Se
         step_traces.append(tr_pre)
         db.expire_all()
         run = db.get(WorkflowRunModel, run_id_str) or run
+        if run.state not in {"SUCCEEDED", "FAILED", "CANCELLED", "CANCELED"}:
+            try:
+                from adapters.temporal_facade import start_dag_temporal_workflow
+
+                dag_wf = start_dag_temporal_workflow(run_id_str, workflow_id, req.project_id)
+                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"], "dag_temporal_run_id": dag_wf["temporal_run_id"]}
+                run.outputs = {**(run.outputs or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"]}
+            except Exception:
+                pass
         run.steps = list((pre_out or {}).get("steps") or run.steps or [])
         run.outputs = {**(run.outputs or {}), "canonical_dag": build_canonical_autofilm_dag_schema(confirm_before)}
         if run.state == "WAITING_AI_HANDOFF":
@@ -2945,6 +2973,9 @@ def pause_run(run_id: str, req: IdemOnlyReq, db: Session = Depends(get_db)):
     run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"已由创作者手动暂停（同步暂停 {paused_cnt} 个排队作业）"}]
     flag_modified(run, "logs")
     db.commit()
+    if (dag_wf := (run.orchestrator_meta or {}).get("dag_temporal_workflow_id")):
+        from adapters.temporal_facade import signal_temporal_workflow
+        signal_temporal_workflow(str(dag_wf), "pause_dag")
     return {
         "id": run.id,
         "workflow_id": run.workflow_id,
@@ -2976,6 +3007,9 @@ def resume_run(run_id: str, req: RunResumeReq, db: Session = Depends(get_db)):
         if wf_def and proj:
             execute_dag_frontier(db, proj, wf_def, run)
             db.commit()
+            if (dag_wf := (run.orchestrator_meta or {}).get("dag_temporal_workflow_id")):
+                from adapters.temporal_facade import signal_temporal_workflow
+                signal_temporal_workflow(str(dag_wf), "resume_dag")
             return {
                 "id": run.id,
                 "workflow_id": run.workflow_id,
