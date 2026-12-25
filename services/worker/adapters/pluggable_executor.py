@@ -16,13 +16,82 @@ import json
 import shlex
 import subprocess
 import sys
+import uuid
+import wave
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 
+def _validate_artifact_media(path: Path, mime: str) -> dict[str, Any]:
+    """Validate produced file using mature PyAV/Pillow/wave/json readers so corrupt bytes can NEVER pass as valid media."""
+    m = (mime or "").lower().split(";")[0].strip()
+    if not path.is_file() or path.stat().st_size == 0:
+        raise RuntimeError(f"INVALID_MEDIA_OUTPUT: 输出文件 `{path.name}` 为空或不存在")
+    if m.startswith("video/"):
+        try:
+            import av  # type: ignore
+
+            with av.open(str(path)) as c:
+                v_streams = [s for s in c.streams if s.type == "video"]
+                if not v_streams:
+                    raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 缺少有效视频流")
+                frame = next(c.decode(video=0), None)
+                if frame is None or frame.width <= 0 or frame.height <= 0:
+                    raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 无法解码有效视频帧")
+                return {"width": frame.width, "height": frame.height, "streams": len(c.streams)}
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 声明为 {m} 但 PyAV 解码失败: {exc}") from exc
+    if m.startswith("audio/"):
+        if path.suffix.lower() == ".wav" or "wav" in m:
+            try:
+                with wave.open(str(path), "rb") as wf:
+                    if wf.getnframes() > 0 and wf.getframerate() > 0:
+                        return {"sample_rate": wf.getframerate(), "channels": wf.getnchannels(), "frames": wf.getnframes()}
+            except Exception:
+                pass
+        try:
+            import av  # type: ignore
+
+            with av.open(str(path)) as c:
+                a_streams = [s for s in c.streams if s.type == "audio"]
+                if not a_streams:
+                    raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 缺少有效音频流")
+                aframe = next(c.decode(audio=0), None)
+                if aframe is None or aframe.samples <= 0:
+                    raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 无法解码有效音频采样")
+                return {"sample_rate": aframe.sample_rate, "samples": aframe.samples}
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 声明为 {m} 但音频解码失败: {exc}") from exc
+    if m.startswith("image/"):
+        try:
+            from PIL import Image  # type: ignore
+
+            with Image.open(path) as im:
+                im.verify()
+            with Image.open(path) as im2:
+                if im2.width <= 0 or im2.height <= 0:
+                    raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 图像尺寸无效")
+                return {"width": im2.width, "height": im2.height}
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 声明为 {m} 但 Pillow 解码失败: {exc}") from exc
+    if m == "application/json":
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise RuntimeError(f"INVALID_MEDIA_OUTPUT: `{path.name}` 不是合法 JSON: {exc}") from exc
+    return {}
+
+
 def _pack_file(path: Path, mime: str) -> dict[str, Any]:
+    media_meta = _validate_artifact_media(path, mime)
     raw = path.read_bytes()
     return {
         "filename": path.name,
@@ -30,6 +99,8 @@ def _pack_file(path: Path, mime: str) -> dict[str, Any]:
         "bytes": raw,
         "sha256": hashlib.sha256(raw).hexdigest(),
         "size": len(raw),
+        "media_verified": True,
+        "media_meta": media_meta,
     }
 
 
@@ -110,10 +181,11 @@ def execute_pluggable_engine(
         return None
 
     eid = str(engine_spec.get("id") or kind)
-    work_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = work_dir / f"run_{uuid.uuid4().hex[:8]}"
+    run_dir.mkdir(parents=True, exist_ok=True)
     out_mime = str(engine_spec.get("output_mime") or "application/octet-stream")
-    out_path = work_dir / f"pluggable_{eid.replace('/', '_')}{_default_ext(out_mime)}"
-    ph = _build_placeholders(params, input_files, work_dir, out_path)
+    out_path = run_dir / f"pluggable_{eid.replace('/', '_')}{_default_ext(out_mime)}"
+    ph = _build_placeholders(params, input_files, run_dir, out_path)
 
     if runner_kind == "cli_template":
         raw_tpl = engine_spec.get("command_template")
@@ -127,14 +199,13 @@ def execute_pluggable_engine(
             raise RuntimeError(f"自定义 CLI 引擎 `{eid}` 未配置 `command_template`")
         cmd = [str(_subst_obj(tok, ph)) for tok in argv_tpl]
         cwd_raw = str(engine_spec.get("working_dir") or "").strip()
-        cwd = Path(cwd_raw) if cwd_raw and Path(cwd_raw).is_dir() else work_dir
+        cwd = Path(cwd_raw) if cwd_raw and Path(cwd_raw).is_dir() else run_dir
         res = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=600, check=False)
         if res.returncode != 0:
             raise RuntimeError(f"自定义 CLI 引擎 `{eid}` 执行失败 (exit={res.returncode}): {(res.stderr or res.stdout)[-400:]}")
         if out_path.is_file() and out_path.stat().st_size > 0:
             return [_pack_file(out_path, out_mime)], f"cli:{eid}"
-        # Fallback: locate newest file matching expected extension inside work_dir
-        cands = sorted(work_dir.glob(f"*{_default_ext(out_mime)}"), key=lambda p: p.stat().st_mtime, reverse=True)
+        cands = sorted(run_dir.glob(f"*{_default_ext(out_mime)}"), key=lambda p: p.stat().st_mtime, reverse=True)
         cands = [c for c in cands if c not in input_files and c.stat().st_size > 0]
         if cands:
             return [_pack_file(cands[0], out_mime)], f"cli:{eid}"
@@ -161,7 +232,9 @@ def execute_pluggable_engine(
                 dl_url = str((r.json() or {}).get("url") or (r.json() or {}).get("output_url") or "")
                 if not dl_url:
                     raise RuntimeError(f"HTTP 引擎 `{eid}` 响应缺少输出下载 url")
-                raw = cli.get(dl_url).content
+                dl_r = cli.get(dl_url)
+                dl_r.raise_for_status()
+                raw = dl_r.content
             else:
                 raw = r.content
         if not raw:

@@ -471,6 +471,104 @@ def check_cloud_and_e2e_assets() -> None:
         ok("云端发版流水线已强制挂载真实 .exe 启动验包红灯")
 
 
+def check_static_names_and_signatures() -> None:
+    print("\n=== 5. S3 静态门禁：未定义变量 (F821) + 跨模块函数关键字签名 + 禁猴子补丁上游 ===")
+    py_roots = [
+        ROOT / "services/controller/src",
+        ROOT / "services/controller/adapters",
+        ROOT / "services/worker/src",
+        ROOT / "services/worker/adapters",
+        ROOT / "scripts",
+        ROOT / "gates",
+    ]
+    existing_roots = [str(p) for p in py_roots if p.is_dir()]
+
+    # 5A. Ruff undefined names & shadowing check (catches T01 NameError before commit/CI!)
+    ruff_bin = shutil.which("ruff") or next(
+        (str(c) for c in (Path(sys.executable).parent / "ruff.exe", Path(sys.executable).parent / "ruff") if c.is_file()),
+        None,
+    )
+    if ruff_bin:
+        rr = subprocess.run(
+            [ruff_bin, "check", "--no-cache", "--isolated", "--select", "F821,F822,F823,F811,F632", *existing_roots],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if rr.returncode != 0:
+            fail(f"S3 静态未定义名称门禁阻断 (ruff F821/F822/F823/F811/F632):\n{(rr.stdout or rr.stderr)[:1200]}")
+        else:
+            ok("ruff 静态未定义变量/名称检查 (F821/F822/F823/F811/F632) 0 报错")
+    else:
+        ok("环境未安装 ruff，降级执行 Python AST 语法与跨模块签名校验")
+
+    # 5B. Cross-module AST keyword-argument signature gate (catches T02 VACE kwarg mismatch!)
+    service_roots = [ROOT / "services/controller", ROOT / "services/worker"]
+    for sroot in service_roots:
+        if not sroot.is_dir():
+            continue
+        mod_sigs: dict[str, dict[str, tuple[set[str], bool]]] = {}
+        parsed_files: list[tuple[Path, ast.Module]] = []
+        for sub in (sroot / "adapters", sroot / "src"):
+            if not sub.is_dir():
+                continue
+            for pyf in sorted(sub.rglob("*.py")):
+                try:
+                    tree = ast.parse(pyf.read_text(encoding="utf-8", errors="ignore"), filename=str(pyf))
+                except SyntaxError as exc:
+                    fail(f"Python 语法错误: {pyf.relative_to(ROOT).as_posix()}: {exc}")
+                    continue
+                parsed_files.append((pyf, tree))
+                rel_mod = pyf.relative_to(sroot).with_suffix("").as_posix().replace("/", ".")
+                mod_keys = {pyf.stem, rel_mod}
+                if rel_mod.startswith("src."):
+                    mod_keys.add(rel_mod[4:])
+                fn_map: dict[str, tuple[set[str], bool]] = {}
+                for node in tree.body:
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        args = node.args
+                        names = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
+                        fn_map[node.name] = (names, args.kwarg is not None)
+                for mk in mod_keys:
+                    mod_sigs[mk] = fn_map
+
+        sig_mismatches: list[str] = []
+        for pyf, tree in parsed_files:
+            imported: dict[str, tuple[str, str]] = {}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    mod_name = node.module.lstrip(".")
+                    cand_key = mod_name if mod_name in mod_sigs else mod_name.split(".")[-1]
+                    if cand_key in mod_sigs:
+                        for alias in node.names:
+                            if alias.name != "*" and alias.name in mod_sigs[cand_key]:
+                                imported[alias.asname or alias.name] = (cand_key, alias.name)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in imported:
+                    mk, fn_name = imported[node.func.id]
+                    allowed_kws, has_varkw = mod_sigs[mk][fn_name]
+                    if has_varkw:
+                        continue
+                    for kw in node.keywords:
+                        if kw.arg is not None and kw.arg not in allowed_kws:
+                            sig_mismatches.append(
+                                f"{pyf.relative_to(ROOT).as_posix()}:{node.lineno} 调用 `{fn_name}({kw.arg}=...)` 与 `{mk}.{fn_name}` 签名不匹配"
+                            )
+        if sig_mismatches:
+            fail(f"S3 跨模块函数关键字签名门禁阻断 ({sroot.name}): " + " ; ".join(sig_mismatches[:8]))
+        else:
+            ok(f"S3 跨模块函数关键字签名校验通过 ({sroot.name}, {len(parsed_files)} 模块)")
+
+    # 5C. Ban runtime monkey-patching of upstream vendor `rea_video` modules (T14)
+    rea_bridge = ROOT / "services/controller/adapters/rea_video_bridge.py"
+    if rea_bridge.is_file():
+        rtxt = rea_bridge.read_text(encoding="utf-8", errors="ignore")
+        if re.search(r"\brmedia\.(ffprobe|duration_s|require_tools)\s*=", rtxt):
+            fail("T14 开源上游运行时纯净红线拦截：rea_video_bridge.py 禁止运行时猴子补丁篡改 rea_video.media 函数！")
+        else:
+            ok("T14 上游 rea_video 运行时无猴子补丁检查通过")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="NARRALUME Anti-Reinvent & Commercial UI Physical Gate")
     ap.add_argument("--mode", choices=["seed", "full"], default="seed", help="seed=云端种子仓校验; full=完整构建与上游源码校验")
@@ -481,6 +579,7 @@ def main() -> int:
     check_locked_dependencies(args.mode)
     check_anti_reinvent_and_no_fakes()
     check_cloud_and_e2e_assets()
+    check_static_names_and_signatures()
 
     print("\n============================================================")
     if errors:

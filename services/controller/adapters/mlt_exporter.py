@@ -19,17 +19,62 @@ from adapters.studio_config import load_studio_settings
 
 
 def flatten_compound_clips(timeline: dict[str, Any], clips: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Expand nested compound clips while faithfully propagating outer time offset, asset substitution, effects & trim."""
     compounds = timeline.get("compound_clips") or {}
     if not compounds:
         return clips
     out: list[dict[str, Any]] = []
     for c in clips:
         cid = c.get("compound_clip_id")
-        if cid and cid in compounds and (sub := compounds[cid].get("clips")):
-            out.extend(sub)
+        comp = compounds.get(cid) if cid else None
+        sub = (comp or {}).get("clips") if isinstance(comp, dict) else None
+        if cid and sub:
+            base_start = min(int(sc.get("timeline_start_frame", 0)) for sc in sub)
+            outer_start = int(c.get("timeline_start_frame", base_start))
+            delta = outer_start - base_start
+            outer_end = outer_start + int(c["timeline_duration_frames"]) if c.get("timeline_duration_frames") else None
+            outer_effects = list(c.get("effects") or [])
+            rep_id = c.get("replacement_asset_id") or c.get("substitute_asset_id") or comp.get("substitute_asset_id")
+            for sc in sub:
+                child = dict(sc)
+                new_start = max(0, int(sc.get("timeline_start_frame", 0)) + delta)
+                new_dur = max(1, int(sc.get("timeline_duration_frames", 72)))
+                if outer_end is not None:
+                    if new_start >= outer_end:
+                        continue
+                    new_dur = max(1, min(new_dur, outer_end - new_start))
+                child["timeline_start_frame"] = new_start
+                child["timeline_duration_frames"] = new_dur
+                if rep_id:
+                    child["original_asset_id"] = sc.get("asset_id")
+                    child["asset_id"] = str(rep_id)
+                if outer_effects:
+                    child["effects"] = [*(sc.get("effects") or []), *outer_effects]
+                if c.get("color_config") and not sc.get("color_config"):
+                    child["color_config"] = c["color_config"]
+                if c.get("transform") and not sc.get("transform"):
+                    child["transform"] = c["transform"]
+                out.append(child)
         else:
             out.append(c)
     return out
+
+
+def find_missing_timeline_assets(render_plan: dict[str, Any], asset_resolver: dict[str, Path]) -> list[dict[str, Any]]:
+    """Return every non-muted video/graphic/audio clip whose referenced source file is missing on disk."""
+    missing: list[dict[str, Any]] = []
+    for trk in render_plan.get("tracks", []):
+        if trk.get("muted"):
+            continue
+        tkind = str(trk.get("kind") or "video")
+        if tkind == "subtitle":
+            continue
+        for c in flatten_compound_clips(render_plan, list(trk.get("clips", []))):
+            aid = str(c.get("asset_id") or "")
+            p = asset_resolver.get(aid)
+            if not p or not p.is_file():
+                missing.append({"track_id": str(trk.get("id") or ""), "kind": tkind, "clip_id": str(c.get("id") or ""), "asset_id": aid})
+    return missing
 
 
 def parse_clip_speed(clip: dict[str, Any]) -> tuple[float, bool]:
@@ -102,8 +147,14 @@ def export_mlt_xml(
     title: str | None = None,
     burn_subtitles: bool = True,
     loudness_lufs: float | None = None,
+    allow_missing_assets: bool = False,
 ) -> Path:
     """Serialize multi-track RenderPlan into strict Shotcut MLT XML (`V1=0 < V2/Alpha < T1 < Audio`)."""
+    if not allow_missing_assets:
+        missing_assets = find_missing_timeline_assets(render_plan, asset_resolver)
+        if missing_assets:
+            ids = ", ".join(m["asset_id"] or m["clip_id"] for m in missing_assets[:5])
+            raise FileNotFoundError(f"MISSING_SOURCE_ASSETS: 时间线包含 {len(missing_assets)} 个缺失源素材，拒绝静默缩短导出: {ids}")
     full_cfg = load_studio_settings()
     effect_map = (full_cfg.get("nle_presets") or {}).get("effect_filter_map") or {}
     tl_cfg = full_cfg.get("timeline_defaults") or {}
@@ -271,4 +322,4 @@ def export_mlt_xml(
     return out_mlt
 
 
-__all__ = ["flatten_compound_clips", "parse_clip_speed", "mlt_consumer_codec_args", "export_mlt_xml"]
+__all__ = ["flatten_compound_clips", "find_missing_timeline_assets", "parse_clip_speed", "mlt_consumer_codec_args", "export_mlt_xml"]

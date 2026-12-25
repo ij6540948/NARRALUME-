@@ -47,7 +47,7 @@ if (CONFIG_DIR / "studio_settings.json").is_file():
 if (CONFIG_DIR / "workflow_templates").is_dir():
     datas.append((str(CONFIG_DIR / "workflow_templates"), "config/workflow_templates"))
 
-for pkg in ("temporalio", "certifi", "imageio_ffmpeg"):
+for pkg in ("temporalio", "certifi", "imageio_ffmpeg", "av", "PIL"):
     try:
         p_datas, p_bins, p_hidden = collect_all(pkg)
         datas.extend(p_datas)

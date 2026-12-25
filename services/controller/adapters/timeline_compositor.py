@@ -159,6 +159,7 @@ def composite_multitrack_mlt(
     burn_subtitles: bool = False,
     prefer_nvenc: bool = True,
     melt_bin: str | None = None,
+    allow_missing_assets: bool = False,
 ) -> dict[str, Any]:
     """Render multi-track timeline natively via locked Shotcut MLT `melt.exe` (with minimal CI fallback if melt absent)."""
     cfg = load_studio_settings()
@@ -170,7 +171,7 @@ def composite_multitrack_mlt(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     mlt_path = output_path.with_suffix(".mlt")
-    export_mlt_xml(render_plan, asset_resolver, mlt_path, width, height, fps, burn_subtitles=burn_subtitles, loudness_lufs=lufs)
+    export_mlt_xml(render_plan, asset_resolver, mlt_path, width, height, fps, burn_subtitles=burn_subtitles, loudness_lufs=lufs, allow_missing_assets=allow_missing_assets)
     features = _summarize_timeline_features(render_plan, asset_resolver, burn_subtitles, lufs)
 
     melt = melt_bin or _find_melt_exe()

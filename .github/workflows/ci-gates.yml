@@ -34,8 +34,10 @@ jobs:
             (cd vendor/hypit && (pnpm install --ignore-scripts --frozen-lockfile || (pnpm install --ignore-scripts --no-frozen-lockfile && git checkout -- .)))
           fi
 
-      - name: Run Physical Anti-Reinvent & 85-Source Spec Gate
-        run: python3 gates/anti_reinvent_gate.py --mode full
+      - name: Run Physical Anti-Reinvent & 85-Source Spec Gate (incl. S3 ruff F821 & AST signature)
+        run: |
+          python3 -m pip install -q ruff
+          python3 gates/anti_reinvent_gate.py --mode full
 
   backend-tests:
     name: 2. Controller & Worker Contract Tests

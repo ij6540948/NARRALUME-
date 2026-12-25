@@ -12,6 +12,9 @@ dependencies = [
   "nvidia-ml-py>=12.570.86",
   "huggingface-hub>=0.31.0",
   "imageio-ffmpeg>=0.6.0",
+  "av>=14.0.0",
+  "pillow>=11.0.0",
+  "numpy>=2.0.0",
 ]
 
 [project.optional-dependencies]

@@ -159,7 +159,9 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
             if (p := vault.object_path(a.sha256)).is_file() and a.mime.startswith(("video/", "audio/")):
                 audited_ids.append(a.id)
                 qcf.extend({**f, "asset_id": a.id} for f in technical_qc(p))
-        passed = (bool(qcf) and all(f.get("status") != "FAIL" for f in qcf)) if cfg.get("require_assets") else all(f.get("status") != "FAIL" for f in qcf)
+        if not audited_ids and not cfg.get("allow_empty_qc"):
+            return "WAITING_MEDIA", {"audited_asset_ids": [], "findings": [], "passed": False, "summary": "尚无可质检的音视频资产，等待真实媒体产出"}
+        passed = bool(qcf) and all(f.get("status") != "FAIL" for f in qcf) if not cfg.get("allow_empty_qc") else all(f.get("status") != "FAIL" for f in qcf)
         return ("SUCCEEDED" if passed else "FAILED"), {"audited_asset_ids": audited_ids, "findings": qcf, "passed": passed, "summary": f"全量 QC {len(audited_ids)} 资产 / {len(qcf)} 项"}
     if kind == "export":
         assets = db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()
@@ -183,7 +185,7 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
         ai_res = run_specialist_agent(role, usr_p, db=db, extra_rules=str(cfg.get("system_prompt") or ""), timeout_s=float(cfg.get("timeout_s", 30.0)))
         if ai_res.get("route_source") == "agent_disabled":
             return "FAILED", {"role": role, "ok": False, "route_source": "agent_disabled", "errors": ai_res.get("errors") or ["agent disabled"], "summary": f"岗位 {role} 已停用"}
-        node_state = "SUCCEEDED" if (ai_res.get("ok") or not cfg.get("strict")) else ("WAITING_MANUAL" if ai_res.get("handoff_available") else "FAILED")
+        node_state = "SUCCEEDED" if ai_res.get("ok") else ("DRAFT_READY" if cfg.get("allow_draft_passthrough") else ("WAITING_MANUAL" if ai_res.get("handoff_available") else "FAILED"))
         return node_state, {
             "role": role, "ok": bool(ai_res.get("ok")), "route_source": ai_res.get("route_source"), "account_id": ai_res.get("account_id"),
             "loaded_skills": ai_res.get("loaded_skills") or [], "workflow_stages": ai_res.get("workflow_stages") or [],
@@ -269,7 +271,17 @@ def execute_dag_frontier(db: Session, proj: ProjectModel, wf_def: WorkflowDefMod
     run.outputs, run.logs = dict(outs), list(logs)
     _sync_run_steps_from_dag(run, order, node_states, node_outputs)
     vals = set(node_states.values())
-    run.state = "FAILED" if "FAILED" in vals else ("WAITING_APPROVAL" if "WAITING_APPROVAL" in vals else ("RUNNING" if "RUNNING" in vals else ("WAITING_DEVICE" if "WAITING_DEVICE" in vals else ("SUCCEEDED" if all(s in {"SUCCEEDED", "SKIPPED_BY_CONDITION"} for s in vals) else "PARTIAL_COMPLETED"))))
+    run.state = (
+        "FAILED" if "FAILED" in vals else
+        "WAITING_APPROVAL" if "WAITING_APPROVAL" in vals else
+        "WAITING_MANUAL" if "WAITING_MANUAL" in vals else
+        "WAITING_MEDIA" if "WAITING_MEDIA" in vals else
+        "RUNNING" if "RUNNING" in vals else
+        "WAITING_DEVICE" if "WAITING_DEVICE" in vals else
+        "DRAFT_READY" if "DRAFT_READY" in vals else
+        "SUCCEEDED" if all(s in {"SUCCEEDED", "SKIPPED_BY_CONDITION"} for s in vals) else
+        "PARTIAL_COMPLETED"
+    )
     emit_event(db, "workflow.dag.progressed", {"run_id": run.id, "state": run.state, "node_states": node_states}, project_id=proj.id)
     return {"state": run.state, "node_states": node_states, "node_outputs": node_outputs}
 

@@ -35,10 +35,13 @@ def build_live_image_workflow(
     neg = negative_prompt or str(cfg.get("default_negative_prompt") or "blurry, distorted, low quality")
     w, h = max(256, (int(width) // 16) * 16), max(256, (int(height) // 16) * 16)
     checkpoints, unets = catalog.get("checkpoints", []), catalog.get("unets", [])
+    explicit = str(model_override).strip() if model_override else ""
+    if explicit and explicit not in checkpoints and explicit not in unets:
+        raise RuntimeError(f"WAITING_MODEL: 显式指定的图像模型 `{explicit}` 不在本机 ComfyUI 可用目录中，禁止静默替换")
     tpl_ckpt = load_workflow_template("comfyui_image_flux")
     ckpt_pats = (tpl_ckpt.get("model_selectors") or {}).get("checkpoints") or []
-    ckpt = (model_override if model_override and model_override in checkpoints else None) or (
-        None if (model_override and model_override in unets) else (_pick(checkpoints, ckpt_pats) or (checkpoints[0] if checkpoints else None))
+    ckpt = (explicit if explicit and explicit in checkpoints else None) or (
+        None if (explicit and explicit in unets) else (_pick(checkpoints, ckpt_pats) or (checkpoints[0] if checkpoints else None))
     )
     if ckpt:
         is_schnell = "schnell" in ckpt.lower()
@@ -59,7 +62,8 @@ def build_live_image_workflow(
 
     tpl_u = load_workflow_template("comfyui_image_unet")
     sels = tpl_u.get("model_selectors") or {}
-    unet, clip, vae = _pick(unets, sels.get("unets") or []), _pick(catalog.get("clips", []), sels.get("clips") or []), _pick(catalog.get("vaes", []), sels.get("vaes") or [])
+    unet = (explicit if explicit and explicit in unets else _pick(unets, sels.get("unets") or []))
+    clip, vae = _pick(catalog.get("clips", []), sels.get("clips") or []), _pick(catalog.get("vaes", []), sels.get("vaes") or [])
     if unet and clip and vae:
         return render_template_obj(tpl_u["workflow"], {"__UNET__": unet, "__CLIP__": clip, "__CLIP_TYPE__": "lumina2" if "z_image" in unet.lower() else "qwen_image", "__VAE__": vae, "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": neg, "__WIDTH__": w, "__HEIGHT__": h, "__SEED__": int(seed)}), unet
     raise RuntimeError("本机 ComfyUI 未检测到可用的图像 Checkpoint 或 UNET 模型，请先运行 scripts/install_gpu_50xx_engines.ps1")
@@ -149,6 +153,8 @@ def build_live_video_workflow(
     frames: int = 33,
     fps: float = 16.0,
     seed: int = 42,
+    negative_prompt: str | None = None,
+    model_override: str | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Instantiate external `comfyui_video_wan22_i2v.json` template (I2V / FL2V / Camera / LoRA)."""
     cfg = _comfy_cfg()
@@ -157,7 +163,11 @@ def build_live_video_workflow(
     w, h = max(256, (int(width) // 16) * 16), max(256, (int(height) // 16) * 16)
     length = max(17, ((int(frames) - 1) // 4) * 4 + 1)
 
-    wan_unet = _pick(catalog.get("unets", []), sels.get("unets") or [])
+    unets = catalog.get("unets", [])
+    explicit_v = str(model_override).strip() if model_override else ""
+    if explicit_v and explicit_v not in unets:
+        raise RuntimeError(f"WAITING_MODEL: 显式指定的视频模型 `{explicit_v}` 不在本机 ComfyUI 可用目录中，禁止静默替换")
+    wan_unet = explicit_v or _pick(unets, sels.get("unets") or [])
     wan_clip = _pick(catalog.get("clips", []), sels.get("clips") or [])
     wan_vae = _pick(catalog.get("vaes", []), sels.get("vaes") or [])
     wan_lora = _pick(catalog.get("loras", []), sels.get("loras_low" if (wan_unet and "low_noise" in wan_unet.lower()) else "loras_high") or [])
@@ -194,7 +204,7 @@ def build_live_video_workflow(
 
     wf = render_template_obj(tpl["workflow"], {
         "__UNET__": wan_unet, "__CLIP__": wan_clip, "__VAE__": wan_vae,
-        "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": str(cfg.get("default_negative_prompt") or "blurry, static, distorted"),
+        "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": str(negative_prompt or cfg.get("default_negative_prompt") or "blurry, static, distorted"),
         "__VIDEO_COND_NODE__": (tpl.get("video_cond_nodes") or {}).get(cond_key, "WanImageToVideo"),
         "__WIDTH__": w, "__HEIGHT__": h, "__FRAMES__": length,
         "__FINAL_MODEL_REF__": model_ref, "__SEED__": int(seed), "__STEPS__": steps, "__CFG__": cfg_val,

@@ -66,6 +66,24 @@ def _build_edit_mode_prompt_and_grade(edit_mode: str, base_prompt: str, params: 
     return base_prompt, ""
 
 
+def _piecewise_kf_expr(kfs: list[dict[str, Any]], key: str, default_val: int, dur_safe: float) -> str:
+    """Build piecewise-linear FFmpeg time expression across ALL sorted mask keyframes (not just first/last)."""
+    n = len(kfs)
+    pts: list[tuple[float, float]] = []
+    for idx, k in enumerate(kfs):
+        t = float(k["t"]) if k.get("t") is not None else (float(k["time_s"]) if k.get("time_s") is not None else (dur_safe * idx / max(1, n - 1)))
+        pts.append((max(0.0, min(dur_safe, t)), float(k.get(key, default_val))))
+    pts.sort(key=lambda x: x[0])
+    terms: list[str] = []
+    for i in range(len(pts) - 1):
+        t0, v0 = pts[i]
+        t1, v1 = pts[i + 1]
+        span = max(0.001, t1 - t0)
+        cond = f"between(t,{t0:.3f},{t1:.3f})" if i < len(pts) - 2 else f"gte(t,{t0:.3f})"
+        terms.append(f"{cond}*({v0:.1f}+({v1 - v0:.1f})*(t-{t0:.3f})/{span:.3f})")
+    return "+".join(terms) if terms else f"{default_val}"
+
+
 def execute_localized_video_retake(
     comfy: dict[str, Any],
     input_files: list[Path],
@@ -73,13 +91,21 @@ def execute_localized_video_retake(
     params: dict[str, Any],
     work_dir: Path,
     on_progress=None,
+    asset_files_by_id: dict[str, Path] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Replace ONLY `[edit_start_s, edit_end_s]` using WanFirstLastFrameToVideo seamless start+end anchoring & feathered mask blending (A07-07/13/14/15/17, A28-06)."""
+    """Replace ONLY `[edit_start_s, edit_end_s]` using Wan VACE/Animate or FL2V anchoring & feathered mask blending (A07-06..17, A28-06)."""
     work_dir.mkdir(parents=True, exist_ok=True)
     ffmpeg = _find_binary("ffmpeg")
     ffprobe = _find_binary("ffprobe")
-    orig_video = next((p for p in input_files if p.suffix.lower() in {".mp4", ".mov", ".webm"}), None)
-    mask_img = next((p for p in input_files if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and "mask" in p.name.lower()), None)
+    id_map = asset_files_by_id or {}
+    vid_exts, img_exts = {".mp4", ".mov", ".webm"}, {".png", ".jpg", ".jpeg", ".webp"}
+    src_vid_id = str(params.get("source_video_asset_id") or "")
+    drive_vid_id = str(params.get("drive_video_asset_id") or "")
+    mask_id = str(params.get("mask_asset_id") or "")
+    ref_img_id = str(params.get("ref_image_asset_id") or "")
+    orig_video = id_map.get(src_vid_id) or next((p for p in input_files if p.suffix.lower() in vid_exts), None)
+    drive_video = id_map.get(drive_vid_id) or next((p for p in input_files if p.suffix.lower() in vid_exts and p != orig_video), None)
+    mask_img = id_map.get(mask_id) or next((p for p in input_files if p.suffix.lower() in img_exts and "mask" in p.name.lower()), None)
     if not orig_video or not ffmpeg:
         raise RuntimeError("video.retake 局部重绘需要原始视频输入文件与 FFmpeg")
 
@@ -120,20 +146,28 @@ def execute_localized_video_retake(
         if anchor_end.is_file():
             end_img_name = upload_image_to_comfyui(comfy["url"], anchor_end.name, anchor_end.read_bytes())
 
-    # 3. Prefer native Wan VACE workflow for structural/person/bg/motion video edits when ComfyUI exposes WanVaceToVideo!
+    # 3. Prefer native Wan VACE/Animate workflow for structural/object/person/bg/motion video edits when ComfyUI exposes WanVaceToVideo!
     win_frames = max(17, ((int(round(win_dur * fps)) - 1) // 4) * 4 + 1)
-    ref_img = next((p for p in input_files if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and p != mask_img), None)
-    use_vace = bool(comfy.get("has_wan_vace")) and edit_mode in {"remove_object", "replace_object", "replace_bg", "replace_person", "replace_wardrobe", "motion_transfer"}
+    ref_img = id_map.get(ref_img_id) or next((p for p in input_files if p.suffix.lower() in img_exts and p != mask_img), None)
+    vace_modes = {"add_object", "remove_object", "replace_object", "replace_bg", "replace_person", "replace_wardrobe", "motion_transfer"}
+    use_vace = bool(comfy.get("has_wan_vace") or (edit_mode == "motion_transfer" and comfy.get("has_wan_animate"))) and edit_mode in vace_modes
     if use_vace:
         ctrl_vid_name = upload_video_to_comfyui(comfy["url"], orig_window.name, orig_window.read_bytes())
+        drive_vid_name: str | None = None
+        if drive_video and drive_video.is_file():
+            drive_win = work_dir / "retake_drive_win.mp4"
+            _run_ff([ffmpeg, "-y", "-i", str(drive_video), "-t", f"{win_dur:.3f}", "-vf", vf_norm, "-c:v", "libx264", "-an", str(drive_win)])
+            drive_vid_name = upload_video_to_comfyui(comfy["url"], drive_win.name, drive_win.read_bytes())
         ref_img_name = upload_image_to_comfyui(comfy["url"], ref_img.name, ref_img.read_bytes()) if ref_img else start_img_name
         mask_up_name = upload_image_to_comfyui(comfy["url"], mask_img.name, mask_img.read_bytes()) if mask_img else None
         wf, model_used = build_wan_vace_video_edit_workflow(
             prompt=enrich_prompt_with_camera(conditioned_prompt, params.get("camera")),
             catalog=comfy,
+            edit_mode=edit_mode,
             control_video_name=ctrl_vid_name,
-            control_mask_name=mask_up_name,
-            reference_image_name=ref_img_name,
+            drive_video_name=drive_vid_name,
+            ref_image_name=ref_img_name,
+            mask_image_name=mask_up_name,
             width=w,
             height=h,
             frames=win_frames,
@@ -169,17 +203,18 @@ def execute_localized_video_retake(
     feather = max(2, int(params.get("feather_sigma", 8)))
     rep_text = str(params.get("replacement_text") or "").strip() if edit_mode == "replace_text" else ""
     if isinstance(mask_kfs, list) and len(mask_kfs) >= 2 and all(isinstance(k, dict) and "x" in k for k in mask_kfs):
-        # Linearly interpolate animated bounding mask across user-corrected occlusion keyframes (A28-06)
-        k0, k1 = mask_kfs[0], mask_kfs[-1]
-        bx0, by0, bw0, bh0 = int(k0.get("x", 80)), int(k0.get("y", 40)), max(16, int(k0.get("w", 160))), max(16, int(k0.get("h", 120)))
-        bx1, by1 = int(k1.get("x", bx0)), int(k1.get("y", by0))
-        dx, dy = bx1 - bx0, by1 - by0
+        # Piecewise-linear interpolation across ALL user-corrected occlusion keyframes (x, y, w, h) (A28-06)
         dur_safe = max(0.2, win_dur)
+        k0 = mask_kfs[0]
+        x_expr = _piecewise_kf_expr(mask_kfs, "x", int(k0.get("x", 80)), dur_safe)
+        y_expr = _piecewise_kf_expr(mask_kfs, "y", int(k0.get("y", 40)), dur_safe)
+        bw_val = max(16, int(sum(int(k.get("w", k0.get("w", 160))) for k in mask_kfs) / len(mask_kfs)))
+        bh_val = max(16, int(sum(int(k.get("h", k0.get("h", 120))) for k in mask_kfs) / len(mask_kfs)))
         _run_ff([
             ffmpeg, "-y", "-i", str(orig_window), "-i", str(gen_win),
             "-filter_complex",
             f"color=black:s={w}x{h}:d={win_dur:.3f},format=gray,"
-            f"drawbox=x='{bx0}+({dx})*t/{dur_safe:.3f}':y='{by0}+({dy})*t/{dur_safe:.3f}':w={bw0}:h={bh0}:color=white:t=fill,"
+            f"drawbox=x='{x_expr}':y='{y_expr}':w={bw_val}:h={bh_val}:color=white:t=fill,"
             f"gblur=sigma={feather}[m];"
             f"[1:v]{vf_gen_norm}[gen];[gen][m]alphamerge[fg];[0:v][fg]overlay=0:0:shortest=1,format=yuv420p[out]",
             "-map", "[out]", "-t", f"{win_dur:.3f}", "-c:v", "libx264", "-an", str(edited_win),

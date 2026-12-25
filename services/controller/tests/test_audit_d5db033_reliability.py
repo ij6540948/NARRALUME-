@@ -203,3 +203,139 @@ def test_unattended_strict_mode_never_dispatches_template_storyboard(rel_client:
     assert run["state"] == "WAITING_AI_HANDOFF"
     assert not (run.get("outputs") or {}).get("dispatched_job_ids")
     assert len(rel_client.get(f"/api/v1/projects/{pid}").json()["shots"]) == before
+
+
+def test_t06_t07_ref_weights_capacity_warning_and_multiturn_auto_chaining(rel_client: TestClient):
+    """T06/T07: Image refs preserve ref_weights + report truncation honestly; multi-turn edit auto-chains from prior succeeded output."""
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel
+
+    proj = rel_client.post("/api/v1/projects", json={"title": "参考权重与多轮编辑链", "prompt": "测试"}).json()
+    pid = proj["id"]
+    aids = [_upload(rel_client, pid, b"\x89PNG\r\n\x1a\n" + bytes([i]) * 24, "image/png", f"r{i}.png") for i in range(5)]
+
+    # 1. T06: 5 references -> 3 applied, 2 dropped, explicit capacity_warning + ref_weights persisted
+    pack = rel_client.post(
+        "/api/v1/reference-packs",
+        json={"project_id": pid, "name": "主角包", "pack_type": "character", "ref_asset_ids": aids[:4], "ref_weights": {aids[0]: 0.9, aids[1]: 0.5}},
+    ).json()
+    gen = rel_client.post(
+        f"/api/v1/projects/{pid}/images/generate",
+        json={"prompt": "雨夜主角特写", "reference_pack_ids": [pack["id"]], "ref_asset_ids": [aids[4]]},
+    ).json()
+    assert len(gen["applied_ref_ids"]) == 3 and len(gen["dropped_ref_ids"]) == 2
+    assert gen["capacity_warning"] and "上限" in gen["capacity_warning"]
+    assert gen["ref_weights"].get(aids[0]) == 0.9
+
+    # 2. T07: Multi-turn edit chains turn 2 automatically from turn 1's succeeded output asset!
+    t1 = rel_client.post(
+        f"/api/v1/projects/{pid}/media-sessions/turn",
+        json={"media_kind": "image", "source_asset_id": aids[0], "operation": "natural_edit", "instruction": "外套改为深蓝色"},
+    ).json()
+    sid = t1["session"]["id"]
+    t1_job_id = t1["turn"]["job_id"]
+    out_t1_id = _upload(rel_client, pid, b"\x89PNG\r\n\x1a\n" + b"T1OUT" * 8, "image/png", "t1_out.png")
+    with SessionLocal() as dbs:
+        j1 = dbs.get(JobModel, t1_job_id)
+        j1.state = "succeeded"
+        j1.outputs = [out_t1_id]
+        dbs.commit()
+
+    t2 = rel_client.post(
+        f"/api/v1/projects/{pid}/media-sessions/turn",
+        json={"media_kind": "image", "session_id": sid, "source_asset_id": aids[0], "operation": "natural_edit", "instruction": "增加雨滴反光"},
+    ).json()
+    assert t2["turn"]["source_asset_id"] == out_t1_id
+    assert t2["turn"]["chained_from_turn"] == 1
+
+
+def test_t11_compound_clip_offset_replacement_effects_and_missing_asset_blocks_export(tmp_path: Path):
+    """T11: flatten_compound_clips propagates offset/replacement/effects; missing source assets BLOCK export instead of shortening video."""
+    import av
+    import numpy as np
+    from adapters.media_engine import render_timeline_headless
+    from adapters.mlt_exporter import export_mlt_xml, flatten_compound_clips
+
+    # 1. Compound clip offset (10 -> 100), replacement asset, and outer blur effect preserved!
+    tl_comp = {
+        "compound_clips": {
+            "c1": {
+                "id": "c1",
+                "clips": [{"id": "sub1", "asset_id": "orig-a", "timeline_start_frame": 10, "timeline_duration_frames": 48, "effects": ["contrast"]}],
+            }
+        }
+    }
+    outer_clips = [{
+        "id": "outer-1", "compound_clip_id": "c1", "asset_id": "orig-a",
+        "replacement_asset_id": "rep-b", "timeline_start_frame": 100, "timeline_duration_frames": 48,
+        "effects": ["blur"],
+    }]
+    flat = flatten_compound_clips(tl_comp, outer_clips)
+    assert len(flat) == 1
+    assert flat[0]["timeline_start_frame"] == 100
+    assert flat[0]["asset_id"] == "rep-b"
+    assert "blur" in flat[0]["effects"] and "contrast" in flat[0]["effects"]
+
+    # 2. 2-clip timeline where clip 2 file is missing MUST FAIL export with MISSING_SOURCE_ASSETS (never silently render 2s video!)
+    vid1 = tmp_path / "c1.mp4"
+    with av.open(str(vid1), mode="w") as c:
+        s = c.add_stream("libx264", rate=24)
+        s.width, s.height, s.pix_fmt = 128, 128, "yuv420p"
+        for _ in range(24):
+            for pkt in s.encode(av.VideoFrame.from_ndarray(np.full((128, 128, 3), (200, 40, 40), dtype=np.uint8), format="rgb24")):
+                c.mux(pkt)
+        for pkt in s.encode():
+            c.mux(pkt)
+    plan_missing = {
+        "id": "tl-missing", "fps": {"num": 24, "den": 1},
+        "tracks": [{"id": "V1", "kind": "video", "order": 1, "muted": False, "clips": [
+            {"id": "k1", "asset_id": "a1", "timeline_start_frame": 0, "timeline_duration_frames": 24},
+            {"id": "k2", "asset_id": "a2-missing", "timeline_start_frame": 24, "timeline_duration_frames": 24},
+        ]}],
+    }
+    with pytest.raises(FileNotFoundError, match="MISSING_SOURCE_ASSETS"):
+        export_mlt_xml(plan_missing, {"a1": vid1}, tmp_path / "bad.mlt")
+    res = render_timeline_headless(plan_missing, tmp_path / "bad.mp4", {"a1": vid1})
+    assert res["status"] == "FAILED" and res["error_code"] == "MISSING_SOURCE_ASSETS" and res["deliverable"] is False
+
+
+def test_t12_brand_animation_presets_emit_distinct_mlt_keyframes():
+    """T12: Brand transform.animation presets compile to distinct native MLT keyframe strings."""
+    from adapters.mlt_filters import affine_geometry_str
+
+    outputs = {
+        anim: affine_geometry_str({"transform": {"x": 0, "y": 0, "scale": 1.0, "opacity": 1.0, "animation": anim}, "timeline_duration_frames": 72}, 1920, 1080, 24.0)
+        for anim in ("fade_in", "slide_left", "zoom_in", "none")
+    }
+    assert len(set(outputs.values())) == 4, f"animation presets collapsed to identical geometry: {outputs}"
+    assert ";" in outputs["fade_in"] and ":0;" in outputs["fade_in"]
+    assert ";" in outputs["slide_left"] and outputs["slide_left"].startswith("0=")
+    assert ";" in outputs["zoom_in"] and "1920x1080" in outputs["zoom_in"]
+    assert outputs["none"] == "0/0:1920x1080:100"
+
+
+def test_t13_t14_dag_empty_qc_offline_ai_honesty_and_rea_no_monkeypatch(rel_client: TestClient):
+    """T13/T14: DAG QC with 0 assets & offline AI never return SUCCEEDED; REA bridge has zero monkey-patching & honest VIDEO.md check."""
+    from adapters import rea_video_bridge as rvb
+
+    proj = rel_client.post("/api/v1/projects", json={"title": "DAG诚实状态测试", "prompt": "测试"}).json()
+    pid = proj["id"]
+
+    # T13a: QC node on empty project -> WAITING_MEDIA (NOT SUCCEEDED!)
+    wf_qc = rel_client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "qc1", "kind": "qc", "config": {}}]}}).json()
+    run_qc = rel_client.post(f"/api/v1/workflows/{wf_qc['id']}/runs", json={"project_id": pid}).json()
+    assert run_qc["state"] == "WAITING_MEDIA"
+    assert run_qc["outputs"]["node_states"]["qc1"] == "WAITING_MEDIA"
+    assert run_qc["outputs"]["node_outputs"]["qc1"]["passed"] is False
+
+    # T13b: Offline AI cognition node -> WAITING_MANUAL (NOT SUCCEEDED!)
+    wf_ai = rel_client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "ai1", "kind": "cognition", "config": {"role": "director"}}]}}).json()
+    run_ai = rel_client.post(f"/api/v1/workflows/{wf_ai['id']}/runs", json={"project_id": pid}).json()
+    assert run_ai["state"] == "WAITING_MANUAL"
+    assert run_ai["outputs"]["node_states"]["ai1"] == "WAITING_MANUAL"
+
+    # T14: REA bridge has zero runtime monkey-patching & rejects header-only fake VIDEO.md validation
+    src = Path(rvb.__file__).read_text(encoding="utf-8")
+    assert "rmedia.ffprobe =" not in src and "rmedia.require_tools =" not in src
+    val = rvb._validate_videomd_with_upstream("# fake header only", None)
+    assert val["validated"] is False

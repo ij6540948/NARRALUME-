@@ -12,6 +12,8 @@
   "optional_nodes": {
     "ref_image": {"node_id": "10", "class_type": "LoadImage", "inputs": {"image": "__REF_IMAGE__"}},
     "mask_image": {"node_id": "11", "class_type": "LoadImageMask", "inputs": {"image": "__MASK_IMAGE__", "channel": "red"}},
+    "load_video": {"node_id": "13", "class_type": "LoadVideo", "inputs": {"file": "__CONTROL_VIDEO__"}},
+    "video_frames": {"node_id": "14", "class_type": "GetVideoComponents", "inputs": {"video": ["13", 0]}},
     "wan_animate": {"node_id": "6", "class_type": "WanAnimateToVideo", "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["3", 0], "width": "__WIDTH__", "height": "__HEIGHT__", "length": "__FRAMES__", "batch_size": 1, "continue_motion_max_frames": 5, "video_frame_offset": 0, "reference_image": ["10", 0]}},
     "wan_vace": {"node_id": "6", "class_type": "WanVaceToVideo", "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["3", 0], "width": "__WIDTH__", "height": "__HEIGHT__", "length": "__FRAMES__", "batch_size": 1, "strength": 1.0}}
   },

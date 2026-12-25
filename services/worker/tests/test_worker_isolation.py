@@ -256,15 +256,35 @@ def test_wave9_multikeyframe_minimax_guide_and_vace_remover_animate_workflows():
 
 
 def test_pluggable_cli_template_and_http_api_engine_execution(tmp_path: Path, monkeypatch):
-    """Proves Worker executes user-configured `cli_template` (real subprocess) and `http_api` engines with ZERO hardcoded code."""
+    """Proves Worker executes user-configured `cli_template` (real subprocess) and `http_api` engines with REAL decodable media."""
     import base64
+    import io
+    import struct
+    import wave
+    import av
+    import numpy as np
     from adapters.pluggable_executor import execute_pluggable_engine
 
-    # 1. Real subprocess `cli_template` execution substituting {python}, {video}, {audio}, {out}
+    # 1. Real decodable tiny MP4 + real PCM WAV for `cli_template` subprocess test
     src_v = tmp_path / "clip.mp4"
+    with av.open(str(src_v), mode="w") as c:
+        s = c.add_stream("libx264", rate=12)
+        s.width, s.height, s.pix_fmt = 64, 64, "yuv420p"
+        for i in range(6):
+            arr = np.full((64, 64, 3), 80 + i * 20, dtype=np.uint8)
+            for pkt in s.encode(av.VideoFrame.from_ndarray(arr, format="rgb24")):
+                c.mux(pkt)
+        for pkt in s.encode():
+            c.mux(pkt)
+    wav_buf = io.BytesIO()
+    with wave.open(wav_buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(struct.pack("<" + "h" * 1600, *([1200] * 1600)))
+    real_wav_bytes = wav_buf.getvalue()
     src_a = tmp_path / "voice.wav"
-    src_v.write_bytes(b"FAKE_VIDEO_HEADER_1234")
-    src_a.write_bytes(b"RIFF_AUDIO_5678")
+    src_a.write_bytes(real_wav_bytes)
 
     cli_spec = {
         "id": "custom-latentsync-cli",
@@ -273,7 +293,7 @@ def test_pluggable_cli_template_and_http_api_engine_execution(tmp_path: Path, mo
         "command_template": [
             "{python}",
             "-c",
-            "import pathlib, sys; pathlib.Path(sys.argv[3]).write_bytes(pathlib.Path(sys.argv[1]).read_bytes() + b'+LIPSYNC+' + pathlib.Path(sys.argv[2]).read_bytes())",
+            "import pathlib, shutil, sys; assert pathlib.Path(sys.argv[2]).stat().st_size > 100; shutil.copyfile(sys.argv[1], sys.argv[3])",
             "{video}",
             "{audio}",
             "{out}",
@@ -283,20 +303,20 @@ def test_pluggable_cli_template_and_http_api_engine_execution(tmp_path: Path, mo
     assert res_cli is not None
     arts_cli, tag_cli = res_cli
     assert tag_cli == "cli:custom-latentsync-cli" and len(arts_cli) == 1
-    assert arts_cli[0]["bytes"] == b"FAKE_VIDEO_HEADER_1234+LIPSYNC+RIFF_AUDIO_5678"
+    assert arts_cli[0]["media_verified"] is True and arts_cli[0]["media_meta"]["width"] == 64
     assert len(arts_cli[0]["sha256"]) == 64
 
-    # 2. Pluggable `http_api` (json_base64) execution
+    # 2. Pluggable `http_api` (json_base64) returning REAL PCM WAV
     import adapters.pluggable_executor as pe
 
     class _FakeResp:
-        content = b"RIFF_BIN_WAV"
+        content = real_wav_bytes
 
         def raise_for_status(self):
             return None
 
         def json(self):
-            return {"audio_base64": base64.b64encode(b"RIFF_TTS_HTTP_OK").decode("ascii")}
+            return {"audio_base64": base64.b64encode(real_wav_bytes).decode("ascii")}
 
     class _FakeClient:
         def __init__(self, **kw):
@@ -326,7 +346,7 @@ def test_pluggable_cli_template_and_http_api_engine_execution(tmp_path: Path, mo
     res_http = execute_pluggable_engine(http_spec, "audio.tts", {"text": "你好世界", "speaker": "hero_v1"}, [], tmp_path / "w_http")
     assert res_http is not None
     arts_http, tag_http = res_http
-    assert tag_http == "http:fish-speech-http" and arts_http[0]["bytes"] == b"RIFF_TTS_HTTP_OK"
+    assert tag_http == "http:fish-speech-http" and arts_http[0]["bytes"] == real_wav_bytes and arts_http[0]["media_verified"] is True
 
     # 3. `builtin_runner` returns None cleanly to delegate to native worker adapters
     assert execute_pluggable_engine({"id": "musetalk-v1.5", "runner_kind": "builtin_runner"}, "audio.lip", {}, [], tmp_path) is None

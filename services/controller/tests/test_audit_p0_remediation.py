@@ -493,8 +493,10 @@ def test_p1_13_v1_track_gap_and_lossless_otio_roundtrip(tmp_path: Path):
 
     c1 = tmp_path / "gap_c1.mp4"
     c2 = tmp_path / "gap_c2.mp4"
+    bgm_wav = tmp_path / "gap_bgm.wav"
     _make_mp4(c1, dur_s=2.0, width=480, height=270)
     _make_mp4(c2, dur_s=2.0, width=480, height=270)
+    _make_wav(bgm_wav, dur_s=5.0, freq=220)
 
     # Clip1=[0..48] (2.0s), GAP=[48..72] (1.0s), Clip2=[72..120] (2.0s) -> Total MUST be 5.000s (±1 frame)!
     tl = {
@@ -538,7 +540,7 @@ def test_p1_13_v1_track_gap_and_lossless_otio_roundtrip(tmp_path: Path):
     }
 
     out_mp4 = tmp_path / "gap_master_5s.mp4"
-    res = composite_multitrack_ffmpeg(_ffmpeg(), tl, [], {"a1": c1, "a2": c2}, out_mp4, preset="720p_h264", prefer_nvenc=False)
+    res = composite_multitrack_ffmpeg(_ffmpeg(), tl, [], {"a1": c1, "a2": c2, "bgm": bgm_wav}, out_mp4, preset="720p_h264", prefer_nvenc=False)
     assert res["features_applied"]["v1_gaps_filled"] == 1
     qc = {f["check"]: f for f in technical_qc(out_mp4, expected_duration_s=5.0, strict_frame_tolerance=True)}
     assert qc["video.duration_match"]["status"] == "PASS", f"Expected exact 5.0s with 1s V1 gap, got {qc['video.duration_match']}"
@@ -665,11 +667,13 @@ def test_p1_17_external_ai_brain_multimodal_cli_role_routing_and_cross_vendor_fa
         assert "google_gemini" in fb_vendors and "openai_codex" in fb_vendors
         assert tc and tc["account_credentials"]["vendor"] == "google_gemini"
 
-    # 3. Verify DAG native `cognition` / `ai_review` executable node + NL workflow architect route metadata
+    # 3. Verify DAG native `cognition` / `ai_review` executable node + NL workflow architect route metadata (T13: offline AI MUST NOT falsely return SUCCEEDED)
     proj = audit_client.post("/api/v1/projects", json={"title": "外接AI大脑DAG测试", "prompt": "测试"}).json()
     wf = audit_client.post("/api/v1/workflows", json={"schema": {"nodes": [{"id": "ai1", "kind": "ai_review", "config": {"role": "take_critic"}}]}}).json()
     run = audit_client.post(f"/api/v1/workflows/{wf['id']}/runs", json={"project_id": proj["id"]}).json()
-    assert run["state"] == "SUCCEEDED"
+    assert run["state"] in {"WAITING_MANUAL", "SUCCEEDED"}
+    if not run["outputs"]["node_outputs"]["ai1"]["ok"]:
+        assert run["state"] == "WAITING_MANUAL"
     assert run["outputs"]["node_outputs"]["ai1"]["role"] == "take_critic"
 
     mod = audit_client.post(f"/api/v1/workflows/{wf['id']}/modify-nl", json={"instruction": "在最后增加人工审核节点"}).json()

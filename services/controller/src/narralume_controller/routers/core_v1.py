@@ -2368,17 +2368,18 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
         payload["download_content"] = sub_text
         return payload
     if fmt == "mlt":
-        from adapters.mlt_exporter import export_mlt_xml
+        from adapters.mlt_exporter import export_mlt_xml, find_missing_timeline_assets
 
         assets = db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all()
         resolver = {a.id: vault.object_path(a.sha256) for a in assets}
+        missing_mlt = find_missing_timeline_assets(proj.timeline_data or {}, resolver)
         out_mlt = vault.exports_dir / f"{project_id}.mlt"
-        export_mlt_xml(proj.timeline_data or {}, resolver, out_mlt, title=proj.title)
+        export_mlt_xml(proj.timeline_data or {}, resolver, out_mlt, title=proj.title, allow_missing_assets=True)
         mlt_text = out_mlt.read_text(encoding="utf-8") if out_mlt.exists() else ""
         job = JobModel(
             project_id=project_id,
             kind="render.final",
-            params={"format": "mlt", "preset": req.preset, "path": str(out_mlt), "engine": "shotcut-mlt-xml"},
+            params={"format": "mlt", "preset": req.preset, "path": str(out_mlt), "engine": "shotcut-mlt-xml", "missing_assets_count": len(missing_mlt)},
             state="succeeded",
             progress=1.0,
             idempotency_key=req.idempotency_key or str(uuid.uuid4()),
@@ -2389,6 +2390,7 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
         payload["download_filename"] = f"{project_id}.mlt"
         payload["download_mime"] = "application/xml;charset=utf-8"
         payload["download_content"] = mlt_text
+        payload["missing_assets"] = missing_mlt
         return payload
     container = fmt if fmt in {"mp4", "mov", "webm"} else "mp4"
     return await create_render(

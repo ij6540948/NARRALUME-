@@ -71,12 +71,36 @@ async def execute_isolated_job(payload: dict[str, Any]) -> dict[str, Any]:
         comfy = discover_comfyui()
         if not comfy["reachable"]:
             return {"status": "WAITING_DEVICE", "reason": f"ComfyUI loopback unreachable at {comfy['url']}", "pool": pool}
-        prompt = str(payload.get("prompt", "cinematic film still"))
+        params = dict(payload.get("params") or {})
+        prompt = str(payload.get("prompt") or params.get("prompt") or "cinematic film still")
+        seed = int(payload.get("seed") or params.get("seed") or 42)
         if kind in {"image.generate", "image.keyframe"}:
-            wf, model_used = build_live_image_workflow(prompt=prompt, catalog=comfy)
+            wf, model_used = build_live_image_workflow(
+                prompt=prompt,
+                catalog=comfy,
+                width=int(params.get("width", 1024)),
+                height=int(params.get("height", 576)),
+                seed=seed,
+                negative_prompt=params.get("negative_prompt"),
+                model_override=params.get("model_override"),
+            )
         else:
-            wf, model_used = build_live_video_workflow(prompt=prompt, catalog=comfy)
+            wf, model_used = build_live_video_workflow(
+                prompt=prompt,
+                catalog=comfy,
+                camera=params.get("camera"),
+                lora_name=params.get("lora_name"),
+                width=int(params.get("width", 832)),
+                height=int(params.get("height", 480)),
+                frames=int(params.get("frames", 33)),
+                fps=float(params.get("fps", 16.0)),
+                seed=seed,
+                negative_prompt=params.get("negative_prompt"),
+                model_override=params.get("model_override"),
+            )
         artifacts = submit_and_wait_comfyui(comfy["url"], wf)
+        if not artifacts:
+            raise RuntimeError("Temporal GPU Activity 未产出任何媒体文件，禁止标记成功")
         uploaded_ids = _upload_artifacts_to_controller(artifacts, payload)
         return {
             "status": "SUCCEEDED",
@@ -88,6 +112,8 @@ async def execute_isolated_job(payload: dict[str, Any]) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="nrlm_temporal_aux_") as tmp:
         inputs = [Path(p) for p in payload.get("input_paths", []) if Path(p).is_file()]
         artifacts = execute_aux_task(kind, payload.get("params") or {}, inputs, Path(tmp))
+        if not artifacts:
+            raise RuntimeError(f"Temporal Aux Activity `{kind}` 未产出任何文件，禁止标记成功")
         uploaded_ids = _upload_artifacts_to_controller(artifacts, payload)
         return {
             "status": "SUCCEEDED",

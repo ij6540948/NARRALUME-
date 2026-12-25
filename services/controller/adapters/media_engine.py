@@ -17,7 +17,7 @@ import numpy as np
 from scenedetect import ContentDetector, detect
 
 from adapters.media_qc import technical_qc
-from adapters.mlt_exporter import export_mlt_xml
+from adapters.mlt_exporter import export_mlt_xml, find_missing_timeline_assets, flatten_compound_clips
 from adapters.studio_config import load_studio_settings
 from adapters.timeline_compositor import composite_multitrack_mlt, extract_frame_png, resolve_preset_geometry
 
@@ -153,6 +153,7 @@ def render_timeline_headless(
     loudness_lufs: float | None = None,
     burn_subtitles: bool = False,
     prefer_engine: str = "auto",
+    allow_missing_assets: bool = False,
 ) -> dict[str, Any]:
     """Render multi-track timeline prioritizing locked Shotcut MLT `melt.exe` when installed, else FFmpeg/PyAV."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -168,11 +169,22 @@ def render_timeline_headless(
         (p, min(max(1.0, float(clip.get("timeline_duration_frames", 72)) / fps), 15.0), _is_image_file(p))
         for track in render_plan.get("tracks", [])
         if track.get("kind") == "video" and not track.get("muted")
-        for clip in track.get("clips", [])
+        for clip in flatten_compound_clips(render_plan, list(track.get("clips", [])))
         if (p := asset_resolver.get(clip.get("asset_id", ""))) and p.is_file()
     ]
     if not clip_entries:
         return {"status": "WAITING_MEDIA", "engine": "melt" if melt else ("ffmpeg" if ffmpeg else "unavailable"), "detail": "时间线尚无真实视频或关键帧媒体文件可供无头渲染（绝不伪造视频产物）", "output_path": None}
+    missing_assets = find_missing_timeline_assets(render_plan, asset_resolver)
+    if missing_assets and not allow_missing_assets:
+        return {
+            "status": "FAILED",
+            "deliverable": False,
+            "error_code": "MISSING_SOURCE_ASSETS",
+            "missing_assets": missing_assets,
+            "engine": "melt" if melt else ("ffmpeg" if ffmpeg else "unavailable"),
+            "detail": f"时间线包含 {len(missing_assets)} 个缺失源文件的片段，已阻断母版导出以防止静默缩短成片",
+            "output_path": None,
+        }
 
     if melt or ffmpeg:
         comp_meta = composite_multitrack_mlt(
@@ -185,6 +197,7 @@ def render_timeline_headless(
             loudness_lufs=lufs,
             burn_subtitles=burn_subtitles,
             melt_bin=melt if (prefer_engine == "melt" or prefer_mlt) else None,
+            allow_missing_assets=allow_missing_assets,
         )
         eng = comp_meta["encoder"]
         is_degraded = bool(comp_meta.get("degraded") or (comp_meta.get("features_applied") or {}).get("degraded_mode"))

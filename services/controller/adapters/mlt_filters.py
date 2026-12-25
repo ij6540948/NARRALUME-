@@ -23,6 +23,37 @@ def mlt_consumer_codec_args(output_path: Path, preset: str = "1080p_rec709", pre
     return ["vcodec=libx264", "crf=19", "pix_fmt=yuv420p", "acodec=aac", "ab=192k", "ar=48000", "channels=2", "movflags=+faststart"], "libx264"
 
 
+def _compile_animation_preset_keyframes(
+    anim: str, x0: int, y0: int, ow: int, oh: int, scale: float, op0: int, width: int, height: int, fps: float, dur_f: int
+) -> str | None:
+    """Compile brand motion presets into official MLT property animation keyframes (`0=...;in_f=...`)."""
+    a = (anim or "").strip().lower()
+    if a in {"", "none", "static"}:
+        return None
+    in_f = max(4, min(int(round(fps * 0.6)), max(6, dur_f // 3)))
+    end_f = max(in_f + 1, dur_f - 1)
+    if a == "fade_in":
+        return f"0={x0}/{y0}:{ow}x{oh}:0;{in_f}={x0}/{y0}:{ow}x{oh}:{op0};{end_f}={x0}/{y0}:{ow}x{oh}:{op0}"
+    if a == "fade_in_out":
+        out_f = max(in_f + 1, end_f - in_f)
+        return f"0={x0}/{y0}:{ow}x{oh}:0;{in_f}={x0}/{y0}:{ow}x{oh}:{op0};{out_f}={x0}/{y0}:{ow}x{oh}:{op0};{end_f}={x0}/{y0}:{ow}x{oh}:0"
+    if a in {"fade_slide_up", "slide_up"}:
+        sy = y0 + max(24, int(round(height * 0.12)))
+        return f"0={x0}/{sy}:{ow}x{oh}:0;{in_f}={x0}/{y0}:{ow}x{oh}:{op0};{end_f}={x0}/{y0}:{ow}x{oh}:{op0}"
+    if a == "slide_left":
+        sx = x0 + max(48, int(round(width * 0.22)))
+        return f"0={sx}/{y0}:{ow}x{oh}:0;{in_f}={x0}/{y0}:{ow}x{oh}:{op0};{end_f}={x0}/{y0}:{ow}x{oh}:{op0}"
+    if a == "slide_right":
+        sx = x0 - max(48, int(round(width * 0.22)))
+        return f"0={sx}/{y0}:{ow}x{oh}:0;{in_f}={x0}/{y0}:{ow}x{oh}:{op0};{end_f}={x0}/{y0}:{ow}x{oh}:{op0}"
+    if a in {"zoom_in", "scale_pop"}:
+        zs = max(0.2, scale * 0.72)
+        zw, zh = max(16, int(round(width * zs))), max(16, int(round(height * zs)))
+        zx, zy = x0 + (ow - zw) // 2, y0 + (oh - zh) // 2
+        return f"0={zx}/{zy}:{zw}x{zh}:0;{in_f}={x0}/{y0}:{ow}x{oh}:{op0};{end_f}={x0}/{y0}:{ow}x{oh}:{op0}"
+    return f"0={x0}/{y0}:{ow}x{oh}:0;{in_f}={x0}/{y0}:{ow}x{oh}:{op0}"
+
+
 def affine_geometry_str(clip: dict[str, Any], width: int, height: int, fps: float) -> str:
     tr = clip.get("transform") or {}
     pip = str(clip.get("pip") or tr.get("pip") or "").lower()
@@ -30,9 +61,13 @@ def affine_geometry_str(clip: dict[str, Any], width: int, height: int, fps: floa
     ow, oh = max(16, int(tr.get("width") or round(width * scale))), max(16, int(tr.get("height") or round(height * scale)))
     x0 = width - ow - 24 if pip in {"tr", "br", "pip_tr", "pip_br"} else (24 if pip in {"tl", "bl", "pip_tl", "pip_bl"} else int(tr.get("x", 0)))
     y0 = height - oh - 24 if pip in {"bl", "br", "pip_bl", "pip_br"} else (24 if pip in {"tl", "tr", "pip_tl", "pip_tr"} else int(tr.get("y", 0)))
-    op0 = int(round(max(0.05, min(1.0, float(tr.get("opacity", 1.0)))) * 100))
+    op0 = int(round(max(0.0, min(1.0, float(tr.get("opacity", 1.0)))) * 100))
     kfs = [k for k in (clip.get("keyframes") or []) if isinstance(k, dict)]
     if not kfs:
+        anim = str(tr.get("animation") or clip.get("animation") or "none")
+        dur_f = max(12, int(clip.get("timeline_duration_frames") or round(fps * 3)))
+        if (anim_geom := _compile_animation_preset_keyframes(anim, x0, y0, ow, oh, scale, op0, width, height, fps, dur_f)):
+            return anim_geom
         return f"{x0}/{y0}:{ow}x{oh}:{op0}"
     by_f: dict[int, dict[str, float]] = {}
     for kf in kfs:
@@ -56,7 +91,7 @@ def affine_geometry_str(clip: dict[str, Any], width: int, height: int, fps: floa
         if "scale" in vals:
             cur_sc = max(0.05, min(2.0, vals["scale"]))
         if "opacity" in vals:
-            cur_op = max(0.05, min(1.0, vals["opacity"]))
+            cur_op = max(0.0, min(1.0, vals["opacity"]))
         parts.append(f"{fr}={int(round(cur_x))}/{int(round(cur_y))}:{max(16, int(round(width * cur_sc)))}x{max(16, int(round(height * cur_sc)))}:{int(round(cur_op * 100))}")
     return ";".join(parts)
 

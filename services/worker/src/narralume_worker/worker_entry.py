@@ -38,6 +38,7 @@ from adapters.aux_engines import discover_aux_engines, execute_aux_task
 from adapters.comfy_advanced import (
     build_image_edit_workflow,
     build_wan_motion_track_workflow,
+    build_wan_vace_video_edit_workflow,
     enrich_prompt_with_camera,
     execute_multi_segment_video,
     execute_video_extend,
@@ -51,6 +52,7 @@ from adapters.comfy_runner import (
     discover_comfyui,
     submit_and_wait_comfyui,
     upload_image_to_comfyui,
+    upload_video_to_comfyui,
 )
 from adapters.gpu_discovery import probe_live_gpu_telemetry, probe_local_hardware
 from adapters.pluggable_executor import execute_pluggable_engine
@@ -302,25 +304,27 @@ class NarralumeWorkerAgent:
                     "application/json": ".json",
                 }
                 asset_files_by_id: dict[str, Path] = {}
-                input_asset_ids = list(job_snapshot.get("input_assets") or [])
+                input_asset_ids = list(job.get("input_assets") or [])
                 for idx, ref in enumerate(lease.get("download_refs") or []):
                     dr = client.get(f"{self.controller_url}{ref}", timeout=120.0)
-                    if dr.status_code == 200:
-                        ctype = (dr.headers.get("content-type") or "").split(";")[0].strip().lower()
-                        ext = mime_ext_map.get(ctype) or (".mp4" if ctype.startswith("video/") else (".png" if ctype.startswith("image/") else (".wav" if ctype.startswith("audio/") else ".bin")))
-                        p = work_dir / f"input_{idx}{ext}"
-                        p.write_bytes(dr.content)
-                        input_files.append(p)
-                        if idx < len(input_asset_ids):
-                            asset_files_by_id[str(input_asset_ids[idx])] = p
+                    if dr.status_code != 200 or not dr.content:
+                        raise RuntimeError(f"输入素材下载失败 (idx={idx}, status={dr.status_code}, bytes={len(dr.content)}): {ref}")
+                    ctype = (dr.headers.get("content-type") or "").split(";")[0].strip().lower()
+                    ext = mime_ext_map.get(ctype) or (".mp4" if ctype.startswith("video/") else (".png" if ctype.startswith("image/") else (".wav" if ctype.startswith("audio/") else ".bin")))
+                    p = work_dir / f"input_{idx}{ext}"
+                    p.write_bytes(dr.content)
+                    input_files.append(p)
+                    if idx < len(input_asset_ids):
+                        asset_files_by_id[str(input_asset_ids[idx])] = p
 
                 def _progress(pct: float, msg: str) -> None:
                     nonlocal seq
                     seq += 1
                     self._emit_event(client, lease, seq, "running", pct, msg)
 
-                # Honest OOM bookkeeping: only spatial resolution may be reduced; model/LoRA/frames are NEVER silently changed
+                # Honest OOM & engine-capability bookkeeping
                 oom_downscale: dict = {}
+                capability_notices: list[str] = []
 
                 # Merge engine_spec default_params cleanly beneath explicit per-job params
                 engine_spec = params.get("engine_spec") if isinstance(params.get("engine_spec"), dict) else None
@@ -388,7 +392,15 @@ class NarralumeWorkerAgent:
                     elif kind == "enhance.video":
                         artifacts, model_used = execute_visual_enhance(comfy, input_files, params, work_dir)
                     elif kind == "video.retake" and any(p.suffix.lower() in {".mp4", ".mov", ".webm"} for p in input_files) and comfy["reachable"]:
-                        artifacts, model_used = execute_localized_video_retake(comfy, input_files, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
+                        artifacts, model_used = execute_localized_video_retake(
+                            comfy,
+                            input_files,
+                            prompt_text,
+                            {**params, "seed": seed},
+                            work_dir,
+                            on_progress=_progress,
+                            asset_files_by_id=asset_files_by_id,
+                        )
                     elif kind in {"video.generate", "video.extend", "video.retake"} and (requested_engine == "wangp" or (not comfy["reachable"] and wangp["installed"])):
                         artifacts = execute_wangp_video(
                             prompt=prompt_text,
@@ -409,13 +421,20 @@ class NarralumeWorkerAgent:
                     elif kind in {"image.generate", "image.keyframe"}:
                         img_inputs = [p for p in input_files if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}]
                         if img_inputs and (params.get("edit_mode") or params.get("multi_ref") or params.get("denoise") is not None):
-                            src_name = upload_image_to_comfyui(comfy["url"], img_inputs[0].name, img_inputs[0].read_bytes())
+                            src_id = str(params.get("parent_asset_id") or "")
+                            mask_id = str(params.get("mask_asset_id") or "")
+                            src_path = asset_files_by_id.get(src_id) or img_inputs[0]
+                            src_name = upload_image_to_comfyui(comfy["url"], src_path.name, src_path.read_bytes())
                             mask_name = None
                             extra_refs: list[str] = []
-                            if params.get("mask_asset_id") and len(img_inputs) > 1:
-                                mask_name = upload_image_to_comfyui(comfy["url"], img_inputs[1].name, img_inputs[1].read_bytes())
-                            else:
-                                for ep in img_inputs[1:3]:
+                            if mask_id:
+                                mp = asset_files_by_id.get(mask_id) or (img_inputs[1] if len(img_inputs) > 1 else None)
+                                if mp and mp.is_file():
+                                    mask_name = upload_image_to_comfyui(comfy["url"], mp.name, mp.read_bytes())
+                            for ep in img_inputs:
+                                if ep == src_path or (mask_id and ep == asset_files_by_id.get(mask_id)):
+                                    continue
+                                if len(extra_refs) < 2:
                                     extra_refs.append(upload_image_to_comfyui(comfy["url"], ep.name, ep.read_bytes()))
                             img_edit_mode = True
                             wf, model_used = build_image_edit_workflow(
@@ -430,6 +449,9 @@ class NarralumeWorkerAgent:
                                 seed=seed,
                                 lora_name=params.get("lora_name"),
                                 negative_prompt=str(params.get("negative_prompt") or "blurry, distorted, artifacts, watermark"),
+                                model_override=params.get("model_override"),
+                                width=params.get("width"),
+                                height=params.get("height"),
                             )
                         else:
                             img_edit_mode = False
@@ -494,28 +516,48 @@ class NarralumeWorkerAgent:
                         artifacts, model_used = execute_video_extend(comfy, input_files, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
                     elif kind in {"video.generate", "video.retake"}:
                         img_exts = {".png", ".jpg", ".jpeg", ".webp"}
+                        vid_exts = {".mp4", ".mov", ".webm"}
                         img_inputs = [p for p in input_files if p.suffix.lower() in img_exts]
                         first_id = str(params.get("first_frame_asset_id") or "")
                         last_id = str(params.get("last_frame_asset_id") or "")
                         ctrl_id = str(params.get("control_signal_asset_id") or "")
+                        kf_ids = [str(k) for k in (params.get("keyframe_asset_ids") or []) if str(k) in asset_files_by_id and asset_files_by_id[str(k)].suffix.lower() in img_exts]
                         start_img_name: str | None = None
                         end_img_name: str | None = None
                         ref_img_names: list[str] = []
+                        guide_keyframes: list[tuple[int, str]] = []
                         if first_id and first_id in asset_files_by_id and asset_files_by_id[first_id].suffix.lower() in img_exts:
                             fp = asset_files_by_id[first_id]
                             start_img_name = upload_image_to_comfyui(comfy["url"], fp.name, fp.read_bytes())
                         if last_id and last_id in asset_files_by_id and asset_files_by_id[last_id].suffix.lower() in img_exts:
                             lp = asset_files_by_id[last_id]
                             end_img_name = upload_image_to_comfyui(comfy["url"], lp.name, lp.read_bytes())
+                        if kf_ids:
+                            raw_indices = params.get("keyframe_frame_indices") or []
+                            h3_dur = float(params.get("target_duration_seconds", 5.0))
+                            span_f = max(17, int(round(h3_dur * (24.0 if requested_engine == "minimax_h3" else float(params.get("fps", 16.0))))))
+                            if len(kf_ids) > 5:
+                                capability_notices.append(f"keyframe_capacity_capped: requested={len(kf_ids)}, applied=5")
+                            for k_idx, kid in enumerate(kf_ids[:5]):
+                                kp = asset_files_by_id[kid]
+                                k_up = upload_image_to_comfyui(comfy["url"], kp.name, kp.read_bytes())
+                                fr_pos = int(raw_indices[k_idx]) if k_idx < len(raw_indices) else int(round((span_f - 1) * k_idx / max(1, min(5, len(kf_ids)) - 1)))
+                                guide_keyframes.append((max(0, fr_pos), k_up))
+                            if not start_img_name:
+                                start_img_name = guide_keyframes[0][1]
+                            if not end_img_name and len(guide_keyframes) >= 2:
+                                end_img_name = guide_keyframes[-1][1]
                         if not start_img_name and not last_id and img_inputs:
-                            non_ctrl = [p for aid, p in asset_files_by_id.items() if aid != ctrl_id and p.suffix.lower() in img_exts] or img_inputs
+                            non_ctrl = [p for aid, p in asset_files_by_id.items() if aid != ctrl_id and aid not in kf_ids and p.suffix.lower() in img_exts] or img_inputs
                             start_img_name = upload_image_to_comfyui(comfy["url"], non_ctrl[0].name, non_ctrl[0].read_bytes())
                             if len(non_ctrl) > 1 and not params.get("character_ref") and not params.get("control_signal_asset_id"):
                                 end_img_name = upload_image_to_comfyui(comfy["url"], non_ctrl[1].name, non_ctrl[1].read_bytes())
+                        excluded_ids = {first_id, last_id, ctrl_id, *kf_ids}
                         for aid, p in asset_files_by_id.items():
-                            if aid not in {first_id, last_id, ctrl_id} and p.suffix.lower() in img_exts and len(ref_img_names) < 4:
+                            if aid not in excluded_ids and p.suffix.lower() in img_exts and len(ref_img_names) < 9:
                                 ref_img_names.append(upload_image_to_comfyui(comfy["url"], p.name, p.read_bytes()))
-                        if not start_img_name and requested_engine != "minimax_h3" and (comfy.get("checkpoints") or comfy.get("unets")):
+                        ctrl_path = asset_files_by_id.get(ctrl_id) if ctrl_id else None
+                        if not start_img_name and requested_engine != "minimax_h3" and not (ctrl_path and comfy.get("has_wan_vace")) and (comfy.get("checkpoints") or comfy.get("unets")):
                             _progress(0.08, "自动先由 FLUX/主图模型生成首帧关键帧，再送入 Wan 2.2 视频模型...")
                             kf_wf, _ = build_live_image_workflow(
                                 prompt=prompt_text,
@@ -540,21 +582,44 @@ class NarralumeWorkerAgent:
                                 fps=float(params.get("fps", 16.0)),
                                 seed=seed,
                             )
+                        elif ctrl_path and ctrl_path.is_file() and comfy.get("has_wan_vace") and requested_engine != "minimax_h3":
+                            video_builder = "wan_vace_control"
+                            ctrl_vid_up = upload_video_to_comfyui(comfy["url"], ctrl_path.name, ctrl_path.read_bytes()) if ctrl_path.suffix.lower() in vid_exts else None
+                            ctrl_ref_up = upload_image_to_comfyui(comfy["url"], ctrl_path.name, ctrl_path.read_bytes()) if ctrl_path.suffix.lower() in img_exts else start_img_name
+                            wf, model_used = build_wan_vace_video_edit_workflow(
+                                prompt=prompt_text,
+                                catalog=comfy,
+                                edit_mode=str(params.get("control_signal_type") or "v2v_control"),
+                                control_video_name=ctrl_vid_up,
+                                ref_image_name=ctrl_ref_up,
+                                width=int(params.get("width", 832)),
+                                height=int(params.get("height", 480)),
+                                frames=int(params.get("frames", 33)),
+                                fps=float(params.get("fps", 16.0)),
+                                seed=seed,
+                            )
                         elif requested_engine == "minimax_h3" and comfy.get("has_minimax_h3"):
                             ref_names = ref_img_names or ([start_img_name] if (start_img_name and params.get("character_ref")) else None)
                             video_builder = "minimax_h3"
                             wf, model_used = build_minimax_h3_video_workflow(
                                 prompt=prompt_text,
                                 catalog=comfy,
-                                start_image_name=None if (ref_names and not first_id) else start_img_name,
+                                start_image_name=None if (ref_names and not first_id and not guide_keyframes) else start_img_name,
                                 end_image_name=end_img_name,
                                 ref_image_names=ref_names,
+                                guide_keyframes=guide_keyframes or None,
                                 width=int(params.get("width", 832)),
                                 height=int(params.get("height", 480)),
                                 duration_seconds=float(params.get("target_duration_seconds", 5.0)),
                                 seed=seed,
                             )
                         else:
+                            if ctrl_id:
+                                if params.get("strict_control"):
+                                    raise RuntimeError("WAITING_ENGINE: 当前视频引擎未就绪 WanVace/ControlNet 节点，严格控制模式下拒绝退化生成")
+                                capability_notices.append(f"control_signal_not_consumed:{params.get('control_signal_type') or 'unknown'}")
+                            if len(kf_ids) > 2:
+                                capability_notices.append(f"multi_keyframe_requires_minimax_h3: received={len(kf_ids)}, applied_endpoints=2")
                             video_builder = "live"
                             wf, model_used = build_live_video_workflow(
                                 prompt=prompt_text,
@@ -568,6 +633,8 @@ class NarralumeWorkerAgent:
                                 frames=int(params.get("frames", 33)),
                                 fps=float(params.get("fps", 16.0)),
                                 seed=seed,
+                                negative_prompt=params.get("negative_prompt"),
+                                model_override=params.get("model_override"),
                             )
                         missing_nodes = validate_workflow_against_object_info(comfy["url"], wf)
                         if missing_nodes:
@@ -597,6 +664,8 @@ class NarralumeWorkerAgent:
                                     frames=keep_f,
                                     fps=float(params.get("fps", 16.0)),
                                     seed=seed,
+                                    negative_prompt=params.get("negative_prompt"),
+                                    model_override=params.get("model_override"),
                                 )
                                 artifacts = submit_and_wait_comfyui(comfy["url"], wf_retry, on_progress=_progress)
                                 oom_downscale = {"width": safe_w, "height": safe_h, "frames": keep_f}
@@ -654,7 +723,7 @@ class NarralumeWorkerAgent:
                         "fence": lease["fence"],
                         "output_asset_ids": uploaded_ids,
                         "output_hashes": uploaded_hashes,
-                        "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids), "oom_resolution_downscale": oom_downscale or None, "telemetry": probe_live_gpu_telemetry()},
+                        "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids), "oom_resolution_downscale": oom_downscale or None, "capability_notices": capability_notices or None, "telemetry": probe_live_gpu_telemetry()},
                     },
                 )
                 commit.raise_for_status()

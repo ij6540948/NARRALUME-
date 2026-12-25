@@ -66,13 +66,22 @@ def build_image_edit_workflow(
     seed: int = 42,
     lora_name: str | None = None,
     negative_prompt: str | None = None,
+    model_override: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
 ) -> tuple[dict[str, Any], str]:
     cfg = _comfy_cfg()
-    neg = negative_prompt or str(cfg.get("default_negative_prompt") or "blurry, distorted, artifacts, watermark")
+    neg = negative_prompt if negative_prompt is not None else str(cfg.get("default_negative_prompt") or "blurry, distorted, artifacts, watermark")
+    explicit = str(model_override).strip() if model_override else ""
+    ckpts, unets = catalog.get("checkpoints", []), catalog.get("unets", [])
+    if explicit and explicit not in ckpts and explicit not in unets:
+        raise RuntimeError(f"WAITING_MODEL: 显式指定的改图模型 `{explicit}` 不在本机 ComfyUI 可用目录中，禁止静默替换")
     tpl_q = load_workflow_template("comfyui_image_edit_qwen")
     sq, oq = tpl_q.get("model_selectors") or {}, tpl_q.get("optional_nodes") or {}
-    q_unet, q_clip, q_vae, q_lora = _pick(catalog.get("unets", []), sq.get("unets") or []), _pick(catalog.get("clips", []), sq.get("clips") or []), _pick(catalog.get("vaes", []), sq.get("vaes") or []), _pick(catalog.get("loras", []), sq.get("loras") or [])
-    if not outpaint_pad and catalog.get("has_qwen_edit") and q_unet and q_clip and q_vae:
+    q_unet = explicit if (explicit and explicit in unets) else _pick(unets, sq.get("unets") or [])
+    q_clip, q_vae, q_lora = _pick(catalog.get("clips", []), sq.get("clips") or []), _pick(catalog.get("vaes", []), sq.get("vaes") or []), _pick(catalog.get("loras", []), sq.get("loras") or [])
+    force_ckpt = bool(explicit and explicit in ckpts)
+    if not outpaint_pad and not force_ckpt and catalog.get("has_qwen_edit") and q_unet and q_clip and q_vae:
         extra, m_ref, lat_ref, out_ref = {}, ["1", 0], ["12", 0], ["14", 0]
         if q_lora:
             ln = render_template_obj(oq["lightning_lora"], {"__LORA__": q_lora})
@@ -88,7 +97,7 @@ def build_image_edit_workflow(
                 cm_id = str(cm.pop("node_id"))
                 extra[cm_id], out_ref = cm, [cm_id, 0]
         steps = 4 if q_lora else 20
-        wf_q = render_template_obj(tpl_q["workflow"], {"__UNET__": q_unet, "__CLIP__": q_clip, "__VAE__": q_vae, "__SOURCE_IMAGE__": source_image_name, "__MODEL_REF__": m_ref, "__PROMPT__": prompt, "__LATENT_REF__": lat_ref, "__SEED__": int(seed), "__STEPS__": steps, "__CFG__": 1.0 if q_lora else 4.0, "__OUT_IMAGE_REF__": out_ref})
+        wf_q = render_template_obj(tpl_q["workflow"], {"__UNET__": q_unet, "__CLIP__": q_clip, "__VAE__": q_vae, "__SOURCE_IMAGE__": source_image_name, "__MODEL_REF__": m_ref, "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": neg, "__LATENT_REF__": lat_ref, "__SEED__": int(seed), "__STEPS__": steps, "__CFG__": 1.0 if q_lora else 4.0, "__OUT_IMAGE_REF__": out_ref})
         for r_idx, r_name in enumerate((extra_ref_image_names or [])[:2], start=2):
             nid, snid = str(20 + r_idx), str(25 + r_idx)
             extra[nid] = render_template_obj(oq["extra_ref_load"], {"__REF_IMAGE__": r_name})
@@ -100,8 +109,7 @@ def build_image_edit_workflow(
 
     tpl_i = load_workflow_template("comfyui_image_edit_img2img")
     si, oi = tpl_i.get("model_selectors") or {}, tpl_i.get("optional_nodes") or {}
-    ckpts = catalog.get("checkpoints", [])
-    ckpt = _pick(ckpts, si.get("checkpoints") or []) or (ckpts[0] if ckpts else None)
+    ckpt = explicit if force_ckpt else (_pick(ckpts, si.get("checkpoints") or []) or (ckpts[0] if ckpts else None))
     if not ckpt:
         raise RuntimeError("本机 ComfyUI 未检测到可用的图像 Checkpoint 或 Qwen-Image-Edit 模型，无法执行局部编辑/图生图")
 
@@ -159,7 +167,21 @@ def extract_last_frame(video_path: Path, out_png: Path) -> Path:
     return out_png
 
 
-def build_wan_vace_video_edit_workflow(prompt: str, catalog: dict[str, Any], *, edit_mode: str = "remove_object", ref_image_name: str | None = None, mask_image_name: str | None = None, width: int = 640, height: int = 384, frames: int = 25, fps: float = 16.0, seed: int = 42) -> tuple[dict[str, Any], str]:
+def build_wan_vace_video_edit_workflow(
+    prompt: str,
+    catalog: dict[str, Any],
+    *,
+    edit_mode: str = "remove_object",
+    control_video_name: str | None = None,
+    drive_video_name: str | None = None,
+    ref_image_name: str | None = None,
+    mask_image_name: str | None = None,
+    width: int = 640,
+    height: int = 384,
+    frames: int = 25,
+    fps: float = 16.0,
+    seed: int = 42,
+) -> tuple[dict[str, Any], str]:
     tpl = load_workflow_template("comfyui_video_wan_vace")
     sels, opts = tpl.get("model_selectors") or {}, tpl.get("optional_nodes") or {}
     use_remover = edit_mode == "remove_object" and bool(catalog.get("has_minimax_remover"))
@@ -168,11 +190,28 @@ def build_wan_vace_video_edit_workflow(prompt: str, catalog: dict[str, Any], *, 
     if not (unet and wan_clip and wan_vae):
         raise RuntimeError("本机 ComfyUI 缺少 Wan VACE / MiniMaxRemover 视频编辑所需权重")
     w, h, length, extra = max(256, (int(width) // 16) * 16), max(256, (int(height) // 16) * 16), max(17, ((int(frames) - 1) // 4) * 4 + 1), {}
+    src_vid = drive_video_name if (edit_mode == "motion_transfer" and drive_video_name) else control_video_name
+    vid_frames_ref: list[Any] | None = None
+    if src_vid and "load_video" in opts and "video_frames" in opts:
+        lv = render_template_obj(opts["load_video"], {"__CONTROL_VIDEO__": src_vid})
+        lv_id = str(lv.pop("node_id"))
+        vf = render_template_obj(opts["video_frames"], {})
+        vf_id = str(vf.pop("node_id"))
+        vf["inputs"]["video"] = [lv_id, 0]
+        extra[lv_id], extra[vf_id], vid_frames_ref = lv, vf, [vf_id, 0]
     if edit_mode == "motion_transfer" and catalog.get("has_wan_animate") and ref_image_name:
         rn, an = render_template_obj(opts["ref_image"], {"__REF_IMAGE__": ref_image_name}), render_template_obj(opts["wan_animate"], {"__WIDTH__": w, "__HEIGHT__": h, "__FRAMES__": length})
+        if vid_frames_ref:
+            an["inputs"]["pose_video"] = an["inputs"]["face_video"] = vid_frames_ref
+        if mask_image_name:
+            mn = render_template_obj(opts["mask_image"], {"__MASK_IMAGE__": mask_image_name})
+            mn_id = str(mn.pop("node_id"))
+            extra[mn_id], an["inputs"]["character_mask"] = mn, [mn_id, 0]
         extra[str(rn.pop("node_id"))], extra[str(an.pop("node_id"))], tag = rn, an, "wan_animate_motion_transfer"
     else:
         vn = render_template_obj(opts["wan_vace"], {"__WIDTH__": w, "__HEIGHT__": h, "__FRAMES__": length})
+        if vid_frames_ref:
+            vn["inputs"]["control_video"] = vid_frames_ref
         if ref_image_name:
             rn = render_template_obj(opts["ref_image"], {"__REF_IMAGE__": ref_image_name})
             rn_id = str(rn.pop("node_id"))

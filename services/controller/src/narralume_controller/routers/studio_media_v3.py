@@ -29,19 +29,25 @@ def _vault() -> AssetVault:
     return AssetVault(settings.resolved_data_dir() / "vault")
 
 
-def _resolve_pack_assets(db: Session, pack_ids: list[str]) -> tuple[list[str], list[str]]:
+def _resolve_pack_assets(db: Session, pack_ids: list[str]) -> tuple[list[str], list[str], dict[str, float], list[dict[str, Any]]]:
     asset_ids: list[str] = []
     prompt_notes: list[str] = []
+    ref_weights: dict[str, float] = {}
+    ref_roles: list[dict[str, Any]] = []
     if not pack_ids:
-        return asset_ids, prompt_notes
+        return asset_ids, prompt_notes, ref_weights, ref_roles
     packs = db.scalars(select(ReferencePackModel).where(ReferencePackModel.id.in_(pack_ids))).all()
     for p in packs:
+        p_weights = dict(p.ref_weights or {})
         for aid in p.ref_asset_ids or []:
+            w_val = float(p_weights.get(aid, 1.0)) if aid in p_weights else 1.0
             if aid not in asset_ids:
                 asset_ids.append(aid)
+                ref_weights[aid] = w_val
+                ref_roles.append({"asset_id": aid, "pack_id": p.id, "pack_type": p.pack_type, "pack_name": p.name, "weight": w_val})
         if p.description:
             prompt_notes.append(f"[{p.pack_type}:{p.name}] {p.description}")
-    return asset_ids, prompt_notes
+    return asset_ids, prompt_notes, ref_weights, ref_roles
 
 
 def _dims_from_aspect(aspect: str, resolution: str = "hd") -> tuple[int, int]:
@@ -95,8 +101,16 @@ def studio_generate_images(project_id: str, req: ImageStudioGenReq, db: Session 
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     mentions = resolve_mentions_in_prompt(db, project_id, req.prompt)
-    pack_assets, pack_notes = _resolve_pack_assets(db, req.reference_pack_ids)
+    pack_assets, pack_notes, ref_weights, ref_roles = _resolve_pack_assets(db, req.reference_pack_ids)
     all_refs = list(dict.fromkeys([*req.ref_asset_ids, *pack_assets, *mentions["resolved_asset_ids"]]))
+    max_img_refs = 3
+    applied_refs = all_refs[:max_img_refs]
+    dropped_refs = all_refs[max_img_refs:]
+    capacity_warning = (
+        f"当前图像多参考上限为 {max_img_refs} 张，共提供 {len(all_refs)} 张，已按优先级保留前 {max_img_refs} 张并提示截断"
+        if dropped_refs
+        else None
+    )
     w, h = (req.width, req.height) if (req.width and req.height) else _dims_from_aspect(req.aspect, req.resolution)
     full_prompt = req.prompt + (f" | {' ; '.join(pack_notes)}" if pack_notes else "")
     workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
@@ -118,7 +132,9 @@ def studio_generate_images(project_id: str, req: ImageStudioGenReq, db: Session 
             "seed": s_i,
             "quality_tier": req.quality_tier,
             "reference_pack_ids": req.reference_pack_ids,
-            "multi_ref": len(all_refs) > 0,
+            "ref_weights": ref_weights,
+            "ref_roles": ref_roles,
+            "multi_ref": len(applied_refs) > 0,
             "shot_id": req.shot_id,
             "preset_name": req.preset_name,
             "engine_spec": img_res["engine_spec"],
@@ -127,7 +143,7 @@ def studio_generate_images(project_id: str, req: ImageStudioGenReq, db: Session 
             project_id=project_id,
             kind="image.generate",
             input_digest=canonical_sha256(params),
-            input_assets=all_refs[:3],
+            input_assets=applied_refs,
             model_ids=img_res["model_ids"],
             seed=s_i,
             params=params,
@@ -140,10 +156,19 @@ def studio_generate_images(project_id: str, req: ImageStudioGenReq, db: Session 
         db.flush()
         if req.shot_id:
             db.add(TakeModel(shot_id=req.shot_id, job_id=job.id, input_digest=job.input_digest, params=params, actual_seed=s_i, model_lock_ids=job.model_ids))
-        jobs_out.append({"job_id": job.id, "seed": s_i, "state": job.state, "ref_count": len(all_refs)})
-    emit_event(db, "studio.images_queued", {"count": len(jobs_out), "refs": len(all_refs), "quality_tier": req.quality_tier}, project_id=project_id)
+        jobs_out.append({"job_id": job.id, "seed": s_i, "state": job.state, "ref_count": len(applied_refs), "total_refs_supplied": len(all_refs)})
+    emit_event(db, "studio.images_queued", {"count": len(jobs_out), "refs": len(applied_refs), "dropped_refs": len(dropped_refs), "quality_tier": req.quality_tier}, project_id=project_id)
     db.commit()
-    return {"project_id": project_id, "queued_count": len(jobs_out), "resolved_refs": all_refs, "jobs": jobs_out}
+    return {
+        "project_id": project_id,
+        "queued_count": len(jobs_out),
+        "resolved_refs": all_refs,
+        "applied_ref_ids": applied_refs,
+        "dropped_ref_ids": dropped_refs,
+        "ref_weights": ref_weights,
+        "capacity_warning": capacity_warning,
+        "jobs": jobs_out,
+    }
 
 
 # 2. Unified Image Edit Studio (Inpaint, Add/Remove/Replace, Outpaint, Non-Destructive Crop, Batch & Multi-Turn) (A05-01..24, A28-04)
@@ -295,7 +320,7 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     mentions = resolve_mentions_in_prompt(db, project_id, req.prompt)
-    pack_assets, pack_notes = _resolve_pack_assets(db, req.reference_pack_ids)
+    pack_assets, pack_notes, ref_weights, ref_roles = _resolve_pack_assets(db, req.reference_pack_ids)
     input_assets: list[str] = []
     if req.first_frame_asset_id:
         input_assets.append(req.first_frame_asset_id)
@@ -352,6 +377,8 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
             "first_frame_asset_id": req.first_frame_asset_id,
             "last_frame_asset_id": req.last_frame_asset_id,
             "keyframe_asset_ids": req.keyframe_asset_ids,
+            "ref_weights": ref_weights,
+            "ref_roles": ref_roles,
             "control_signal_type": req.control_signal_type,
             "control_signal_asset_id": req.control_signal_asset_id,
             "shot_id": req.shot_id,
@@ -375,9 +402,11 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
         if req.shot_id:
             db.add(TakeModel(shot_id=req.shot_id, job_id=job.id, input_digest=job.input_digest, params=params, actual_seed=s_i, model_lock_ids=job.model_ids))
         jobs_out.append({"job_id": job.id, "seed": s_i, "engine": effective_engine, "state": job.state})
+    kf_cap = 5 if effective_engine == "minimax_h3" else 2
+    kf_warning = f"当前引擎 `{effective_engine}` 最多支持 {kf_cap} 个时序关键帧，收到 {len(req.keyframe_asset_ids)} 个" if len(req.keyframe_asset_ids) > kf_cap else None
     emit_event(db, "studio.videos_queued", {"count": len(jobs_out), "engine": effective_engine, "sync_audio": req.sync_audio}, project_id=project_id)
     db.commit()
-    return {"project_id": project_id, "engine": effective_engine, "queued_count": len(jobs_out), "jobs": jobs_out}
+    return {"project_id": project_id, "engine": effective_engine, "queued_count": len(jobs_out), "ref_weights": ref_weights, "keyframe_capacity_warning": kf_warning, "jobs": jobs_out}
 
 
 # 4. Unified Video Edit Studio (Localized Retake, MiniMaxRemover Object Removal, Motion Transfer, Text Replace, Batch) (A07-01..22)
@@ -430,7 +459,10 @@ def studio_edit_video(project_id: str, req: VideoStudioEditReq, db: Session = De
             "feather_sigma": req.feather_sigma,
             "conversation_turn": req.conversation_turn,
             "session_id": req.session_id,
+            "source_video_asset_id": vid_id,
             "mask_asset_id": req.mask_asset_id,
+            "drive_video_asset_id": req.drive_video_asset_id,
+            "ref_image_asset_id": req.ref_image_asset_id,
             "shot_id": req.shot_id,
             "engine_spec": retake_res["engine_spec"],
         }
@@ -491,7 +523,8 @@ def save_creation_preset(project_id: str, req: CreationPresetReq, db: Session = 
 class MediaEditTurnReq(BaseModel):
     media_kind: str = "image"  # image | video
     session_id: str | None = None
-    source_asset_id: str
+    source_asset_id: str | None = None
+    reset_to_root: bool = False
     operation: str = "natural_edit"
     instruction: str
     mask_asset_id: str | None = None
@@ -511,7 +544,7 @@ def list_media_edit_sessions(project_id: str, db: Session = Depends(get_db)):
 
 @router.post("/projects/{project_id}/media-sessions/turn")
 def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db: Session = Depends(get_db)):
-    """Execute one turn of multi-turn conversational image or video editing while preserving full turn history (A05-22, A07-18)."""
+    """Execute one turn of multi-turn conversational image or video editing, chaining from prior succeeded output by default (A05-22, A07-18)."""
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
@@ -520,9 +553,22 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
     sid = req.session_id or f"msess-{uuid.uuid4().hex[:8]}"
     sess = next((x for x in sessions if x.get("id") == sid), None)
     if sess is None:
+        if not req.source_asset_id:
+            raise HTTPException(status_code=422, detail={"code": "missing_source", "message": "首次多轮编辑必须指定 source_asset_id"})
         sess = {"id": sid, "media_kind": req.media_kind, "root_asset_id": req.source_asset_id, "turns": []}
         sessions.insert(0, sess)
     turn_no = len(sess["turns"]) + 1
+    chained_from_turn: int | None = None
+    effective_source = req.source_asset_id or str(sess.get("root_asset_id") or "")
+    if not req.reset_to_root and sess["turns"] and (not req.source_asset_id or req.source_asset_id == sess.get("root_asset_id")):
+        for prev in reversed(sess["turns"]):
+            pjid = prev.get("job_id")
+            if pjid and (pjob := db.get(JobModel, str(pjid))) is not None and pjob.state == "succeeded" and (pjob.outputs or []):
+                effective_source = str(pjob.outputs[0])
+                chained_from_turn = int(prev.get("turn") or 0)
+                break
+    if not effective_source:
+        raise HTTPException(status_code=422, detail={"code": "missing_source", "message": "未解析到有效编辑源素材"})
     history_prompt = " -> ".join([str(t.get("instruction", "")) for t in sess["turns"][-3:]] + [req.instruction])
 
     if req.media_kind == "video":
@@ -530,7 +576,7 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
             project_id,
             VideoStudioEditReq(
                 edit_mode=req.operation,
-                source_video_asset_id=req.source_asset_id,
+                source_video_asset_id=effective_source,
                 mask_asset_id=req.mask_asset_id,
                 mask_keyframes=req.mask_keyframes,
                 prompt=history_prompt,
@@ -546,7 +592,7 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
             project_id,
             ImageStudioEditReq(
                 operation=req.operation,
-                source_asset_id=req.source_asset_id,
+                source_asset_id=effective_source,
                 mask_asset_id=req.mask_asset_id,
                 prompt=history_prompt,
                 conversation_turn=turn_no,
@@ -557,7 +603,9 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
         "turn": turn_no,
         "instruction": req.instruction,
         "operation": req.operation,
-        "source_asset_id": req.source_asset_id,
+        "source_asset_id": effective_source,
+        "requested_source_asset_id": req.source_asset_id,
+        "chained_from_turn": chained_from_turn,
         "job_id": (res.get("jobs") or [{}])[0].get("job_id") if isinstance(res, dict) else None,
     }
     sess["turns"] = [*sess["turns"], turn_rec]
