@@ -1237,6 +1237,17 @@ export const ManualEditorPage: React.FC = () => {
                         </button>
                       )}
                     </div>
+                    {showSafeArea && (
+                      <div
+                        data-testid="manual-safe-area-guide"
+                        className="pointer-events-none absolute inset-[5%] rounded-sm border border-dashed border-white/65"
+                      >
+                        <div className="absolute inset-[5%] border border-dotted border-white/40" />
+                        <span className="absolute right-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
+                          字幕安全区 90% / 80%
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )
               ) : (
