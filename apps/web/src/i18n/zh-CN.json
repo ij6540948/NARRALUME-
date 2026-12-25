@@ -2,6 +2,7 @@
   "nav": {
     "home": "首页",
     "projects": "项目",
+    "viral": "爆款专区",
     "media": "素材",
     "studio": "工作台",
     "settings": "设置",
@@ -72,6 +73,7 @@
     "places": {
       "home": "首页",
       "projects": "项目",
+      "viral": "爆款复刻与整剧连拍专区",
       "radar": "灵感雷达",
       "cast": "造型室：做角色、场景、道具",
       "library": "我的素材",
@@ -134,7 +136,9 @@
     "importingBundle": "正在导入…",
     "openImported": "打开项目",
     "batchExportConfigTitle": "批量导出配置（已选 {{count}} 个项目）",
-    "batchExportOverride": "单项目单独覆写"
+    "batchExportOverride": "单项目单独覆写",
+    "showSeriesMonitor": "整剧实时监控",
+    "hideSeriesMonitor": "收起整剧监控"
   },
   "modes": {
     "guided": "引导制作",
@@ -791,5 +795,36 @@
     "tabWebSandbox": "联网检索与命令沙箱",
     "tabCognitionQuota": "角色路由与会话额度",
     "sandboxConfirmTitle": "沙箱执行人工二次确认"
+  },
+  "viral": {
+    "title": "爆款复刻与整剧连拍专区",
+    "subtitle": "从国内外爆款采集、结构改编到长篇小说拆集连拍、实时接管与非破坏时间线派生，一站直通。",
+    "sharedShortcuts": "共享资产快捷入口",
+    "shortcutCast": "共享造型室",
+    "shortcutLibrary": "共享素材与配方库",
+    "sharedCastLink": "前往共享造型室",
+    "tabsLabel": "爆款专区功能切换",
+    "radarOfflineHint": "连接主控后将加载国内外热榜与爆款采集通道。",
+    "batchOverviewHeading": "批量变体与单集制作总览",
+    "tabs": {
+      "radar": "爆款雷达与采集",
+      "launch": "统一渐进开工台",
+      "monitor": "整剧与批量实时监控",
+      "compare": "原片对照与剪辑派生"
+    },
+    "launch": {
+      "presetsHeading": "场景快捷预设",
+      "presetsHint": "点选预设快速填入组合，下方范围、来源与策略仍可自由搭配。"
+    }
+  },
+  "seriesMonitor": {
+    "heading": "整剧与多集实时监控台",
+    "emptyTitle": "当前还没有创建连载剧集",
+    "emptyHint": "前往「统一渐进开工台」拆章建剧或创建系列后，即可实时查看各集进度、显卡占用与人工接管门。"
+  },
+  "refCompare": {
+    "heading": "原片对照与非破坏派生工作台",
+    "emptyTitle": "还没有可对照的作品项目",
+    "emptyHint": "先从首页或统一开工台创建作品后，即可在此对照授权原片并管理原生脚本派生。"
   }
 }

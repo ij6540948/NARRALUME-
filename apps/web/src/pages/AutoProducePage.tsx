@@ -11,6 +11,7 @@ import { ChiefNotes, DeliveryNote, LiveBoard, NeedsYou, NowWriting, ShotLive, ti
 import { PlainHint } from '@/components/PlainHint';
 import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from '@/components/ResizableShell';
 import { Checkpoint, jobText, RunControls, STATE_NAMES } from '@/components/RunPanel';
+import { SeriesLiveMonitor } from '@/components/SeriesLiveMonitor';
 import { ShotPlayer } from '@/components/ShotPlayer';
 import { StageList } from '@/components/StageKit';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
@@ -342,6 +343,9 @@ export const AutoProducePage: React.FC = () => {
   return (
     <AppShell inWorkspace>
       <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-6 py-5">
+        {project.series_id && (
+          <SeriesLiveMonitor mode="compact" initialSeriesId={project.series_id} currentProjectId={project.id} />
+        )}
         <ResizableGroup orientation="horizontal" storageId="narralume-auto-split" className="items-stretch">
           <ResizablePanel id="auto-main" minSize={480} className="pr-2">
             <section className="surface-card grid h-full grid-cols-1 items-center gap-7 p-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">

@@ -30,6 +30,7 @@ from narralume_controller.models import (
     ShotModel,
     TakeModel,
 )
+from narralume_controller.series_ledger import CharacterView, series_characters
 
 _REQUIRED_FILES = {"project.json", "revisions.json", "timeline.json", "timeline.otio"}
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
@@ -91,7 +92,7 @@ def _remap_value(val: Any, id_map: dict[str, str]) -> Any:
     return val
 
 
-def _collect_assets(db: Session, proj: ProjectModel, shots: list[ShotModel], takes: list[TakeModel], chars: list[CharacterBibleModel], vault: AssetVault) -> list[AssetModel]:
+def _collect_assets(db: Session, proj: ProjectModel, shots: list[ShotModel], takes: list[TakeModel], chars: list[CharacterView], vault: AssetVault) -> list[AssetModel]:
     ids: list[str] = list(db.scalars(select(AssetModel.id).where(AssetModel.project_id == proj.id)))
     cfg, script, tl = proj.settings or {}, proj.script_data or {}, proj.timeline_data or {}
     ids.extend(x for x in (cfg.get("linked_assets") or []) if isinstance(x, str))
@@ -106,7 +107,7 @@ def _collect_assets(db: Session, proj: ProjectModel, shots: list[ShotModel], tak
         ids.extend(x for c in (cam.get("clips") or []) if isinstance(c, dict) for x in (c.get("asset"), c.get("source")) if isinstance(x, str))
         ids.extend(c["say"]["asset_id"] for c in (s.sound_cues or []) if isinstance(c, dict) and isinstance((c.get("say") or {}).get("asset_id"), str))
     ids.extend(x for t in takes for x in (t.output_asset_ids or []) if isinstance(x, str))
-    ids.extend(x for c in chars for x in (c.ref_asset_ids or []) if isinstance(x, str))
+    ids.extend(x for c in chars for x in (*(c.ref_asset_ids or []), (c.voice_profile or {}).get("asset_id")) if isinstance(x, str) and x)
     uniq = list(dict.fromkeys(i for i in ids if i))
     found = list(db.scalars(select(AssetModel).where(AssetModel.id.in_(uniq)))) if uniq else []
     proxies = [p for a in found for p in (a.proxy_ids or []) if p not in set(uniq)]
@@ -135,7 +136,7 @@ def export_project_bundle(db: Session, project_id: str, vault: AssetVault, direc
     shots = list(db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)))
     shot_ids = [s.id for s in shots]
     takes = list(db.scalars(select(TakeModel).where(TakeModel.shot_id.in_(shot_ids)).order_by(TakeModel.created_at))) if shot_ids else []
-    chars = list(db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == proj.id)))
+    chars = series_characters(db, proj)
     revs = list(db.scalars(select(RevisionModel).where(RevisionModel.project_id == proj.id).order_by(RevisionModel.created_at)))
     assets = _collect_assets(db, proj, shots, takes, chars, vault)
     director_files = _read_director_files(director_root / proj.id)
@@ -156,7 +157,7 @@ def export_project_bundle(db: Session, project_id: str, vault: AssetVault, direc
         "project": proj_meta,
         "shots": [_row_dict(s, "created_at") for s in shots],
         "takes": [_row_dict(t) for t in takes],
-        "characters": [_row_dict(c, "created_at") for c in chars],
+        "characters": [{"id": c.id, "series_id": c.series_id, "project_id": proj.id, "name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume, "voice_profile": c.voice_profile or {}, "ref_asset_ids": list(c.ref_asset_ids or []), "lora_lock_id": c.lora_lock_id} for c in chars],
         "assets": asset_rows,
         "director_files": director_files,
     }

@@ -210,6 +210,7 @@ async def music(req: MusicReq, project: ProjectModel = Depends(_project), db: Se
         asset = db.get(AssetModel, req.asset_id)
         if asset is None or not asset.mime.startswith("audio/"):
             raise HTTPException(status_code=422, detail={"code": "wrong_kind", "message": "要选一段音乐"})
+        rights.assert_assets_allowed(db, [asset], required_scopes=("pixel_reuse",), action_label="作为项目配乐使用")
         project.settings = {**project.settings, "music": {"asset_id": asset.id, "seconds": asset.media_info["duration_s"], "tags": asset.original_name}}
         lay_sounds(project, sound.shots_of(db, project.id))
         return await _go(db, [])

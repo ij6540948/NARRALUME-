@@ -6,6 +6,10 @@
       "items": [
         {
           "id": "upscale_image",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "放大变清楚",
           "what": "把图放大，补出细节",
           "takes": [
@@ -36,6 +40,10 @@
         },
         {
           "id": "upscale_video",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "变清楚",
           "what": "压糊了的、太小的，重新做清楚",
           "takes": [
@@ -73,6 +81,10 @@
         },
         {
           "id": "smooth",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "动作更顺",
           "what": "在每两帧之间补上中间的画面",
           "takes": [
@@ -118,6 +130,10 @@
         },
         {
           "id": "restore",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "老片修复",
           "what": "去划痕、去噪点，黑白的上颜色",
           "takes": [
@@ -133,6 +149,10 @@
         },
         {
           "id": "steady",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "防抖",
           "what": "手持晃的片子变稳，四边会稍微裁掉一点",
           "takes": [
@@ -179,6 +199,10 @@
       "items": [
         {
           "id": "cutout",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "抠掉背景",
           "what": "只留主体，背景变透明",
           "takes": [
@@ -189,6 +213,10 @@
         },
         {
           "id": "erase_image",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "擦掉一样东西",
           "what": "擦掉的地方自然补上",
           "takes": [
@@ -242,6 +270,10 @@
         },
         {
           "id": "tighten",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "剪掉停顿",
           "what": "没声音的地方自动剪掉，口播更紧凑",
           "takes": [
@@ -344,6 +376,11 @@
         },
         {
           "id": "swap_person_image",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse",
+            "remake"
+          ],
           "name": "换成另一个人",
           "what": "动作、衣服和场景不变，换成你给的人",
           "takes": [
@@ -391,6 +428,10 @@
         },
         {
           "id": "clothes",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换衣服",
           "what": "只换衣服",
           "takes": [
@@ -406,6 +447,10 @@
         },
         {
           "id": "pose",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换姿势",
           "what": "人还是这个人",
           "takes": [
@@ -421,6 +466,10 @@
         },
         {
           "id": "face",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换表情",
           "what": "只动表情",
           "takes": [
@@ -436,6 +485,10 @@
         },
         {
           "id": "words",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "改图上的字",
           "what": "字体和排版照原来的",
           "takes": [
@@ -451,6 +504,10 @@
         },
         {
           "id": "light",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换光线",
           "what": "白天变黄昏，平光变侧光",
           "takes": [
@@ -466,6 +523,10 @@
         },
         {
           "id": "weather",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换天气和季节",
           "what": "下雨、下雪、起雾、入秋",
           "takes": [
@@ -481,6 +542,10 @@
         },
         {
           "id": "style",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换画风",
           "what": "水墨、油画、手绘、黏土",
           "takes": [
@@ -496,6 +561,10 @@
         },
         {
           "id": "product",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换手里的商品",
           "what": "人不变，商品换成你的",
           "takes": [
@@ -510,6 +579,10 @@
         },
         {
           "id": "product_scene",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "把商品放进场景",
           "what": "光线和影子自动合上",
           "takes": [
@@ -528,6 +601,10 @@
         },
         {
           "id": "expand",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "补宽画面",
           "what": "改成别的画幅，四周接着画出来，不裁掉原来的",
           "takes": [
@@ -590,6 +667,10 @@
         },
         {
           "id": "new_camera",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换个机位重拍",
           "what": "人和动作不变，镜头换个走法",
           "takes": [
@@ -756,6 +837,10 @@
         },
         {
           "id": "reframe_follow",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换画幅跟人裁切",
           "what": "自动跟踪画面里的人物或人脸，平滑裁切到目标画幅，无需显卡、出片快",
           "takes": [
@@ -774,6 +859,10 @@
       "items": [
         {
           "id": "angles",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "换几个机位看",
           "what": "同一个地方，多个角度各出一张",
           "takes": [
@@ -783,6 +872,10 @@
         },
         {
           "id": "layers",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "拆成图层",
           "what": "人、东西、背景分开，能单独挪",
           "takes": [
@@ -822,6 +915,10 @@
         },
         {
           "id": "between",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "两张图之间连起来",
           "what": "从这一张慢慢变到那一张",
           "takes": [
@@ -847,6 +944,10 @@
         },
         {
           "id": "talk",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "让照片开口说话",
           "what": "照着你给的声音张嘴、动表情",
           "takes": [
@@ -869,6 +970,10 @@
         },
         {
           "id": "speech",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "大段口播",
           "what": "一张照片配一段长录音，对着口型说完",
           "takes": [
@@ -891,6 +996,10 @@
         },
         {
           "id": "camera_move",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "按路线运镜",
           "what": "让一张图活起来，镜头按你选的路线走",
           "takes": [
@@ -1034,6 +1143,11 @@
         },
         {
           "id": "previz",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse",
+            "remake"
+          ],
           "name": "照预演小样出片",
           "what": "机位、走位和节奏照小样，人和场景按你给的图",
           "takes": [
@@ -1135,6 +1249,11 @@
         },
         {
           "id": "mix",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse",
+            "remake"
+          ],
           "name": "混剪成短视频",
           "what": "给一段文案，配音、字幕、配乐都做好，用选中的素材直接出成品；想逐段改就用“剪成片子”",
           "takes": [
@@ -1142,11 +1261,6 @@
             "image"
           ],
           "together": true,
-          "rights": true,
-          "required_scopes": [
-            "pixel_reuse",
-            "remake"
-          ],
           "capability": "media.proxy",
           "optional_with": {
             "kind": "audio",
@@ -1370,6 +1484,10 @@
       "items": [
         {
           "id": "transcribe",
+          "rights": true,
+          "required_scopes": [
+            "analyze"
+          ],
           "name": "转成文字和字幕",
           "what": "说了什么，几分几秒说的",
           "takes": [
@@ -1466,6 +1584,10 @@
         },
         {
           "id": "by_words",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "按文字剪",
           "what": "看着台词稿，删掉哪句就剪掉哪段",
           "takes": [
@@ -1480,6 +1602,10 @@
         },
         {
           "id": "highlights",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "长片切成短片",
           "what": "AI 挑出最抓人的几段，你点头再切",
           "takes": [
@@ -1798,6 +1924,10 @@
         },
         {
           "id": "read",
+          "rights": true,
+          "required_scopes": [
+            "analyze"
+          ],
           "name": "认出图上的字",
           "what": "招牌、文件、截图都行",
           "takes": [
@@ -1807,6 +1937,10 @@
         },
         {
           "id": "sound",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "单独取出声音",
           "what": "",
           "takes": [
@@ -1819,6 +1953,10 @@
         },
         {
           "id": "voices",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "人声和伴奏分开",
           "what": "",
           "takes": [
@@ -1832,6 +1970,10 @@
         },
         {
           "id": "denoise",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "去掉噪声",
           "what": "风声、电流声、空调声",
           "takes": [
@@ -1845,6 +1987,10 @@
         },
         {
           "id": "loudness",
+          "rights": true,
+          "required_scopes": [
+            "pixel_reuse"
+          ],
           "name": "音量调到标准",
           "what": "",
           "takes": [
@@ -1905,6 +2051,10 @@
         },
         {
           "id": "rework",
+          "rights": true,
+          "required_scopes": [
+            "remake"
+          ],
           "name": "改编成另一种风格",
           "what": "旋律还在，编曲换掉",
           "takes": [

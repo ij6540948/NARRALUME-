@@ -29,6 +29,7 @@ from .temporal_tokens import TemporalTokens
 log = logging.getLogger("narralume.temporal")
 BACKUP = "daily-backup"
 TRENDS = "daily-trends"
+REQUIRED_SERIES_ACTIVITIES = ("check_supply_readiness", "prepare_episode_run", "update_series_waiting_state", "record_series_run_end", "trigger_next_queued_series")
 _OVERLAP_MAP = {
     "SKIP": ScheduleOverlapPolicy.SKIP,
     "BUFFER_ONE": ScheduleOverlapPolicy.BUFFER_ONE,
@@ -115,6 +116,9 @@ class Orchestrator:
 
     async def serve(self, activities: list[Callable[..., Any]], backup_hour: int, watch: dict[str, Any]) -> None:
         """连上后常驻处理主控自己的流程；启动时服务未就绪由 tenacity 固定退避重连。"""
+        reg_names = {getattr(getattr(fn, "__temporal_activity_definition", None), "name", None) or getattr(fn, "__name__", "") for fn in activities}
+        if missing := [n for n in REQUIRED_SERIES_ACTIVITIES if n not in reg_names]:
+            log.warning("Temporal worker missing series activities: %s", missing)
         retrying = AsyncRetrying(
             wait=wait_fixed(3),
             retry=retry_if_exception_type((RPCError, RuntimeError)),
@@ -159,8 +163,8 @@ class Orchestrator:
     async def start_subtitled(self, jobs: list[dict[str, Any]], rule: dict[str, Any]) -> None:
         await self._start(SubtitledWorkflow.run, [jobs, rule], f"subtitled-{jobs[0]['job_id']}")
 
-    async def start_production(self, run_id: str, steps: list[dict[str, Any]]) -> None:
-        await self._start(ProductionWorkflow.run, [run_id, steps], run_id)
+    async def start_production(self, run_id: str, steps: list[dict[str, Any]], workflow_id: str | None = None) -> None:
+        await self._start(ProductionWorkflow.run, [run_id, steps], workflow_id or run_id)
 
     async def start_batch(self, batch_id: str, flows: list[dict[str, Any]]) -> None:
         """同一批再交一次，Temporal 认得已经交过，不会多开；上次失败/终止的可以重开补齐。"""

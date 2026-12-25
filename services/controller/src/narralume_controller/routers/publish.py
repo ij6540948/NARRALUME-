@@ -224,7 +224,7 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
     if req.cover_id and (picture is None or not picture.mime.startswith("image/")):
         raise HTTPException(status_code=422, detail={"code": "bad_cover", "message": "封面要用一张图片"})
     project = db.get(ProjectModel, film.project_id)
-    rights.assert_publish_allowed(db, film, project or (db.get(ProjectModel, req.project_id) if req.project_id else None))
+    rights.assert_publish_allowed(db, film, project or (db.get(ProjectModel, req.project_id) if req.project_id else None), cover_asset=picture)
     ready = quality.delivery(db, project) if project else None
     if ready and ready["asset_id"] == film.id and ready["state"] not in {"ok", "seen"}:
         raise HTTPException(status_code=409, detail={"code": "not_ready", "message": "这条成片还不能交付：" + ("；".join(ready["reasons"]) or "正在检查，等查完")})

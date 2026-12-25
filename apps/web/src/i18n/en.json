@@ -2,6 +2,7 @@
   "nav": {
     "home": "Home",
     "projects": "Projects",
+    "viral": "Viral Studio",
     "media": "Media",
     "studio": "Studio",
     "settings": "Settings",
@@ -72,6 +73,7 @@
     "places": {
       "home": "Home",
       "projects": "Projects",
+      "viral": "Viral Remake & Series Studio",
       "radar": "Trend Radar",
       "cast": "Cast Room: Characters, Scenes & Props",
       "library": "Asset Library",
@@ -134,7 +136,9 @@
     "importingBundle": "Importing…",
     "openImported": "Open project",
     "batchExportConfigTitle": "Batch Export Settings ({{count}} selected)",
-    "batchExportOverride": "Per-project overrides"
+    "batchExportOverride": "Per-project overrides",
+    "showSeriesMonitor": "Series Live Monitor",
+    "hideSeriesMonitor": "Hide Series Monitor"
   },
   "modes": {
     "guided": "Guided",
@@ -791,5 +795,36 @@
     "tabWebSandbox": "Web Search & Read-Only Sandbox",
     "tabCognitionQuota": "Role Routing & Session Quota",
     "sandboxConfirmTitle": "Confirm Sandbox Execution"
+  },
+  "viral": {
+    "title": "Viral Remake & Series Studio",
+    "subtitle": "Discover trends, adapt structures, split novels into series, monitor live multi-episode production, and fork timelines non-destructively.",
+    "sharedShortcuts": "Shared asset shortcuts",
+    "shortcutCast": "Shared Cast Room",
+    "shortcutLibrary": "Shared Library & Recipes",
+    "sharedCastLink": "Open Shared Cast Room",
+    "tabsLabel": "Viral Studio sections",
+    "radarOfflineHint": "Connect the controller to load domestic and overseas trend feeds.",
+    "batchOverviewHeading": "Batch Variants & Single-Episode Overview",
+    "tabs": {
+      "radar": "Trend Radar & Ingest",
+      "launch": "Unified Production Workbench",
+      "monitor": "Series & Batch Live Monitor",
+      "compare": "Reference Compare & Fork"
+    },
+    "launch": {
+      "presetsHeading": "Composable Scenario Presets",
+      "presetsHint": "Pick a preset to prefill settings; scope, source, and strategy remain freely combinable below."
+    }
+  },
+  "seriesMonitor": {
+    "heading": "Series & Multi-Episode Live Monitor",
+    "emptyTitle": "No series created yet",
+    "emptyHint": "Split a novel or create a series in the Unified Production Workbench to track live episodes, compute nodes, and takeover gates here."
+  },
+  "refCompare": {
+    "heading": "Licensed Reference Compare & Non-Destructive Fork",
+    "emptyTitle": "No projects available to compare",
+    "emptyHint": "Create a project from Home or the Unified Workbench to compare licensed references and manage native script forks."
   }
 }

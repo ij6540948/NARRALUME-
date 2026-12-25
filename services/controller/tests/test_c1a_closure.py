@@ -40,7 +40,19 @@ def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     async def _fake_launch(_db, job, *_same):
         launched.append(job.id)
 
+    async def _fake_start_batch(_bid, _iids, _conc=4):
+        return None
+
+    async def _fake_upsert_sched(sid, _cron, _tz, _ov="SKIP"):
+        return {"schedule_id": sid}
+
+    async def _fake_del_sched(_sid):
+        return True
+
     monkeypatch.setattr(production, "launch_job", _fake_launch)
+    monkeypatch.setattr(production.orchestrator, "start_flow_batch", _fake_start_batch)
+    monkeypatch.setattr(production.orchestrator, "upsert_cron_schedule", _fake_upsert_sched)
+    monkeypatch.setattr(production.orchestrator, "delete_schedule", _fake_del_sched)
     app = FastAPI()
     for r in (core_v1.router, tus_upload.router, flows.router, desk.router, color_motion.router, touchup.router, stock.router, v3_viral_factory.router):
         app.include_router(r)

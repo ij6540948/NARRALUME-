@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from adapters.project_bundle import export_project_bundle, import_project_bundle
 
-from .. import casting, lineage, production, scheduling, toolbox
+from .. import casting, lineage, production, scheduling, series_ledger, toolbox
 from ..config import settings
 from ..db import get_db
 from ..helpers import load_config, record_revision
@@ -407,16 +407,23 @@ def duplicate_project(project_id: str, db: DbSession):
             text = text.replace(before, after)
         return type(row)(**{**values, **json.loads(text), **change})
 
+    chars = series_ledger.series_characters(db, old)
+    char_assets = [x for c in chars for x in (*(c.ref_asset_ids or []), (c.voice_profile or {}).get("asset_id")) if isinstance(x, str) and x]
     mine = [a.id for a in db.scalars(select(AssetModel).where(AssetModel.project_id == old.id))]
     kept = {k: v for k, v in (old.settings or {}).items() if k not in {"trashed_at", "film"}}
-    linked = list(dict.fromkeys([*kept.get("linked_assets", []), *mine]))
+    linked = list(dict.fromkeys([*kept.get("linked_assets", []), *mine, *char_assets]))
     new = copy(old, id=fresh[old.id], title=f"{old.title}（副本）", status="in_progress", settings={**kept, "linked_assets": linked})
     db.add(new)
     db.flush()
     rows = [copy(s, id=fresh[s.id], project_id=new.id, selected_take_id=fresh.get(s.selected_take_id or "")) for s in shots]
     db.add_all([*rows, *(copy(t, id=fresh[t.id], shot_id=fresh[t.shot_id], job_id="") for t in takes)])
-    for c in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == old.id)):
-        db.add(copy(c, id=str(uuid.uuid4()), project_id=new.id))
+    for c in chars:
+        db.add(CharacterBibleModel(
+            id=str(uuid.uuid4()), series_id=new.series_id, project_id=new.id,
+            name=c.name, role=c.role, appearance=c.appearance, costume=c.costume,
+            voice_profile=json.loads(json.dumps(c.voice_profile or {})),
+            ref_asset_ids=list(c.ref_asset_ids or []), lora_lock_id=c.lora_lock_id,
+        ))
     written = settings.resolved_data_dir() / "director" / old.id
     if written.is_dir():
         shutil.copytree(written, written.parent / new.id)

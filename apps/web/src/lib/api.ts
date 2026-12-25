@@ -70,6 +70,12 @@ import type {
   Handoff,
   HighlightClip,
   HowItWasMade,
+  HypitAuthorityStatus,
+  HypitForkRequest,
+  HypitForkResult,
+  HypitMaterializeRequest,
+  HypitMaterializeResult,
+  HypitSvmlBundle,
   JobPreviewResponse,
   JobRecord,
   KitChoice,
@@ -119,6 +125,7 @@ import type {
   Recipe,
   RecipeParts,
   ReferenceAnalysis,
+  ReferenceCompareView,
   ReferenceRevokeRequest,
   ReferenceRevokeResponse,
   ReferenceVideo,
@@ -133,6 +140,7 @@ import type {
   ScriptStudy,
   SearchHits,
   SeriesControlRequest,
+  SeriesControlResponse,
   SeriesLedgerCommitRequest,
   SeriesLedgerView,
   SeriesProduceRequest,
@@ -143,6 +151,8 @@ import type {
   SeriesSplitNovelResponse,
   SeriesUpdateRequest,
   ShotClip,
+  ShotElementActionRequest,
+  ShotElementActionResult,
   ShotItem,
   ShotState,
   ShotTake,
@@ -176,14 +186,20 @@ const API_BASE = '';
 /** 主控明确拒绝时的原因，message 可以直接给用户看。 */
 export class ApiError extends Error {
   /** agree：主控拿不准，用户同意以后带上这个字段再交一次。 */
-  constructor(public status: number, message: string, public agree = '') {
+  constructor(
+    public status: number,
+    message: string,
+    public agree = '',
+    public detail?: Record<string, unknown>,
+  ) {
     super(message);
   }
 }
 
 async function readError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => undefined);
-  return new ApiError(res.status, body?.detail?.message ?? `主控返回错误 ${res.status}`, body?.detail?.agree);
+  const detail = body?.detail && typeof body.detail === 'object' ? (body.detail as Record<string, unknown>) : undefined;
+  return new ApiError(res.status, body?.detail?.message ?? `主控返回错误 ${res.status}`, body?.detail?.agree, detail);
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -631,7 +647,7 @@ export const narralumeApi = {
   getSeriesProductionStatus: (seriesId: string) =>
     apiFetch<SeriesProductionStatus>(`/api/v1/series/${encodeURIComponent(seriesId)}/production-status`),
   controlSeries: (seriesId: string, body: SeriesControlRequest) =>
-    apiFetch<Record<string, unknown>>(`/api/v1/series/${encodeURIComponent(seriesId)}/control`, { method: 'POST', body: JSON.stringify(body) }),
+    apiFetch<SeriesControlResponse>(`/api/v1/series/${encodeURIComponent(seriesId)}/control`, { method: 'POST', body: JSON.stringify(body) }),
   postFeedback: (runId: string, payload: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/feedback`, { method: 'POST', body: JSON.stringify(payload) }),
   sound: (projectId: string) => apiFetch<SoundDeskData>(`/api/v1/projects/${projectId}/sound`),
@@ -946,4 +962,18 @@ export const narralumeApi = {
     apiFetch<CognitionQuotaResponse>(`/api/v3/cognition/sessions/${encodeURIComponent(projectId)}/quota`),
   routeCognitionSession: (projectId: string, body: CognitionRouteRequest) =>
     apiFetch<CognitionRouteResponse>(`/api/v3/cognition/sessions/${encodeURIComponent(projectId)}/route`, { method: 'POST', body: JSON.stringify(body) }),
+
+  // V4 Stage S2A: Hypit Non-Destructive Authority & Side-by-Side Reference Compare
+  getHypitAuthority: (projectId: string) =>
+    apiFetch<HypitAuthorityStatus>(`/api/v1/projects/${encodeURIComponent(projectId)}/hypit-authority`),
+  materializeHypit: (projectId: string, body: HypitMaterializeRequest = {}) =>
+    apiFetch<HypitMaterializeResult>(`/api/v1/projects/${encodeURIComponent(projectId)}/hypit/materialize`, { method: 'POST', body: JSON.stringify(body) }),
+  forkHypitOpenreel: (projectId: string, body: HypitForkRequest = {}) =>
+    apiFetch<HypitForkResult>(`/api/v1/projects/${encodeURIComponent(projectId)}/hypit/fork-openreel`, { method: 'POST', body: JSON.stringify(body) }),
+  getHypitSvml: (projectId: string) =>
+    apiFetch<HypitSvmlBundle>(`/api/v1/projects/${encodeURIComponent(projectId)}/hypit/svml`),
+  getReferenceCompare: (projectId: string) =>
+    apiFetch<ReferenceCompareView>(`/api/v1/projects/${encodeURIComponent(projectId)}/reference-compare`),
+  setShotElementAction: (projectId: string, shotId: string, body: ShotElementActionRequest) =>
+    apiFetch<ShotElementActionResult>(`/api/v1/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}/element-action`, { method: 'PATCH', body: JSON.stringify(body) }),
 };

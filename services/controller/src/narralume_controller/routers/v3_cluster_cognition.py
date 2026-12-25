@@ -327,6 +327,7 @@ class CognitionTaskReq(BaseModel):
     consent_id: str | None = None
     deadline: str | None = None
     prompt: str = ""
+    manual_handoff: bool = False
     idempotency_key: str | None = None
 
 
@@ -344,8 +345,18 @@ def create_cognition_task(req: CognitionTaskReq, db: Session = Depends(get_db)):
 
     route = "manual_handoff"
     state = "WAITING_MANUAL"
-    if active_conn is None:
-        route_reason = "未配置外部单订阅自动化接口，按合规红线进入 WAITING_MANUAL 人工交接模式（handoff_envelope.v1）"
+    if req.manual_handoff:
+        route_reason = "用户显式选择了人工交接模式（handoff_envelope.v1）"
+    elif active_conn is None:
+        cli_ready = production.director_ready(proj, role=req.role, asset_ids=req.input_asset_ids, strict_egress=True)
+        if cli_ready["ready"]:
+            route = "official_cli"
+            state = "READY_FOR_CLI"
+            route_reason = f"主控已配置并就绪官方客户端 {cli_ready['provider_id']} 且项目允许出境，自动直通无需人工交接"
+        elif cli_ready.get("installed") and not cli_ready.get("egress_allowed") and cli_ready.get("reason"):
+            route_reason = str(cli_ready["reason"])
+        else:
+            route_reason = "未配置外部单订阅自动化接口，按合规红线进入 WAITING_MANUAL 人工交接模式（handoff_envelope.v1）"
     elif req.role not in set(active_conn.consent_scope or []):
         route_reason = f"单订阅 {active_conn.provider_id} 未授权角色 `{req.role}`（已授权：{list(active_conn.consent_scope or [])}），转入人工交接模式"
     else:
@@ -626,11 +637,20 @@ def route_cognition_session(project_id: str, req: CognitionSessionRouteReq, db: 
                 calls_used += 1
                 tokens_used += req.estimated_tokens
         else:
-            route = "manual_handoff"
-            target_pool = "manual"
-            reason = f"高阶认知角色 `{req.role}` 无可用在线单订阅，按合规红线转入人工交接（handoff_envelope.v1），不占用主力视频池且不自动切换付费渠道"
-            calls_used += 1
-            tokens_used += req.estimated_tokens
+            cli_ready = production.director_ready(proj, role=req.role, strict_egress=True)
+            if cli_ready["ready"]:
+                route = "external_authorized_pool"
+                target_pool = "external"
+                routed_provider = cli_ready["provider_id"]
+                reason = f"高阶认知角色 `{req.role}` 直通主控已配置官方客户端 `{routed_provider}`，不占用主力视频池且无需人工交接"
+                calls_used += 1
+                tokens_used += req.estimated_tokens
+            else:
+                route = "manual_handoff"
+                target_pool = "manual"
+                reason = f"高阶认知角色 `{req.role}` 无可用在线单订阅，按合规红线转入人工交接（handoff_envelope.v1），不占用主力视频池且不自动切换付费渠道"
+                calls_used += 1
+                tokens_used += req.estimated_tokens
 
     last_event = {"version": ctx_ver, "role": req.role, "task_kind": req.task_kind, "route": route, "target_pool": target_pool, "status": status, "at": datetime.now(UTC).isoformat()}
     proj.settings = {

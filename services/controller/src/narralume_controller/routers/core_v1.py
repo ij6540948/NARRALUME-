@@ -860,6 +860,10 @@ def get_asset_content(
             for lora in (active_job.params or {}).get("loras") or []:
                 if isinstance(lora, dict) and lora.get("asset_id"):
                     allowed_ids.add(lora["asset_id"])
+        if (w := db.get(WorkerModel, wid)) is not None:
+            allowed_ids.update(str(x) for x in ((w.metrics or {}).get("prefetch_allowlist") or []) if x)
+            prefetch_lim = int((production.load_config("storage.json").get("prefetch") or {}).get("concurrency") or 2)
+            allowed_ids.update(storage_gc.plan_input_prefetch(db, w, limit=prefetch_lim)["asset_ids"])
         if asset_id not in allowed_ids:
             raise HTTPException(status_code=403, detail={"code": "asset_not_in_lease", "message": "执行机只能访问当前任务租约关联的素材"})
     path = _vault().object_path(asset.sha256)
@@ -1148,6 +1152,7 @@ class WorkerHeartbeatReq(BaseModel):
     metrics: dict[str, Any] = Field(default_factory=dict)
     active_attempt: str | None = None
     available_models: list[str] = Field(default_factory=list)
+    cache_keys: list[str] = Field(default_factory=list)
 
 
 @router.post("/workers/{worker_id}/heartbeat", dependencies=[Depends(paired_worker)], tags=[WORKER])
@@ -1155,16 +1160,25 @@ def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depe
     w = db.get(WorkerModel, worker_id)
     if not w:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "算力节点未注册"})
+    prev_allow = [str(x) for x in ((w.metrics or {}).get("prefetch_allowlist") or []) if x]
     w.version = req.version
-    w.metrics = req.metrics
+    w.metrics = dict(req.metrics or {})
     w.active_attempt = req.active_attempt
     w.health = "online"
     w.last_seen = datetime.now(timezone.utc)
+    throttle_msg = scheduling.throttle_reason(w)
+    prefetch_lim = int((production.load_config("storage.json").get("prefetch") or {}).get("concurrency") or 2)
+    prefetch = storage_gc.plan_input_prefetch(db, w, limit=prefetch_lim, exclude_asset_ids=set(req.cache_keys or []))
+    allowlist = [] if throttle_msg else list(dict.fromkeys([*prefetch["asset_ids"], *prev_allow]))[: max(4, prefetch_lim * 2)]
+    w.metrics = {**dict(req.metrics or {}), "prefetch_allowlist": allowlist}
     db.commit()
     return {
         "lease_renewals": [req.active_attempt] if req.active_attempt else [],
         "temporal_token": production.orchestrator.worker_token(w.id),
         "model_dirs": list((w.capability_manifest or {}).get("model_dirs") or []),
+        "prefetch_asset_ids": prefetch["asset_ids"],
+        "prefetch": prefetch,
+        "throttle_reason": throttle_msg,
         "commands": [],
         "lease_seconds": settings.lease_seconds,
     }
@@ -1277,6 +1291,10 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
         job.fence = (job.fence or 0) + 1
         job.wait_reason = None
         w.active_attempt = job.attempt_id
+        db.flush()
+        prefetch_lim = int((production.load_config("storage.json").get("prefetch") or {}).get("concurrency") or 2)
+        prefetch = storage_gc.plan_input_prefetch(db, w, limit=prefetch_lim, exclude_asset_ids=set(job.input_assets or []) | set(req.cache_keys or []))
+        w.metrics = {**(w.metrics or {}), "prefetch_allowlist": list(prefetch["asset_ids"])}
         db.commit()
         return {
             "job_id": job.id,
@@ -1287,6 +1305,8 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
             "job_snapshot": _serialize_job(job),
             "workflow": toolbox.entry(db, job),
             "download_refs": [f"/api/v1/assets/{aid}/content" for aid in job.input_assets],
+            "prefetch_asset_ids": prefetch["asset_ids"],
+            "prefetch": prefetch,
         }
     return None
 
@@ -1733,8 +1753,6 @@ def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)
     shot = db.get(ShotModel, shot_id)
     if not shot or shot.project_id != project_id:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
-    if shot.locked:
-        raise HTTPException(status_code=409, detail={"code": "shot_locked", "message": f"镜头 {shot.order_index} 已锁定，请先解锁再替换素材"})
     takes = db.scalars(select(TakeModel).where(TakeModel.shot_id == shot_id).order_by(desc(TakeModel.created_at))).all()
     takes = [t for t in takes if "vote" in (t.params or {}).get("blind", {"vote": ""})]  # 正在盲比的先不露面
     return {
@@ -1767,6 +1785,7 @@ def _own_media(db: Session, project_id: str, asset_id: str, kinds: tuple[str, ..
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或素材不存在"})
     if not asset.mime.startswith(kinds):
         raise HTTPException(status_code=422, detail={"code": "wrong_media", "message": "这种素材不能用在这里"})
+    rights.assert_assets_allowed(db, [asset], required_scopes=("pixel_reuse",), action_label="直接放入分镜或设定图")
     return proj
 
 
@@ -2229,6 +2248,7 @@ def get_preferences():
     platform = production.load_config("platform.json")
     return {
         "ai": production.director().clients(),
+        "director_ready": production.director_ready(),
         "defaults": platform["project_defaults"],
     }
 
@@ -2272,9 +2292,10 @@ def _next_handoff(proj: ProjectModel) -> tuple[Any, Path, str | None]:
 
 def _handoff(proj: ProjectModel, problems: str = "") -> dict[str, Any]:
     d, cwd, name = _next_handoff(proj)
+    ready_info = production.director_ready(proj)
     if name is None:
-        return {"stage": None}
-    return {"stage": name, "title": d.stages(cwd)[name]["title"], "prompt": d.repair(name, cwd, problems) if problems else d.prompt(name, cwd), "problems": problems}
+        return {"stage": None, "director_ready": ready_info}
+    return {"stage": name, "title": d.stages(cwd)[name]["title"], "prompt": d.repair(name, cwd, problems) if problems else d.prompt(name, cwd), "problems": problems, "director_ready": ready_info}
 
 
 @router.get("/projects/{project_id}/director/handoff")
@@ -2376,7 +2397,7 @@ def _get_run(db: Session, run_id: str) -> WorkflowRunModel:
 
 async def _control_run(db: Session, run: WorkflowRunModel, signal: str, *args: Any) -> None:
     try:
-        await production.orchestrator.signal(run.id, signal, *args)
+        await production.orchestrator.signal(production.run_workflow_id(run), signal, *args)
         if signal in {"pause", "resume"}:
             await production.pause_jobs(db, production.run_jobs(db, run.id), signal == "pause")
     except (OrchestratorUnavailable, RPCError) as exc:
@@ -2541,7 +2562,7 @@ async def _stop_run(db: Session, run: WorkflowRunModel) -> None:
     if run.state in {"SUCCEEDED", "FAILED", "CANCELED"}:
         return
     try:
-        await production.orchestrator.stop(run.id)
+        await production.orchestrator.stop(production.run_workflow_id(run))
     except (OrchestratorUnavailable, RPCError) as exc:
         raise production.unavailable(exc) from exc
     db.refresh(run)
@@ -2674,6 +2695,7 @@ def get_cluster(db: Session = Depends(get_db)):
                 "incompatible_reason": "" if compat_ok else compat_why,
                 "throttle_reason": scheduling.throttle_reason(w),
                 "amd_status": amd_info,
+                "metrics": metrics,
                 "cache": metrics.get("cache") or {},
                 "models": _model_sets(w),
                 "engines": list(_engines(w).values()),

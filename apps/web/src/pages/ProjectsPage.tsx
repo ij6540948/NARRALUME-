@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Check, Clapperboard, Download, FolderPlus, LayoutGrid, List, Loader2, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
+import { Activity, Check, Clapperboard, Download, FolderPlus, LayoutGrid, List, Loader2, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -11,6 +11,7 @@ import { MoreButton, RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { Frame } from '@/components/Frame';
+import { SeriesLiveMonitor } from '@/components/SeriesLiveMonitor';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import type { BatchExportItemReq, ProjectRecord } from '@/lib/types';
@@ -56,6 +57,7 @@ export const ProjectsPage: React.FC = () => {
   const [picked, setPicked] = useState<string[]>([]);
   const [renaming, setRenaming] = useState('');
   const [naming, setNaming] = useState(false);
+  const [seriesMonitorOpen, setSeriesMonitorOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchPreset, setBatchPreset] = useState('__project__');
@@ -300,7 +302,23 @@ export const ProjectsPage: React.FC = () => {
                 新系列
               </button>
             )}
+            {series.length > 0 && (
+              <button
+                type="button"
+                data-testid="projects-series-monitor-toggle"
+                aria-pressed={seriesMonitorOpen}
+                onClick={() => setSeriesMonitorOpen((v) => !v)}
+                className={`${PILL} ml-auto`}
+              >
+                <Activity className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>{seriesMonitorOpen ? t('projects.hideSeriesMonitor', { defaultValue: '收起整剧监控' }) : t('projects.showSeriesMonitor', { defaultValue: '整剧实时监控' })}</span>
+              </button>
+            )}
           </div>
+        )}
+
+        {!inTrash && seriesMonitorOpen && series.length > 0 && (
+          <SeriesLiveMonitor initialSeriesId={group || series[0]?.id} />
         )}
 
         {shown.length === 0 ? (

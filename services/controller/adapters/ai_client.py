@@ -80,15 +80,19 @@ def match_quota_error(provider_id: str, text: str, patterns_cfg: dict[str, list[
 
 def record_quota_cooldown(provider_id: str, account_slot: str = "default", session_id: str = "", *, retry_after_s: float = 60.0, reason: str = "") -> dict[str, Any]:
     now_m = time.monotonic()
-    until_dt = datetime.now(UTC) + timedelta(seconds=max(1.0, float(retry_after_s)))
+    slot = account_slot or "default"
+    secs = max(1.0, float(retry_after_s))
+    until_dt = datetime.now(UTC) + timedelta(seconds=secs)
     entry = {
-        "provider_id": provider_id, "account_slot": account_slot or "default", "session_id": session_id or "",
-        "state": "WAITING_AI_QUOTA", "retry_after_s": round(max(1.0, float(retry_after_s)), 2),
-        "until_monotonic": now_m + max(1.0, float(retry_after_s)), "until": until_dt.isoformat(),
+        "provider_id": provider_id, "account_slot": slot, "session_id": session_id or "",
+        "state": "WAITING_AI_QUOTA", "retry_after_s": round(secs, 2),
+        "until_monotonic": now_m + secs, "until": until_dt.isoformat(),
         "reason": (reason or "")[:300],
     }
     with _POOL_LOCK:
-        _COOLDOWNS[(provider_id, account_slot or "default", session_id or "")] = entry
+        _COOLDOWNS[(provider_id, slot, "")] = {**entry, "session_id": ""}
+        if session_id:
+            _COOLDOWNS[(provider_id, slot, session_id)] = entry
     return entry
 
 
@@ -134,6 +138,7 @@ def resolve_provider_slot(
     *,
     stickiness: str | None = None,
     session_id: str = "",
+    requires_pictures: bool = False,
     installed_check: Callable[[dict[str, Any]], bool] | None = None,
 ) -> tuple[str, str, str, dict[str, Any]]:
     """Resolve provider & slot for a role; context_sticky never silently downgrades; never switches to paid API."""
@@ -146,9 +151,9 @@ def resolve_provider_slot(
     if provider_id not in clients:
         provider_id = str(cfg.get("active") or next(iter(clients)))
     cool = cooldown_for(provider_id, account_slot, session_id)
-    if cool is None:
+    if cool is None and (not requires_pictures or bool(clients[provider_id].get("pictures"))):
         return provider_id, account_slot, eff_stickiness, clients[provider_id]
-    if eff_stickiness == "context_sticky":
+    if cool is not None and eff_stickiness == "context_sticky":
         raise AIQuotaError(
             f"{clients[provider_id]['name']}（槽位 {account_slot}）命中限流冷却，context_sticky 任务禁止静默切换模型降质，等待配额恢复",
             provider_id=provider_id, account_slot=account_slot, session_id=session_id,
@@ -159,8 +164,10 @@ def resolve_provider_slot(
     for alt_id, alt_client in clients.items():
         if alt_id == provider_id:
             continue
-        if cooldown_for(alt_id, "default", "") is None and checker(alt_client):
+        if cooldown_for(alt_id, "default", "") is None and (not requires_pictures or bool(alt_client.get("pictures"))) and checker(alt_client):
             return alt_id, "default", eff_stickiness, alt_client
+    if cool is None:
+        return provider_id, account_slot, eff_stickiness, clients[provider_id]
     raise AIQuotaError(
         f"所有已授权客户端均处于限流冷却（主槽 {provider_id}/{account_slot} 剩余 {cool.get('remaining_s', 0):.0f}s），严禁擅自切换付费 API，等待配额恢复",
         provider_id=provider_id, account_slot=account_slot, session_id=session_id,

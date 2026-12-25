@@ -6,6 +6,7 @@ import json
 import random
 import math
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -23,7 +24,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
-from adapters.ai_client import AIQuotaError
+from adapters.ai_client import AIQuotaError, resolve_provider_slot
 from adapters.ai_director import Director, DirectorError
 from adapters.asset_vault import AssetVault
 from adapters.media_engine import probe_media
@@ -405,6 +406,10 @@ async def settle(db: Session, project_id: str, key: str) -> None:
     await redo_job(db, job)
 
 
+def run_workflow_id(run: WorkflowRunModel) -> str:
+    return str((run.orchestrator_meta or {}).get("workflow_id") or run.id)
+
+
 async def redo_job(db: Session, job: JobModel) -> None:
     """重新做一个。属于正在跑的流程就交回流程，不然单独开始。"""
     run = db.get(WorkflowRunModel, (job.idempotency_key or "").split(":")[0])
@@ -414,7 +419,7 @@ async def redo_job(db: Session, job: JobModel) -> None:
         await launch_job(db, job)
         return
     try:
-        await orchestrator.signal(run.id, "settle", job.id)
+        await orchestrator.signal(run_workflow_id(run), "settle", job.id)
     except (OrchestratorUnavailable, RPCError) as exc:
         raise unavailable(exc) from exc
 
@@ -497,7 +502,7 @@ def create_project(db: Session, title: str, prompt: str = "", active_mode: str =
 
 async def launch_run(db: Session, run: WorkflowRunModel) -> None:
     try:
-        await orchestrator.start_production(run.id, run.steps)
+        await orchestrator.start_production(run.id, run.steps, workflow_id=run_workflow_id(run))
     except (OrchestratorUnavailable, RPCError) as exc:
         run.state = "FAILED"
         db.commit()
@@ -900,6 +905,8 @@ def egress_allowed(
     approved_providers = set(consent.get("approved_providers") or [])
     if provider_id and provider_id not in approved_providers:
         return False, f"项目出境授权未包含服务商 {provider_id}，已阻断外发并走人工交接"
+    if mode == "text_only" and asset_ids:
+        return False, "项目出境模式为 text_only，禁止外发媒体素材，请走本地或人工交接"
     if require_full_media and mode != "full_media":
         return False, f"项目出境模式为 {mode}，不允许外发完整媒体素材，请走本地或人工交接"
     if mode == "full_media" and asset_ids:
@@ -910,11 +917,36 @@ def egress_allowed(
     return True, ""
 
 
+def director_ready(
+    project: ProjectModel | None = None,
+    *,
+    role: str = "",
+    asset_ids: list[str] | None = None,
+    strict_egress: bool = False,
+    db: Session | None = None,
+) -> dict[str, Any]:
+    """Check whether an authorized AI CLI client is configured, installed, off-cooldown, and egress-permitted (审06)."""
+    if settings.is_offline_mode():
+        return {"ready": False, "provider_id": None, "installed": False, "egress_allowed": False, "needs_handoff": True, "reason": "当前处于完全离线模式，转入人工交接"}
+    cfg = load_config("director.json")
+    if (sess := db or (object_session(project) if project is not None else None)) is not None:
+        cfg = toolbox.apply_writing(sess, project.id if project is not None else "", cfg)
+    try:
+        pid, _slot, _stickiness, client = resolve_provider_slot(cfg, role)
+    except AIQuotaError as exc:
+        return {"ready": False, "provider_id": exc.provider_id or None, "installed": True, "egress_allowed": True, "needs_handoff": True, "reason": str(exc)}
+    installed = bool(client.get("command") and shutil.which(client["command"][0]))
+    if not installed:
+        return {"ready": False, "provider_id": pid, "installed": False, "egress_allowed": False, "needs_handoff": True, "reason": f"主控电脑尚未安装 {client.get('name', pid)} 官方客户端"}
+    ok_egress, egress_why = egress_allowed(project, pid, asset_ids=asset_ids, strict_opt_in=strict_egress)
+    if not ok_egress:
+        return {"ready": False, "provider_id": pid, "installed": True, "egress_allowed": False, "needs_handoff": True, "reason": egress_why}
+    return {"ready": True, "provider_id": pid, "installed": True, "egress_allowed": True, "needs_handoff": False, "reason": ""}
+
+
 def judged_by_ai(db: Session, project: ProjectModel) -> bool:
-    """合不合格是不是由外接 AI 来判：没关掉、客户端装了且项目明确允许出境给该服务商。"""
-    d = director(project.id)
-    ok_egress, _ = egress_allowed(project, d.cfg["active"])
-    return ok_egress and bool(project_setting(db, project.id, "auto_review")) and any(c["active"] and c["installed"] for c in d.clients())
+    """合不合格是不是由外接 AI 来判：没关掉、授权客户端已就绪且项目允许出境。"""
+    return bool(project_setting(db, project.id, "auto_review")) and director_ready(project, role="review")["ready"]
 
 
 def has_film(db: Session, project_id: str) -> bool:
@@ -1104,7 +1136,7 @@ def record_step(run_id: str, step_id: str, state: str, detail: str) -> None:
         run = db.get(WorkflowRunModel, run_id)
         set_step(run, step_id, state, detail)
         if step_id == "export" and state == "SUCCEEDED":
-            run.outputs = next(j.outputs for j in run_jobs(db, run_id) if j.idempotency_key == f"{run_id}:export")
+            run.outputs = next((j.outputs for j in run_jobs(db, run_id) if j.idempotency_key == f"{run_id}:export"), run.outputs or [])
         emit_event(db, "workflow.run.step", {"run_id": run_id, "step_id": step_id, "state": state}, project_id=run.project_id)
         db.commit()
 

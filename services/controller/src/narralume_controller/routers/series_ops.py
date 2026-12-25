@@ -1,7 +1,7 @@
 """Series management, three-tier dynamic state ledger, deterministic novel split & Temporal series production control (Stage S1 Modules 2-3)."""
 from __future__ import annotations
 
-from contextlib import suppress
+import json
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from temporalio.service import RPCError
 
 from .. import production, scheduling, series_activities, series_ledger
+from ..config import settings
 from ..db import get_db
 from ..helpers import emit_event
 from ..models import JobModel, ProjectModel, SeriesModel, ShotModel, WorkerModel, WorkflowRunModel
@@ -159,17 +160,19 @@ async def produce_series(series_id: str, req: SeriesProduceReq, db: Session = De
     state = {
         "series_id": series_id, "batch_id": batch_id, "episode_project_ids": [e.id for e in eps],
         "generation": gen, "completed_ids": [], "failed_ids": [], "skipped_ids": [],
-        "paused": False, "approved_gates": [], "policy": policy, "continue_as_new_count": 0,
+        "paused": False, "approved_gates": [], "policy": policy, "queue_series_ids": list(req.queue_series_ids),
+        "continue_as_new_count": 0,
     }
     bible["production_policy"] = policy
     bible["production_run"] = {"workflow_id": batch_id, "batch_id": batch_id, "generation": gen, "state": "RUNNING", "episode_project_ids": [e.id for e in eps], "queued_series_ids": list(req.queue_series_ids), "started_at": datetime.now(UTC).isoformat()}
     s.story_bible = bible
     emit_event(db, "series.production.started", {"series_id": series_id, "workflow_id": batch_id, "generation": gen, "episode_count": len(eps), "queued_series_ids": req.queue_series_ids})
-    db.commit()
     try:
         await production.orchestrator.start_series_production(batch_id, state)
     except (OrchestratorUnavailable, RPCError) as exc:
+        db.rollback()
         raise production.unavailable(exc) from exc
+    db.commit()
     return {"series_id": series_id, "workflow_id": batch_id, "batch_id": batch_id, "generation": gen, "episode_count": len(eps), "episode_project_ids": [e.id for e in eps], "queued_series_ids": list(req.queue_series_ids), "policy": policy, "state": "RUNNING"}
 
 
@@ -220,6 +223,18 @@ def series_production_status(series_id: str, db: Session = Depends(get_db)):
     readiness = series_activities.evaluate_supply_readiness(db, series_id, bible.get("production_policy") or {}, active_episodes=sum(1 for r in ep_rows if r["run_state"] in {"QUEUED", "RUNNING"}))
     if not readiness["ready"] and readiness.get("reason"):
         wait_reasons.add(str(readiness["reason"]))
+    run_meta = bible.get("production_run") or {}
+    run_state = str(run_meta.get("state") or "")
+    run_wait = str(run_meta.get("waiting_reason") or "")
+    if run_state.startswith("WAITING_GATE:") or run_wait.startswith("WAITING_GATE:"):
+        gate_reason = run_state if run_state.startswith("WAITING_GATE:") else run_wait
+        wait_reasons.add(gate_reason)
+        if gate_reason not in takeover_reasons:
+            takeover_reasons.append(gate_reason)
+    elif run_state == "PAUSED_BY_OPERATOR" or run_wait == "PAUSED_BY_OPERATOR":
+        wait_reasons.add("PAUSED_BY_OPERATOR")
+    elif run_state.startswith("WAITING_") or run_wait.startswith("WAITING_"):
+        wait_reasons.add(run_state if run_state.startswith("WAITING_") else run_wait)
     return {
         "series_id": s.id, "title": s.title, "ledger_revision": int(bible["confirmed_state"].get("ledger_revision") or 0),
         "production_run": bible.get("production_run"), "production_policy": bible.get("production_policy") or {},
@@ -261,23 +276,54 @@ async def control_series(series_id: str, req: SeriesControlReq, db: Session = De
                 "budget_exceeded": not budget_ok, "budget_detail": budget_detail,
                 "message": "变更涉及已锁定镜头或将超出剧集预算上限，请传入 confirm_token 人工确认后再执行",
             }
-        ev = emit_event(db, "series.reconcile.applied", {"series_id": series_id, "episode_ids": [e.id for e in eps], "locked_shot_ids": locked_shots, "confirmed": bool(req.confirm_token), "reason": req.reason})
+        reconcile_rev = int(bible["confirmed_state"].get("ledger_revision") or 0)
+        marked_shot_ids: list[str] = []
+        now_iso = datetime.now(UTC).isoformat()
+        for ep in eps:
+            ep_shots = list(db.scalars(select(ShotModel).where(ShotModel.project_id == ep.id, ShotModel.locked.is_(False))))
+            ep_marked: list[str] = []
+            ep_scenes: set[str] = set()
+            for sh in ep_shots:
+                sh.status = "needs_reshoot"
+                ep_marked.append(sh.id)
+                marked_shot_ids.append(sh.id)
+                if sh.scene_id:
+                    ep_scenes.add(str(sh.scene_id))
+            ep.settings = {**(ep.settings or {}), "reconcile_revision": reconcile_rev, "reconcile_dirty_shot_ids": ep_marked}
+            ep_dir_root = settings.resolved_data_dir() / "director" / ep.id
+            if ep_dir_root.is_dir():
+                dirty_payload = {
+                    "series_id": series_id, "project_id": ep.id, "episode_number": int(ep.episode_number or 1),
+                    "reconcile_revision": reconcile_rev, "dirty_scenes": sorted(ep_scenes),
+                    "marked_shot_ids": ep_marked, "reason": req.reason, "updated_at": now_iso,
+                }
+                (production.director_dir(ep) / "dirty_scenes.json").write_text(json.dumps(dirty_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        ev = emit_event(db, "series.reconcile.applied", {"series_id": series_id, "episode_ids": [e.id for e in eps], "locked_shot_ids": locked_shots, "marked_shot_ids": marked_shot_ids, "reconcile_revision": reconcile_rev, "confirmed": bool(req.confirm_token), "reason": req.reason})
         db.commit()
-        return {"series_id": series_id, "action": "reconcile_change", "tier": "T2_CONFIRMED_EXECUTED" if (locked_shots or not budget_ok) else "T1_AUTO_EXECUTED", "executed": True, "requires_confirmation": False, "affected_episode_ids": [e.id for e in eps], "audit_event_id": ev.id}
+        return {"series_id": series_id, "action": "reconcile_change", "tier": "T2_CONFIRMED_EXECUTED" if (locked_shots or not budget_ok) else "T1_AUTO_EXECUTED", "executed": True, "requires_confirmation": False, "affected_episode_ids": [e.id for e in eps], "locked_shot_ids": locked_shots, "marked_shot_ids": marked_shot_ids, "reconcile_revision": reconcile_rev, "audit_event_id": ev.id}
 
     sig_map = {"pause": ("pause", ()), "resume": ("resume", ()), "stop": ("cancel_series", ()), "update_policy": ("update_policy", (req.policy_patch,)), "approve_gate": ("approve_gate", (req.gate_id,))}
     sig_name, sig_args = sig_map[req.action]
-    if req.action == "update_policy":
-        bible["production_policy"] = {**dict(bible.get("production_policy") or {}), **req.policy_patch}
-    elif req.action in {"pause", "resume", "stop"}:
-        run_meta["state"] = {"pause": "PAUSED", "resume": "RUNNING", "stop": "CANCELED"}[req.action]
-        bible["production_run"] = run_meta
-    s.story_bible = bible
     signaled = False
     if wf_id:
-        with suppress(OrchestratorUnavailable, RPCError):
+        try:
             await production.orchestrator.signal(wf_id, sig_name, *sig_args)
             signaled = True
+        except (OrchestratorUnavailable, RPCError) as exc:
+            raise production.unavailable(exc) from exc
+    if req.action == "update_policy":
+        bible["production_policy"] = {**dict(bible.get("production_policy") or {}), **req.policy_patch}
+    elif req.action == "approve_gate":
+        gate_key = f"WAITING_GATE:{req.gate_id}"
+        if run_meta.get("state") == gate_key or run_meta.get("waiting_reason") == gate_key:
+            run_meta["state"] = "RUNNING"
+            run_meta["waiting_reason"] = None
+            bible["production_run"] = run_meta
+    elif req.action in {"pause", "resume", "stop"}:
+        run_meta["state"] = {"pause": "PAUSED", "resume": "RUNNING", "stop": "CANCELED"}[req.action]
+        run_meta["waiting_reason"] = "PAUSED_BY_OPERATOR" if req.action == "pause" else None
+        bible["production_run"] = run_meta
+    s.story_bible = bible
     emit_event(db, f"series.control.{req.action}", {"series_id": series_id, "workflow_id": wf_id, "signaled": signaled, "reason": req.reason})
     db.commit()
     return {"series_id": series_id, "action": req.action, "workflow_id": wf_id, "signaled": signaled, "state": run_meta.get("state"), "production_policy": bible.get("production_policy") or {}}

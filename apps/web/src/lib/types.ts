@@ -1391,6 +1391,8 @@ export interface SeriesProduceRequest {
   max_active_episodes?: number;
   max_history_events?: number;
   queue_series_ids?: string[];
+  reference_ids?: string[];
+  policy?: Record<string, unknown>;
   force_rewrite?: boolean;
 }
 
@@ -1440,6 +1442,148 @@ export interface SeriesControlRequest {
   estimated_additional_cost?: number;
   confirm_token?: string;
   reason?: string;
+}
+
+export interface SeriesControlResponse {
+  series_id: string;
+  action: string;
+  workflow_id?: string | null;
+  signaled?: boolean;
+  state?: string | null;
+  production_policy?: Record<string, unknown>;
+  tier?: 'T1_AUTO_EXECUTED' | 'T2_HUMAN_CONFIRM_REQUIRED' | 'T2_CONFIRMED_EXECUTED' | string;
+  executed?: boolean;
+  requires_confirmation?: boolean;
+  locked_shot_ids?: string[];
+  budget_exceeded?: boolean;
+  budget_detail?: Record<string, unknown>;
+  affected_episode_ids?: string[];
+  audit_event_id?: string | number;
+  message?: string;
+}
+
+export interface HypitAuthorityStatus {
+  project_id: string;
+  authority: 'hypit' | 'openreel' | 'derived_openreel' | 'standard' | string;
+  editing_authority?: 'hypit' | 'openreel' | 'derived_openreel' | 'standard' | string;
+  mode?: string;
+  is_hypit_native?: boolean;
+  is_derived?: boolean;
+  read_only_materialized?: boolean;
+  source_project_id?: string | null;
+  derived_project_ids?: string[];
+  plan_id?: string | null;
+  variant_id?: string | null;
+  shared_shot_count?: number;
+  shared_shots?: Array<string | { shot_id: string; title?: string }>;
+  total_shot_count?: number;
+  has_native_motion?: boolean;
+  has_native_captions?: boolean;
+  native_effects?: string[];
+  effects_summary?: { motion?: boolean; captions?: boolean; count?: number; [k: string]: unknown };
+  svml_available?: boolean;
+  can_fork_openreel?: boolean;
+  warning?: string | null;
+  message?: string | null;
+  [k: string]: unknown;
+}
+
+export interface HypitMaterializeRequest {
+  plan_id?: string;
+  variant_id?: string;
+  read_only?: boolean;
+}
+
+export interface HypitMaterializeResult {
+  project_id: string;
+  materialized?: boolean;
+  read_only?: boolean;
+  shots_count?: number;
+  shared_shot_count?: number;
+  shot_ids?: string[];
+  plan_id?: string | null;
+  variant_id?: string | null;
+  message?: string;
+  [k: string]: unknown;
+}
+
+export interface HypitForkRequest {
+  title?: string;
+  shot_ids?: string[];
+}
+
+export interface HypitForkResult {
+  source_project_id?: string;
+  derived_project_id: string;
+  project_id?: string;
+  title?: string;
+  authority?: string;
+  copy_on_write?: boolean;
+  copied_shots?: number;
+  preserved_source?: boolean;
+  message?: string;
+  [k: string]: unknown;
+}
+
+export interface HypitSvmlBundle {
+  project_id: string;
+  authority?: string;
+  plan_id?: string | null;
+  variant_id?: string | null;
+  title?: string;
+  svml?: string | Record<string, unknown>;
+  content?: string;
+  script?: string;
+  source?: string;
+  files?: Record<string, string>;
+  shots?: Array<Record<string, unknown>>;
+  read_only?: boolean;
+  [k: string]: unknown;
+}
+
+export interface ReferenceCompareShot {
+  shot_id: string;
+  order: number;
+  title: string;
+  locked: boolean;
+  element_action?: 'keep' | 'swap' | 'lock' | string;
+  status?: string;
+  duration_frames?: number;
+  preview_url?: string | null;
+  reference_start_s?: number | null;
+  reference_end_s?: number | null;
+  note?: string | null;
+  [k: string]: unknown;
+}
+
+export interface ReferenceCompareView {
+  project_id: string;
+  project_title?: string;
+  reference_id?: string | null;
+  reference_title?: string | null;
+  reference_asset_id?: string | null;
+  reference_video_url?: string | null;
+  generated_asset_id?: string | null;
+  generated_video_url?: string | null;
+  permission?: string;
+  rights_scope?: RightsScope[];
+  can_display_original_pixels: boolean;
+  rights_notice?: string | null;
+  revoked?: boolean;
+  shots: ReferenceCompareShot[];
+  [k: string]: unknown;
+}
+
+export interface ShotElementActionRequest {
+  action: 'keep' | 'swap' | 'lock';
+  force_unlock?: boolean;
+}
+
+export interface ShotElementActionResult {
+  shot_id: string;
+  locked: boolean;
+  element_action: 'keep' | 'swap' | 'lock' | string;
+  [k: string]: unknown;
 }
 
 export interface FeedbackOverview {

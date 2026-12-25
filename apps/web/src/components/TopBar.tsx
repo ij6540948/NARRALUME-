@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Command } from 'cmdk';
 import { useQuery } from '@tanstack/react-query';
-import { Bell, ChevronDown, Compass, Film, FolderOpen, Home, ImageIcon, Keyboard, Languages, Layers, Moon, Music, Plus, RotateCcw, Search, Settings, SlidersHorizontal, Sparkles, Sun, Upload, User, UserRound, Wrench } from 'lucide-react';
+import { Bell, ChevronDown, Compass, Film, Flame, FolderOpen, Home, ImageIcon, Keyboard, Languages, Layers, Moon, Music, Plus, RotateCcw, Search, Settings, SlidersHorizontal, Sparkles, Sun, Upload, User, UserRound, Wrench } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -22,6 +22,7 @@ const ROW = 'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-
 const PLACE_DEFS = [
   ['search.places.home', '/', Home],
   ['search.places.projects', '/projects', FolderOpen],
+  ['search.places.viral', '/viral', Flame],
   ['search.places.radar', '/media?at=radar', Compass],
   ['search.places.cast', '/media?at=cast', UserRound],
   ['search.places.library', '/media?at=library', Layers],

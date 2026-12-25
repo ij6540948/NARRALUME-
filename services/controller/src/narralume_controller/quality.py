@@ -159,15 +159,27 @@ def _match(db: Session, take: TakeModel, shot: ShotModel) -> dict[str, Any] | No
     return {"params": {"take_id": take.id, "rate": round(3 / length, 4), "before": bool(before), "ask": ask, "shape": json.dumps(shape)}, "asset_ids": [take.output_asset_ids[0], *([before.id] if before else []), *(a for _, a in designs)]}
 
 
+def _project_profile_cfg(project: ProjectModel | None, film_meta: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any]]:
+    prof_id = (film_meta or {}).get("delivery_profile") or ((project.settings or {}).get("delivery_profile") if project else None)
+    profiles = quality_policy().get("delivery_profiles") or {}
+    if prof_id and str(prof_id) in profiles:
+        return str(prof_id), dict(profiles[str(prof_id)])
+    return None, {}
+
+
 def _more(db: Session, take: TakeModel, shot: ShotModel) -> list[str]:
     """硬毛病都没有，再听台词、看打分和口型，查过的不重复查。"""
     if not passed(take):
         return []
+    proj = db.get(ProjectModel, shot.project_id)
+    _pid, prof_cfg = _project_profile_cfg(proj, (proj.settings or {}).get("film") if proj else None)
+    allow_asr = bool(prof_cfg.get("run_asr", True))
+    allow_lips = bool(prof_cfg.get("run_lips", True))
     dubbed = (take.params or {}).get("source") == "lips"  # 只换了嘴和声音，画面在换之前查过了
     done = {s["id"] for s in take.scores} | ({SCORE} if any("value" in s for s in take.scores) else set())
     seen = done & {i["id"] for i in load_config("quality.json")["match"]["items"]}
-    talks = any(not x.get("say") for x in shot.sound_cues or []) and not unspoken(take) and bool((_film(db, take).media_info or {}).get("audio"))
-    wanted = ((SAID, "said" not in done and talks), (SCORE, SCORE not in done and not dubbed), (LIPS, "lips" not in done and bool(shot.sound_cues)), (MATCH, not seen and not dubbed and _match(db, take, shot) is not None))
+    talks = allow_asr and any(not x.get("say") for x in shot.sound_cues or []) and not unspoken(take) and bool((_film(db, take).media_info or {}).get("audio"))
+    wanted = ((SAID, "said" not in done and talks), (SCORE, SCORE not in done and not dubbed), (LIPS, allow_lips and "lips" not in done and bool(shot.sound_cues)), (MATCH, not seen and not dubbed and _match(db, take, shot) is not None))
     return [k for k, need in wanted if need and production.can_do(db, k)]
 
 
@@ -183,7 +195,10 @@ def after(db: Session, job: JobModel) -> list[JobModel]:
 
 
 def _check_film(db: Session, project_id: str, asset_id: str, key: str | None = None) -> JobModel:
-    return production.add_job(db, project_id, LOOK, {"film": asset_id}, asset_ids=[asset_id], idempotency_key=key, as_is=True)
+    proj = db.get(ProjectModel, project_id)
+    prof_id, _ = _project_profile_cfg(proj, (proj.settings or {}).get("film") if proj else None)
+    params: dict[str, Any] = {"film": asset_id, **({"delivery_profile": prof_id} if prof_id else {})}
+    return production.add_job(db, project_id, LOOK, params, asset_ids=[asset_id], idempotency_key=key, as_is=True)
 
 
 def film_round(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel]) -> list[JobModel]:
@@ -214,28 +229,63 @@ def _record(db: Session, job: JobModel) -> list[JobModel]:
             film_asset = db.get(AssetModel, job.input_assets[0]) if job.input_assets else None
             media_info = (film_asset.media_info or {}) if film_asset else {}
             video_meta = media_info.get("video") or {}
-            fps_val = _parse_fps_float(video_meta.get("fps")) or round(float(fps["num"]) / float(fps["den"]), 4)
-            black_spans = _spans(files.get("video.txt", ""), "lavfi.black", length)
-            freeze_spans = _spans(files.get("video.txt", ""), "lavfi.freezedetect.freeze", length)
-            tech_facts: dict[str, Any] = {
-                "fps": round(fps_val, 4),
-                "duration_s": round(float(length), 4),
-                "has_audio": bool(media_info.get("audio")) or ("audio.txt" in files),
-                "black_frames": int(round(sum(max(0.0, b - a) for a, b in black_spans) * fps_val)),
-                "freeze_frames": int(round(sum(max(0.0, b - a) for a, b in freeze_spans) * fps_val)),
-                "decode_ok": not bool(media_info.get("probe_error")),
-            }
-            if video_meta.get("width") and video_meta.get("height"):
-                sw, sh = film_meta.get("source_widths") or [], film_meta.get("source_heights") or []
-                if sw and sh:
-                    tech_facts.update(classify_resolution_source(int(video_meta["width"]), int(video_meta["height"]), sw, sh))
-                else:
-                    tech_facts["is_4k"] = max(int(video_meta["width"]), int(video_meta["height"])) >= 3840
+            sw, sh = film_meta.get("source_widths") or [], film_meta.get("source_heights") or []
+            req_profile = job.params.get("delivery_profile") or film_meta.get("delivery_profile") or (project.settings or {}).get("delivery_profile")
+            film_path = vault.object_path(film_asset.sha256) if film_asset and film_asset.sha256 else None
+            if film_path is not None and film_path.is_file():
+                qc_res = check_film(
+                    film_path,
+                    files=files,
+                    source_widths=sw or None,
+                    source_heights=sh or None,
+                    target_frames=expected,
+                    fps=fps,
+                    delivery_profile=req_profile,
+                )
+                checks = list(qc_res.get("checks") or [])
+                resolved_profile = qc_res.get("delivery_profile")
+                loudness = qc_res.get("loudness")
+                applied_checks = list(qc_res.get("applied_checks") or [])
+                tech_facts: dict[str, Any] = {
+                    "fps": qc_res.get("fps", 0.0),
+                    "duration_s": qc_res.get("duration_s", round(float(length), 4)),
+                    "has_audio": bool(qc_res.get("has_audio")),
+                    "black_frames": int(qc_res.get("black_frames") or 0),
+                    "freeze_frames": int(qc_res.get("freeze_frames") or 0),
+                    "decode_ok": bool(qc_res.get("decode_ok")),
+                    "delivery_profile": resolved_profile,
+                    **{k: qc_res[k] for k in ("is_4k", "target_width", "target_height", "resolution_source", "native_source_count", "upscaled_source_count", "label") if k in qc_res},
+                    **({"loudness": loudness} if loudness is not None else {}),
+                }
+            else:
+                fps_val = _parse_fps_float(video_meta.get("fps")) or round(float(fps["num"]) / float(fps["den"]), 4)
+                black_spans = _spans(files.get("video.txt", ""), "lavfi.black", length)
+                freeze_spans = _spans(files.get("video.txt", ""), "lavfi.freezedetect.freeze", length)
+                checks = look(files, length, None, False, film=True, target_frames=expected, fps=fps)
+                resolved_profile = req_profile
+                loudness = None
+                applied_checks = []
+                tech_facts = {
+                    "fps": round(fps_val, 4),
+                    "duration_s": round(float(length), 4),
+                    "has_audio": bool(media_info.get("audio")) or ("audio.txt" in files),
+                    "black_frames": int(round(sum(max(0.0, b - a) for a, b in black_spans) * fps_val)),
+                    "freeze_frames": int(round(sum(max(0.0, b - a) for a, b in freeze_spans) * fps_val)),
+                    "decode_ok": not bool(media_info.get("probe_error")),
+                }
+                if video_meta.get("width") and video_meta.get("height"):
+                    if sw and sh:
+                        tech_facts.update(classify_resolution_source(int(video_meta["width"]), int(video_meta["height"]), sw, sh))
+                    else:
+                        tech_facts["is_4k"] = max(int(video_meta["width"]), int(video_meta["height"])) >= 3840
             project.settings = {
                 **project.settings,
                 "film": {
                     **film_meta,
-                    "check": look(files, length, None, False, film=True, target_frames=expected, fps=fps),
+                    "check": checks,
+                    "delivery_profile": resolved_profile,
+                    **({"loudness": loudness} if loudness is not None else {}),
+                    **({"applied_checks": applied_checks} if applied_checks else {}),
                     "technical_facts": tech_facts,
                 },
             }
@@ -344,12 +394,14 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
     wrong += [f"镜头 {d['number']}：{d['reason']}" for d in doubts(db, project.id)]
     unchecked: list[str] = []
     needs_external_review: list[str] = []
+    prof_id, prof_cfg = _project_profile_cfg(project, film)
+    allow_asr = bool(prof_cfg.get("run_asr", True))
     match_tool_ready = production.can_do(db, MATCH)
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
         take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
         if take is None or not take.job_id or take.approved or shot.locked or not _film(db, take):  # 自己传的、自己定过的，用户说了算
             continue
-        if unspoken(take) and any(not x.get("say") for x in shot.sound_cues or []):
+        if allow_asr and unspoken(take) and any(not x.get("say") for x in shot.sound_cues or []):
             wrong.append(f"镜头 {shot.order_index}：台词没有配上")
         seen, dubbed = {s["id"] for s in take.scores or []}, (take.params or {}).get("source") == "lips"
         compared = dubbed or seen & {i["id"] for i in load_config("quality.json")["match"]["items"]} or _match(db, take, shot) is None
@@ -380,6 +432,8 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
     return {
         "asset_id": film["asset_id"],
         "state": state,
+        "delivery_profile": film.get("delivery_profile") or prof_id,
+        "loudness": film.get("loudness"),
         "reasons": [*wrong, *missing, *external_notes],
         "needs_external_review": bool(external_notes),
         "said": (project.settings.get("review") or {}).get("overall", ""),

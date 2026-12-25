@@ -22,6 +22,7 @@ import { applyThemeToDom, useStudioStore } from './store/useStudioStore';
 const ManualEditorPage = lazy(() => import('./pages/ManualEditorPage').then((m) => ({ default: m.ManualEditorPage })));
 const BoardPage = lazy(() => import('./pages/BoardPage').then((m) => ({ default: m.BoardPage })));
 const MediaPage = lazy(() => import('./pages/MediaPage').then((m) => ({ default: m.MediaPage })));
+const ViralStudioPage = lazy(() => import('./pages/ViralStudioPage').then((m) => ({ default: m.ViralStudioPage })));
 const SettingsComputePage = lazy(() => import('./pages/SettingsComputePage').then((m) => ({ default: m.SettingsComputePage })));
 const StudioPage = lazy(() => import('./pages/StudioPage').then((m) => ({ default: m.StudioPage })));
 const FlowsPage = lazy(() => import('./pages/FlowsPage').then((m) => ({ default: m.FlowsPage })));
@@ -102,6 +103,7 @@ export const App: React.FC = () => (
                 <Route path="/projects/:projectId/stage" element={<ProjectRoute><BoardPage key="stage" view="stage" /></ProjectRoute>} />
                 <Route path="/projects/:projectId/sound" element={<ProjectRoute><SoundPage /></ProjectRoute>} />
                 <Route path="/projects/:projectId/auto" element={<ProjectRoute><AutoProducePage /></ProjectRoute>} />
+                <Route path="/viral" element={<ViralStudioPage />} />
                 <Route path="/media" element={<MediaPage />} />
                 <Route path="/studio" element={<StudioPage />} />
                 <Route path="/floor" element={<FloorPage />} />

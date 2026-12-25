@@ -19,7 +19,7 @@ from typing import Any, Callable
 import jsonschema
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt
 
-from .ai_client import DirectorError, ask, resolve_provider_slot
+from .ai_client import AIQuotaError, DirectorError, ask, resolve_provider_slot
 from .director_output import DirectorOutput
 from .script_runner import script_runner
 
@@ -38,30 +38,46 @@ class Director(DirectorOutput):
     def __init__(self, config: dict[str, Any], skills: Path, styles: Path, montage: Path, watch: Callable[[str, str | None], None]) -> None:
         self.cfg, self.skills, self.style_dir, self.montage = config, skills, styles, montage
         self.watch = watch
-        self.client = config["clients"][config["active"]]
+
+    @property
+    def client(self) -> dict[str, Any]:
+        return self.cfg["clients"][self.cfg["active"]]
+
+    @client.setter
+    def client(self, value: dict[str, Any]) -> None:
+        self.cfg["clients"][self.cfg["active"]] = value
 
     def _ask(self, prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "", model: str = "", pictures: list[Path] | None = None, *, role: str = "", session_id: str = "") -> str:
-        if role:
-            pid, slot, stickiness, chosen = resolve_provider_slot(self.cfg, role, session_id=session_id)
-        else:
-            pid, slot, stickiness, chosen = self.cfg["active"], "default", "independent", self.client
-        return ask(
-            {**chosen, "model": model or chosen.get("model", "")},
-            self.cfg["call_timeout_seconds"],
-            self.watch,
-            prompt,
-            cwd,
-            stop,
-            title,
-            pictures,
-            provider_id=pid,
-            account_slot=slot,
-            session_id=session_id,
-            max_concurrency=int(self.cfg.get("max_concurrency_per_provider") or 2),
-            quota_patterns=self.cfg.get("quota_error_patterns"),
-            cooldown_seconds=float(self.cfg.get("quota_cooldown_seconds") or 60.0),
-            stickiness=stickiness,
-        )
+        eff_role = role or "director"
+        need_pic = bool(pictures)
+        tried: set[tuple[str, str]] = set()
+        while True:
+            pid, slot, stickiness, chosen = resolve_provider_slot(self.cfg, eff_role, session_id=session_id, requires_pictures=need_pic)
+            if (pid, slot) in tried:
+                raise AIQuotaError(f"{chosen['name']}（槽位 {slot}）命中限流冷却且无其他健康客户端", provider_id=pid, account_slot=slot, session_id=session_id, stickiness=stickiness)
+            tried.add((pid, slot))
+            use_model = (model if len(tried) == 1 else "") or chosen.get("model", "")
+            try:
+                return ask(
+                    {**chosen, "model": use_model},
+                    self.cfg["call_timeout_seconds"],
+                    self.watch,
+                    prompt,
+                    cwd,
+                    stop,
+                    title,
+                    pictures,
+                    provider_id=pid,
+                    account_slot=slot,
+                    session_id=session_id,
+                    max_concurrency=int(self.cfg.get("max_concurrency_per_provider") or 2),
+                    quota_patterns=self.cfg.get("quota_error_patterns"),
+                    cooldown_seconds=float(self.cfg.get("quota_cooldown_seconds") or 60.0),
+                    stickiness=stickiness,
+                )
+            except AIQuotaError:
+                if stickiness == "context_sticky":
+                    raise
 
     def _tool(self, skill: str, args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run([script_runner(), str(self.skills / skill / "scripts" / f"{skill}.mjs"), *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=120)

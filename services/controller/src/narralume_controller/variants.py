@@ -133,13 +133,49 @@ def estimate(root: Path, names: list[str]) -> dict[str, Any]:
     return out
 
 
-def launch(db: Session, plan_id: str, project: ProjectModel, name: str, run_id: str, api: str) -> WorkflowRunModel:
-    """一个版本开成一部项目，自己一条流程；稿子各放各的，几个版本同时做也不打架。整批的启动由调用的地方交给 Temporal。"""
-    root = folder(plan_id) / name
-    _profile(root, project.id, api, (folder(plan_id) / f"{name}.svml").read_text(encoding="utf-8"))
-    for f in [*folder(plan_id).glob("*.svs"), folder(plan_id) / f"{name}.svml", folder(plan_id) / f"{name}.svrun"]:
-        shutil.copy(f, root / f.name)
-    return production.open_run(db, project, {"mode": "auto", "production_run_id": run_id, "folder": root.as_posix(), "variant": name}, workflow_id=WORKFLOW)
+def launch(
+    db: Session,
+    plan_id: str,
+    project: ProjectModel,
+    name: str,
+    run_id: str,
+    api: str,
+    *,
+    series_id: str | None = None,
+    episode_number: int | None = None,
+) -> WorkflowRunModel:
+    """一个版本开成一部项目，自己一条流程；稿子各放各的，几个版本同时做也不打架。支持按需作为剧集分集子任务调用。"""
+    base = folder(plan_id)
+    root = base / name
+    src_svml = base / f"{name}.svml" if (base / f"{name}.svml").is_file() else root / f"{name}.svml"
+    _profile(root, project.id, api, src_svml.read_text(encoding="utf-8") if src_svml.is_file() else "")
+    for f in [*base.glob("*.svs"), base / f"{name}.svml", base / f"{name}.svrun"]:
+        if f.is_file():
+            dst = root / f.name
+            if f.resolve() != dst.resolve():
+                shutil.copy(f, dst)
+    resolved_series = series_id if series_id is not None else project.series_id
+    resolved_episode = episode_number if episode_number is not None else (int(project.episode_number) if resolved_series else None)
+    if resolved_series and not project.series_id:
+        project.series_id = resolved_series
+    if episode_number is not None:
+        project.episode_number = int(episode_number)
+    hypit_meta = {
+        **(project.settings or {}).get("hypit", {}),
+        "editing_authority": "hypit_program",
+        "plan_id": plan_id,
+        "variant_id": name,
+        "svml_folder": root.as_posix(),
+        **({"series_id": resolved_series} if resolved_series else {}),
+        **({"episode_number": resolved_episode} if resolved_episode is not None else {}),
+    }
+    project.settings = {**(project.settings or {}), "hypit": hypit_meta}
+    run_inputs: dict[str, Any] = {"mode": "auto", "production_run_id": run_id, "folder": root.as_posix(), "variant": name}
+    if resolved_series:
+        run_inputs["series_id"] = resolved_series
+    if resolved_episode is not None:
+        run_inputs["episode_number"] = resolved_episode
+    return production.open_run(db, project, run_inputs, workflow_id=WORKFLOW)
 
 
 def job(run: WorkflowRunModel) -> dict[str, Any]:

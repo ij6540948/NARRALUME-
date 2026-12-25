@@ -284,3 +284,53 @@ def reclaim_rebuildable_cache(db: Session, *, vault: AssetVault | None = None, m
                 reclaimed["proxies"] += 1
     reclaimed["hot_cache_evicted"] = v.evict_hot_cache(protected_shas=refs["sha256s"])
     return reclaimed
+
+
+def plan_input_prefetch(
+    db: Session,
+    worker: Any,
+    limit: int = 2,
+    *,
+    exclude_asset_ids: set[str] | None = None,
+    storage_cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Select upcoming queued job input assets compatible with worker for non-blocking LAN warm-cache prefetch (X01-03)."""
+    from . import scheduling
+
+    cfg = (storage_cfg if storage_cfg is not None else load_config("storage.json")).get("prefetch") or {}
+    concurrency = max(1, int(cfg.get("concurrency") or 2))
+    max_mbps = float(cfg.get("max_mbps") or 200)
+    cap = max(0, int(limit))
+    empty = {"asset_ids": [], "download_refs": [], "concurrency": concurrency, "max_mbps": max_mbps, "limit": cap}
+    if cap == 0 or worker is None or scheduling.throttle_reason(worker) is not None:
+        return empty
+    abilities = scheduling._abilities(db)
+    queued = list(db.scalars(select(JobModel).where(JobModel.state.in_(scheduling.WAITING)).order_by(JobModel.created_at)))
+    ordered = scheduling.sort_jobs_by_priority(db, queued)
+    excluded = set(exclude_asset_ids or ())
+    chosen: list[str] = []
+    seen: set[str] = set()
+    for job in ordered:
+        if len(chosen) >= cap:
+            break
+        only = (job.params or {}).get("worker_id")
+        if only not in (None, worker.id):
+            continue
+        if not scheduling.able(worker, job, abilities, db=db):
+            continue
+        for aid in job.input_assets or []:
+            if not aid or aid in excluded or aid in seen:
+                continue
+            if db.get(AssetModel, aid) is None:
+                continue
+            seen.add(aid)
+            chosen.append(str(aid))
+            if len(chosen) >= cap:
+                break
+    return {
+        "asset_ids": chosen,
+        "download_refs": [f"/api/v1/assets/{aid}/content" for aid in chosen],
+        "concurrency": concurrency,
+        "max_mbps": max_mbps,
+        "limit": cap,
+    }

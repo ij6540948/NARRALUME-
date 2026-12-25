@@ -276,7 +276,10 @@ def restore(snapshot: str) -> dict[str, Any]:
     place, root, data_name, t0 = load_config("backup.json")["place"], settings.database().root.parent, settings.resolved_data_dir().name, time.monotonic()
     stage = root / "backup-restore-stage"
     with dbm.SessionLocal() as db:
-        prior = [*db.scalars(select(JobModel.id).where(JobModel.state.in_(production.ACTIVE_JOB_STATES))), *db.scalars(select(WorkflowRunModel.id).where(WorkflowRunModel.state.not_in(production.RUN_ENDED)))]
+        prior = [
+            *db.scalars(select(JobModel.id).where(JobModel.state.in_(production.ACTIVE_JOB_STATES))),
+            *(production.run_workflow_id(r) for r in db.scalars(select(WorkflowRunModel).where(WorkflowRunModel.state.not_in(production.RUN_ENDED)))),
+        ]
     if prior and production.orchestrator._client is not None:
         asyncio.run(production.orchestrator.suspend_workflows_for_restore(prior))
     shutil.rmtree(stage, ignore_errors=True)
@@ -307,7 +310,7 @@ def restore(snapshot: str) -> dict[str, Any]:
                 run_jobs_set: set[str] = set()
                 for rid in summary["resumed_runs"]:
                     if (run := db.get(WorkflowRunModel, rid)) is not None and run.orchestrator_meta:
-                        await production.orchestrator.start_production(run.id, run.steps)
+                        await production.orchestrator.start_production(run.id, run.steps, workflow_id=production.run_workflow_id(run))
                         run_jobs_set.update(j.id for j in production.run_jobs(db, run.id))
                 for jid in summary["resumed_jobs"]:
                     if jid not in run_jobs_set and (job := db.get(JobModel, jid)) is not None:

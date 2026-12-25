@@ -1,6 +1,7 @@
 """Flow orchestration helpers: quality gate (A20-08), bounded batching (A20-11), lineage invalidation (A20-25) & cron schedules (A20-26)."""
 from __future__ import annotations
 
+import threading
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -25,6 +26,7 @@ from .models import (
 )
 
 TEMPORAL_OVERLAP_MAP = {"skip": "SKIP", "queue": "BUFFER_ALL", "cancel_previous": "CANCEL_OTHER"}
+_BATCH_UPDATE_LOCK = threading.Lock()
 
 
 def evaluate_project_quality_gate(db: Session, project_id: str) -> dict[str, Any]:
@@ -76,24 +78,26 @@ def serialize_batch(batch: FlowBatchModel) -> dict[str, Any]:
 
 
 def update_batch_item(db: Session, batch_id: str, item_id: str, *, state: str, error: str | None = None, output: dict[str, Any] | None = None, retry_only: bool = False) -> dict[str, Any]:
-    batch = db.get(FlowBatchModel, batch_id)
-    if batch is None:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批处理记录不存在"})
-    items = [dict(it) for it in (batch.items or [])]
-    target = next((it for it in items if it.get("item_id") == item_id), None)
-    if target is None:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"批处理子项不存在：{item_id}"})
-    if retry_only and target.get("state") != "failed":
-        raise HTTPException(status_code=409, detail={"code": "not_failed", "message": "仅失败状态的子项可重试"})
-    target["state"], target["error"], target["updated_at"] = state, error, datetime.now(UTC).isoformat()
-    if output is not None:
-        target["output"] = output
-    batch.items = items
-    rebalance_batch(batch)
-    if retry_only:
-        emit_event(db, "flow.batch.item_retried", {"batch_id": batch.id, "item_id": item_id}, project_id=batch.project_id)
-    db.commit()
-    return serialize_batch(batch)
+    with _BATCH_UPDATE_LOCK:
+        db.expire_all()
+        batch = db.scalar(select(FlowBatchModel).where(FlowBatchModel.id == batch_id).with_for_update())
+        if batch is None:
+            raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批处理记录不存在"})
+        items = [dict(it) for it in (batch.items or [])]
+        target = next((it for it in items if it.get("item_id") == item_id), None)
+        if target is None:
+            raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"批处理子项不存在：{item_id}"})
+        if retry_only and target.get("state") != "failed":
+            raise HTTPException(status_code=409, detail={"code": "not_failed", "message": "仅失败状态的子项可重试"})
+        target["state"], target["error"], target["updated_at"] = state, error, datetime.now(UTC).isoformat()
+        if output is not None:
+            target["output"] = output
+        batch.items = items
+        rebalance_batch(batch)
+        if retry_only:
+            emit_event(db, "flow.batch.item_retried", {"batch_id": batch.id, "item_id": item_id}, project_id=batch.project_id)
+        db.commit()
+        return serialize_batch(batch)
 
 
 def compute_invalidation(db: Session, project_id: str, changed_node_ids: list[str], *, reason: str = "upstream_node_changed", apply_stale_markers: bool = True) -> dict[str, Any]:
@@ -134,7 +138,7 @@ def serialize_schedule(row: FlowScheduleModel) -> dict[str, Any]:
     return {"id": row.id, "schedule_id": row.id, "project_id": row.project_id, "workflow_id": row.workflow_id, "name": row.name, "cron": row.cron, "timezone": row.timezone, "overlap_policy": row.overlap_policy, "temporal_overlap_policy": TEMPORAL_OVERLAP_MAP.get(row.overlap_policy, "SKIP"), "enabled": row.enabled, "inputs": row.inputs or {}, "next_run_at": row.next_run_at.isoformat() if row.next_run_at else None, "last_run_at": row.last_run_at.isoformat() if row.last_run_at else None, "created_at": row.created_at.isoformat() if row.created_at else None}
 
 
-def create_schedule(db: Session, *, project_id: str, workflow_id: str, name: str, cron: str, timezone: str, overlap_policy: Literal["skip", "queue", "cancel_previous"], enabled: bool, inputs: dict[str, Any]) -> dict[str, Any]:
+def create_schedule(db: Session, *, project_id: str, workflow_id: str, name: str, cron: str, timezone: str, overlap_policy: Literal["skip", "queue", "cancel_previous"], enabled: bool, inputs: dict[str, Any], commit: bool = True) -> dict[str, Any]:
     expr = " ".join(cron.strip().split())
     if len(expr.split(" ")) != 5 or not croniter.is_valid(expr):
         raise HTTPException(status_code=422, detail={"code": "invalid_cron", "message": f"Cron 表达式必须为标准 5 段格式：{cron}"})
@@ -149,5 +153,6 @@ def create_schedule(db: Session, *, project_id: str, workflow_id: str, name: str
     db.add(row)
     db.flush()
     emit_event(db, "flow.schedule.created", {"schedule_id": row.id, "cron": expr, "timezone": timezone, "overlap_policy": overlap_policy}, project_id=project_id)
-    db.commit()
+    if commit:
+        db.commit()
     return serialize_schedule(row)

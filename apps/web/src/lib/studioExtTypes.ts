@@ -9,11 +9,71 @@ export function sanitizeVisibleText(raw: string | null | undefined): string {
     .replace(/\bDenoise\b/gi, '重绘幅度')
     .replace(/LoRA/gi, '专属人物风格')
     .replace(/ComfyUI/gi, '本地视觉引擎')
+    .replace(/WanGP/gi, '第二视频引擎')
     .replace(/\bJSON\b/gi, '结构化配置')
     .replace(/localhost/gi, '本机服务')
     .replace(/sageattn/gi, '快速注意力加速')
     .replace(/NVFP4/gi, '新一代四位高压缩')
-    .replace(/GGUF/gi, '轻量化通用压缩');
+    .replace(/GGUF/gi, '轻量化通用压缩')
+    .replace(/\bTemporal\b/gi, '编排调度服务')
+    .replace(/\bSVML\b/gi, '原生脚本')
+    .replace(/\bWorkflow\b/gi, '生产流程')
+    .replace(/\bHTTP\s*409\b/gi, '状态冲突')
+    .replace(/\bPostgreSQL\b/gi, '主数据库')
+    .replace(/\bSQLite\b/gi, '本地数据库')
+    .replace(/\bOpenReel\b/gi, '独立时间线')
+    .replace(/\bHypit\b/gi, '原生脚本引擎');
+}
+
+const WAIT_REASON_LABELS: Record<string, string> = {
+  WAITING_AI_QUOTA: '额度冷却中',
+  WAITING_DISK_QUOTA: '磁盘空间警戒',
+  WAITING_DEVICE: '等待算力',
+  WAITING_BUDGET_CAP: '已达预算上限',
+  WAITING_SUPPLY_VIDEO_QUEUE: '视频队列背压等待',
+  WAITING_AUX_BACKLOG: '辅助池任务积压',
+  WAITING_CONCURRENCY_CAP: '已达并行集数上限',
+  WAITING_APPROVAL: '等待人工确认',
+  'WAITING_GATE:pilot': '试制样片待确认',
+  PAUSED_BY_OPERATOR: '已暂停（人工操作）',
+};
+
+const SERIES_STATE_LABELS: Record<string, string> = {
+  IDLE: '待启动',
+  QUEUED: '排队中',
+  RUNNING: '整剧连拍中',
+  PAUSED: '已暂停',
+  PAUSED_BY_OPERATOR: '已暂停（人工操作）',
+  WAITING_APPROVAL: '等待人工确认',
+  WAITING_AI_QUOTA: '额度冷却中',
+  'WAITING_GATE:pilot': '试制样片待确认',
+  SUCCEEDED: '已完成',
+  FAILED: '执行受阻',
+  CANCELED: '已停止',
+  CANCELLED: '已停止',
+};
+
+/** Translate backend backpressure or wait codes into creator-friendly Chinese copy. */
+export function translateWaitReason(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const trimmed = String(raw).trim();
+  if (WAIT_REASON_LABELS[trimmed]) return WAIT_REASON_LABELS[trimmed];
+  if (trimmed.startsWith('WAITING_GATE:')) return '试制样片待确认';
+  for (const [code, label] of Object.entries(WAIT_REASON_LABELS)) {
+    if (trimmed.includes(code)) {
+      return sanitizeVisibleText(trimmed.replace(code, label));
+    }
+  }
+  return sanitizeVisibleText(trimmed);
+}
+
+/** Translate series or episode run states into plain Chinese studio labels. */
+export function translateSeriesRunState(raw: string | null | undefined): string {
+  if (!raw) return '待启动';
+  const trimmed = String(raw).trim();
+  if (SERIES_STATE_LABELS[trimmed]) return SERIES_STATE_LABELS[trimmed];
+  if (trimmed.startsWith('WAITING_GATE:')) return '试制样片待确认';
+  return translateWaitReason(trimmed);
 }
 
 export interface JobPreviewResponse {

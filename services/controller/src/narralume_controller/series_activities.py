@@ -7,6 +7,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from adapters import ai_client
+from adapters.series_workflows import deterministic_episode_workflow_id
 from croniter import croniter
 from sqlalchemy import asc, desc, select
 from temporalio import activity
@@ -86,7 +87,7 @@ def check_supply_readiness(series_id: str, policy: dict[str, Any], active_episod
 
 
 @activity.defn(name="prepare_episode_run")
-def prepare_episode_run(series_id: str, project_id: str, policy: dict[str, Any]) -> dict[str, Any]:
+def prepare_episode_run(series_id: str, project_id: str, policy: dict[str, Any], generation: int = 1) -> dict[str, Any]:
     """DB pre-check to skip already-completed/all-locked episodes; otherwise open a ProductionWorkflow run."""
     with dbm.SessionLocal() as db:
         proj = db.get(ProjectModel, project_id)
@@ -99,11 +100,33 @@ def prepare_episode_run(series_id: str, project_id: str, policy: dict[str, Any])
         shots = list(db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)))
         if shots and all(s.locked for s in shots) and (proj.settings or {}).get("film", {}).get("asset_id") and not policy.get("force_rewrite"):
             return {"skip": True, "already_completed": True, "episode_number": ep_num, "reason": "all_shots_locked"}
+        gen = int(generation or 1)
+        child_id = deterministic_episode_workflow_id(series_id, ep_num, gen)
         inputs = {"mode": str(policy.get("mode") or "auto"), "rewrite": bool(policy.get("force_rewrite", False)), "series_id": series_id, "episode_number": ep_num}
         budget = {"budget_cap": policy["budget_cap"]} if policy.get("budget_cap") is not None else {}
         run = production.open_run(db, proj, inputs, workflow_id="auto-produce", budget=budget)
+        run.orchestrator_meta = {**(run.orchestrator_meta or {}), "engine": "temporal", "workflow_id": child_id, "series_id": series_id, "generation": gen}
         db.commit()
-        return {"skip": False, "already_completed": False, "episode_number": ep_num, "run_id": run.id, "steps": run.steps}
+        return {"skip": False, "already_completed": False, "episode_number": ep_num, "run_id": run.id, "steps": run.steps, "workflow_id": child_id}
+
+
+@activity.defn(name="update_series_waiting_state")
+def update_series_waiting_state(series_id: str, state: str, waiting_reason: str | None = None) -> dict[str, Any]:
+    """Persist live waiting/gate/pause state onto series.story_bible['production_run'] for SeriesLiveMonitor (P0-D.2)."""
+    with dbm.SessionLocal() as db:
+        series = db.get(SeriesModel, series_id)
+        if series is None:
+            return {"series_id": series_id, "updated": False}
+        bible = series_ledger.normalize_story_bible(series.story_bible)
+        run_meta = dict(bible.get("production_run") or {})
+        run_meta["state"] = str(state or "RUNNING")
+        run_meta["waiting_reason"] = str(waiting_reason) if waiting_reason else None
+        run_meta["updated_at"] = datetime.now(UTC).isoformat()
+        bible["production_run"] = run_meta
+        series.story_bible = bible
+        emit_event(db, "series.production.state", {"series_id": series_id, "state": run_meta["state"], "waiting_reason": run_meta["waiting_reason"]})
+        db.commit()
+        return {"series_id": series_id, "updated": True, "state": run_meta["state"], "waiting_reason": run_meta["waiting_reason"]}
 
 
 @activity.defn(name="record_series_run_end")
@@ -114,7 +137,7 @@ def record_series_run_end(series_id: str, summary: dict[str, Any]) -> dict[str, 
             return {"recorded": False}
         bible = series_ledger.normalize_story_bible(series.story_bible)
         run_meta = dict(bible.get("production_run") or {})
-        run_meta.update({**summary, "ended_at": datetime.now(UTC).isoformat()})
+        run_meta.update({**summary, "waiting_reason": None, "ended_at": datetime.now(UTC).isoformat()})
         bible["production_run"] = run_meta
         series.story_bible = bible
         emit_event(db, "series.production.ended", {"series_id": series_id, "state": summary.get("state"), "completed": len(summary.get("completed_ids") or []), "failed": len(summary.get("failed_ids") or []), "skipped": len(summary.get("skipped_ids") or [])})
@@ -122,46 +145,194 @@ def record_series_run_end(series_id: str, summary: dict[str, Any]) -> dict[str, 
         return {"recorded": True, "state": summary.get("state")}
 
 
-@activity.defn(name="execute_flow_batch_item")
-def execute_flow_batch_item(batch_id: str, item_id: str) -> dict[str, Any]:
+def _prepare_series_launch(
+    db: Any,
+    series_id: str,
+    policy: dict[str, Any],
+    *,
+    episode_numbers: list[int] | None = None,
+    project_ids: list[str] | None = None,
+    queue_series_ids: list[str] | None = None,
+) -> tuple[str, dict[str, Any]] | None:
+    series = db.get(SeriesModel, series_id)
+    if series is None:
+        return None
+    eps = list(db.scalars(select(ProjectModel).where(ProjectModel.series_id == series_id).order_by(asc(ProjectModel.episode_number))))
+    if project_ids:
+        wanted = set(project_ids)
+        eps = [e for e in eps if e.id in wanted]
+    elif episode_numbers:
+        wanted_nums = {int(n) for n in episode_numbers}
+        eps = [e for e in eps if int(e.episode_number or 0) in wanted_nums]
+    if not eps:
+        return None
+    bible = series_ledger.normalize_story_bible(series.story_bible)
+    prev_run = dict(bible.get("production_run") or {})
+    gen = int(prev_run.get("generation") or 0) + 1
+    batch_id = f"series-run-{series_id}-g{gen}"
+    rest_queue = [str(x) for x in (queue_series_ids or []) if str(x) and str(x) != series_id]
+    state = {
+        "series_id": series_id, "batch_id": batch_id, "episode_project_ids": [e.id for e in eps],
+        "generation": gen, "completed_ids": [], "failed_ids": [], "skipped_ids": [],
+        "paused": False, "approved_gates": [], "policy": dict(policy), "queue_series_ids": rest_queue,
+        "continue_as_new_count": 0,
+    }
+    bible["production_policy"] = dict(policy)
+    bible["production_run"] = {
+        "workflow_id": batch_id, "batch_id": batch_id, "generation": gen, "state": "RUNNING",
+        "episode_project_ids": [e.id for e in eps], "queued_series_ids": rest_queue,
+        "started_at": datetime.now(UTC).isoformat(),
+    }
+    series.story_bible = bible
+    return batch_id, state
+
+
+@activity.defn(name="trigger_next_queued_series")
+async def trigger_next_queued_series(series_id: str, queue_series_ids: list[str], policy: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Auto-chain the next authorized queued series after the current series completes SUCCEEDED."""
+    candidates = [str(x) for x in (queue_series_ids or []) if str(x) and str(x) != series_id]
+    launched_info: tuple[str, str, dict[str, Any]] | None = None
+    with dbm.SessionLocal() as db:
+        for idx, next_sid in enumerate(candidates):
+            prepared = _prepare_series_launch(db, next_sid, dict(policy or {}), queue_series_ids=candidates[idx + 1 :])
+            if prepared is not None:
+                batch_id, state = prepared
+                emit_event(db, "series.production.chained", {"previous_series_id": series_id, "next_series_id": next_sid, "workflow_id": batch_id, "generation": state["generation"], "remaining_queue": state["queue_series_ids"]})
+                db.commit()
+                launched_info = (next_sid, batch_id, state)
+                break
+    if launched_info is None:
+        return {"triggered": False, "previous_series_id": series_id, "next_series_id": None}
+    next_sid, batch_id, state = launched_info
+    await production.orchestrator.start_series_production(batch_id, state)
+    return {"triggered": True, "previous_series_id": series_id, "next_series_id": next_sid, "workflow_id": batch_id, "generation": state["generation"], "remaining_queue": state["queue_series_ids"]}
+
+
+@activity.defn(name="prepare_flow_batch_item")
+def prepare_flow_batch_item(batch_id: str, item_id: str) -> dict[str, Any]:
+    """Create the real JobModel or WorkflowRunModel for a FlowBatch item before child-workflow execution."""
     with dbm.SessionLocal() as db:
         batch = db.get(FlowBatchModel, batch_id)
         if batch is None:
-            return {"batch_id": batch_id, "item_id": item_id, "state": "failed", "error": "batch_not_found"}
+            return {"ok": False, "error": "batch_not_found"}
         target = next((it for it in (batch.items or []) if it.get("item_id") == item_id), None)
         if target is None:
-            return {"batch_id": batch_id, "item_id": item_id, "state": "failed", "error": "item_not_found"}
+            return {"ok": False, "error": "item_not_found"}
         payload = dict(target.get("payload") or {})
         try:
-            output: dict[str, Any] = {"executed_at": datetime.now(UTC).isoformat(), "workflow_id": batch.workflow_id}
+            pid = str(payload.get("project_id") or batch.project_id)
             if cap := payload.get("capability"):
-                pid = str(payload.get("project_id") or batch.project_id)
-                job = production.add_job(db, pid, str(cap), dict(payload.get("params") or {}), asset_ids=list(payload.get("asset_ids") or []), idempotency_key=f"batch:{batch.id}:{item_id}")
-                output["job_id"] = job.id
-                output["job_state"] = job.state
-            else:
-                ev = emit_event(db, "flow.batch.item.executed", {"batch_id": batch.id, "item_id": item_id, "workflow_id": batch.workflow_id}, project_id=batch.project_id)
-                output["event_id"] = ev.id
-            flow_ops.update_batch_item(db, batch.id, item_id, state="succeeded", output=output)
-            return {"batch_id": batch_id, "item_id": item_id, "state": "succeeded", "output": output}
+                idem = f"batch:{batch.id}:{item_id}"
+                job = db.scalar(select(JobModel).where(JobModel.idempotency_key == idem).limit(1))
+                if job is None:
+                    job = production.add_job(db, pid, str(cap), dict(payload.get("params") or {}), asset_ids=list(payload.get("asset_ids") or []), idempotency_key=idem)
+                spec = production.job_spec(db, job)
+                db.commit()
+                return {"ok": True, "mode": "job", "job_id": job.id, "job_spec": spec}
+            proj = db.get(ProjectModel, pid)
+            if proj is not None and (payload.get("workflow_step") or payload.get("run_workflow") or payload.get("steps") is not None or batch.workflow_id == "auto-produce"):
+                inputs = dict(payload.get("inputs") or {"mode": str(payload.get("mode") or "auto")})
+                run = production.open_run(db, proj, inputs, workflow_id=str(payload.get("workflow_id") or batch.workflow_id))
+                steps = list(payload["steps"]) if isinstance(payload.get("steps"), list) else run.steps
+                wf_id = f"flow-batch-{batch.id}-{item_id}-{run.id[:8]}"
+                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "engine": "temporal", "workflow_id": wf_id, "batch_id": batch.id, "item_id": item_id}
+                db.commit()
+                return {"ok": True, "mode": "production", "run_id": run.id, "steps": steps, "workflow_id": wf_id}
+            ev = emit_event(db, "flow.batch.item.dispatched", {"batch_id": batch.id, "item_id": item_id, "workflow_id": batch.workflow_id}, project_id=batch.project_id)
+            db.commit()
+            return {"ok": True, "mode": "event", "output": {"event_id": ev.id, "workflow_id": batch.workflow_id}}
         except Exception as exc:
-            flow_ops.update_batch_item(db, batch.id, item_id, state="failed", error=str(exc)[:400])
-            return {"batch_id": batch_id, "item_id": item_id, "state": "failed", "error": str(exc)[:400]}
+            db.rollback()
+            return {"ok": False, "error": str(exc)[:400]}
+
+
+@activity.defn(name="finalize_flow_batch_item")
+def finalize_flow_batch_item(batch_id: str, item_id: str, ok: bool, detail: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Persist the real child-workflow outcome onto FlowBatchModel (only succeeded if child truly succeeded)."""
+    info = dict(detail or {})
+    with dbm.SessionLocal() as db:
+        effective_ok = bool(ok)
+        if effective_ok and (jid := info.get("job_id")):
+            job = db.get(JobModel, str(jid))
+            if job is not None and job.state in {"failed", "cancelled"}:
+                effective_ok = False
+                info["error"] = job.wait_reason or f"job ended with state {job.state}"
+        state = "succeeded" if effective_ok else "failed"
+        err = None if effective_ok else str(info.get("error") or "child_workflow_failed")[:400]
+        output = {**info, "finished_at": datetime.now(UTC).isoformat()}
+        flow_ops.update_batch_item(db, batch_id, item_id, state=state, error=err, output=output)
+        return {"batch_id": batch_id, "item_id": item_id, "state": state, "output": output, **({"error": err} if err else {})}
 
 
 @activity.defn(name="execute_flow_schedule_tick")
-def execute_flow_schedule_tick(schedule_id: str) -> dict[str, Any]:
+async def execute_flow_schedule_tick(schedule_id: str) -> dict[str, Any]:
+    """Dispatch the real configured target workflow/series/job when a Temporal Schedule fires."""
+    now_utc = datetime.now(UTC)
+    dispatch: dict[str, Any] = {}
     with dbm.SessionLocal() as db:
         row = db.get(FlowScheduleModel, schedule_id)
         if row is None or not row.enabled:
             return {"schedule_id": schedule_id, "triggered": False}
-        now_utc = datetime.now(UTC)
         tz = ZoneInfo(row.timezone or "UTC")
-        row.last_run_at = now_utc
-        row.next_run_at = croniter(row.cron, now_utc.astimezone(tz)).get_next(datetime).astimezone(UTC)
-        ev = emit_event(db, "flow.schedule.triggered", {"schedule_id": row.id, "workflow_id": row.workflow_id, "inputs": row.inputs or {}}, project_id=row.project_id)
-        db.commit()
-        return {"schedule_id": row.id, "triggered": True, "event_id": ev.id, "next_run_at": row.next_run_at.isoformat()}
+        next_dt = croniter(row.cron, now_utc.astimezone(tz)).get_next(datetime).astimezone(UTC)
+        inputs = dict(row.inputs or {})
+        if series_id := str(inputs.get("series_id") or "").strip():
+            prepared = _prepare_series_launch(
+                db, series_id, dict(inputs.get("policy") or {"mode": str(inputs.get("mode") or "auto")}),
+                episode_numbers=inputs.get("episode_numbers"), project_ids=inputs.get("project_ids"),
+                queue_series_ids=inputs.get("queue_series_ids"),
+            )
+            if prepared is None:
+                raise ValueError(f"定时排程 {schedule_id} 指定的剧集不存在或无分集：{series_id}")
+            wf_id, state = prepared
+            row.last_run_at, row.next_run_at = now_utc, next_dt
+            ev = emit_event(db, "flow.schedule.triggered", {"schedule_id": row.id, "dispatch_kind": "series", "series_id": series_id, "launched_workflow_id": wf_id}, project_id=row.project_id)
+            db.commit()
+            dispatch = {"kind": "series", "wf_id": wf_id, "state": state, "event_id": ev.id, "series_id": series_id, "next_run_at": next_dt.isoformat()}
+        elif capability := str(inputs.get("capability") or "").strip():
+            pid = str(inputs.get("project_id") or row.project_id)
+            job = production.add_job(db, pid, capability, dict(inputs.get("params") or {}), asset_ids=list(inputs.get("asset_ids") or []), idempotency_key=f"sched:{row.id}:{int(now_utc.timestamp())}")
+            row.last_run_at, row.next_run_at = now_utc, next_dt
+            ev = emit_event(db, "flow.schedule.triggered", {"schedule_id": row.id, "dispatch_kind": "job", "job_id": job.id, "launched_workflow_id": job.id}, project_id=pid)
+            db.commit()
+            dispatch = {"kind": "job", "job_id": job.id, "wf_id": job.id, "event_id": ev.id, "next_run_at": next_dt.isoformat()}
+        else:
+            pid = str(inputs.get("project_id") or row.project_id)
+            proj = db.get(ProjectModel, pid)
+            if proj is None:
+                raise ValueError(f"定时排程 {schedule_id} 目标项目不存在且未指定 series_id/capability：{pid}")
+            run = production.open_run(db, proj, inputs, workflow_id=row.workflow_id or "auto-produce")
+            wf_id = production.run_workflow_id(run)
+            row.last_run_at, row.next_run_at = now_utc, next_dt
+            ev = emit_event(db, "flow.schedule.triggered", {"schedule_id": row.id, "dispatch_kind": "production", "run_id": run.id, "launched_workflow_id": wf_id}, project_id=proj.id)
+            db.commit()
+            dispatch = {"kind": "production", "run_id": run.id, "wf_id": wf_id, "event_id": ev.id, "next_run_at": next_dt.isoformat()}
+
+    if dispatch["kind"] == "series":
+        await production.orchestrator.start_series_production(dispatch["wf_id"], dispatch["state"])
+    elif dispatch["kind"] == "job":
+        with dbm.SessionLocal() as db:
+            if (job := db.get(JobModel, dispatch["job_id"])) is not None:
+                await production.launch_job(db, job)
+    else:
+        with dbm.SessionLocal() as db:
+            if (run := db.get(WorkflowRunModel, dispatch["run_id"])) is not None:
+                await production.launch_run(db, run)
+    return {
+        "schedule_id": schedule_id, "triggered": True, "dispatch_kind": dispatch["kind"],
+        "launched_workflow_id": dispatch["wf_id"], "run_id": dispatch.get("run_id"), "job_id": dispatch.get("job_id"),
+        "series_id": dispatch.get("series_id"), "event_id": dispatch["event_id"],
+        "last_run_at": now_utc.isoformat(), "next_run_at": dispatch["next_run_at"],
+    }
 
 
-SERIES_ACTIVITIES = [check_supply_readiness, prepare_episode_run, record_series_run_end, execute_flow_batch_item, execute_flow_schedule_tick]
+SERIES_ACTIVITIES = [
+    check_supply_readiness,
+    prepare_episode_run,
+    update_series_waiting_state,
+    record_series_run_end,
+    trigger_next_queued_series,
+    prepare_flow_batch_item,
+    finalize_flow_batch_item,
+    execute_flow_schedule_tick,
+]

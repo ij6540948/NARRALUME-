@@ -42,24 +42,14 @@ def _vulkan_cards() -> list[dict[str, Any]]:
 def probe_amd_backend(cards: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Probe Windows AMD backend readiness (Vulkan/CPU/media tools; never default ROCm, never fabricated)."""
     found_cards = _vulkan_cards() if cards is None else cards
-    amd_cards = [c for c in found_cards if re.search(r"radeon.*(rx|pro)", str(c.get("name") or ""), re.IGNORECASE)]
+    vulkan_ok = any(re.search(r"radeon.*(rx|pro)", str(c.get("name") or ""), re.IGNORECASE) for c in found_cards)
     tools = [t for t in ("llama-server", "sd-cli", "ffmpeg") if shutil.which(t)]
-    vulkan_ok = bool(amd_cards)
     verified = vulkan_ok and bool(tools)
-    return {
-        "vulkan_detected": vulkan_ok,
-        "backend_verified": verified,
-        "windows_backend": "vulkan_or_cpu",
-        "rocm_default": False,
-        "checked_tools": tools,
-        "reason": "" if verified else "未检测到可用的 Windows Vulkan/AMD 后端工具链，默认保持关闭",
-    }
+    return {"vulkan_detected": vulkan_ok, "backend_verified": verified, "windows_backend": "vulkan_or_cpu", "rocm_default": False, "checked_tools": tools, "reason": "" if verified else "未检测到可用的 Windows Vulkan/AMD 后端工具链，默认保持关闭"}
 
 
 def _parse_lhm_float(raw: Any) -> float | None:
-    if not isinstance(raw, str):
-        return None
-    m = re.search(r"-?\d+(?:\.\d+)?", raw)
+    m = re.search(r"-?\d+(?:\.\d+)?", raw) if isinstance(raw, str) else None
     return float(m.group(0)) if m else None
 
 
@@ -68,14 +58,12 @@ def _extract_amd_from_lhm(node: dict[str, Any], in_amd_gpu: bool = False) -> dic
     text = str(node.get("Text") or "")
     is_amd = in_amd_gpu or bool(re.search(r"(amd|radeon)", text, re.IGNORECASE))
     found: dict[str, float] = {}
-    if is_amd and "Value" in node:
-        low = text.lower()
-        val = _parse_lhm_float(node.get("Value"))
-        if val is not None:
-            if "gpu core" in low and "°c" in str(node.get("Value")).lower() and "heat" not in found:
-                found["heat"] = round(val, 1)
-            elif ("gpu package" in low or "gpu power" in low) and "w" in str(node.get("Value")).lower() and "watts" not in found:
-                found["watts"] = round(val, 1)
+    if is_amd and "Value" in node and (val := _parse_lhm_float(node.get("Value"))) is not None:
+        low, val_low = text.lower(), str(node.get("Value")).lower()
+        if "gpu core" in low and "°c" in val_low and "heat" not in found:
+            found["heat"] = round(val, 1)
+        elif ("gpu package" in low or "gpu power" in low) and "w" in val_low and "watts" not in found:
+            found["watts"] = round(val, 1)
     for child in node.get("Children") or []:
         if isinstance(child, dict):
             for k, v in _extract_amd_from_lhm(child, is_amd).items():
@@ -90,12 +78,62 @@ def query_amd_lhm_telemetry(lhm_url: str | None = None) -> dict[str, Any]:
         resp = httpx.get(url, timeout=1.0, trust_env=False)
         resp.raise_for_status()
         parsed = _extract_amd_from_lhm(resp.json())
-        if parsed:
-            return {**parsed, "amd_telemetry": "librehardwaremonitor"}
-        return {"amd_telemetry": "unavailable"}
+        return {**parsed, "amd_telemetry": "librehardwaremonitor"} if parsed else {"amd_telemetry": "unavailable"}
     except (httpx.HTTPError, ValueError) as exc:
         log.debug("LibreHardwareMonitor unavailable at %s: %s", url, exc)
         return {"amd_telemetry": "unavailable"}
+
+
+def _query_amd_rocm_smi() -> dict[str, Any]:
+    """Read AMD GPU temp/power/util via official rocm-smi --json when installed."""
+    if not (exe := shutil.which("rocm-smi")):
+        return {}
+    try:
+        res = subprocess.run([exe, "--showtemp", "--showpower", "--showuse", "--showmemuse", "--json"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
+        data = json.loads(res.stdout) if res.returncode == 0 and res.stdout.strip().startswith("{") else {}
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        log.debug("rocm-smi telemetry failed: %s", exc)
+        return {}
+    out: dict[str, Any] = {}
+    for card in (v for v in data.values() if isinstance(v, dict)):
+        for k, v in card.items():
+            kl, num = k.lower(), _parse_lhm_float(str(v))
+            if num is None:
+                continue
+            for pat, target in (("temp", "heat"), ("power", "watts"), ("gpu use", "gpu"), ("gpu memory", "vram")):
+                if pat in kl and target not in out:
+                    out[target] = round(num, 1)
+        if out:
+            return {**out, "amd_telemetry": "rocm-smi"}
+    return {}
+
+
+def _query_amd_windows_wmi() -> dict[str, Any]:
+    """Fallback Windows CIM/WMI probe for 3D GPU engine util & ACPI thermal zone (never mislabels ACPI as GPU diode)."""
+    if platform.system() != "Windows" or not (ps := shutil.which("powershell") or shutil.which("pwsh")):
+        return {}
+    cmd = "$o=@{};$g=Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction SilentlyContinue|Where-Object{$_.Name -like '*engtype_3D*'};if($g){$o.gpu=[math]::Round([math]::Min(100,[math]::Max(0,($g|Measure-Object UtilizationPercentage -Sum).Sum)),1)};$t=Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue|Select-Object -First 1;if($t -and $t.CurrentTemperature){$o.temp_k=[double]$t.CurrentTemperature};$o|ConvertTo-Json -Compress"
+    try:
+        res = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
+        raw = json.loads(res.stdout) if res.returncode == 0 and res.stdout.strip().startswith("{") else {}
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        log.debug("Windows WMI/CIM AMD telemetry unavailable: %s", exc)
+        return {}
+    out: dict[str, Any] = {}
+    if isinstance(raw.get("gpu"), (int, float)) and float(raw["gpu"]) >= 0.0:
+        out["gpu"] = round(min(100.0, max(0.0, float(raw["gpu"]))), 1)
+    if isinstance(raw.get("temp_k"), (int, float)) and 0.0 < (c := (float(raw["temp_k"]) / 10.0) - 273.15) < 130.0:
+        out["acpi_temp_c"] = round(c, 1)
+    return {**out, "amd_telemetry": "windows_wmi"} if out else {}
+
+
+def query_amd_telemetry(lhm_url: str | None = None) -> dict[str, Any]:
+    """Multi-source Windows AMD telemetry (rocm-smi -> LibreHardwareMonitor -> Windows WMI/CIM); returns honest None when unavailable."""
+    for probe in (_query_amd_rocm_smi, lambda: query_amd_lhm_telemetry(lhm_url), _query_amd_windows_wmi):
+        got = probe()
+        if got and got.get("amd_telemetry") not in (None, "unavailable"):
+            return {"heat": None, "watts": None, **got}
+    return {"heat": None, "watts": None, "amd_telemetry": "unavailable"}
 
 
 def _sample_io_rates() -> dict[str, float]:
@@ -156,7 +194,7 @@ def vitals(engines_dir: Path | None = None, lhm_url: str | None = None) -> dict[
             raise
         log.debug("NVML vitals skipped: %s", exc)
     if not nvml_ok and any("radeon" in c["name"].lower() for c in _vulkan_cards()):
-        out |= query_amd_lhm_telemetry(lhm_url)
+        out |= query_amd_telemetry(lhm_url)
     return out
 
 

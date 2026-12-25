@@ -478,14 +478,12 @@ async def create_flow_batch(req: FlowBatchCreateReq, db: Session = Depends(get_d
     db.add(batch)
     db.flush()
     emit_event(db, "flow.batch.created", {"batch_id": batch.id, "workflow_id": batch.workflow_id, "total": len(entries), "max_concurrency": batch.max_concurrency}, project_id=req.project_id)
-    db.commit()
-    temporal_dispatched = False
     try:
         await production.orchestrator.start_flow_batch(batch.id, [e["item_id"] for e in entries], batch.max_concurrency)
-        temporal_dispatched = True
-    except (OrchestratorUnavailable, RPCError):
-        temporal_dispatched = False
-    resp = {**flow_ops.serialize_batch(batch), "temporal_dispatched": temporal_dispatched}
+    except (OrchestratorUnavailable, RPCError) as exc:
+        db.rollback()
+        raise production.unavailable(exc) from exc
+    resp = {**flow_ops.serialize_batch(batch), "temporal_dispatched": True}
     save_idempotency(db, "flow_batch", req.idempotency_key, req.model_dump(), resp)
     db.commit()
     return resp
@@ -539,14 +537,16 @@ class FlowScheduleCreateReq(BaseModel):
 
 @router.post("/schedules")
 async def create_flow_schedule(req: FlowScheduleCreateReq, db: Session = Depends(get_db)):
-    sched = flow_ops.create_schedule(db, **req.model_dump())
+    sched = flow_ops.create_schedule(db, **req.model_dump(), commit=False)
     temporal_registered = False
     if req.enabled:
         try:
             await production.orchestrator.upsert_cron_schedule(sched["schedule_id"], sched["cron"], sched["timezone"], sched["temporal_overlap_policy"])
             temporal_registered = True
-        except (OrchestratorUnavailable, RPCError):
-            temporal_registered = False
+        except (OrchestratorUnavailable, RPCError) as exc:
+            db.rollback()
+            raise production.unavailable(exc) from exc
+    db.commit()
     return {**sched, "temporal_registered": temporal_registered}
 
 
@@ -562,11 +562,10 @@ async def delete_flow_schedule(schedule_id: str, db: Session = Depends(get_db)):
     if (row := db.get(FlowScheduleModel, schedule_id)) is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "定时排程不存在"})
     pid = row.project_id
-    temporal_deleted = False
     try:
         temporal_deleted = await production.orchestrator.delete_schedule(schedule_id)
-    except (OrchestratorUnavailable, RPCError):
-        temporal_deleted = False
+    except (OrchestratorUnavailable, RPCError) as exc:
+        raise production.unavailable(exc) from exc
     db.delete(row)
     emit_event(db, "flow.schedule.deleted", {"schedule_id": schedule_id, "temporal_deleted": temporal_deleted}, project_id=pid)
     db.commit()

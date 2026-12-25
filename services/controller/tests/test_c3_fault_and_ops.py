@@ -109,13 +109,13 @@ def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return TestClient(app), Session, tmp_path, launched, active_worker_holder
 
 
-def _upload_file(client: TestClient, file_path: Path, mime: str, project_id: str | None = None) -> dict:
+def _upload_file(client: TestClient, file_path: Path, mime: str, project_id: str | None = None, *, rights_basis: str = "owned") -> dict:
     raw = file_path.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
     up = client.post("/api/v1/assets/uploads", json={"sha256": sha, "size": len(raw), "media_type": mime, "filename": file_path.name}).json()
     put = client.put(f"/api/v1/assets/uploads/{up['upload_id']}/chunks/0", content=raw, headers={"x-chunk-sha256": sha})
     assert put.status_code == 200
-    commit = client.post(f"/api/v1/assets/uploads/{up['upload_id']}/commit", json={"sha256": sha, "project_id": project_id})
+    commit = client.post(f"/api/v1/assets/uploads/{up['upload_id']}/commit", json={"sha256": sha, "project_id": project_id, "rights_basis": rights_basis})
     assert commit.status_code == 200, commit.text
     return commit.json()
 

@@ -7,9 +7,9 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy, WorkflowIDReusePolicy
-from temporalio.exceptions import ChildWorkflowError, WorkflowAlreadyStartedError, is_cancelled_exception
+from temporalio.exceptions import ActivityError, ChildWorkflowError, WorkflowAlreadyStartedError, is_cancelled_exception
 
-from .production_workflows import ProductionWorkflow
+from .production_workflows import JobWorkflow, ProductionWorkflow
 
 _ACT_OPTS = {"start_to_close_timeout": timedelta(minutes=2), "retry_policy": RetryPolicy(maximum_attempts=3)}
 
@@ -106,12 +106,25 @@ class SeriesProductionWorkflow:
         self.paused = bool(state.get("paused", False))
         self.approved_gates = set(state.get("approved_gates") or [])
         self.policy = dict(state.get("policy") or {})
+        queue_series_ids = [str(x) for x in (state.get("queue_series_ids") or []) if str(x)]
         can_count = int(state.get("continue_as_new_count") or 0)
         poll_s = max(0.05, float(self.policy.get("backpressure_poll_seconds") or 2.0))
 
         done_set = set(self.completed_ids) | set(self.failed_ids) | set(self.skipped_ids)
         remaining = [pid for pid in episode_ids if pid not in done_set]
         active: dict[str, Any] = {}
+        last_synced: tuple[str, str | None] = ("", None)
+
+        async def _sync_state(st: str, reason: str | None = None) -> None:
+            nonlocal last_synced
+            if (st, reason) == last_synced:
+                return
+            last_synced = (st, reason)
+            try:
+                await workflow.execute_activity("update_series_waiting_state", args=[series_id, st, reason], start_to_close_timeout=timedelta(seconds=30), retry_policy=RetryPolicy(maximum_attempts=1))
+            except ActivityError as exc:
+                if "not registered" not in str(getattr(exc, "cause", None) or exc).lower():
+                    raise
 
         async def _reap_done() -> None:
             for pid in [p for p, h in active.items() if h.done()]:
@@ -145,12 +158,14 @@ class SeriesProductionWorkflow:
                     "generation": self.generation, "completed_ids": list(self.completed_ids),
                     "failed_ids": list(self.failed_ids), "skipped_ids": list(self.skipped_ids),
                     "paused": self.paused, "approved_gates": sorted(self.approved_gates),
-                    "policy": dict(self.policy), "continue_as_new_count": can_count + 1,
+                    "policy": dict(self.policy), "queue_series_ids": list(queue_series_ids),
+                    "continue_as_new_count": can_count + 1,
                 }
                 workflow.continue_as_new(next_state)
 
             if self.paused:
                 self.waiting_reason = "PAUSED_BY_OPERATOR"
+                await _sync_state("PAUSED", "PAUSED_BY_OPERATOR")
                 if active:
                     done_tasks, _ = await workflow.wait(list(active.values()), timeout=poll_s, return_when=asyncio.FIRST_COMPLETED)
                     if done_tasks:
@@ -160,25 +175,30 @@ class SeriesProductionWorkflow:
                 continue
 
             pilot_after = int(self.policy.get("pilot_gate_after") or 0)
-            if pilot_after > 0 and len(self.completed_ids) >= pilot_after and "pilot" not in self.approved_gates and remaining:
+            if pilot_after > 0 and "pilot" not in self.approved_gates and remaining and (len(self.completed_ids) + len(active)) >= pilot_after:
                 if active:
                     await _drain_active(cancel_children=False)
-                self.waiting_reason = "WAITING_GATE:pilot"
-                await workflow.wait_condition(lambda: "pilot" in self.approved_gates or self.cancelled)
+                if len(self.completed_ids) >= pilot_after and "pilot" not in self.approved_gates and not self.cancelled:
+                    self.waiting_reason = "WAITING_GATE:pilot"
+                    await _sync_state("WAITING_GATE:pilot", "WAITING_GATE:pilot")
+                    await workflow.wait_condition(lambda: "pilot" in self.approved_gates or self.cancelled)
+                    if not self.cancelled:
+                        await _sync_state("RUNNING", None)
                 continue
 
             if remaining:
                 readiness = await workflow.execute_activity("check_supply_readiness", args=[series_id, self.policy, len(active)], **_ACT_OPTS)
                 if readiness.get("ready"):
                     self.waiting_reason = None
+                    await _sync_state("RUNNING", None)
                     ep_pid = remaining.pop(0)
-                    prep = await workflow.execute_activity("prepare_episode_run", args=[series_id, ep_pid, self.policy], **_ACT_OPTS)
+                    prep = await workflow.execute_activity("prepare_episode_run", args=[series_id, ep_pid, self.policy, self.generation], **_ACT_OPTS)
                     if prep.get("skip"):
                         target = self.completed_ids if prep.get("already_completed") else self.skipped_ids
                         if ep_pid not in target:
                             target.append(ep_pid)
                         continue
-                    child_id = deterministic_episode_workflow_id(series_id, int(prep["episode_number"]), self.generation)
+                    child_id = str(prep.get("workflow_id") or deterministic_episode_workflow_id(series_id, int(prep["episode_number"]), self.generation))
                     try:
                         handle = await workflow.start_child_workflow(
                             ProductionWorkflow.run,
@@ -193,7 +213,9 @@ class SeriesProductionWorkflow:
                         if ep_pid not in self.skipped_ids and ep_pid not in self.completed_ids:
                             self.skipped_ids.append(ep_pid)
                     continue
-                self.waiting_reason = str(readiness.get("reason") or "WAITING_SUPPLY_BACKPRESSURE")
+                reason = str(readiness.get("reason") or "WAITING_SUPPLY_BACKPRESSURE")
+                self.waiting_reason = reason
+                await _sync_state(reason, reason)
 
             if active:
                 await workflow.wait(list(active.values()), timeout=poll_s, return_when=asyncio.FIRST_COMPLETED)
@@ -208,6 +230,9 @@ class SeriesProductionWorkflow:
             "skipped_ids": list(self.skipped_ids), "continue_as_new_count": can_count,
         }
         await workflow.execute_activity("record_series_run_end", args=[series_id, summary], **_ACT_OPTS)
+        if final_state == "SUCCEEDED" and not self.cancelled and queue_series_ids:
+            chained = await workflow.execute_activity("trigger_next_queued_series", args=[series_id, queue_series_ids, self.policy], **_ACT_OPTS)
+            summary["next_series"] = chained
         return summary
 
 
@@ -221,11 +246,27 @@ class FlowBatchWorkflow:
 
         async def _one(item_id: str) -> dict[str, Any]:
             async with sem:
-                return await workflow.execute_activity("execute_flow_batch_item", args=[batch_id, item_id], start_to_close_timeout=timedelta(minutes=10), retry_policy=RetryPolicy(maximum_attempts=2))
+                prep = await workflow.execute_activity("prepare_flow_batch_item", args=[batch_id, item_id], **_ACT_OPTS)
+                if not prep.get("ok"):
+                    return await workflow.execute_activity("finalize_flow_batch_item", args=[batch_id, item_id, False, {"error": str(prep.get("error") or "prepare_failed")}], **_ACT_OPTS)
+                ok, detail = False, {}
+                try:
+                    if prep["mode"] == "job":
+                        res = await workflow.execute_child_workflow(JobWorkflow.run, args=[prep["job_spec"]], id=prep["job_id"])
+                        ok, detail = True, {"job_id": prep["job_id"], "result": res}
+                    elif prep["mode"] == "production":
+                        res = await workflow.execute_child_workflow(ProductionWorkflow.run, args=[prep["run_id"], prep["steps"]], id=prep["workflow_id"])
+                        ok = res == "SUCCEEDED"
+                        detail = {"run_id": prep["run_id"], "workflow_id": prep["workflow_id"], "state": res, **({} if ok else {"error": f"workflow ended with {res}"})}
+                    else:
+                        ok, detail = True, dict(prep.get("output") or {})
+                except (ChildWorkflowError, ActivityError, asyncio.CancelledError) as exc:
+                    ok, detail = False, {"job_id": prep.get("job_id"), "run_id": prep.get("run_id"), "error": str(getattr(exc, "cause", None) or exc)[:400]}
+                return await workflow.execute_activity("finalize_flow_batch_item", args=[batch_id, item_id, ok, detail], **_ACT_OPTS)
 
         results = await asyncio.gather(*[_one(iid) for iid in item_ids], return_exceptions=True)
-        ok = sum(1 for r in results if isinstance(r, dict) and r.get("state") == "succeeded")
-        return {"batch_id": batch_id, "total": len(item_ids), "succeeded": ok}
+        ok_n = sum(1 for r in results if isinstance(r, dict) and r.get("state") == "succeeded")
+        return {"batch_id": batch_id, "total": len(item_ids), "succeeded": ok_n, "failed": len(item_ids) - ok_n}
 
 
 @workflow.defn(name="NarralumeFlowScheduledRun")

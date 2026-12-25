@@ -173,6 +173,9 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
     if tool.get("rights"):
         req_scopes = tuple(tool.get("required_scopes") or ("pixel_reuse",))
         may_use(db, given_assets, required_scopes=req_scopes)
+    for sec in extra:
+        sec_scopes = ("voice_clone",) if sec.mime.startswith("audio/") else ("pixel_reuse",)
+        may_use(db, [sec], required_scopes=sec_scopes)
     if tool.get("together"):  # 选中的素材整批交给上游，怎么剪由它定
         params = _params(tool, req, given_assets[0]) | {"touchup": tool["id"], "source_asset": given_assets[0].id}
         if tool["id"] == "mix" and params.get("voice") == "no-voice" and not extra:

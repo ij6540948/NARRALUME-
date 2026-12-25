@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +139,12 @@ class NarralumeWorkerAgent:
         self._input_cache_dir = engines_root() / "asset-cache"
         self._input_cache_dir.mkdir(parents=True, exist_ok=True)
         self._input_cache = diskcache.Cache(str(self._input_cache_dir / "index"), size_limit=int(float(os.getenv("NARRALUME_ASSET_CACHE_GB", "20")) * (1024**3)), eviction_policy="least-recently-used")
+        storage_cfg_path = config_path("storage.json")
+        prefetch_cfg = (json.loads(storage_cfg_path.read_text(encoding="utf-8")).get("prefetch") or {}) if storage_cfg_path.is_file() else {}
+        self._prefetch_concurrency = max(1, int(prefetch_cfg.get("concurrency") or 2))
+        self._prefetch_pool = ThreadPoolExecutor(max_workers=self._prefetch_concurrency, thread_name_prefix="nrlm-prefetch")
+        self._prefetch_lock = threading.Lock()
+        self._prefetch_inflight: set[str] = set()
         os.environ["UV_TORCH_BACKEND"] = self.hardware["acceleration"]["torch_backend"]
         bundled = getattr(sys, "_MEIPASS", None)  # 安装包里自带 uv
         self.path = os.pathsep.join(filter(None, [bundled and str(Path(bundled) / "bin"), os.getenv("NARRALUME_SHOTCUT_DIR"), os.environ["PATH"]]))
@@ -319,9 +326,12 @@ class NarralumeWorkerAgent:
                 log.warning("model_cache.scan_all failed during heartbeat: %s", exc)
                 self._cache_scan = (now, {"total_bytes": 0, "error": str(exc)[:300]})
         metrics = {**vitals(), "cache": self._cache_scan[1]}
-        resp = self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": metrics, "available_models": []})
-        if isinstance(resp, dict) and resp.get("model_dirs"):
-            self.sync_model_dirs(resp.get("model_dirs"))
+        resp = self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": metrics, "available_models": [], "cache_keys": self._cached_asset_ids()})
+        if isinstance(resp, dict):
+            if resp.get("model_dirs"):
+                self.sync_model_dirs(resp.get("model_dirs"))
+            if resp.get("prefetch_asset_ids"):
+                self.schedule_prefetch(resp.get("prefetch_asset_ids"), concurrency=(resp.get("prefetch") or {}).get("concurrency"))
         return resp
 
     def ask_queue(self, slot: int, now: str | None) -> str | None:
@@ -368,33 +378,84 @@ class NarralumeWorkerAgent:
                 removed += 1
         return removed
 
+    def _cached_asset_ids(self) -> list[str]:
+        cache = getattr(self, "_input_cache", None)
+        if cache is None:
+            return []
+        ids: list[str] = []
+        for key in list(cache.iterkeys()):
+            if isinstance(key, str) and "/assets/" in key:
+                aid = key.split("/assets/", 1)[1].split("/", 1)[0]
+                if aid and aid not in ids:
+                    ids.append(aid)
+        return ids
+
+    def _cache_blob_for_ref(self, ref: str) -> tuple[Path, str, str] | None:
+        cached_meta = self._input_cache.get(ref)
+        if isinstance(cached_meta, dict) and (sha := cached_meta.get("sha256")):
+            blob = self._input_cache_dir / "blobs" / sha[:2] / sha
+            if blob.is_file():
+                with blob.open("rb") as fh:
+                    if hashlib.file_digest(fh, "sha256").hexdigest() == sha:
+                        return blob, str(sha), str(cached_meta.get("ext") or ".bin")
+        return None
+
+    def _fetch_ref_to_cache(self, ref: str) -> tuple[Path, str, str]:
+        if hit := self._cache_blob_for_ref(ref):
+            return hit
+        blobs = self._input_cache_dir / "blobs"
+        r = self.http.get(ref)
+        r.raise_for_status()
+        ext = mimetypes.guess_extension(r.headers.get("content-type", "").split(";")[0]) or ".bin"
+        sha = (r.headers.get("x-asset-sha256") or hashlib.sha256(r.content).hexdigest()).lower()
+        blob = blobs / sha[:2] / sha
+        blob.parent.mkdir(parents=True, exist_ok=True)
+        if not blob.is_file():
+            tmp = blob.with_suffix(f".{threading.get_ident()}.part")
+            tmp.write_bytes(r.content)
+            tmp.replace(blob)
+        self._input_cache.set(ref, {"sha256": sha, "ext": ext, "size": len(r.content)})
+        return blob, sha, ext
+
+    def _prefetch_one(self, asset_id: str) -> bool:
+        ref = f"/api/v1/assets/{asset_id}/content"
+        try:
+            if self._cache_blob_for_ref(ref) is not None:
+                return False
+            _, sha, _ = self._fetch_ref_to_cache(ref)
+            self._prune_evicted_blobs(keep_shas={sha})
+            return True
+        except (httpx.HTTPError, OSError) as exc:
+            log.debug("Background prefetch skipped for %s: %s", asset_id, exc)
+            return False
+        finally:
+            with self._prefetch_lock:
+                self._prefetch_inflight.discard(asset_id)
+
+    def schedule_prefetch(self, asset_ids: list[str] | None, *, concurrency: int | None = None) -> list[Any]:
+        """Non-blocking background warm-cache of upcoming queued assets bounded by storage.json prefetch.concurrency (X01-03)."""
+        pool = getattr(self, "_prefetch_pool", None)
+        if pool is None or getattr(self, "_input_cache", None) is None:
+            return []
+        cap = max(1, int(concurrency or self._prefetch_concurrency))
+        futures: list[Any] = []
+        for raw in asset_ids or []:
+            aid = str(raw or "").strip()
+            if not aid or self._cache_blob_for_ref(f"/api/v1/assets/{aid}/content") is not None:
+                continue
+            with self._prefetch_lock:
+                if aid in self._prefetch_inflight or len(self._prefetch_inflight) >= cap:
+                    continue
+                self._prefetch_inflight.add(aid)
+            futures.append(pool.submit(self._prefetch_one, aid))
+        return futures
+
     def _download_inputs(self, refs: list[str], work_dir: Path) -> list[Path]:
         """Content-addressed node-local input cache backed by diskcache LRU with synchronized blob eviction (A22-04 / X01-06)."""
-        files, blobs, active_shas = [], self._input_cache_dir / "blobs", set()
-        blobs.mkdir(parents=True, exist_ok=True)
+        files, active_shas = [], set()
+        (self._input_cache_dir / "blobs").mkdir(parents=True, exist_ok=True)
         for ref in refs:
-            cached_meta = self._input_cache.get(ref)
-            if isinstance(cached_meta, dict) and (sha := cached_meta.get("sha256")):
-                blob = blobs / sha[:2] / sha
-                if blob.is_file():
-                    with blob.open("rb") as fh:
-                        if hashlib.file_digest(fh, "sha256").hexdigest() == sha:
-                            active_shas.add(sha)
-                            dest = work_dir / f"{ref.split('/')[-2]}{cached_meta.get('ext', '.bin')}"
-                            shutil.copy2(blob, dest)
-                            files.append(dest)
-                            continue
-            r = self.http.get(ref)
-            r.raise_for_status()
-            ext = mimetypes.guess_extension(r.headers.get("content-type", "").split(";")[0]) or ".bin"
-            sha = (r.headers.get("x-asset-sha256") or hashlib.sha256(r.content).hexdigest()).lower()
-            blob = blobs / sha[:2] / sha
-            blob.parent.mkdir(parents=True, exist_ok=True)
-            if not blob.is_file():
-                tmp = blob.with_suffix(".part")
-                tmp.write_bytes(r.content)
-                tmp.replace(blob)
-            self._input_cache.set(ref, {"sha256": sha, "ext": ext, "size": len(r.content)})
+            blob, sha, ext = self._fetch_ref_to_cache(ref)
             active_shas.add(sha)
             path = work_dir / f"{ref.split('/')[-2]}{ext}"
             shutil.copy2(blob, path)
@@ -426,12 +487,14 @@ class NarralumeWorkerAgent:
 
     def run_job(self, job_id: str, stop: threading.Event) -> dict[str, Any]:
         try:
-            lease = self._post(f"/api/v1/workers/{self.worker_id}/lease", {"job_id": job_id})
+            lease = self._post(f"/api/v1/workers/{self.worker_id}/lease", {"job_id": job_id, "cache_keys": self._cached_asset_ids()})
         except DiskQuotaWaitError as exc:
             log.info("Job %s deferred by controller disk quota gate (no retry consumed): %s", job_id, exc)
             return {"deferred": True, "state": "WAITING_DISK_QUOTA", "consume_retry": False, "detail": str(exc)}
         if lease is None:
             raise RuntimeError(f"主控未放行任务 {job_id}")
+        if lease.get("prefetch_asset_ids"):
+            self.schedule_prefetch(lease.get("prefetch_asset_ids"), concurrency=(lease.get("prefetch") or {}).get("concurrency"))
         job = lease["job_snapshot"]
         kind, params, model = job["kind"], job.get("params") or {}, (job.get("model_ids") or ["default"])[0]
         seq = 0
@@ -636,6 +699,7 @@ class NarralumeWorkerAgent:
             await serve(clients, t["own_queue"], self.ask_queue, self.run_job)
         finally:
             beating.cancel()
+            self._prefetch_pool.shutdown(wait=False, cancel_futures=True)
             for engine in self.engines.values():
                 engine.close()
 

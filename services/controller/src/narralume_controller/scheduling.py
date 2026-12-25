@@ -35,9 +35,56 @@ def queue_of(job: JobModel) -> str:
     return own_queue(only) if only else f"narralume-{job.kind}-{(job.model_ids or ['default'])[0]}"
 
 
-def urgency(project: ProjectModel | None, job: JobModel) -> int:
-    """Temporal 的先后：1 最急，5 最不急。"""
-    return max(1, min(5, 3 - (job.priority or 0) - int(((project.settings if project else None) or {}).get("urgency", 0))))
+def _parse_deadline(raw: Any) -> datetime | None:
+    if not raw or not str(raw).strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def job_deadline(project: ProjectModel | None, job: JobModel) -> datetime | None:
+    """Resolve optional ISO-8601 UTC deadline from job.budget['deadline_at'] or project.settings['deadline_at'] (X01-03)."""
+    return _parse_deadline((job.budget or {}).get("deadline_at")) or _parse_deadline(((project.settings if project else None) or {}).get("deadline_at"))
+
+
+def deadline_urgency_boost(deadline: datetime | None, *, now: datetime | None = None) -> int:
+    """Deterministic priority elevation as a job approaches or passes its deadline (X01-03)."""
+    if deadline is None:
+        return 0
+    remaining_s = (deadline - (now or datetime.now(UTC))).total_seconds()
+    if remaining_s <= 1800:
+        return 2
+    if remaining_s <= 14400:
+        return 1
+    return 0
+
+
+def urgency(project: ProjectModel | None, job: JobModel, *, now: datetime | None = None) -> int:
+    """Temporal 的先后：1 最急，5 最不急；临近或逾期 deadline 自动确定性提权。"""
+    base = 3 - (job.priority or 0) - int(((project.settings if project else None) or {}).get("urgency", 0))
+    return max(1, min(5, base - deadline_urgency_boost(job_deadline(project, job), now=now)))
+
+
+def sort_jobs_by_priority(db: Session, jobs: list[JobModel], *, now: datetime | None = None) -> list[JobModel]:
+    """Deterministically order jobs by effective urgency, earliest deadline, then FIFO creation time (X01-03)."""
+    ref_now = now or datetime.now(UTC)
+    projects: dict[str, ProjectModel | None] = {}
+
+    def _proj(pid: str) -> ProjectModel | None:
+        if pid not in projects:
+            projects[pid] = db.get(ProjectModel, pid)
+        return projects[pid]
+
+    def _key(job: JobModel) -> tuple[Any, ...]:
+        proj = _proj(job.project_id)
+        dl = job_deadline(proj, job)
+        created = job.created_at.replace(tzinfo=UTC) if job.created_at and job.created_at.tzinfo is None else (job.created_at or ref_now)
+        return (urgency(proj, job, now=ref_now), dl is None, dl.timestamp() if dl is not None else float("inf"), created.timestamp(), job.id)
+
+    return sorted(jobs, key=_key)
 
 
 def _abilities(db: Session) -> dict[str, set[tuple[str, str]]]:
@@ -410,8 +457,16 @@ def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> 
     workers = {w.id: w for w in db.scalars(select(WorkerModel)) if production.is_online(w)}
     others = [(queue, asked - at < FRESH) for (wid, n), (queue, at) in _watching.items() if (wid, n) != me and wid in workers and queue]
     best: tuple[Any, ...] | None = None
+    ref_now = datetime.now(UTC)
+    proj_cache: dict[str, ProjectModel | None] = {}
+
+    def _get_proj(pid: str) -> ProjectModel | None:
+        if pid not in proj_cache:
+            proj_cache[pid] = db.get(ProjectModel, pid)
+        return proj_cache[pid]
+
     for queue, jobs in lines(db).items():
-        compat_jobs = [j for j in jobs if able(worker, j, abilities, db=db)]
+        compat_jobs = sort_jobs_by_priority(db, [j for j in jobs if able(worker, j, abilities, db=db)], now=ref_now)
         if not compat_jobs or len(compat_jobs) <= sum(1 for q, idle in others if q == queue and idle and q != now):
             continue
         job = compat_jobs[0]
@@ -420,12 +475,14 @@ def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> 
         if worker.pool in rules["last_resort"] and any(pools.index(w.pool) < pools.index(worker.pool) for w in workers.values() if able(w, job, abilities, db=db)):
             continue
         guards = sum(1 for q, _ in others if q == queue)
-        created = job.created_at.replace(tzinfo=UTC) if job.created_at and job.created_at.tzinfo is None else (job.created_at or datetime.now(UTC))
-        waited = max(0.0, (datetime.now(UTC) - created).total_seconds())
-        first = min(urgency(db.get(ProjectModel, j.project_id), j) for j in compat_jobs)
+        created = job.created_at.replace(tzinfo=UTC) if job.created_at and job.created_at.tzinfo is None else (job.created_at or ref_now)
+        waited = max(0.0, (ref_now - created).total_seconds())
+        first = min(urgency(_get_proj(j.project_id), j, now=ref_now) for j in compat_jobs)
+        deadlines = [dl for j in compat_jobs if (dl := job_deadline(_get_proj(j.project_id), j)) is not None]
+        earliest_dl_ts = min(dl.timestamp() for dl in deadlines) if deadlines else float("inf")
         starving = waited > rules["patience_minutes"] * 60 and not guards
         io_penalty = _io_backpressure_penalty(worker)
-        rank = (io_penalty, first, not starving, queue != now, guards / len(compat_jobs), -waited)
+        rank = (io_penalty, first, not starving, not bool(deadlines), earliest_dl_ts, queue != now, guards / len(compat_jobs), -waited)
         if best is None or rank < best[0]:
             best = (rank, queue)
     chosen = best[1] if best else None

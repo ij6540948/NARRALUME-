@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import * as Tabs from '@radix-ui/react-tabs';
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Box, Clapperboard, FolderOpen, History, Home, Layers, LayoutGrid, Monitor, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings, SlidersHorizontal, Sparkles, Upload, Waypoints, X } from 'lucide-react';
+import { Box, Clapperboard, Flame, FolderOpen, History, Home, Layers, LayoutGrid, Monitor, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings, SlidersHorizontal, Sparkles, Upload, Waypoints, X } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 
@@ -143,6 +143,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const navItems = [
     { to: '/', id: 'home', label: t('nav.home'), icon: Home, active: location.pathname === '/' },
     { to: '/projects', id: 'projects', label: t('nav.projects'), icon: FolderOpen, active: isStudioRoute || location.pathname === '/projects' },
+    { to: '/viral', id: 'viral', label: t('nav.viral', { defaultValue: '爆款专区' }), icon: Flame, active: location.pathname.startsWith('/viral') },
     { to: '/media', id: 'media', label: t('nav.media'), icon: Layers, active: location.pathname === '/media' },
     { to: '/studio', id: 'studio', label: t('nav.studio'), icon: LayoutGrid, active: location.pathname === '/studio' },
   ];

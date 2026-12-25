@@ -16,7 +16,7 @@ from adapters.asset_vault import AssetVault
 from adapters.viral_breakdown import read_breakdown, read_discussions, read_flags, read_looks, read_topics, read_videos
 
 from . import db as dbm
-from . import production
+from . import production, rights
 from .config import settings
 from .helpers import load_config, validate_domain_def
 from .models import AssetModel, JobModel, ReferenceModel, TrendCandidateModel, TrendImportModel
@@ -109,7 +109,10 @@ def _source_video(db: Session, job: JobModel) -> list[JobModel]:
 def break_down(db: Session, ref: ReferenceModel) -> JobModel:
     eyes = (ref.analysis_data or {}).get("eyes", "")
     kind = "vision.breakdown" if eyes == "local" else "media.breakdown"  # 本机看图要显卡，去杂活机
-    job = production.add_job(db, ref.project_id, kind, {"reference_id": ref.id, "eyes": eyes}, asset_ids=[ref.source_asset_id])
+    params: dict[str, Any] = {"reference_id": ref.id, "eyes": eyes}
+    if sandbox_policy := rights.reference_rights_record(ref).get("sandbox_cleanup_policy"):
+        params["analysis_sandbox_policy"] = sandbox_policy
+    job = production.add_job(db, ref.project_id, kind, params, asset_ids=[ref.source_asset_id])
     ref.analysis_data = {**(ref.analysis_data or {}), "job_id": job.id}
     return job
 
@@ -125,6 +128,9 @@ def _breakdown(db: Session, job: JobModel) -> None:
         raise ValueError("；".join(errors))
     ref.analysis_data = {**ref.analysis_data, "analysis": analysis, "summary": doc["summary"]["verdict"], "looks": read_looks(doc), "flags": {str(s["start_tick"]): why for s, why in zip(analysis["shots"], read_flags(files["timeline.md"][1].read_text(encoding="utf-8"))) if why}, "seen_by": ref.analysis_data.get("eyes", ""), "assets": {n: a.id for n, (a, _) in files.items()}}
     ref.video_md = "\n\n".join(path.read_text(encoding="utf-8") for n, (_, path) in files.items() if n.endswith(".md"))
+    policy = (job.params or {}).get("analysis_sandbox_policy") or rights.reference_rights_record(ref).get("sandbox_cleanup_policy")
+    if policy == "purge_media_after_analysis_retain_abstract_only":
+        rights.cleanup_analysis_sandbox(db, ref, force=True)
 
 
 EDITED = "\n\n## 用户改过的镜头说明（以这里为准）\n\n"

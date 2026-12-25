@@ -261,11 +261,15 @@ def test_s1_module3_temporal_series_workflow_50_episodes_cancel_and_api(ctx, mon
             return {"ready": active_n < cap, "reason": None if active_n < cap else "WAITING_CONCURRENCY_CAP"}
 
         @activity.defn(name="prepare_episode_run")
-        async def _act_prep(_sid: str, pid: str, pol: dict[str, Any]) -> dict[str, Any]:
+        async def _act_prep(_sid: str, pid: str, pol: dict[str, Any], generation: int = 1) -> dict[str, Any]:
             ep_num = int(pid.split("-")[-1])
             if ep_num == 1 and pol.get("skip_ep1"):
                 return {"skip": True, "already_completed": True, "episode_number": ep_num}
-            return {"skip": False, "already_completed": False, "episode_number": ep_num, "run_id": "slow-ep" if (pol.get("slow_ep") == ep_num) else f"run-{ep_num}", "steps": []}
+            return {
+                "skip": False, "already_completed": False, "episode_number": ep_num,
+                "run_id": "slow-ep" if (pol.get("slow_ep") == ep_num) else f"run-{ep_num}",
+                "steps": [], "workflow_id": deterministic_episode_workflow_id(_sid, ep_num, generation),
+            }
 
         @activity.defn(name="record_series_run_end")
         async def _act_end(_sid: str, summary: dict[str, Any]) -> dict[str, Any]:
