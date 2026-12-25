@@ -118,6 +118,8 @@ Filename: "{app}\services\narralume-temporal.exe"; Parameters: "uninstall"; Flag
 Filename: "{app}\NarralumeController.exe"; Parameters: "--database uninstall"; Flags: runhidden; RunOnceId: "RemoveDatabase"
 
 [UninstallDelete]
+; 非破坏卸载铁律（A24-13）：仅清理程序快捷方式、版本清单与 n8n 运行时解压文件；
+; 严禁删除用户工程数据、AssetVault（{commonappdata}\Narralume\data）、数据库（{commonappdata}\Narralume\postgres）与模型缓存目录。
 Type: files; Name: "{app}\叙光.url"
 Type: files; Name: "{app}\version-manifest.ini"
 Type: filesandordirs; Name: "{app}\flows"

@@ -60,6 +60,22 @@ def get_cluster_pools(db: Session = Depends(get_db)):
         pool_workers = [w for w in workers if w.pool == pid]
         pool_parallel = scheduling.max_parallel_per_gpu(db, pid)
         pool_override = applied_policy.get(pid) if isinstance(applied_policy.get(pid), dict) else {}
+        amd_opt_in_policy = applied_policy.get("aux_amd_opt_in") if isinstance(applied_policy.get("aux_amd_opt_in"), dict) else {}
+        online_devs = []
+        for w in pool_workers:
+            dev_row: dict[str, Any] = {"worker_id": w.id, "device_uuid": w.gpu_uuid, "gpu_name": w.gpu_name, "vram_bytes": w.vram_bytes, "health": w.health}
+            if pid == "aux_amd":
+                dev_row["amd_status"] = scheduling.amd_admission_status(db, w)
+            online_devs.append(dev_row)
+        hold_reason: str | None = None
+        if not pool_workers:
+            hold_reason = (
+                "可选 AMD 节点默认关闭（RX 6700 10GB / RX 6600 8GB 轻型），接入并通过后端探针后在策略中显式启用"
+                if pid == "aux_amd"
+                else f"WAITING_DEVICE: 尚未连入 {pid} 硬件节点"
+            )
+        elif pid == "aux_amd" and not any((d.get("amd_status") or {}).get("admitted") for d in online_devs):
+            hold_reason = "可选 AMD 节点默认关闭，需通过 Windows 后端探针并在集群策略中显式启用"
         pools_out.append(
             {
                 "pool_id": pid,
@@ -67,17 +83,18 @@ def get_cluster_pools(db: Session = Depends(get_db)):
                 "device_role": p.get("condition") or p.get("exception") or policy.get("principle"),
                 "capabilities": p.get("allow", []),
                 "denied": p.get("deny", []),
-                "online_devices": [
-                    {"worker_id": w.id, "device_uuid": w.gpu_uuid, "gpu_name": w.gpu_name, "vram_bytes": w.vram_bytes, "health": w.health}
-                    for w in pool_workers
-                ],
+                "online_devices": online_devs,
                 "qualification": [
                     {"id": q.id, "device_uuid": q.device_uuid, "task_type": q.task_type, "model_lock": q.model_lock}
                     for q in quals
                     if q.pool == pid
                 ],
-                "resource_budget": {"max_parallel_per_gpu": pool_parallel, **{k: v for k, v in pool_override.items() if k != "max_parallel_per_gpu"}},
-                "hold_reason": None if pool_workers else f"WAITING_DEVICE: 尚未连入 {pid} 硬件节点",
+                "resource_budget": {
+                    "max_parallel_per_gpu": pool_parallel,
+                    **({"amd_opt_in": {"default_enabled": False, "enable_rx6700": bool(amd_opt_in_policy.get("enable_rx6700")), "enable_rx6600": bool(amd_opt_in_policy.get("enable_rx6600"))}} if pid == "aux_amd" else {}),
+                    **{k: v for k, v in pool_override.items() if k != "max_parallel_per_gpu"},
+                },
+                "hold_reason": hold_reason,
             }
         )
     return {"version": policy.get("version"), "applied_policy": applied_policy, "pools": pools_out}

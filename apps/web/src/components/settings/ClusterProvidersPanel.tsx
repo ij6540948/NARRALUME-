@@ -51,6 +51,8 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
   const [dirResult, setDirResult] = useState('');
   const [maxParallel, setMaxParallel] = useState('1');
   const [policyNote, setPolicyNote] = useState('');
+  const [enableRx6700, setEnableRx6700] = useState(false);
+  const [enableRx6600, setEnableRx6600] = useState(false);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
   const [approved, setApproved] = useState(false);
   const [providerId, setProviderId] = useState('');
@@ -81,7 +83,14 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
     onError,
   });
   const doPreview = useMutation({
-    mutationFn: () => narralumeApi.previewClusterPolicy({ change: { max_parallel_per_gpu: Number(maxParallel) || 1, ...(policyNote.trim() ? { note: policyNote.trim() } : {}) } }),
+    mutationFn: () =>
+      narralumeApi.previewClusterPolicy({
+        change: {
+          max_parallel_per_gpu: Number(maxParallel) || 1,
+          ...(enableRx6700 || enableRx6600 ? { aux_amd_opt_in: { enable_rx6700: enableRx6700, enable_rx6600: enableRx6600 } } : {}),
+          ...(policyNote.trim() ? { note: policyNote.trim() } : {}),
+        },
+      }),
     onSuccess: (res) => { setPreview(res); setApproved(false); },
     onError,
   });
@@ -240,6 +249,17 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input type="number" min={1} max={4} value={maxParallel} onChange={(e) => setMaxParallel(e.target.value)} aria-label="单卡最大并发" placeholder="单卡最大并发数" className={FIELD} />
               <input value={policyNote} onChange={(e) => setPolicyNote(e.target.value)} aria-label="调整说明" placeholder="策略调整说明（可选）" className={FIELD} />
+            </div>
+            <div data-testid="amd-opt-in-controls" className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[12px]">
+              <p className="font-medium text-[var(--text)]">{t('cluster.amdOptInTitle', { defaultValue: '可选 AMD 辅助节点显式准入（默认关闭）' })}</p>
+              <label className="flex items-center gap-2 text-[var(--muted)]">
+                <input type="checkbox" data-testid="amd-optin-rx6700" checked={enableRx6700} onChange={(e) => setEnableRx6700(e.target.checked)} className="accent-[var(--accent)]" />
+                <span>{t('cluster.amdOptInRx6700', { defaultValue: '显式启用 RX 6700（10GB，需已通过 Windows 后端探针测试）' })}</span>
+              </label>
+              <label className="flex items-center gap-2 text-[var(--muted)]">
+                <input type="checkbox" data-testid="amd-optin-rx6600" checked={enableRx6600} onChange={(e) => setEnableRx6600(e.target.checked)} className="accent-[var(--accent)]" />
+                <span>{t('cluster.amdOptInRx6600', { defaultValue: '显式启用 RX 6600（8GB，默认不启，启用后仅承接轻型兼容任务）' })}</span>
+              </label>
             </div>
             <button type="button" disabled={doPreview.isPending} onClick={() => doPreview.mutate()} className={BTN}>预览策略影响</button>
             {preview && (

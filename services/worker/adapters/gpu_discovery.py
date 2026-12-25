@@ -39,6 +39,23 @@ def _vulkan_cards() -> list[dict[str, Any]]:
     return [{"index": int(i), "name": name, "vram_bytes": int(mib) * 2**20} for i, name, mib in re.findall(r"Vulkan(\d+): (.+) \((\d+) MiB", said)]
 
 
+def probe_amd_backend(cards: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Probe Windows AMD backend readiness (Vulkan/CPU/media tools; never default ROCm, never fabricated)."""
+    found_cards = _vulkan_cards() if cards is None else cards
+    amd_cards = [c for c in found_cards if re.search(r"radeon.*(rx|pro)", str(c.get("name") or ""), re.IGNORECASE)]
+    tools = [t for t in ("llama-server", "sd-cli", "ffmpeg") if shutil.which(t)]
+    vulkan_ok = bool(amd_cards)
+    verified = vulkan_ok and bool(tools)
+    return {
+        "vulkan_detected": vulkan_ok,
+        "backend_verified": verified,
+        "windows_backend": "vulkan_or_cpu",
+        "rocm_default": False,
+        "checked_tools": tools,
+        "reason": "" if verified else "未检测到可用的 Windows Vulkan/AMD 后端工具链，默认保持关闭",
+    }
+
+
 def _parse_lhm_float(raw: Any) -> float | None:
     if not isinstance(raw, str):
         return None
@@ -200,4 +217,13 @@ def probe_local_hardware() -> dict[str, Any]:
     base["vulkan_index"] = card["index"] if card else 0
 
     profile = classify_gpu_pool(base["gpu_name"], base["vram_bytes"])
-    return {**base, **profile, "local_engines": profile["engines"]}
+    extra_amd: dict[str, Any] = {}
+    if profile["pool"] == "aux_amd":
+        amd_probe = probe_amd_backend(cards)
+        opt_in = bool(profile.get("opt_in_enabled", False)) or os.getenv("NARRALUME_ENABLE_AMD_NODE") == "1"
+        extra_amd = {
+            "amd_probe": amd_probe,
+            "amd_opt_in_enabled": opt_in,
+            "amd_admitted": bool(opt_in and amd_probe["backend_verified"]),
+        }
+    return {**base, **profile, **extra_amd, "local_engines": profile["engines"]}

@@ -14,6 +14,21 @@ import { QUANT_OPTIONS, QuantAndOfflineTab, ReleaseVerifyTab } from './Governanc
 const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50';
 const FIELD = 'h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const STAGE_LABELS: Record<string, string> = { queue_ms: '排队等待', model_load_ms: '加载模型', inference_ms: '推理生成', encode_ms: '封装编码', total_ms: '全链路总耗时' };
+const CATEGORY_OPTIONS = [
+  { value: 'reference', label: '高精度参考基线' },
+  { value: 'gguf', label: '轻量化通用压缩候选' },
+  { value: 'fp8', label: '八位平衡精度候选' },
+  { value: 'int4_int8', label: '整数压缩候选' },
+  { value: 'distillation', label: '低步数蒸馏加速候选' },
+  { value: 'accel_lora', label: '采样加速插件候选' },
+];
+const COVERAGE_LABELS: Record<string, string> = {
+  motion_video: '标准运动视频',
+  portrait: '人像参考图',
+  product: '商品棚拍图',
+  dialogue_audio: '标准对白音频',
+  binary_mask: '二值遮罩图',
+};
 
 /** 审计与基准中心：接通 Wave 3 日志脱敏、阶段耗时、评委对比台账、精度预检、外发授权与发行自检。 */
 export const GovernanceAuditPanel: React.FC = () => {
@@ -23,7 +38,7 @@ export const GovernanceAuditPanel: React.FC = () => {
   const [sub, setSub] = useState<'logs' | 'timings' | 'benchmarks' | 'quant' | 'egress' | 'release'>('logs');
   const [auditOut, setAuditOut] = useState<AgentLogAuditResponse | null>(null);
   const [egressProject, setEgressProject] = useState(projects[0]?.id ?? '');
-  const [bm, setBm] = useState({ media_kind: 'video' as 'image' | 'video', preset_tier: 'balanced' as 'max_quality' | 'balanced', model_ref: '', dataset_version: 'v1', seed: '42', gpu_name: '', quant_format: 'fp8', peak_vram_mb: '12000', total_s: '30', quality_score: '85', failed_attempts: '0', reviewer_kind: 'human' as 'vlm' | 'human', reviewer_id: '', notes: '' });
+  const [bm, setBm] = useState({ media_kind: 'video' as 'image' | 'video', preset_tier: 'balanced' as 'max_quality' | 'balanced', model_ref: '', dataset_version: 'narralume-bench-v1.0.0', seed: '42', gpu_name: '', quant_format: 'fp8', peak_vram_mb: '12000', ram_mb: '8192', total_s: '30', quality_score: '85', failed_attempts: '0', reviewer_kind: 'human' as 'vlm' | 'human', reviewer_id: '', candidate_category: 'fp8' as 'reference' | 'gguf' | 'fp8' | 'int4_int8' | 'distillation' | 'accel_lora', blind_pair_id: '', notes: '' });
 
   const logs = useQuery({ queryKey: ['agent-logs'], queryFn: () => narralumeApi.getAgentLogs({ limit: 80 }), enabled: sub === 'logs' });
   const timings = useQuery({ queryKey: ['platform-timings'], queryFn: () => narralumeApi.getPlatformTimings(), enabled: sub === 'timings' });
@@ -35,7 +50,7 @@ export const GovernanceAuditPanel: React.FC = () => {
     onError: (err: Error) => setToast(err.message),
   });
   const addBenchmark = useMutation({
-    mutationFn: () => narralumeApi.recordBenchmark({ ...bm, model_ref: bm.model_ref.trim(), dataset_version: bm.dataset_version.trim() || 'v1', seed: Number(bm.seed) || 0, gpu_name: bm.gpu_name.trim(), peak_vram_mb: Number(bm.peak_vram_mb) || 1, total_s: Number(bm.total_s) || 1, quality_score: Number(bm.quality_score) || 0, failed_attempts: Number(bm.failed_attempts) || 0, reviewer_id: bm.reviewer_id.trim(), notes: bm.notes.trim() }),
+    mutationFn: () => narralumeApi.recordBenchmark({ ...bm, model_ref: bm.model_ref.trim(), dataset_version: bm.dataset_version.trim() || 'narralume-bench-v1.0.0', seed: Number(bm.seed) || 0, gpu_name: bm.gpu_name.trim(), peak_vram_mb: Number(bm.peak_vram_mb) || 1, ram_mb: bm.ram_mb ? Number(bm.ram_mb) : null, total_s: Number(bm.total_s) || 1, quality_score: Number(bm.quality_score) || 0, failed_attempts: Number(bm.failed_attempts) || 0, reviewer_id: bm.reviewer_id.trim(), blind_pair_id: bm.blind_pair_id.trim(), notes: bm.notes.trim() }),
     onSuccess: () => { setBm((p) => ({ ...p, model_ref: '', notes: '' })); void cache.invalidateQueries({ queryKey: ['platform-benchmarks'] }); setToast(t('governance.benchmarkSaved', { defaultValue: '基准评测记录已写入台账' })); },
     onError: (err: Error) => setToast(err.message),
   });
@@ -105,6 +120,26 @@ export const GovernanceAuditPanel: React.FC = () => {
       </Tabs.Content>
 
       <Tabs.Content value="benchmarks" className="space-y-4">
+        {benchmarks.data?.benchmark_pack && (
+          <div data-testid="benchmark-pack-summary" className="surface-card space-y-2.5 p-4 text-[12.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-[var(--text)]">{t('governance.benchmarkPackTitle', { defaultValue: '固定多模态基准素材包' })}（{benchmarks.data.benchmark_pack.dataset_version || '未生成'}）</span>
+              <span className={benchmarks.data.benchmark_pack.all_files_exist ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>
+                {benchmarks.data.benchmark_pack.all_files_exist ? `已就绪 · ${benchmarks.data.benchmark_pack.asset_count} 项校验完整` : '素材包待生成'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(benchmarks.data.benchmark_pack.coverage ?? []).map((cov) => (
+                <span key={cov} className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11.5px] text-[var(--muted)]">{COVERAGE_LABELS[cov] ?? cov}</span>
+              ))}
+            </div>
+            {(benchmarks.data.quant_candidates?.length ?? 0) > 0 && (
+              <p className="text-[12px] text-[var(--muted)]">
+                已登记评估候选（{benchmarks.data.quant_candidates!.length} 类）：{benchmarks.data.quant_candidates!.map((c) => c.label).join(' / ')}
+              </p>
+            )}
+          </div>
+        )}
         <div className="surface-card space-y-3 p-4">
           <h3 className="font-medium">{t('governance.addBenchmark', { defaultValue: '登记新评测记录（自动评委与人工盲评严格分离）' })}</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -112,11 +147,14 @@ export const GovernanceAuditPanel: React.FC = () => {
             <StudioSelect ariaLabel="质量档位" value={bm.preset_tier} onValueChange={(v) => setBm((f) => ({ ...f, preset_tier: v as 'max_quality' | 'balanced' }))} options={[{ value: 'balanced', label: '平衡档位' }, { value: 'max_quality', label: '最高画质档' }]} />
             <StudioSelect ariaLabel="评委类别" value={bm.reviewer_kind} onValueChange={(v) => setBm((f) => ({ ...f, reviewer_kind: v as 'vlm' | 'human' }))} options={[{ value: 'human', label: '人工盲评' }, { value: 'vlm', label: '视觉模型自动评委' }]} />
             <StudioSelect ariaLabel="精度格式" value={bm.quant_format} onValueChange={(v) => setBm((f) => ({ ...f, quant_format: v }))} options={QUANT_OPTIONS} />
+            <StudioSelect ariaLabel="候选类别" value={bm.candidate_category} onValueChange={(v) => setBm((f) => ({ ...f, candidate_category: v as typeof bm.candidate_category }))} options={CATEGORY_OPTIONS} />
             <input value={bm.model_ref} onChange={(e) => setBm((f) => ({ ...f, model_ref: e.target.value }))} aria-label="模型标识" placeholder="模型编号/版本 *" className={FIELD} />
             <input value={bm.gpu_name} onChange={(e) => setBm((f) => ({ ...f, gpu_name: e.target.value }))} aria-label="显卡型号" placeholder="显卡型号 *" className={FIELD} />
             <input type="number" min={0} max={100} value={bm.quality_score} onChange={(e) => setBm((f) => ({ ...f, quality_score: e.target.value }))} aria-label="质量评分" placeholder="质量分 0-100" className={FIELD} />
             <input type="number" min={1} value={bm.total_s} onChange={(e) => setBm((f) => ({ ...f, total_s: e.target.value }))} aria-label="总耗时秒" placeholder="耗时秒" className={FIELD} />
             <input type="number" min={1} value={bm.peak_vram_mb} onChange={(e) => setBm((f) => ({ ...f, peak_vram_mb: e.target.value }))} aria-label="峰值显存 MB" placeholder="峰值显存 MB" className={FIELD} />
+            <input type="number" min={0} value={bm.ram_mb} onChange={(e) => setBm((f) => ({ ...f, ram_mb: e.target.value }))} aria-label="内存占用 MB" placeholder="内存 MB" className={FIELD} />
+            <input value={bm.blind_pair_id} onChange={(e) => setBm((f) => ({ ...f, blind_pair_id: e.target.value }))} aria-label="盲评对照编号" placeholder="盲评对照编号（可选）" className={FIELD} />
             <input value={bm.dataset_version} onChange={(e) => setBm((f) => ({ ...f, dataset_version: e.target.value }))} aria-label="测试集版本" placeholder="测试集版本" className={FIELD} />
             <input value={bm.reviewer_id} onChange={(e) => setBm((f) => ({ ...f, reviewer_id: e.target.value }))} aria-label="评审人编号" placeholder="评审人（可选）" className={FIELD} />
             <button type="button" data-testid="benchmark-submit-btn" disabled={!bm.model_ref.trim() || !bm.gpu_name.trim() || addBenchmark.isPending} onClick={() => addBenchmark.mutate()} className={BTN}>
@@ -124,6 +162,19 @@ export const GovernanceAuditPanel: React.FC = () => {
             </button>
           </div>
         </div>
+        {(benchmarks.data?.blind_pairs?.length ?? 0) > 0 && (
+          <section data-testid="benchmarks-blind-pairs" className="surface-card space-y-2 p-4">
+            <h4 className="font-medium">{t('governance.blindPairsTitle', { defaultValue: '同随机种子精度盲评对照' })}（{benchmarks.data!.blind_pairs!.length}）</h4>
+            <ul className="divide-y divide-[var(--border-subtle)] text-[12px]">
+              {benchmarks.data!.blind_pairs!.slice(0, 8).map((pair) => (
+                <li key={pair.blind_pair_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="font-medium">{pair.blind_pair_id}（种子 {pair.seed ?? '-'}）</span>
+                  <span className="text-[var(--muted)]">{pair.entries.map((e) => `${e.model_ref} ${e.quality_score}分 / ${e.total_s}s`).join(' 对照 ')}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {benchmarks.data && (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {([['human', '人工盲评台账'], ['vlm', '视觉模型自动评委台账']] as const).map(([kind, title]) => (

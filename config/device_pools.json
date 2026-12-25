@@ -169,6 +169,111 @@
         },
         "engines": [
           "comfyui",
+          "wangp",
+          "tools",
+          "mlt"
+        ]
+      }
+    },
+    {
+      "name_pattern": "radeon.*rx\\s*67\\d\\d",
+      "min_vram_gb": 9.5,
+      "profile": {
+        "pool": "aux_amd",
+        "amd_tier": "rx6700_10gb",
+        "opt_in_enabled": false,
+        "requires_probe_pass": true,
+        "light_tasks_only": false,
+        "windows_backends": [
+          "vulkan",
+          "winml",
+          "cpu",
+          "media_encode"
+        ],
+        "rocm_default": false,
+        "role": "可选 AMD 辅助节点（RX 6700 10GB：默认关闭，通过 Windows 后端测试并显式启用后承接设定图、改图、看画面、转码、合成与检查）",
+        "allow_tasks": [
+          "vision.breakdown",
+          "quality.match",
+          "enhance.video",
+          "media.ingest",
+          "media.proxy",
+          "render.final",
+          "asr.transcribe",
+          "ocr.extract",
+          "audio.mix",
+          "quality.technical",
+          "image.generate",
+          "image.keyframe",
+          "image.edit"
+        ],
+        "deny_tasks": [
+          "video.generate",
+          "video.extend",
+          "video.retake",
+          "video.condition",
+          "video.inpaint",
+          "video.replace_element",
+          "lora.train"
+        ],
+        "acceleration": {
+          "arch": "vulkan",
+          "torch_backend": "cpu"
+        },
+        "engines": [
+          "tools",
+          "mlt"
+        ]
+      }
+    },
+    {
+      "name_pattern": "radeon.*rx\\s*66\\d\\d",
+      "min_vram_gb": 7.5,
+      "profile": {
+        "pool": "aux_amd",
+        "amd_tier": "rx6600_8gb",
+        "opt_in_enabled": false,
+        "requires_probe_pass": true,
+        "light_tasks_only": true,
+        "max_vram_task_gb": 6,
+        "windows_backends": [
+          "vulkan",
+          "cpu",
+          "media_encode"
+        ],
+        "rocm_default": false,
+        "role": "可选 AMD 轻型节点（RX 6600 8GB：默认不启用，显式启用后仅承接轻型兼容任务）",
+        "allow_tasks": [
+          "vision.breakdown",
+          "quality.match",
+          "enhance.video",
+          "media.ingest",
+          "media.proxy",
+          "render.final",
+          "asr.transcribe",
+          "ocr.extract",
+          "audio.mix",
+          "quality.technical",
+          "image.edit",
+          "embedding.light",
+          "llm.light"
+        ],
+        "deny_tasks": [
+          "video.generate",
+          "video.extend",
+          "video.retake",
+          "video.condition",
+          "video.inpaint",
+          "video.replace_element",
+          "lora.train",
+          "image.generate",
+          "image.keyframe"
+        ],
+        "acceleration": {
+          "arch": "vulkan",
+          "torch_backend": "cpu"
+        },
+        "engines": [
           "tools",
           "mlt"
         ]
@@ -179,7 +284,17 @@
       "min_vram_gb": 7,
       "profile": {
         "pool": "aux_amd",
-        "role": "杂活显卡（AMD：画设定图、改图、看画面、放大补帧、听写、转码、合成和检查，不出片）",
+        "amd_tier": "amd_generic",
+        "opt_in_enabled": false,
+        "requires_probe_pass": true,
+        "light_tasks_only": true,
+        "windows_backends": [
+          "vulkan",
+          "cpu",
+          "media_encode"
+        ],
+        "rocm_default": false,
+        "role": "可选 AMD 辅助节点（默认关闭，通过 Windows 后端测试并显式启用后承接轻型兼容与后期辅助任务）",
         "allow_tasks": [
           "vision.breakdown",
           "quality.match",

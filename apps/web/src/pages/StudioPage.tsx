@@ -66,6 +66,8 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
   const [styleSwatch, setStyleSwatch] = useState('');
   const [showVisualPicker, setShowVisualPicker] = useState(false);
   const [replaceTarget, setReplaceTarget] = useState('character');
+  const [preserveUnmasked, setPreserveUnmasked] = useState<boolean>(filled?.preserve_unmasked_pixels ?? true);
+  const [edgeFeatherPx, setEdgeFeatherPx] = useState<number>(filled?.edge_feather_px ?? 16);
   const [choice, setChoice] = useState(filled?.choice ?? null); // 照以前存下来的模型和工作流做
   const [seedInput, setSeedInput] = useState('');
   const [fpsValue, setFpsValue] = useState('');
@@ -145,6 +147,7 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
           ...(cameraMotion ? { camera_preset: MOTION_TO_BACKEND[cameraMotion] ?? cameraMotion } : {}),
           ...(styleSwatch ? { style_preset: SWATCH_TO_BACKEND[styleSwatch] ?? styleSwatch } : {}),
           ...(kind.capability === 'video.replace_element' ? { replace_target: replaceTarget } : {}),
+          ...(kind.capability === 'video.inpaint' ? { preserve_unmasked_pixels: preserveUnmasked, edge_feather_px: edgeFeatherPx } : {}),
           ...(parsedSeed !== undefined ? { seed: parsedSeed } : {}),
           ...(parsedFps ? { fps: parsedFps } : {}),
           ...extra,
@@ -212,6 +215,55 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
         <div className="mb-3 flex flex-wrap items-center gap-2.5 border-t border-[var(--border-subtle)] pt-3 text-[12.5px]">
           <span className="text-[var(--muted)]">元素替换模式</span>
           <StudioSelect ariaLabel="元素替换模式" testId="studio-replace-target" value={replaceTarget} onValueChange={setReplaceTarget} options={REPLACE_TARGETS} className="min-w-[176px]" />
+        </div>
+      )}
+      {kind.capability === 'video.inpaint' && (
+        <div data-testid="studio-inpaint-protect" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/55 px-3.5 py-2.5 text-[12.5px]">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[var(--text)]">
+            <input
+              type="checkbox"
+              data-testid="studio-inpaint-preserve"
+              checked={preserveUnmasked}
+              onChange={(e) => setPreserveUnmasked(e.target.checked)}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+            <span className="font-medium">{t('studio.inpaintPreserve', { defaultValue: '保留区原像素合成' })}</span>
+            <PlainHint why={t('studio.inpaintPreserveHint', { defaultValue: '未遮罩区域按原像素无损回贴，只重绘遮罩内画面，原素材文件保持只读不变' })} label={t('studio.inpaintPreserve', { defaultValue: '保留区原像素合成' })} />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[var(--muted)]">
+              <span>{t('studio.inpaintFeather', { defaultValue: '边缘羽化' })}</span>
+              <input
+                type="number"
+                data-testid="studio-inpaint-feather"
+                min={kind.edge_feather_px_range?.[0] ?? 0}
+                max={kind.edge_feather_px_range?.[1] ?? 128}
+                step={1}
+                value={edgeFeatherPx}
+                onChange={(e) => {
+                  const minV = kind.edge_feather_px_range?.[0] ?? 0;
+                  const maxV = kind.edge_feather_px_range?.[1] ?? 128;
+                  const parsed = Math.round(Number(e.target.value));
+                  if (!Number.isNaN(parsed)) setEdgeFeatherPx(Math.max(minV, Math.min(maxV, parsed)));
+                }}
+                aria-label={t('studio.inpaintFeather', { defaultValue: '边缘羽化' })}
+                className="w-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12.5px] text-[var(--text)]"
+              />
+              <span>px</span>
+            </label>
+            <div className="flex items-center gap-1">
+              {[0, 8, 16, 32, 64].map((px) => (
+                <button
+                  key={px}
+                  type="button"
+                  onClick={() => setEdgeFeatherPx(px)}
+                  className={`rounded-full border px-2 py-0.5 text-[11.5px] transition-colors ${edgeFeatherPx === px ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--muted)] hover:text-[var(--text)]'}`}
+                >
+                  {px}px
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
       {pickerVisible && (

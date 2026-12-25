@@ -1466,6 +1466,24 @@
       {
         "model": "void",
         "template": "utility_void_video_inpainting",
+        "custom_nodes": [
+          "ComfyUI-Inpaint-CropAndStitch"
+        ],
+        "mask_composite": {
+          "node_pack": "ComfyUI-Inpaint-CropAndStitch",
+          "repo": "https://github.com/lquesada/ComfyUI-Inpaint-CropAndStitch",
+          "commit": "6005efc02f7745649118edd89cdd084c2b9bd3ae",
+          "crop_node": "InpaintCropImproved",
+          "stitch_node": "InpaintStitchImproved",
+          "feather_slot": "mask_blend_pixels",
+          "preserve_unmasked_pixels_default": true,
+          "edge_feather_px_default": 16,
+          "edge_feather_px_range": [
+            0,
+            128
+          ],
+          "source_asset_immutable": true
+        },
         "native_fps": 24,
         "min_vram_gb": 15,
         "max_megapixels": 2.07,
@@ -1484,6 +1502,24 @@
       {
         "model": "ltx-clean-text",
         "template": "template_ltx2_3_lora_remove_subtitles_from_video",
+        "custom_nodes": [
+          "ComfyUI-Inpaint-CropAndStitch"
+        ],
+        "mask_composite": {
+          "node_pack": "ComfyUI-Inpaint-CropAndStitch",
+          "repo": "https://github.com/lquesada/ComfyUI-Inpaint-CropAndStitch",
+          "commit": "6005efc02f7745649118edd89cdd084c2b9bd3ae",
+          "crop_node": "InpaintCropImproved",
+          "stitch_node": "InpaintStitchImproved",
+          "feather_slot": "mask_blend_pixels",
+          "preserve_unmasked_pixels_default": true,
+          "edge_feather_px_default": 16,
+          "edge_feather_px_range": [
+            0,
+            128
+          ],
+          "source_asset_immutable": true
+        },
         "native_fps": 24,
         "min_vram_gb": 15,
         "max_megapixels": 2.07,
@@ -1772,5 +1808,88 @@
         "音乐翻唱"
       ]
     }
+  },
+  "quant_workflow_templates": {
+    "说明": "量化、蒸馏与加速 LoRA 工作流候选登记（A17-05/06/07/09/10），挂接锁版节点与基准素材包做同 seed 盲评对照，不改变默认生成路由顺序。",
+    "benchmark_dataset_version": "narralume-bench-v1.0.0",
+    "candidates": [
+      {
+        "id": "gguf-h3-text-encoder",
+        "requirement_id": "A17-05",
+        "category": "gguf",
+        "quant_format": "GGUF",
+        "base_template": "video_minimax_h3_i2v",
+        "engine": "comfyui",
+        "loader": "unet_loader_gguf",
+        "custom_nodes": [
+          "ComfyUI-GGUF"
+        ],
+        "reference_precision": "FP16"
+      },
+      {
+        "id": "fp8-50xx-minimax-h3",
+        "requirement_id": "A17-06",
+        "category": "fp8",
+        "quant_format": "FP8",
+        "base_template": "video_minimax_h3_i2v",
+        "engine": "comfyui",
+        "loader": "comfy_fp8_scaled_loader",
+        "custom_nodes": [
+          "ComfyUI-KJNodes"
+        ],
+        "target_arch": "sm_120_blackwell",
+        "reference_precision": "BF16"
+      },
+      {
+        "id": "int4-int8-nunchaku-candidate",
+        "requirement_id": "A17-07",
+        "category": "int4_int8",
+        "quant_format": "INT4",
+        "base_template": "video_wan2_2_14B_i2v",
+        "engine": "comfyui",
+        "loader": "nunchaku_int4_loader",
+        "custom_nodes": [
+          "ComfyUI-nunchaku"
+        ],
+        "reference_precision": "FP8"
+      },
+      {
+        "id": "distilled-lightx2v-fasth3",
+        "requirement_id": "A17-09",
+        "category": "distillation",
+        "quant_format": "FP8",
+        "base_template": "video_wan2_2_14B_i2v",
+        "engine": "comfyui",
+        "loader": "unet_loader_fp8",
+        "custom_nodes": [
+          "LightX2V",
+          "ComfyUI-WanVideoWrapper"
+        ],
+        "distillation_variants": [
+          "LightX2V",
+          "FastH3"
+        ],
+        "reference_precision": "FP16"
+      },
+      {
+        "id": "accel-lora-fixed-seed",
+        "requirement_id": "A17-10",
+        "category": "accel_lora",
+        "quant_format": "NVFP4",
+        "base_template": "video_wan2_2_14B_i2v",
+        "engine": "comfyui",
+        "loader": "comfy_nvfp4_loader",
+        "custom_nodes": [
+          "ComfyUI-KJNodes"
+        ],
+        "fixed_seed_step_grid": [
+          4,
+          8,
+          16,
+          24
+        ],
+        "reference_precision": "FP8"
+      }
+    ]
   }
 }

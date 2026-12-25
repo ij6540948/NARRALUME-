@@ -136,6 +136,27 @@
       "enabled": true,
       "license": "NOASSERTION",
       "dependencies": []
+    },
+    "ComfyUI-Inpaint-CropAndStitch": {
+      "repo": "https://github.com/lquesada/ComfyUI-Inpaint-CropAndStitch",
+      "commit": "6005efc02f7745649118edd89cdd084c2b9bd3ae",
+      "enabled": true,
+      "license": "GPL-3.0",
+      "dependencies": []
+    },
+    "ComfyUI-nunchaku": {
+      "repo": "https://github.com/nunchux-ai/ComfyUI-nunchaku",
+      "commit": "b600f879a777fdef1466c362e850f7e8c31bf89a",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "LightX2V": {
+      "repo": "https://github.com/ModelTC/LightX2V",
+      "commit": "44aeb6e85cecca7d390eb33ebf87cca8f91a6a8d",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
     }
   }
 }

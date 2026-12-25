@@ -198,7 +198,14 @@
       ],
       "negative": true,
       "max_count": 100,
-      "looks": false
+      "looks": false,
+      "supports_mask_preserve": true,
+      "preserve_unmasked_pixels_default": true,
+      "edge_feather_px_default": 16,
+      "edge_feather_px_range": [
+        0,
+        128
+      ]
     },
     {
       "id": "keyframe",

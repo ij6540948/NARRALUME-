@@ -37,6 +37,10 @@ log = logging.getLogger(__name__)
 _SECRET_RE = re.compile(r"(Bearer\s+\S+|nrlm_[A-Za-z0-9_\-]+|(?:pairing_code|password|token|cookie)[\"']?\s*[:=]\s*[\"']?[^\s\"',}]+)", re.IGNORECASE)
 
 
+class DiskQuotaWaitError(RuntimeError):
+    """Raised when controller defers lease due to WAITING_DISK_QUOTA without consuming retries."""
+
+
 class RedactSecretsFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
@@ -142,6 +146,13 @@ class NarralumeWorkerAgent:
     def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any] | None:
         r = self.http.post(path, json=payload)
         if r.is_error:
+            if r.status_code == 409:
+                try:
+                    detail = r.json().get("detail")
+                except ValueError:
+                    detail = None
+                if isinstance(detail, dict) and detail.get("code") == "waiting_disk_quota":
+                    raise DiskQuotaWaitError(str(detail.get("message") or "waiting_disk_quota"))
             raise RuntimeError(f"{path} -> {r.status_code} {r.text[:400]}")
         return r.json()
 
@@ -259,12 +270,16 @@ class NarralumeWorkerAgent:
     def report(self) -> dict[str, Any]:
         """把这台电脑现在真能做的事报给主控；模型下完后会再报一次。"""
         engines = self.probe_live_engines()
+        manifest: dict[str, Any] = {"pool": self.hardware["pool"], "role": self.hardware["role"], "live_engines": engines}
+        for key in ("amd_tier", "light_tasks_only", "amd_opt_in_enabled", "amd_admitted", "amd_probe"):
+            if key in self.hardware:
+                manifest[key] = self.hardware[key]
         reg = self._post(
             "/api/v1/workers/register",
             {
                 "worker_id": self.worker_id,
                 "version": VERSION,
-                "capability_manifest": {"pool": self.hardware["pool"], "role": self.hardware["role"], "live_engines": engines},
+                "capability_manifest": manifest,
                 "hardware": self.hardware,
             },
         )
@@ -410,7 +425,11 @@ class NarralumeWorkerAgent:
         return self._post(f"{base}/commit", {"sha256": sha, "project_id": project_id})
 
     def run_job(self, job_id: str, stop: threading.Event) -> dict[str, Any]:
-        lease = self._post(f"/api/v1/workers/{self.worker_id}/lease", {"job_id": job_id})
+        try:
+            lease = self._post(f"/api/v1/workers/{self.worker_id}/lease", {"job_id": job_id})
+        except DiskQuotaWaitError as exc:
+            log.info("Job %s deferred by controller disk quota gate (no retry consumed): %s", job_id, exc)
+            return {"deferred": True, "state": "WAITING_DISK_QUOTA", "consume_retry": False, "detail": str(exc)}
         if lease is None:
             raise RuntimeError(f"主控未放行任务 {job_id}")
         job = lease["job_snapshot"]

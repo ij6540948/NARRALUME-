@@ -48,11 +48,20 @@ async def _bg_storage_gc_loop(stop_event: asyncio.Event) -> None:
             if stop_event.is_set():
                 break
 
-            def _check_once() -> None:
+            def _check_once() -> list[str]:
                 with dbm.SessionLocal() as db:
-                    storage_gc.run_periodic_disk_check(db)
+                    res = storage_gc.run_periodic_disk_check(db)
+                    return list(res.get("released_job_ids") or [])
 
-            await asyncio.to_thread(_check_once)
+            released_ids = await asyncio.to_thread(_check_once)
+            for jid in released_ids:
+                with dbm.SessionLocal() as db:
+                    job = db.get(production.JobModel, jid)
+                    if job is not None and job.state in {"queued", "WAITING_DEVICE"}:
+                        try:
+                            await production.launch_job(db, job)
+                        except Exception as launch_exc:
+                            log.warning("storage_gc_relaunch_deferred", job_id=jid, error=str(launch_exc))
         except asyncio.CancelledError:
             raise
         except Exception as exc:

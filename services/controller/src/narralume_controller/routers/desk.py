@@ -80,6 +80,8 @@ class MakeReq(BaseModel):
     style_preset: str = ""
     replace_target: str = ""
     mask_subject: str = ""
+    preserve_unmasked_pixels: bool | None = None
+    edge_feather_px: int | None = Field(default=None, ge=0, le=256)
     keyframe_role: str = ""
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
     choice: dict[str, Any] | None = None  # 照以前存下来的模型和工作流做；不写就用现在选的
@@ -152,6 +154,26 @@ async def make(req: MakeReq, db: DbSession):
         "replace_target": (req.replace_target or (kind["replace_targets"][0] if kind.get("replace_targets") else "")) or None,
     }
     params |= {k: v for k, v in extra.items() if v}
+    if kind.get("supports_mask_preserve"):
+        f_min, f_max = (kind.get("edge_feather_px_range") or [0, 128])[:2]
+        feather_px = int(kind.get("edge_feather_px_default", 16) if req.edge_feather_px is None else req.edge_feather_px)
+        if feather_px < int(f_min) or feather_px > int(f_max):
+            raise HTTPException(status_code=422, detail={"code": "invalid_edge_feather", "message": f"边缘羽化像素必须在 {f_min} 到 {f_max} 之间"})
+        preserve = bool(kind.get("preserve_unmasked_pixels_default", True) if req.preserve_unmasked_pixels is None else req.preserve_unmasked_pixels)
+        params |= {
+            "preserve_unmasked_pixels": preserve,
+            "edge_feather_px": feather_px,
+            "source_asset_immutable": True,
+        }
+        if preserve:
+            params["mask_composite"] = {
+                "node_pack": "ComfyUI-Inpaint-CropAndStitch",
+                "crop_node": "InpaintCropImproved",
+                "stitch_node": "InpaintStitchImproved",
+                "mask_blend_pixels": feather_px,
+                "preserve_unmasked_pixels": True,
+                "source_asset_immutable": True,
+            }
     prompt_clauses: list[str] = []
     if look:
         prompt_clauses.append(look["scene"])
@@ -249,6 +271,8 @@ def how_it_was_made(job_id: str, db: DbSession):
         "画风和人物模型": "、".join(x.get("name") or x["filename"] for x in p.get("loras", [])),
         "尺寸": f"{p['width']}×{p['height']}" if p.get("width") else "", "帧率": f"{p['fps']} fps" if p.get("fps") else "",
         "时长": f"{p['duration_s']} 秒" if "duration_s" in p else "", **({"每段长短": p["asked"]["length"]} if "length" in p.get("asked", {}) else {}),
+        **({"保留区原像素合成": "开启（原素材只读不变）" if p["preserve_unmasked_pixels"] else "关闭"} if "preserve_unmasked_pixels" in p else {}),
+        **({"边缘羽化": f"{p['edge_feather_px']} px"} if "edge_feather_px" in p else {}),
         "随机数": str(p.get("seed", "")), "哪台电脑": back.get("worker_id", ""), "工作流校验值": back.get("workflow_sha", ""),
         **{f"模型文件 {k}": _format_model_hash(v) for k, v in (back.get("models") or {}).items()},
     }

@@ -53,6 +53,7 @@ Filename: "{app}\services\narralume-gpu.exe"; Parameters: "stop --no-elevate"; F
 Filename: "{app}\services\narralume-gpu.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveGpu"
 
 [UninstallDelete]
+; 非破坏卸载铁律（A24-13）：仅清理版本清单，严禁删除用户引擎目录、模型权重缓存（{commonappdata}\Narralume\engines）与任何用户工程/AssetVault 数据。
 Type: files; Name: "{app}\version-manifest.ini"
 
 [Code]

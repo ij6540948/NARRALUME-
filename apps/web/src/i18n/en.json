@@ -431,7 +431,10 @@
     "seedPlaceholder": "Blank for random",
     "seedWhy": "Enter a fixed number to reproduce outputs; leave blank for random",
     "startMake": "Generate",
-    "visualPickerBtn": "Camera & Style Picker"
+    "visualPickerBtn": "Camera & Style Picker",
+    "inpaintPreserve": "Preserve unmasked pixels",
+    "inpaintPreserveHint": "Stitches untouched areas back using original pixels while keeping the source asset strictly read-only",
+    "inpaintFeather": "Edge feather"
   },
   "floor": {
     "title": "Production Floor",
@@ -468,7 +471,10 @@
     "benchDone": "Node network benchmark completed",
     "probeBtn": "Probe live capabilities",
     "handoffCopy": "Copy handoff bundle",
-    "handoffDownload": "Download handoff file"
+    "handoffDownload": "Download handoff file",
+    "amdOptInTitle": "Optional AMD node explicit opt-in (disabled by default)",
+    "amdOptInRx6700": "Enable RX 6700 (10GB, requires passing Windows backend probe)",
+    "amdOptInRx6600": "Enable RX 6600 (8GB, disabled by default, light compatible tasks only)"
   },
   "modelCache": {
     "title": "Model cache quota & auto eviction",
@@ -521,7 +527,9 @@
     "benchmarkSaved": "Benchmark evaluation saved to ledger",
     "validateQuant": "Run compatibility preflight",
     "planOffline": "Build offline distribution plan",
-    "releaseVerify": "Re-run release verification"
+    "releaseVerify": "Re-run release verification",
+    "benchmarkPackTitle": "Fixed Multimodal Benchmark Pack",
+    "blindPairsTitle": "Same-Seed Precision Blind Pairs"
   },
   "publish": {
     "perPlatformCopy": "Customize copy per platform",

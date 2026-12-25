@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
-from . import production, quant_policy, toolbox
+from . import production, quant_policy, storage_gc, toolbox
 from .helpers import load_config
 from .models import ClusterPolicyModel, JobModel, ProjectModel, QualificationModel, WorkerModel
 
@@ -222,9 +222,42 @@ def _vram_ok(worker: WorkerModel, req_gb: float) -> bool:
     return worker.pool != "cpu"
 
 
-def able(worker: WorkerModel, job: JobModel, abilities: dict[str, set[tuple[str, str]]]) -> bool:
+def amd_admission_status(db: Session, worker: WorkerModel) -> dict[str, Any]:
+    """Enforce default-off opt-in & backend probe gate for optional AMD nodes (A22-19 RX6700 / A22-20 RX6600)."""
+    if worker.pool != "aux_amd":
+        return {"admitted": True, "status": "not_applicable", "reason": "", "amd_tier": None, "opt_in_enabled": True, "probe_passed": True, "light_tasks_only": False}
+    manifest = worker.capability_manifest or {}
+    gpu_low = str(worker.gpu_name or "").lower()
+    tier = str(manifest.get("amd_tier") or ("rx6700_10gb" if "67" in gpu_low else "rx6600_8gb" if "66" in gpu_low else "amd_generic"))
+    light_only = bool(manifest.get("light_tasks_only", tier == "rx6600_8gb"))
+    probe = manifest.get("amd_probe") if isinstance(manifest.get("amd_probe"), dict) else {}
+    probe_passed = bool(probe.get("backend_verified", False))
+    policy = applied_cluster_policy(db)
+    amd_pol = policy.get("aux_amd_opt_in") if isinstance(policy.get("aux_amd_opt_in"), dict) else {}
+    enabled_ids = set(amd_pol.get("enabled_worker_ids") or [])
+    policy_opt_in = (
+        worker.id in enabled_ids
+        or bool(amd_pol.get("enable_all"))
+        or (tier == "rx6700_10gb" and bool(amd_pol.get("enable_rx6700")))
+        or (tier == "rx6600_8gb" and bool(amd_pol.get("enable_rx6600")))
+    )
+    opt_in = bool(manifest.get("amd_opt_in_enabled", False)) or policy_opt_in
+    if not opt_in:
+        return {"admitted": False, "status": "disabled_by_default", "reason": f"可选 AMD 节点（{tier}）默认关闭，需通过后端探针并在集群策略中显式启用", "amd_tier": tier, "opt_in_enabled": False, "probe_passed": probe_passed, "light_tasks_only": light_only}
+    if not probe_passed:
+        return {"admitted": False, "status": "awaiting_probe", "reason": f"可选 AMD 节点（{tier}）尚未通过 Windows 后端探针测试，拒绝派活", "amd_tier": tier, "opt_in_enabled": True, "probe_passed": False, "light_tasks_only": light_only}
+    return {"admitted": True, "status": "enabled", "reason": "", "amd_tier": tier, "opt_in_enabled": True, "probe_passed": True, "light_tasks_only": light_only}
+
+
+def able(worker: WorkerModel, job: JobModel, abilities: dict[str, set[tuple[str, str]]], *, db: Session | None = None) -> bool:
     if worker.pool not in allowed_pools_for_task(job.kind):
         return False
+    if worker.pool == "aux_amd" and db is not None:
+        amd = amd_admission_status(db, worker)
+        if not amd["admitted"]:
+            return False
+        if amd["light_tasks_only"] and job.kind in {"image.generate", "image.keyframe"}:
+            return False
     model_key = (job.model_ids or ["default"])[0]
     if model_key.startswith("workflow:"):
         model_key = "default"
@@ -248,15 +281,17 @@ def able(worker: WorkerModel, job: JobModel, abilities: dict[str, set[tuple[str,
 
 
 def nobody(db: Session, job: JobModel) -> str | None:
-    """这会儿没有在线的电脑做得了，就说清楚差什么（不兼容、显存不足、温控限流、或缺少引擎）。"""
+    """这会儿没有在线的电脑做得了，就说清楚差什么（不兼容、显存不足、温控限流、AMD未启用、或缺少引擎）。"""
     abilities, only = _abilities(db), (job.params or {}).get("worker_id")
     online = [w for w in db.scalars(select(WorkerModel)) if production.is_online(w) and only in {None, w.id}]
-    if any(able(w, job, abilities) for w in online):
+    if any(able(w, job, abilities, db=db) for w in online):
         return None
     pools = allowed_pools_for_task(job.kind)
     model_key = (job.model_ids or ["default"])[0]
     check_key = "default" if model_key.startswith("workflow:") else model_key
     qualified_online = [w for w in online if w.pool in pools and (job.kind, check_key) in abilities[w.gpu_uuid]]
+    if amd_blocked := next((amd["reason"] for w in qualified_online if w.pool == "aux_amd" for amd in [amd_admission_status(db, w)] if not amd["admitted"]), None):
+        return amd_blocked
     req_gb = required_vram_gb(job)
     if qualified_online and req_gb > 0 and all(not _vram_ok(w, req_gb) for w in qualified_online):
         max_gb = max((w.vram_bytes or 0) for w in qualified_online) / (1024**3)
@@ -279,7 +314,11 @@ def lines(db: Session) -> dict[str, list[JobModel]]:
 
 
 def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> str | None:
-    """闲下来的电脑来问该守哪条队；按已应用的 ClusterPolicyModel 限制单卡并发上限。"""
+    """闲下来的电脑来问该守哪条队；按已应用的 ClusterPolicyModel 限制单卡并发上限，并巡检释放已恢复磁盘配额的任务。"""
+    if db.scalar(select(JobModel.id).where(JobModel.state == "WAITING_DISK_QUOTA").limit(1)) is not None:
+        rel = storage_gc.release_waiting_disk_quota_jobs(db)
+        if rel["released_job_ids"]:
+            db.commit()
     parallel_limit = max_parallel_per_gpu(db, worker.pool)
     active_on_worker = int(
         db.scalar(
@@ -298,10 +337,10 @@ def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> 
     best: tuple[Any, ...] | None = None
     for queue, jobs in lines(db).items():
         job, pools = jobs[0], allowed_pools_for_task(jobs[0].kind)
-        if not able(worker, job, abilities) or len(jobs) <= sum(1 for q, idle in others if q == queue and idle and q != now):
+        if not able(worker, job, abilities, db=db) or len(jobs) <= sum(1 for q, idle in others if q == queue and idle and q != now):
             continue
         # 出片显卡留着出片：别的组有在线的电脑能做，就不去抢
-        if worker.pool in rules["last_resort"] and any(pools.index(w.pool) < pools.index(worker.pool) for w in workers.values() if able(w, job, abilities)):
+        if worker.pool in rules["last_resort"] and any(pools.index(w.pool) < pools.index(worker.pool) for w in workers.values() if able(w, job, abilities, db=db)):
             continue
         guards = sum(1 for q, _ in others if q == queue)
         waited = (datetime.now(UTC) - job.created_at).total_seconds()
@@ -337,7 +376,7 @@ def floor(db: Session) -> dict[str, Any]:
         film(job.project_id)["doing"].append({**line, "worker_id": job.worker_id})
         doing[job.worker_id or ""].append({**line, "film": film(job.project_id)["title"]})
     for jobs in lines(db).values():
-        can = [w.id for w in online if able(w, jobs[0], abilities)]
+        can = [w.id for w in online if able(w, jobs[0], abilities, db=db)]
         for project_id in dict.fromkeys(j.project_id for j in jobs):
             film(project_id)["waiting"].append({"kind": jobs[0].kind, "model": toolbox.made_with(jobs[0].model_ids[0]), "count": sum(j.project_id == project_id for j in jobs), "able": len(can)})
     today: dict[str, list[float]] = defaultdict(list)

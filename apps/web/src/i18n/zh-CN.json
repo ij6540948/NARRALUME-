@@ -431,7 +431,10 @@
     "seedPlaceholder": "留空自动随机",
     "seedWhy": "填写固定数字可在相同设置下尽量复现结果，留空则每次随机变化",
     "startMake": "开始做",
-    "visualPickerBtn": "运镜与风格选单"
+    "visualPickerBtn": "运镜与风格选单",
+    "inpaintPreserve": "保留区原像素合成",
+    "inpaintPreserveHint": "未遮罩区域按原像素无损回贴，只重绘遮罩内画面，原素材文件保持只读不变",
+    "inpaintFeather": "边缘羽化"
   },
   "floor": {
     "title": "制作现场",
@@ -468,7 +471,10 @@
     "benchDone": "节点双向网络测速已完成",
     "probeBtn": "探测实际可用能力",
     "handoffCopy": "复制交接包",
-    "handoffDownload": "下载交接文件"
+    "handoffDownload": "下载交接文件",
+    "amdOptInTitle": "可选 AMD 辅助节点显式准入（默认关闭）",
+    "amdOptInRx6700": "显式启用 RX 6700（10GB，需已通过 Windows 后端探针测试）",
+    "amdOptInRx6600": "显式启用 RX 6600（8GB，默认不启，启用后仅承接轻型兼容任务）"
   },
   "modelCache": {
     "title": "模型缓存配额与自动淘汰",
@@ -521,7 +527,9 @@
     "benchmarkSaved": "基准评测记录已写入台账",
     "validateQuant": "执行兼容性预检",
     "planOffline": "生成离线分发清单",
-    "releaseVerify": "重新执行发行前全项自检"
+    "releaseVerify": "重新执行发行前全项自检",
+    "benchmarkPackTitle": "固定多模态基准素材包",
+    "blindPairsTitle": "同随机种子精度盲评对照"
   },
   "publish": {
     "perPlatformCopy": "分平台独立微调文案",

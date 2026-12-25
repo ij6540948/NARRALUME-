@@ -1168,11 +1168,31 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
         qualified_map[w.gpu_uuid].add((q.pool, q.task_type, q.workflow_sha, q.model_lock))
     # 派哪个任务、同机并发由 Temporal 决定；这里只核对准入，并作废上一次执行的提交权
     job = db.scalar(select(JobModel).where(JobModel.id == req.job_id).with_for_update())
-    if job is not None and job.state in (production.ACTIVE_JOB_STATES - {"paused"}):
+    if job is not None and job.state == "WAITING_DISK_QUOTA":
+        quota_ok, quota_detail = storage_gc.check_disk_quota()
+        if not quota_ok:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "waiting_disk_quota",
+                    "consume_retry": False,
+                    "message": str(quota_detail.get("message") or "磁盘空间仍低于预留门禁，暂缓派发且不消耗重试次数"),
+                    "quota": quota_detail,
+                },
+            )
+        production.queue_job(db, job, "磁盘空间已恢复，重新入队")
+        db.flush()
+    if job is not None and job.state in (production.ACTIVE_JOB_STATES - {"paused", "WAITING_DISK_QUOTA"}):
         if (only := (job.params or {}).get("worker_id")) not in (None, w.id):
             raise HTTPException(status_code=403, detail={"code": "wrong_worker", "message": f"该任务指定由 {only} 执行"})
         maint = is_maintenance({"kind": job.kind, "params": job.params}, w.id)
         if not maint:
+            if w.pool == "aux_amd":
+                amd = scheduling.amd_admission_status(db, w)
+                if not amd["admitted"]:
+                    raise HTTPException(status_code=403, detail={"code": "amd_node_not_enabled", "message": amd["reason"]})
+                if amd["light_tasks_only"] and job.kind in {"image.generate", "image.keyframe"}:
+                    raise HTTPException(status_code=403, detail={"code": "amd_light_tasks_only", "message": f"可选 AMD 轻型节点（{amd['amd_tier']}）仅承接轻型兼容任务，拒绝 {job.kind}"})
             compat_ok, compat_why = check_compatibility(w, job)
             if not compat_ok:
                 raise HTTPException(status_code=403, detail={"code": "incompatible_worker", "message": compat_why})
@@ -2561,12 +2581,13 @@ def provider_import(req: ProviderImportReq, db: Session = Depends(get_db)):
 @router.get("/cluster")
 def get_cluster(db: Session = Depends(get_db)):
     workers = db.scalars(select(WorkerModel)).all()
-    active_jobs = db.scalars(select(JobModel).where(JobModel.state.in_(["queued", "leased", "running", "WAITING_DEVICE"]))).all()
+    active_jobs = db.scalars(select(JobModel).where(JobModel.state.in_(["queued", "leased", "running", "WAITING_DEVICE", "WAITING_DISK_QUOTA"]))).all()
     now_utc = datetime.now(timezone.utc)
     worker_rows = []
     for w in workers:
         compat_ok, compat_why = check_compatibility(w)
         metrics = w.metrics or {}
+        amd_info = scheduling.amd_admission_status(db, w) if w.pool == "aux_amd" else None
         worker_rows.append(
             {
                 "id": w.id,
@@ -2581,11 +2602,12 @@ def get_cluster(db: Session = Depends(get_db)):
                 "health": "online" if production.is_online(w) else "offline",
                 "active_attempt": w.active_attempt,
                 "last_seen": w.last_seen.isoformat() if w.last_seen else None,
-                "last_seen_age_s": round((now_utc - w.last_seen).total_seconds(), 1) if w.last_seen else None,
+                "last_seen_age_s": round((now_utc - (w.last_seen if w.last_seen.tzinfo else w.last_seen.replace(tzinfo=timezone.utc))).total_seconds(), 1) if w.last_seen else None,
                 "role": (w.capability_manifest or {}).get("role", ""),
                 "compat_status": "compatible" if compat_ok else "incompatible",
                 "incompatible_reason": "" if compat_ok else compat_why,
                 "throttle_reason": scheduling.throttle_reason(w),
+                "amd_status": amd_info,
                 "cache": metrics.get("cache") or {},
                 "models": _model_sets(w),
                 "engines": list(_engines(w).values()),

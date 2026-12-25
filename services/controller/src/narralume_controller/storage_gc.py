@@ -79,16 +79,45 @@ def thermal_throttle_reason(worker: Any, *, pool_cfg: dict[str, Any] | None = No
     return throttle_reason(worker, pool_cfg=pool_cfg)
 
 
+def release_waiting_disk_quota_jobs(db: Session, *, path: Path | str | None = None, storage_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Re-queue WAITING_DISK_QUOTA jobs automatically once free space recovers above min_free_gb (A26-05)."""
+    from . import production
+
+    cfg = storage_cfg if storage_cfg is not None else load_config("storage.json")
+    ok, detail = check_disk_quota(path, storage_cfg=cfg)
+    if not ok:
+        return {"ok": False, "quota": detail, "released_job_ids": [], "released_jobs": []}
+    waiting = list(db.scalars(select(JobModel).where(JobModel.state == "WAITING_DISK_QUOTA").order_by(JobModel.created_at)))
+    released_ids: list[str] = []
+    for job in waiting:
+        production.queue_job(db, job, "磁盘空间已恢复，重新入队")
+        released_ids.append(job.id)
+    if released_ids:
+        db.flush()
+        emit_event(db, "storage.quota.recovered", {"released_job_ids": released_ids, "quota": detail})
+    return {"ok": True, "quota": detail, "released_job_ids": released_ids, "released_jobs": waiting}
+
+
 def run_periodic_disk_check(db: Session, *, path: Path | str | None = None, storage_cfg: dict[str, Any] | None = None, vault: AssetVault | None = None) -> dict[str, Any]:
-    """Periodic disk quota check: automatically reclaim rebuildable cache and emit audit event when below warn_free_gb."""
+    """Periodic disk quota check: reclaim rebuildable cache below warn_free_gb and auto-release WAITING_DISK_QUOTA jobs once recovered."""
     cfg = storage_cfg if storage_cfg is not None else load_config("storage.json")
     ok, detail = check_disk_quota(path, storage_cfg=cfg)
     reclaimed: dict[str, Any] | None = None
+    dirty = False
     if detail["free_gb"] < detail["warn_free_gb"] or not ok:
         reclaimed = reclaim_rebuildable_cache(db, vault=vault or configured_vault(cfg))
         emit_event(db, "storage.gc.auto_reclaim", {"quota": detail, "reclaimed": reclaimed})
+        dirty = True
+        ok, detail = check_disk_quota(path, storage_cfg=cfg)
+    released_ids: list[str] = []
+    if ok:
+        rel = release_waiting_disk_quota_jobs(db, path=path, storage_cfg=cfg)
+        released_ids = list(rel["released_job_ids"])
+        if released_ids:
+            dirty = True
+    if dirty:
         db.commit()
-    return {"ok": ok, "quota": detail, "reclaimed": reclaimed}
+    return {"ok": ok, "quota": detail, "reclaimed": reclaimed, "released_job_ids": released_ids}
 
 
 def _extract_refs(blob: Any, ids: set[str], shas: set[str]) -> None:
@@ -116,7 +145,10 @@ def collect_referenced_assets(db: Session, *, retention_days: int | None = None)
 
     titles = {p.id: f"《{p.title}》" for p in db.scalars(select(ProjectModel))}
     for p in db.scalars(select(ProjectModel)):
-        _mark(titles[p.id], [{k: v for k, v in (p.settings or {}).items() if k != "linked_assets"}, p.script_data, p.timeline_data, p.cover_url])
+        # Protect project-bound linked_assets for active (non-trashed) projects to prevent GC/purge data loss.
+        p_settings = p.settings or {}
+        settings_blob = p_settings if not p_settings.get("trashed_at") else {k: v for k, v in p_settings.items() if k != "linked_assets"}
+        _mark(titles[p.id], [settings_blob, p.script_data, p.timeline_data, p.cover_url])
     shots = {s.id: s for s in db.scalars(select(ShotModel))}
     for s in shots.values():
         _mark(titles.get(s.project_id, "片子"), [s.ref_asset_ids, s.camera, s.preview_url])

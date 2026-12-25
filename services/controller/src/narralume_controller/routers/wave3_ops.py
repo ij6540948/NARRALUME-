@@ -114,21 +114,49 @@ class BenchmarkRecordReq(BaseModel):
     gpu_name: str = Field(min_length=1, max_length=120)
     quant_format: str = Field(min_length=1, max_length=32)
     peak_vram_mb: float = Field(gt=0)
+    ram_mb: float | None = Field(default=None, ge=0.0)
     total_s: float = Field(gt=0)
+    output_duration_s: float | None = Field(default=None, gt=0.0)
+    steps: int | None = Field(default=None, ge=1, le=500)
     quality_score: float = Field(ge=0.0, le=100.0)
     failed_attempts: int = Field(ge=0)
     reviewer_kind: Literal["vlm", "human"]
     reviewer_id: str = Field(default="", max_length=80)
+    candidate_category: Literal["reference", "gguf", "fp8", "int4_int8", "distillation", "accel_lora"] = "reference"
+    reference_model_ref: str = Field(default="", max_length=120)
+    blind_pair_id: str = Field(default="", max_length=80)
     dimensions: dict[str, float] = Field(default_factory=dict)
     project_id: str | None = None
     locked_rerun: bool = False
     notes: str = Field(default="", max_length=500)
 
 
+def _benchmark_pack_summary() -> dict[str, Any]:
+    manifest_p = REPO_ROOT / "tests" / "fixtures" / "benchmark_pack" / "manifest.json"
+    if not manifest_p.is_file():
+        return {"present": False, "dataset_version": "", "asset_count": 0, "coverage": []}
+    try:
+        data = quant_policy.json.loads(manifest_p.read_text(encoding="utf-8"))
+        assets = list(data.get("assets") or [])
+        return {
+            "present": True,
+            "dataset_version": str(data.get("dataset_version") or ""),
+            "license": str(data.get("license") or ""),
+            "asset_count": len(assets),
+            "coverage": list(data.get("coverage") or []),
+            "all_files_exist": all((manifest_p.parent / str(a.get("relpath") or a.get("filename") or "")).is_file() for a in assets),
+        }
+    except (OSError, ValueError):
+        return {"present": False, "dataset_version": "", "asset_count": 0, "coverage": []}
+
+
 @router.post("/api/v1/platform/benchmarks")
 def record_benchmark(req: BenchmarkRecordReq, db: DbSession):
-    """Record benchmark / blind-review entry strictly distinguishing VLM vs human (A18-16 / A27-07 / A27-08 / A27-15)."""
-    payload = quant_policy.redact_sensitive({**req.model_dump(), "quant_format": req.quant_format.upper()})
+    """Record benchmark / blind-review entry strictly distinguishing VLM vs human (A18-16 / A24-02 / A24-03 / A27-07..15)."""
+    data = req.model_dump()
+    if req.output_duration_s:
+        data["sec_per_output_s"] = round(req.total_s / req.output_duration_s, 4)
+    payload = quant_policy.redact_sensitive({**data, "quant_format": req.quant_format.upper()})
     ev = emit_event(db, "benchmark.recorded", payload, project_id=req.project_id)
     db.commit()
     return {"id": ev.id, "recorded_at": ev.created_at.isoformat() if ev.created_at else None, **payload}
@@ -145,7 +173,31 @@ def list_benchmarks(media_kind: Literal["image", "video"] | None = None, dataset
         and (not reviewer_kind or p.get("reviewer_kind") == reviewer_kind) and (not quant_format or str(p.get("quant_format", "")).upper() == quant_format.upper())
     ]
     rk = lambda r: (-float(r.get("quality_score") or 0), float(r.get("total_s") or 1e9), float(r.get("peak_vram_mb") or 1e9), int(r.get("failed_attempts") or 0))  # noqa: E731
-    return {"items": items, "count": len(items), "by_reviewer_kind": {k: sorted([i for i in items if i.get("reviewer_kind") == k], key=rk) for k in ("vlm", "human")}, "presets_policy": quant_policy.load_quant_policy().get("quality_throughput_presets") or {}, "winner_selection_rule": "measured_metrics_only_never_model_name"}
+    q_policy = quant_policy.load_quant_policy()
+    pairs_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for it in items:
+        if pid := str(it.get("blind_pair_id") or "").strip():
+            pairs_map[pid].append(it)
+    blind_pairs = [
+        {
+            "blind_pair_id": pid,
+            "seed": group[0].get("seed"),
+            "dataset_version": group[0].get("dataset_version"),
+            "same_seed": len({g.get("seed") for g in group}) == 1,
+            "entries": sorted(group, key=rk),
+        }
+        for pid, group in sorted(pairs_map.items())
+    ]
+    return {
+        "items": items,
+        "count": len(items),
+        "by_reviewer_kind": {k: sorted([i for i in items if i.get("reviewer_kind") == k], key=rk) for k in ("vlm", "human")},
+        "blind_pairs": blind_pairs,
+        "benchmark_pack": _benchmark_pack_summary(),
+        "quant_candidates": list(q_policy.get("quant_candidates") or []),
+        "presets_policy": q_policy.get("quality_throughput_presets") or {},
+        "winner_selection_rule": "measured_metrics_only_never_model_name",
+    }
 
 
 class QuantValidateReq(BaseModel):

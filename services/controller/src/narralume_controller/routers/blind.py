@@ -120,6 +120,8 @@ def current(project_id: str, shot_id: str, db: DbSession):
 
 class BlindReq(BaseModel):
     models: list[str]
+    quant_formats: dict[str, str] | None = None
+    seed: int | None = None
 
 
 @router.post("/projects/{project_id}/shots/{shot_id}/blind")
@@ -132,13 +134,29 @@ async def begin(project_id: str, shot_id: str, req: BlindReq, db: DbSession):
     if shot.locked or _open(db, shot_id):
         raise HTTPException(status_code=409, detail={"code": "busy", "message": "这个镜头锁着，或者上一组还没选完"})
     spec, group, jobs = production.shot_job(project, shot), str(uuid.uuid4()), []
+    shared_seed = req.seed if req.seed is not None else spec["params"].get("seed")
     for side, model in zip(("left", "right"), random.sample(req.models, 2)):
         params = dict(spec["params"])
+        if shared_seed is not None:
+            params["seed"] = shared_seed
+        quant_fmt = (req.quant_formats or {}).get(model, "")
+        if quant_fmt:
+            params["quant_format"] = quant_fmt
         if model.startswith(model_library.WORKFLOW_MODEL_PREFIX):
             flow = db.get(ToolboxItemModel, model.removeprefix(model_library.WORKFLOW_MODEL_PREFIX))
             params["workflow"] = {"id": flow.id, "version": flow.current}
         job = production.add_job(db, project_id, "video.generate", params, asset_ids=spec["asset_ids"], model_ids=[model], as_is=True)
-        db.add(TakeModel(shot_id=shot_id, job_id=job.id, input_digest=job.input_digest, params={"blind": {"group": group, "side": side, "model": model, "way": way}}, model_lock_ids=job.model_ids))
+        blind_meta = {
+            "group": group,
+            "side": side,
+            "model": model,
+            "way": way,
+            "seed": shared_seed,
+            "width": params.get("width"),
+            "height": params.get("height"),
+            **({"quant_format": quant_fmt} if quant_fmt else {}),
+        }
+        db.add(TakeModel(shot_id=shot_id, job_id=job.id, input_digest=job.input_digest, params={"blind": blind_meta}, model_lock_ids=job.model_ids))
         jobs.append(job)
     db.commit()
     for job in jobs:
@@ -169,9 +187,17 @@ async def vote(project_id: str, shot_id: str, req: VoteReq, db: DbSession):
             shot.selected_take_id, t.approved = t.id, True
             production.show_on_shot(db, shot, t.output_asset_ids[0])
     db.commit()
+    first_blind = next((t.params["blind"] for t in takes if "blind" in t.params), {})
     return {
         "names": {t.params["blind"]["side"]: toolbox.made_with(t.params["blind"]["model"], db) for t in takes if "blind" in t.params},
         "vbench": vbench,
+        "comparison_meta": {
+            "group": first_blind.get("group"),
+            "seed": first_blind.get("seed"),
+            "width": first_blind.get("width"),
+            "height": first_blind.get("height"),
+            "quant_formats": {t.params["blind"]["side"]: t.params["blind"].get("quant_format", "") for t in takes if "blind" in t.params},
+        },
         "score": score(db, production.shot_way(shot)),
         **_explicit_override(db, project_id),
     }

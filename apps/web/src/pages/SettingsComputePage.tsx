@@ -145,6 +145,21 @@ const Machine: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker,
         已触发限流保护：{worker.throttle_reason}
       </p>
     )}
+    {worker.amd_status && worker.amd_status.status !== 'not_applicable' && (
+      <div data-testid={`worker-amd-gate-${worker.id}`} className="mt-2 space-y-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-2 text-[12px]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium text-[var(--text)]">
+            可选独立显卡档位：{worker.amd_status.amd_tier === 'rx6700_10gb' ? 'RX 6700（10GB 辅助）' : worker.amd_status.amd_tier === 'rx6600_8gb' ? 'RX 6600（8GB 仅轻型任务）' : 'AMD 辅助节点'}
+          </span>
+          <span className={worker.amd_status.admitted ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>
+            {worker.amd_status.admitted ? '已通过探针并启用' : worker.amd_status.status === 'awaiting_probe' ? '等待后端探针通过' : '默认关闭（未显式启用）'}
+          </span>
+        </div>
+        {!worker.amd_status.admitted && (
+          <p className="text-[var(--muted)]">{worker.amd_status.reason || '需先通过本机后端探针，再到“算力与集群”策略里显式批准启用。'}</p>
+        )}
+      </div>
+    )}
     {job && (
       <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
         <JobLine name={JOB_NAMES[job.kind] ?? job.kind} job={job} />

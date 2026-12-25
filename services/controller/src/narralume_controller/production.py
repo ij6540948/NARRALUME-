@@ -39,7 +39,7 @@ from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, Qua
 from .paths import find_resource
 
 orchestrator = Orchestrator(settings.temporal_address, settings.temporal_namespace, TemporalTokens(settings.resolved_data_dir() / "temporal-signing-key.pem"))
-ACTIVE_JOB_STATES = {"queued", "WAITING_DEVICE", "leased", "running", "retry_wait", "paused"}
+ACTIVE_JOB_STATES = {"queued", "WAITING_DEVICE", "WAITING_DISK_QUOTA", "leased", "running", "retry_wait", "paused"}
 RUN_ENDED = {"SUCCEEDED", "FAILED", "CANCELED"}
 OFFLINE_AFTER = timedelta(seconds=45)
 
@@ -314,6 +314,8 @@ def job_spec(db: Session, job: JobModel) -> dict[str, Any]:
 
 async def launch_job(db: Session, job: JobModel, *same: JobModel) -> None:
     """same：和它用同一份译文的另外几个画幅，一起交。任务里还带着 translate 的，从翻译那一步开始。"""
+    if all(j.state == "WAITING_DISK_QUOTA" for j in (job, *same)):
+        return  # Deferred until disk free space recovers above min_free_gb (prevents wasted retries)
     try:
         if rule := (job.params or {}).get("translate"):
             await orchestrator.start_subtitled([job_spec(db, j) for j in (job, *same)], rule)

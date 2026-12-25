@@ -92,11 +92,17 @@ export interface BenchmarkCreateRequest {
   gpu_name: string;
   quant_format: string;
   peak_vram_mb: number;
+  ram_mb?: number | null;
   total_s: number;
+  output_duration_s?: number | null;
+  steps?: number | null;
   quality_score: number;
   failed_attempts: number;
   reviewer_kind: 'vlm' | 'human';
   reviewer_id?: string;
+  candidate_category?: 'reference' | 'gguf' | 'fp8' | 'int4_int8' | 'distillation' | 'accel_lora';
+  reference_model_ref?: string;
+  blind_pair_id?: string;
   dimensions?: Record<string, number>;
   project_id?: string | null;
   locked_rerun?: boolean;
@@ -106,12 +112,36 @@ export interface BenchmarkCreateRequest {
 export interface BenchmarkRecord extends BenchmarkCreateRequest {
   id: number;
   recorded_at: string | null;
+  sec_per_output_s?: number | null;
 }
 
 export interface BenchmarksResponse {
   items: BenchmarkRecord[];
   count: number;
   by_reviewer_kind: { vlm: BenchmarkRecord[]; human: BenchmarkRecord[] };
+  blind_pairs?: Array<{
+    blind_pair_id: string;
+    seed: number | null;
+    dataset_version: string | null;
+    same_seed: boolean;
+    entries: BenchmarkRecord[];
+  }>;
+  benchmark_pack?: {
+    present: boolean;
+    dataset_version: string;
+    license?: string;
+    asset_count: number;
+    coverage: string[];
+    all_files_exist?: boolean;
+  };
+  quant_candidates?: Array<{
+    id: string;
+    category: string;
+    requirement_id: string;
+    label: string;
+    quant_format: string;
+    min_vram_gb: number;
+  }>;
   presets_policy: Record<string, unknown>;
   winner_selection_rule: string;
 }

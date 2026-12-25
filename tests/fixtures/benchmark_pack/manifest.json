@@ -1,0 +1,84 @@
+{
+  "dataset_version": "narralume-bench-v1.0.0",
+  "license": "CC0-1.0 (synthetic deterministic fixtures)",
+  "copyright_risk": "none",
+  "generator": "tests/fixtures/benchmark_pack/generate_pack.py",
+  "coverage": [
+    "motion_video",
+    "portrait",
+    "product",
+    "dialogue_audio",
+    "binary_mask"
+  ],
+  "assets": [
+    {
+      "filename": "motion_pan_720p_24fps.mp4",
+      "relpath": "motion_pan_720p_24fps.mp4",
+      "size_bytes": 406093,
+      "sha256": "e1a1dbfafdea6c0b3b52721a1acba0ff9e4934b44e2591c01c40f1894917c5bd",
+      "width": 640,
+      "height": 360,
+      "fps": 24,
+      "duration_s": 3.0,
+      "mime": "video/mp4",
+      "category": "motion_video_pan"
+    },
+    {
+      "filename": "motion_action_480p_24fps.mp4",
+      "relpath": "motion_action_480p_24fps.mp4",
+      "size_bytes": 345364,
+      "sha256": "d29a3c7c70fa453e6ad01aa45ed6c5ca390cb9400710b2e249c237c52dfe12dc",
+      "width": 480,
+      "height": 270,
+      "fps": 24,
+      "duration_s": 2.5,
+      "mime": "video/mp4",
+      "category": "motion_video_action"
+    },
+    {
+      "filename": "portrait_anchor.png",
+      "relpath": "portrait_anchor.png",
+      "size_bytes": 6146,
+      "sha256": "4efd39196abfb3cf286439be56db2cbdf1808611900f2045780cdc7b96b3b7e9",
+      "width": 512,
+      "height": 768,
+      "mime": "image/png",
+      "category": "portrait"
+    },
+    {
+      "filename": "product_studio.png",
+      "relpath": "product_studio.png",
+      "size_bytes": 5039,
+      "sha256": "24b10bc0f8e6d32d243b5c12ef2067dfdc1b5fdcde5ae1ad15015b96d5c773c5",
+      "width": 768,
+      "height": 768,
+      "mime": "image/png",
+      "category": "product"
+    },
+    {
+      "filename": "dialogue_48khz.wav",
+      "relpath": "dialogue_48khz.wav",
+      "size_bytes": 384044,
+      "sha256": "df207a8eb4e7e967a24cd005c8a68006c400f98a02d11c9676bf54cdde2464f8",
+      "sample_rate_hz": 48000,
+      "channels": 1,
+      "duration_s": 4.0,
+      "mime": "audio/wav",
+      "category": "dialogue_audio"
+    },
+    {
+      "filename": "inpaint_mask_binary.png",
+      "relpath": "inpaint_mask_binary.png",
+      "size_bytes": 817,
+      "sha256": "94de5abb7b3216181c3b4156c4d91759b82a6a58a09620702b4c3b50656d262c",
+      "width": 640,
+      "height": 360,
+      "mime": "image/png",
+      "category": "binary_mask",
+      "binary_values": [
+        0,
+        255
+      ]
+    }
+  ]
+}

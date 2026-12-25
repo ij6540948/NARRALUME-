@@ -24,8 +24,10 @@ def upgrade() -> None:
     """Upgrade schema."""
     for name in PLACES:
         op.add_column('trend_candidates', sa.Column(name, sa.String(), nullable=False, server_default=''))
-        op.alter_column('trend_candidates', name, server_default=None)
-    op.alter_column('trend_candidates', 'published_at', existing_type=sa.DateTime(timezone=True), nullable=True)
+    with op.batch_alter_table('trend_candidates') as batch_op:
+        for name in PLACES:
+            batch_op.alter_column(name, existing_type=sa.String(), server_default=None)
+        batch_op.alter_column('published_at', existing_type=sa.DateTime(timezone=True), nullable=True)
     op.execute('UPDATE trend_candidates SET published_at = NULL')  # 以前存的是入库时间，不是真的发布时间
     op.create_table('trend_advice',
     sa.Column('id', sa.String(), nullable=False),
@@ -44,6 +46,7 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_trend_advice_created_at'), table_name='trend_advice')
     op.drop_table('trend_advice')
     op.execute('UPDATE trend_candidates SET published_at = observed_at WHERE published_at IS NULL')
-    op.alter_column('trend_candidates', 'published_at', existing_type=sa.DateTime(timezone=True), nullable=False)
-    for name in PLACES:
-        op.drop_column('trend_candidates', name)
+    with op.batch_alter_table('trend_candidates') as batch_op:
+        batch_op.alter_column('published_at', existing_type=sa.DateTime(timezone=True), nullable=False)
+        for name in PLACES:
+            batch_op.drop_column(name)

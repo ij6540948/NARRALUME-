@@ -689,6 +689,16 @@ export interface Preferences {
   defaults: Record<string, unknown>;
 }
 
+export interface AmdAdmissionStatus {
+  admitted: boolean;
+  status: 'disabled_by_default' | 'awaiting_probe' | 'enabled' | 'not_applicable' | string;
+  reason: string;
+  amd_tier: string | null;
+  opt_in_enabled: boolean;
+  probe_passed: boolean;
+  light_tasks_only: boolean;
+}
+
 export interface ClusterWorker {
   id: string;
   pool: string;
@@ -703,6 +713,7 @@ export interface ClusterWorker {
   compat_status?: string;
   incompatible_reason?: string;
   throttle_reason?: string;
+  amd_status?: AmdAdmissionStatus | null;
   models: Array<{ id: string; templates: string[]; name: string; stages: string[]; missing: Array<MissingFile & { error?: string }>; files: number }>;
   engines: Array<EngineInfo & { installed: boolean; problem: string }>;
 }
@@ -1006,6 +1017,10 @@ export interface MakeKind {
   min_files?: number;
   ordered?: boolean;
   looks?: boolean;
+  supports_mask_preserve?: boolean;
+  preserve_unmasked_pixels_default?: boolean;
+  edge_feather_px_default?: number;
+  edge_feather_px_range?: [number, number];
 }
 /** 工作台里填的一整套，存下来能原样填回去。 */
 export interface MakeAsk {
@@ -1020,6 +1035,8 @@ export interface MakeAsk {
   length: string;
   asset_ids: string[];
   look: string;
+  preserve_unmasked_pixels?: boolean;
+  edge_feather_px?: number;
   choice: Record<string, unknown> | null;
 }
 export interface MakePreset {
@@ -1269,7 +1286,7 @@ export interface ClusterPoolsResponse {
     device_role: string | null;
     capabilities: string[];
     denied: string[];
-    online_devices: Array<{ worker_id: string; device_uuid: string; gpu_name: string; vram_bytes: number; health: string }>;
+    online_devices: Array<{ worker_id: string; device_uuid: string; gpu_name: string; vram_bytes: number; health: string; amd_status?: AmdAdmissionStatus | null }>;
     qualification: Array<{ id: string; device_uuid: string; task_type: string; model_lock: string }>;
     resource_budget: Record<string, unknown>;
     hold_reason: string | null;

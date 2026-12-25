@@ -355,5 +355,75 @@
         "selection_rule": "measured_metrics_only_never_model_name"
       }
     }
-  }
+  },
+  "benchmark_dataset_version": "narralume-bench-v1.0.0",
+  "quant_candidates": [
+    {
+      "id": "cand-gguf-dit-text",
+      "category": "gguf",
+      "requirement_id": "A17-05",
+      "label": "轻量化通用压缩候选（主网络或文本编码器）",
+      "quant_format": "GGUF",
+      "backend": "comfyui",
+      "loader": "unet_loader_gguf",
+      "custom_node": "ComfyUI-GGUF",
+      "min_vram_gb": 8,
+      "eval_protocol": "fixed_dataset_same_seed_compare_vs_fp16",
+      "metrics_required": ["peak_vram_mb", "ram_mb", "total_s", "quality_score", "failed_attempts"]
+    },
+    {
+      "id": "cand-fp8-blackwell-50xx",
+      "category": "fp8",
+      "requirement_id": "A17-06",
+      "label": "八位平衡精度候选（50 系指定采样工作流）",
+      "quant_format": "FP8",
+      "backend": "comfyui",
+      "loader": "comfy_fp8_scaled_loader",
+      "custom_node": "ComfyUI-KJNodes",
+      "min_vram_gb": 16,
+      "eval_protocol": "fixed_dataset_same_seed_compare_vs_bf16",
+      "metrics_required": ["peak_vram_mb", "ram_mb", "total_s", "quality_score", "failed_attempts"]
+    },
+    {
+      "id": "cand-int4-int8-nunchaku",
+      "category": "int4_int8",
+      "requirement_id": "A17-07",
+      "label": "四位与八位整数压缩候选（质量与显存平衡评估）",
+      "quant_format": "INT4",
+      "backend": "comfyui",
+      "loader": "nunchaku_int4_loader",
+      "custom_node": "ComfyUI-nunchaku",
+      "min_vram_gb": 12,
+      "eval_protocol": "fixed_dataset_same_seed_compare_vs_fp8",
+      "metrics_required": ["peak_vram_mb", "ram_mb", "total_s", "quality_score", "failed_attempts"]
+    },
+    {
+      "id": "cand-distill-lightx2v-fasth3",
+      "category": "distillation",
+      "requirement_id": "A17-09",
+      "label": "低步数蒸馏加速候选（LightX2V / FastH3 同条件对照）",
+      "quant_format": "FP8",
+      "backend": "comfyui",
+      "loader": "unet_loader_fp8",
+      "custom_node": "LightX2V",
+      "distillation_families": ["LightX2V", "FastH3"],
+      "min_vram_gb": 16,
+      "eval_protocol": "same_prompt_seed_size_original_vs_distilled",
+      "metrics_required": ["peak_vram_mb", "ram_mb", "total_s", "quality_score", "failed_attempts"]
+    },
+    {
+      "id": "cand-accel-lora-fixed-seed",
+      "category": "accel_lora",
+      "requirement_id": "A17-10",
+      "label": "采样加速插件候选（固定随机种子测步数、耗时与画质）",
+      "quant_format": "NVFP4",
+      "backend": "comfyui",
+      "loader": "comfy_nvfp4_loader",
+      "custom_node": "ComfyUI-KJNodes",
+      "fixed_seed_steps_protocol": [4, 8, 16, 24],
+      "min_vram_gb": 16,
+      "eval_protocol": "fixed_seed_steps_speed_quality_matrix",
+      "metrics_required": ["peak_vram_mb", "ram_mb", "total_s", "quality_score", "failed_attempts"]
+    }
+  ]
 }
