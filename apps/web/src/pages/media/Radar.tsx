@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@t
 import { ArrowRight, Bookmark, Camera, Check, EyeOff, Flame, Link2, Play, Plus, RefreshCw, Search, ScrollText, Upload, X } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
+import { RadarExtensions } from '@/components/RadarExtensions';
 import { narralumeApi } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/time';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
@@ -309,6 +310,8 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
       <Advice options={options} onIdea={(idea) => onOpen({ references: [], idea })} />
 
       {talk && <Discussions source={talk} options={options} onIdea={(idea) => onOpen({ references: [], idea })} />}
+
+      <RadarExtensions />
 
       <section aria-label="爆款视频" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

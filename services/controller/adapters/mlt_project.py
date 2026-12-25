@@ -14,6 +14,8 @@ from typing import Any
 import budoux
 import pysubs2
 
+from adapters.color_ocio import mlt_color_params
+
 
 class TimelineNotReady(ValueError):
     pass
@@ -79,9 +81,10 @@ class MltProject:
         self.root = ET.Element("mlt", LC_NUMERIC="C", producer="main")
         w, h = self.preset["width"], self.preset["height"]
         g = gcd(w, h)
+        self.color_pipeline = mlt_color_params((timeline.get("color_config") or {}).get("color_pipeline") or config.get("color_pipeline"))
         ET.SubElement(
             self.root, "profile", width=str(w), height=str(h), progressive="1", sample_aspect_num="1", sample_aspect_den="1",
-            display_aspect_num=str(w // g), display_aspect_den=str(h // g), frame_rate_num=str(self.fps.numerator), frame_rate_den=str(self.fps.denominator), colorspace="709",
+            display_aspect_num=str(w // g), display_aspect_den=str(h // g), frame_rate_num=str(self.fps.numerator), frame_rate_den=str(self.fps.denominator), colorspace=self.color_pipeline["colorspace"],
         )
 
     def _producer(self, clip: dict[str, Any], index: str) -> dict[str, Any]:
@@ -232,9 +235,11 @@ class MltProject:
                         values[target] = float(color[key]) + spec.get("offset", {}).get(target, 0)
             if values:
                 _filter(main, {"mlt_service": spec["mlt_service"], **values})
+        for ocio_filter in self.color_pipeline.get("filters") or []:
+            _filter(main, ocio_filter)
         lines = [c for t in tracks if t["kind"] == "subtitle" for c in t["clips"] if c.get("text")]
         srt = self._srt(sorted(lines, key=lambda c: c["timeline_start_frame"]))
         if lines:
             _filter(main, {**self.cfg["subtitle"], "resource": "{{subtitles}}"})
         _filter(main, self.cfg["loudness"])
-        return {"mlt": ET.tostring(self.root, encoding="unicode"), "srt": srt, "asset_ids": self.used, "total_frames": total, "consumer": self.preset["consumer"], "ext": self.preset.get("ext", "mp4")}
+        return {"mlt": ET.tostring(self.root, encoding="unicode"), "srt": srt, "asset_ids": self.used, "total_frames": total, "consumer": self.preset["consumer"], "ext": self.preset.get("ext", "mp4"), "color_pipeline": self.color_pipeline}

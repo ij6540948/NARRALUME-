@@ -22,10 +22,12 @@ import 'yet-another-react-lightbox/plugins/thumbnails.css';
 import { MoreButton, RightClick, type Action } from '@/components/Actions';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { HoverMedia } from '@/components/HoverMedia';
+import { OpenverseDialogButton } from '@/components/OpenverseDialog';
 import { MediaVideoPlayer } from '@/components/ShotPlayer';
+import { StudioSwitch } from '@/components/StudioControls';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
-import type { AssetRecord, LibraryFind } from '@/lib/types';
+import type { AssetRecord, LibraryFind, TusUploadControl, UploadProgressInfo } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 import { RoughCut } from './RoughCut';
 import { Finders, PutInCollection, Shelves, SuggestTags } from './Shelves';
@@ -76,7 +78,10 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
   const chosen = picked.map((a) => a.id);
   const [viewing, setViewing] = useState(-1);
   const [at, setAt] = useState(0);
-  const [sending, setSending] = useState<{ done: number; all: number } | null>(null);
+  const [sending, setSending] = useState<{ done: number; all: number; name?: string; progress?: UploadProgressInfo } | null>(null);
+  const [resumableMode, setResumableMode] = useState(false);
+  const tusCtrlRef = useRef<TusUploadControl | null>(null);
+  const tusCapQuery = useQuery({ queryKey: ['tus-capabilities'], queryFn: narralumeApi.probeTusCapabilities, staleTime: 60_000, retry: false });
   const [busy, setBusy] = useState(false);
   const [dropPreview, setDropPreview] = useState<AssetRecord | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -160,13 +165,35 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
   };
   const upload = async (files: File[]) => {
     const failed: string[] = [];
+    let cancelled = false;
     for (const [i, file] of files.entries()) {
-      setSending({ done: i, all: files.length });
-      await narralumeApi.uploadAssetFile(file).catch((err: Error) => failed.push(`${file.name}（${err.message}）`));
+      setSending({ done: i, all: files.length, name: file.name, progress: { bytesSent: 0, bytesTotal: file.size, percent: 0, uploadId: null, viaTus: resumableMode } });
+      await narralumeApi
+        .uploadAssetFile(file, undefined, {
+          resumable: resumableMode ? true : undefined,
+          onTusStart: (ctrl) => { tusCtrlRef.current = ctrl; },
+          onProgress: (info) => setSending({ done: i, all: files.length, name: file.name, progress: info }),
+        })
+        .catch((err: Error) => {
+          if (err.message.includes('已取消')) cancelled = true;
+          else failed.push(`${file.name}（${err.message}）`);
+        });
+      tusCtrlRef.current = null;
       await cache.invalidateQueries({ queryKey: ['assets'] });
+      if (cancelled) break;
     }
     setSending(null);
-    setToast(failed.length ? `没有传上去：${failed.join('、')}` : `${files.length} 个素材传好了`);
+    setToast(cancelled ? '已取消上传' : failed.length ? `没有传上去：${failed.join('、')}` : `${files.length} 个素材传好了`);
+  };
+  const cancelActiveUpload = async () => {
+    const ctrl = tusCtrlRef.current;
+    if (ctrl) {
+      await ctrl.abort(true);
+      return;
+    }
+    const uid = sending?.progress?.uploadId;
+    if (uid) await narralumeApi.cancelTusUpload(uid).catch(() => undefined);
+    setSending(null);
   };
   const drop = useDropzone({ onDrop: (files) => void upload(files), accept: { 'video/*': [], 'image/*': [], 'audio/*': [] }, noClick: true, noKeyboard: true, onDropRejected: (r) => setToast(`这些不是视频、图片或声音：${r.map((x) => x.file.name).join('、')}`) });
 
@@ -311,12 +338,30 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
             </button>
           ))}
         </div>
+        <OpenverseDialogButton onImported={(aid) => setHighlightedIds((prev) => Array.from(new Set([aid, ...prev])))} />
         <button type="button" data-testid="library-provider-import" onClick={() => setExtOpen(true)} className={PILL}><Import className="h-4 w-4" />导入外部产出</button>
+        {tusCapQuery.data?.available && (
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--muted)]" title="大于 2MB 的文件自动启用断点续传，也可强制全部开启">
+            <StudioSwitch testId="library-tus-switch" ariaLabel="大文件断点续传" checked={resumableMode} onCheckedChange={setResumableMode} />
+            <span>断点续传</span>
+          </label>
+        )}
         <button type="button" disabled={Boolean(sending)} onClick={drop.open} className={PRIMARY}>
           {sending ? <Spin /> : <Upload className="h-4 w-4" />}
           {sending ? `正在传第 ${sending.done + 1} 个，共 ${sending.all} 个` : '上传'}
         </button>
       </div>
+      {sending && (
+        <div role="status" data-testid="tus-upload-progress" className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--accent)]/50 bg-[var(--surface)] px-4 py-2.5 text-[12.5px]">
+          <Spin className="h-3.5 w-3.5 text-[var(--accent)]" />
+          <span className="truncate font-medium text-[var(--text)]">{sending.name || '正在上传'}</span>
+          <span className="metric-num text-[var(--muted)]">{sending.progress?.percent ?? 0}%{sending.progress?.viaTus ? ' · 断点续传中' : ''}</span>
+          <div className="h-1.5 min-w-[120px] flex-1 overflow-hidden rounded-full bg-[var(--border)]">
+            <div className="h-full rounded-full bg-[var(--accent)] transition-opacity" style={{ width: `${sending.progress?.percent ?? 0}%` }} />
+          </div>
+          <button type="button" data-testid="tus-cancel-btn" onClick={() => void cancelActiveUpload()} className={PILL}>取消上传</button>
+        </div>
+      )}
       {!bin && (
         <div
           ref={previewZoneRef}

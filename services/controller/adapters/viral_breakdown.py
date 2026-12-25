@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import sqlite3
+import xml.etree.ElementTree as ET
 from contextlib import closing
+from datetime import datetime
+from email.utils import parsedate_to_datetime
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -57,6 +61,79 @@ def read_discussions(path: Path, names: dict[str, str]) -> tuple[list[dict[str, 
         for i in c["source_items"]
     ]
     return rows, {names.get(k, k): {"state": v["state"], "count": v["items_returned"]} for k, v in doc["source_status"].items()}
+
+
+def _feed_date(raw: str | None) -> str | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).isoformat()
+    except ValueError:
+        pass
+    try:
+        return parsedate_to_datetime(text).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_rss_atom(xml_text: str, default_platform: str = "", limit: int = 30) -> tuple[str, list[dict[str, Any]]]:
+    """Parse standard RSS 2.0 or Atom XML feed from DIYgod/RSSHub via stdlib ElementTree."""
+    root = ET.fromstring(xml_text)
+    tag_name = lambda tag: tag.rsplit("}", 1)[-1].lower()  # noqa: E731
+    kind, feed_title, rows = tag_name(root.tag), "", []
+    if kind == "rss" or root.find("channel") is not None:
+        found_ch = root.find("channel")
+        ch = found_ch if found_ch is not None else root
+        feed_title = (ch.findtext("title") or "").strip()
+        for item in ch.findall("item")[:limit]:
+            title, link = (item.findtext("title") or "").strip(), (item.findtext("link") or item.findtext("guid") or "").strip()
+            if not (title or link):
+                continue
+            rows.append({"platform": default_platform or feed_title or "RSSHub", "source_id": link or title, "title": title or link, "url": link or f"rss://{hashlib.sha256(title.encode()).hexdigest()[:16]}", "published_at": _feed_date(item.findtext("pubDate")), "metrics": {}, "extra": {"text": (item.findtext("description") or "").strip()[:1000], "feed_title": feed_title}})
+    elif kind == "feed":
+        for child in root:
+            cname = tag_name(child.tag)
+            if cname == "title" and not feed_title:
+                feed_title = (child.text or "").strip()
+            elif cname == "entry" and len(rows) < limit:
+                title, link, summary, pub = "", "", "", None
+                for field in child:
+                    fname = tag_name(field.tag)
+                    if fname == "title":
+                        title = (field.text or "").strip()
+                    elif fname == "link" and not link:
+                        link = (field.attrib.get("href") or field.text or "").strip()
+                    elif fname in {"summary", "content"} and not summary:
+                        summary = (field.text or "").strip()
+                    elif fname in {"published", "updated"} and pub is None:
+                        pub = _feed_date(field.text)
+                if title or link:
+                    rows.append({"platform": default_platform or feed_title or "RSSHub", "source_id": link or title, "title": title or link, "url": link or f"atom://{hashlib.sha256(title.encode()).hexdigest()[:16]}", "published_at": pub, "metrics": {}, "extra": {"text": summary[:1000], "feed_title": feed_title}})
+    else:
+        raise ValueError(f"不支持的订阅源根节点：{root.tag}")
+    return feed_title, rows
+
+
+def parse_last30days_payload(report: dict[str, Any], items: list[dict[str, Any]], names: dict[str, str]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Normalize structured last30days-skill report JSON or item list into TrendCandidate rows."""
+    rows, places = [], {}
+    if report and isinstance(report.get("ranked_candidates"), list):
+        stories = {cid: c.get("title") for c in (report.get("clusters") or []) for cid in (c.get("candidate_ids") or [])}
+        for c in report["ranked_candidates"]:
+            for it in c.get("source_items") or []:
+                url, title = str(it.get("url") or "").strip(), str(it.get("title") or "").strip()
+                if url and title:
+                    src = str(it.get("source") or "discussion")
+                    rows.append({"platform": names.get(src, src), "source_id": url, "title": title, "url": url, "published_at": it.get("published_at"), "metrics": {k: int(v) for k, v in (it.get("engagement") or {}).items() if isinstance(v, (int, float))}, "extra": {"author": it.get("author"), "where": it.get("container"), "text": it.get("snippet") or it.get("body") or "", "story": stories.get(c.get("candidate_id"))}})
+        places = {names.get(k, k): {"state": v.get("state", "ok"), "count": int(v.get("items_returned") or 0)} for k, v in (report.get("source_status") or {}).items() if isinstance(v, dict)}
+    for raw in items or []:
+        url, title = str(raw.get("url") or raw.get("source_receipt") or "").strip(), str(raw.get("title") or "").strip()
+        if url and title:
+            src = str(raw.get("platform") or raw.get("source") or "discussion")
+            m_raw = raw.get("metrics") or raw.get("engagement") or {}
+            rows.append({"platform": names.get(src, src), "source_id": str(raw.get("source_id") or url), "title": title, "url": url, "published_at": raw.get("published_at"), "metrics": {k: int(v) for k, v in m_raw.items() if isinstance(v, (int, float))}, "extra": {"author": raw.get("author"), "text": raw.get("snippet") or raw.get("text") or "", "story": raw.get("story")}})
+    return rows, places
 
 
 def read_table(text: str, columns: dict[str, list[str]]) -> list[dict[str, Any]]:

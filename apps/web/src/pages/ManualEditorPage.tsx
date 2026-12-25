@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { AppShell } from '@/components/AppShell';
+import { ColorAndMotionButton } from '@/components/ColorAndMotionPanel';
 import { useProject } from '@/components/ProjectRoute';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 
@@ -126,6 +127,7 @@ export const ManualEditorPage: React.FC = () => {
         {proxyStatus.generating > 0 ? <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)] motion-reduce:animate-none" /> : <CheckCircle2 className="h-3.5 w-3.5 text-[var(--success)]" />}
         <span className="hidden 2xl:inline">{proxyStatus.generating > 0 ? t('editor.proxyGenerating', { count: proxyStatus.generating, defaultValue: '代理预览生成中（{{count}}）' }) : t('editor.proxyReady', { defaultValue: '代理预览已开启' })}</span>
       </span>
+      <ColorAndMotionButton project={project} onMotionCreated={() => send({ type: 'media' })} />
       <SoundMaker projectId={project.id} working={mine.some((j) => j.kind.startsWith('audio.') && !JOB_ENDED.includes(j.state))} />
     </div>
   );

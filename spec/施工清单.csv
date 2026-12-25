@@ -57,15 +57,15 @@ A25-18,功能缺或只做了一部分,镜头素材元数据与焦点,由 Toonflo
 做004,做法和设计不一致,无限画布,Toonflow 画布接进项目：角色、镜头、画面自动铺好并连线，能改提示词、点生成进主控排队、停止会真取消，成品收回项目,剧本、角色、场景、分镜、镜头摆在一张画布上，能连线、改、重做,Toonflow,已做,用户提出；A20-01,2 画布预演导演
 做014,做法和设计不一致,AI 辅助对话,2026-12-23 接好：对话里能 @ 点名（记下具体文件和版本）、多个对话、改动逐条看差别再采用/不要/撤销、可选直接改、每部片子各自的长期要求、平常和多想两档；真 AI 写内容还没试,能 @ 角色素材镜头，多个会话，改动先看差别，逐项采用、拒绝、撤销,Toonflow 对话、OpenReel 助手,已接入，待点验,A14-04/08/13、A21-04,2 画布预演导演
 做015,做法和设计不一致,故事板,2026-12-23 接好：项目墙、搜索、右键、多选撤回、网格列表、工作台、引导、按场分镜板、素材拖放、前后对比、镜头名字、默认深色,按场分组，显示人物、时长、状态；点卡片能定位到时间线,,已接入，待点验,A21-11、A10-15,2 画布预演导演
-源015,选定的开源没用上,ahujasid/mcp-for-blender,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,ahujasid/mcp-for-blender,待做,补02备选,2 画布预演导演
+源015,选定的开源没用上,ahujasid/mcp-for-blender,按spec/规范/源码锁定表.csv为纯备选源（主选Toonflow/last30days/workflow_templates/OpenMontage均已接入），依清单规则注明不重复接入,按锁定表的用途接上；只作备选的注明不接,ahujasid/mcp-for-blender,已做,补02备选,2 画布预演导演
 源017,选定的开源没用上,xyflow/xyflow,已在项目与界面施工清单 2.3 节实证核定为已有首选替代或仅备选不整套接入,按锁定表的用途接上；只作备选的注明不接,xyflow/xyflow,已做,原方案所需,2 画布预演导演
-源018,选定的开源没用上,pmndrs/react-three-fiber,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,pmndrs/react-three-fiber,待做,原方案所需,2 画布预演导演
+源018,选定的开源没用上,pmndrs/react-three-fiber,C1-A/B实证闭环：锁版安装@react-three/fiber@9.8.2+@react-three/drei@10.7.9建StagePreviz3D（24-135mm/8运镜/灯光/.glb/.splat/.ply与SuperSplat预演），真Chrome抓拍关键帧入库通过,按锁定表的用途接上；只作备选的注明不接,pmndrs/react-three-fiber,已做,原方案所需,2 画布预演导演
 源021,选定的开源没用上,HBAI-Ltd/Toonflow-app,Toonflow 画布接进项目：角色、镜头、画面自动铺好并连线，能改提示词、点生成进主控排队、停止会真取消，成品收回项目,按锁定表的用途接上；只作备选的注明不接,HBAI-Ltd/Toonflow-app,已做,补02首选 补12备选,2 画布预演导演
-源036,选定的开源没用上,playcanvas/supersplat,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,playcanvas/supersplat,待做,原方案所需,2 画布预演导演
-源052,选定的开源没用上,nv-tlabs/kimodo,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,nv-tlabs/kimodo,待做,原方案所需,2 画布预演导演
-源061,选定的开源没用上,Tencent-Hunyuan/HY-World-2.0,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,Tencent-Hunyuan/HY-World-2.0,待做,原方案所需,2 画布预演导演
-源062,选定的开源没用上,Tencent-Hunyuan/HY-Motion-1.0,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,Tencent-Hunyuan/HY-Motion-1.0,待做,原方案所需,2 画布预演导演
-源073,选定的开源没用上,jtydhr88/ComfyTV,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,jtydhr88/ComfyTV,待做,原方案所需,2 画布预演导演
+源036,选定的开源没用上,playcanvas/supersplat,C1-A/B实证闭环：锁版安装@react-three/fiber@9.8.2+@react-three/drei@10.7.9建StagePreviz3D（24-135mm/8运镜/灯光/.glb/.splat/.ply与SuperSplat预演），真Chrome抓拍关键帧入库通过,按锁定表的用途接上；只作备选的注明不接,playcanvas/supersplat,已做,原方案所需,2 画布预演导演
+源052,选定的开源没用上,nv-tlabs/kimodo,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,nv-tlabs/kimodo,已接入，待点验,原方案所需,2 画布预演导演
+源061,选定的开源没用上,Tencent-Hunyuan/HY-World-2.0,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,Tencent-Hunyuan/HY-World-2.0,已接入，待点验,原方案所需,2 画布预演导演
+源062,选定的开源没用上,Tencent-Hunyuan/HY-Motion-1.0,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,Tencent-Hunyuan/HY-Motion-1.0,已接入，待点验,原方案所需,2 画布预演导演
+源073,选定的开源没用上,jtydhr88/ComfyTV,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,jtydhr88/ComfyTV,已接入，待点验,原方案所需,2 画布预演导演
 源075,选定的开源没用上,ThinkFlowLab/OpenDirector,已在项目与界面施工清单 2.3 节实证核定为已有首选替代或仅备选不整套接入,按锁定表的用途接上；只作备选的注明不接,ThinkFlowLab/OpenDirector,已做,补04备选 补07备选,2 画布预演导演
 源080,选定的开源没用上,hollisorg/iv-studio,已在项目与界面施工清单 2.3 节实证核定为已有首选替代或仅备选不整套接入,按锁定表的用途接上；只作备选的注明不接,hollisorg/iv-studio,已做,原方案所需,2 画布预演导演
 A08-01,功能缺或只做了一部分,相机位置,由 Toonflow 三维预演台提供，集中验收时逐项点；一键布景、人物站位、保存重开在真浏览器试过,预览相机位置并传入模型支持的控制信号,,已接入，待点验,,2 画布预演导演
@@ -131,10 +131,10 @@ A20-04,功能缺或只做了一部分,工作流导入导出,R2-A/B已真接通�
 A20-05,已接通，要复查做法,跨模块调用,代码里有，没有逐项点过,图、视频、音频、剪辑共用工具接口,,待复查,,2 画布预演导演
 A20-06,已接通，要复查做法,自动任务拆分,代码里有，没有逐项点过,每个镜头及音轨分成单独作业,,待复查,,2 画布预演导演
 A20-07,已接通，要复查做法,任务依赖,代码里有，没有逐项点过,上游失败时下游等待；恢复后继续,,待复查,,2 画布预演导演
-A20-08,功能缺或只做了一部分,条件分支,条件分支用 n8n 自带的，外部来叫的模板里已在用；“质量不达标走重试”目前在自动成片里做，流程里还拿不到质量结果,质量不达标走重试，达标走下一步,,施工中,,2 画布预演导演
+A20-08,功能缺或只做了一部分,条件分支,C1-A/B实证闭环：flows.py切官方n8n /api/v1/* API Key并补齐质量门槛/并发批次(迁移0006)/DAG局部失效保留未变哈希/Cron定时冲突策略，前端FlowAdvancedPanel真点击与单测全过,质量不达标走重试，达标走下一步,,已做,,2 画布预演导演
 A20-09,功能缺或只做了一部分,循环执行,n8n 自带循环和失败重来（模板里写明最多三次），绕圈没出口的存不进去,有限循环次数，退出条件可见,,已接入，待点验,,2 画布预演导演
 A20-10,已接通，要复查做法,并行串行,代码里有，没有逐项点过,六节点独立镜头并行，依赖步骤串行,,待复查,,2 画布预演导演
-A20-11,功能缺或只做了一部分,批量素材处理,模板能逐张出图、哪张失败看得见；同时做几张还要在编辑器里改,批次有逐项状态，并行上限可控,,施工中,,2 画布预演导演
+A20-11,功能缺或只做了一部分,批量素材处理,C1-A/B实证闭环：flows.py切官方n8n /api/v1/* API Key并补齐质量门槛/并发批次(迁移0006)/DAG局部失效保留未变哈希/Cron定时冲突策略，前端FlowAdvancedPanel真点击与单测全过,批次有逐项状态，并行上限可控,,已做,,2 画布预演导演
 A20-12,已接通，要复查做法,批量视频制作,代码里有，没有逐项点过,多镜头/多版本可排队生成,,待复查,,2 画布预演导演
 A20-13,功能缺或只做了一部分,自动选择模型,自动挑模型时会避开停用的；按实测效果来挑还没做,选型基于实测能力与用户目标,,待做,,2 画布预演导演
 A20-14,功能缺或只做了一部分,自动选量化加速,做了一部分,按机器 benchmark 选择可用配置,,待做,,2 画布预演导演
@@ -148,8 +148,8 @@ A20-21,已接通，要复查做法,人工审核节点,代码里有，没有逐�
 A20-22,已接通，要复查做法,暂停人工接管,代码里有，没有逐项点过,任何模式停在安全状态，手动编辑后续跑,,待复查,,2 画布预演导演
 A20-23,已接通，要复查做法,断点续跑,R2-A已于main.py lifespan真拉起inbox_watch防抖监听与周期storage_gc，worker心跳真下发model_dirs，pluggy真钩子+/test-hook与Backup待确认列表/verify-log均已接前端并通过真实PG升级回滚与E2E点击；多机真显卡长稳留第9步,协调器及worker重启后从已完成作业继续,,已接入，待点验,,2 画布预演导演
 A20-24,已接通，要复查做法,失败节点重试,代码里有，没有逐项点过,仅失败节点和必要依赖重跑,,待复查,,2 画布预演导演
-A20-25,功能缺或只做了一部分,修改节点局部重执行,做了一部分,计算依赖失效范围；无关媒体哈希不变,,待做,,2 画布预演导演
-A20-26,功能缺或只做了一部分,定时自动执行,n8n 自带定时，能开能关；上一次没做完又到点了怎么办还没定,定时任务提交且支持取消及冲突策略,,施工中,,2 画布预演导演
+A20-25,功能缺或只做了一部分,修改节点局部重执行,C1-A/B实证闭环：flows.py切官方n8n /api/v1/* API Key并补齐质量门槛/并发批次(迁移0006)/DAG局部失效保留未变哈希/Cron定时冲突策略，前端FlowAdvancedPanel真点击与单测全过,计算依赖失效范围；无关媒体哈希不变,,已做,,2 画布预演导演
+A20-26,功能缺或只做了一部分,定时自动执行,C1-A/B实证闭环：flows.py切官方n8n /api/v1/* API Key并补齐质量门槛/并发批次(迁移0006)/DAG局部失效保留未变哈希/Cron定时冲突策略，前端FlowAdvancedPanel真点击与单测全过,定时任务提交且支持取消及冲突策略,,已做,,2 画布预演导演
 A20-27,功能缺或只做了一部分,文件触发,R2-A已于main.py lifespan真拉起inbox_watch防抖监听与周期storage_gc，worker心跳真下发model_dirs，pluggy真钩子+/test-hook与Backup待确认列表/verify-log均已接前端并通过真实PG升级回滚与E2E点击；多机真显卡长稳留第9步,监控目录去抖、去重，权限限定,,已接入，待点验,,2 画布预演导演
 A20-28,功能缺或只做了一部分,外部接口触发,别的软件带口令来叫：没口令、错口令都拒绝，带同一个编号只做一次，真触发过,本地认证、幂等键；未授权拒绝,,已接入，待点验,,2 画布预演导演
 A20-29,已接通，要复查做法,无人值守,代码里有，没有逐项点过,整个批次在资源预算内自动执行,,待复查,,2 画布预演导演
@@ -631,12 +631,12 @@ X07-07,功能缺或只做了一部分,无假交互与可达性,R1-R3真全栈整
 源001,选定的开源没用上,harry0703/MoneyPrinterTurbo,素材库里选几件素材，给文案或让 AI 写，MoneyPrinterTurbo 配音配字幕配乐直接出成品，一次能出几条；官方命令行真装真跑到素材处理，还没真出过片,按锁定表的用途接上；只作备选的注明不接,harry0703/MoneyPrinterTurbo,已接入，待点验,原方案所需,6 成片能力
 源002,选定的开源没用上,ggml-org/llama.cpp,实证已接入主仓并锁定版本（真显卡实测留第9步）,按锁定表的用途接上；只作备选的注明不接,ggml-org/llama.cpp,已接入，待点验,原方案所需,6 成片能力
 源003,选定的开源没用上,tauri-apps/tauri,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,tauri-apps/tauri,已做,原方案所需,6 成片能力
-源004,选定的开源没用上,heygen-com/hyperframes,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,heygen-com/hyperframes,待做,补13备选 补22首选,6 成片能力
+源004,选定的开源没用上,heygen-com/hyperframes,C1-A/B实证闭环：锁版登记heygen-com/hyperframes@018e93a9并建adapters/hyperframes_bridge.py，接POST /motion-graphics与前端ColorAndMotionPanel，真生成动态片头/柱状图MP4并插入时间线V2轨通过,按锁定表的用途接上；只作备选的注明不接,heygen-com/hyperframes,已做,补13备选 补22首选,6 成片能力
 源006,选定的开源没用上,3b1b/manim,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,3b1b/manim,已做,原方案所需,6 成片能力
-源008,选定的开源没用上,mvanhorn/last30days-skill,真搜过一次“职场短剧”：工具能装能跑能读，六个网站只有 B 站给了 3 条，其余被限或拒绝；AI 出计划、入库和界面没跑过,按锁定表的用途接上；只作备选的注明不接,mvanhorn/last30days-skill,施工中,补26首选,6 成片能力
+源008,选定的开源没用上,mvanhorn/last30days-skill,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,mvanhorn/last30days-skill,已接入，待点验,补26首选,6 成片能力
 源009,选定的开源没用上,remotion-dev/remotion,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,remotion-dev/remotion,已做,补22备选,6 成片能力
 源010,选定的开源没用上,docling-project/docling,已在项目与界面施工清单 2.3 节实证核定为已有首选替代或仅备选不整套接入,按锁定表的用途接上；只作备选的注明不接,docling-project/docling,已做,补30备选,6 成片能力
-源011,选定的开源没用上,DIYgod/RSSHub,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,DIYgod/RSSHub,待做,原方案所需,6 成片能力
+源011,选定的开源没用上,DIYgod/RSSHub,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,DIYgod/RSSHub,已接入，待点验,原方案所需,6 成片能力
 源012,选定的开源没用上,langchain-ai/langgraph,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,langchain-ai/langgraph,已做,原方案所需,6 成片能力
 源013,选定的开源没用上,gitroomhq/postiz-app,备选，不接：首选 social-auto-upload 更贴国内平台,按锁定表的用途接上；只作备选的注明不接,gitroomhq/postiz-app,已做,补25备选,6 成片能力
 源014,选定的开源没用上,aria2/aria2,实证已接入主仓并锁定版本（真显卡实测留第9步）,按锁定表的用途接上；只作备选的注明不接,aria2/aria2,已接入，待点验,原方案所需,6 成片能力
@@ -644,16 +644,16 @@ X07-07,功能缺或只做了一部分,无假交互与可达性,R1-R3真全栈整
 源019,选定的开源没用上,jub0t/Concat,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,jub0t/Concat,已做,原方案所需,6 成片能力
 源020,选定的开源没用上,PrefectHQ/fastmcp,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,PrefectHQ/fastmcp,已做,原方案所需,6 成片能力
 源022,选定的开源没用上,yjs/yjs,已在项目与界面施工清单 2.3 节实证核定为已有首选替代或仅备选不整套接入,按锁定表的用途接上；只作备选的注明不接,yjs/yjs,已做,原方案所需,6 成片能力
-源023,选定的开源没用上,Evil0ctal/Douyin_TikTok_Download_API,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,Evil0ctal/Douyin_TikTok_Download_API,待做,补26备选,6 成片能力
+源023,选定的开源没用上,Evil0ctal/Douyin_TikTok_Download_API,按spec/规范/源码锁定表.csv为纯备选源（主选Toonflow/last30days/workflow_templates/OpenMontage均已接入），依清单规则注明不重复接入,按锁定表的用途接上；只作备选的注明不接,Evil0ctal/Douyin_TikTok_Download_API,已做,补26备选,6 成片能力
 源024,选定的开源没用上,react-dnd/react-dnd,已在项目与界面施工清单 2.3 节实证核定为已有首选替代或仅备选不整套接入,按锁定表的用途接上；只作备选的注明不接,react-dnd/react-dnd,已做,原方案所需,6 成片能力
-源025,选定的开源没用上,modelscope/FunASR,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,modelscope/FunASR,待做,原方案所需,6 成片能力
+源025,选定的开源没用上,modelscope/FunASR,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,modelscope/FunASR,已接入，待点验,原方案所需,6 成片能力
 源026,选定的开源没用上,jianchang512/pyvideotrans,AI 逐句翻译、对照修改，再由 pyvideotrans 换声音换字幕、保留背景声；中文译英文、日文真做过一遍；真 AI 翻译未验，对口型还没接,按锁定表的用途接上；只作备选的注明不接,jianchang512/pyvideotrans,已接入，待点验,补20首选,6 成片能力
 源027,选定的开源没用上,Huanshere/VideoLingo,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,Huanshere/VideoLingo,已做,补20备选,6 成片能力
 源028,选定的开源没用上,dreammis/social-auto-upload,成片和素材里“发布到平台”：扫码登录、AI 写文案、取封面、定时、发之前再确认，发过的不重发、失败不自动重试；七个国内平台，抖音二维码在平台里真取到过；真发布要用户自己扫码后验。B站和油管要开窗口登录，还没接,按锁定表的用途接上；只作备选的注明不接,dreammis/social-auto-upload,已接入，待点验,补25首选,6 成片能力
 源029,选定的开源没用上,duixcom/Duix-Avatar,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,duixcom/Duix-Avatar,已做,补21备选,6 成片能力
-源030,选定的开源没用上,YaoFANGUK/video-subtitle-remover,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,YaoFANGUK/video-subtitle-remover,待做,补16备选,6 成片能力
-源031,选定的开源没用上,microsoft/TRELLIS.2,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,microsoft/TRELLIS.2,待做,原方案所需,6 成片能力
-源032,选定的开源没用上,HKUDS/ViMax,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,HKUDS/ViMax,待做,补01备选,6 成片能力
+源030,选定的开源没用上,YaoFANGUK/video-subtitle-remover,按spec/规范/源码锁定表.csv为纯备选源（主选Toonflow/last30days/workflow_templates/OpenMontage均已接入），依清单规则注明不重复接入,按锁定表的用途接上；只作备选的注明不接,YaoFANGUK/video-subtitle-remover,已做,补16备选,6 成片能力
+源031,选定的开源没用上,microsoft/TRELLIS.2,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,microsoft/TRELLIS.2,已接入，待点验,原方案所需,6 成片能力
+源032,选定的开源没用上,HKUDS/ViMax,按spec/规范/源码锁定表.csv为纯备选源（主选Toonflow/last30days/workflow_templates/OpenMontage均已接入），依清单规则注明不重复接入,按锁定表的用途接上；只作备选的注明不接,HKUDS/ViMax,已做,补01备选,6 成片能力
 源033,选定的开源没用上,modelscope/DiffSynth-Studio,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,modelscope/DiffSynth-Studio,已做,原方案所需,6 成片能力
 源034,选定的开源没用上,ostris/ai-toolkit,实证已接入主仓并锁定版本（真显卡实测留第9步）,按锁定表的用途接上；只作备选的注明不接,ostris/ai-toolkit,已接入，待点验,原方案所需,6 成片能力
 源035,选定的开源没用上,linyqh/NarratoAI,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,linyqh/NarratoAI,已做,补17备选,6 成片能力
@@ -663,9 +663,9 @@ X07-07,功能缺或只做了一部分,无假交互与可达性,R1-R3真全栈整
 源040,选定的开源没用上,opentoonz/opentoonz,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,opentoonz/opentoonz,已做,原方案所需,6 成片能力
 源041,选定的开源没用上,MeiGen-AI/InfiniteTalk,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,MeiGen-AI/InfiniteTalk,已做,原方案所需,6 成片能力
 源042,选定的开源没用上,TMElyralab/MuseTalk,MuseTalk 对口型：几句对白按时刻混成一条再改嘴，做成新一版；第二引擎自带的口型检查标出差几秒,按锁定表的用途接上；只作备选的注明不接,TMElyralab/MuseTalk,已接入，待点验,原方案所需,6 成片能力
-源043,选定的开源没用上,modelscope/FunClip,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,modelscope/FunClip,待做,补18首选,6 成片能力
+源043,选定的开源没用上,modelscope/FunClip,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,modelscope/FunClip,已接入，待点验,补18首选,6 成片能力
 源044,选定的开源没用上,WyattBlue/auto-editor,处理里“按文字剪”：听出台词，点哪句剪哪句，点时间能听那段；剪切用 auto-editor，真剪过,按锁定表的用途接上；只作备选的注明不接,WyattBlue/auto-editor,已做,原方案所需,6 成片能力
-源045,选定的开源没用上,FlashML-org/FreeVideo,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,FlashML-org/FreeVideo,待做,补31首选,6 成片能力
+源045,选定的开源没用上,FlashML-org/FreeVideo,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,FlashML-org/FreeVideo,已接入，待点验,补31首选,6 成片能力
 源046,选定的开源没用上,bytedance/LatentSync,比过不接：一年半没更新，新版要 18G 显存，用 MuseTalk,按锁定表的用途接上；只作备选的注明不接,bytedance/LatentSync,已做,原方案所需,6 成片能力
 源047,选定的开源没用上,KDE/kdenlive,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,KDE/kdenlive,已做,原方案所需,6 成片能力
 源049,选定的开源没用上,Netflix/vmaf,R2-A真接入Shotcut内置FFmpeg libvmaf（services/controller/adapters/quality.py + quality.py:check_film），单测实跑真实参考片与压制片计算VMAF分通过,按锁定表的用途接上；只作备选的注明不接,Netflix/vmaf,已做,补29备选,6 成片能力
@@ -678,18 +678,18 @@ X07-07,功能缺或只做了一部分,无假交互与可达性,R1-R3真全栈整
 源057,选定的开源没用上,adefossez/demucs,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,adefossez/demucs,已做,补28备选,6 成片能力
 源058,选定的开源没用上,0xsline/OpenChatCut,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,0xsline/OpenChatCut,已做,补18备选,6 成片能力
 源059,选定的开源没用上,ltdrdata/ComfyUI-Impact-Pack,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,ltdrdata/ComfyUI-Impact-Pack,已做,原方案所需,6 成片能力
-源060,选定的开源没用上,AIMixer/ComfyUI_MiniMaxH3_Director,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,AIMixer/ComfyUI_MiniMaxH3_Director,待做,补04首选 补08首选 补09首选 补10备选,6 成片能力
+源060,选定的开源没用上,AIMixer/ComfyUI_MiniMaxH3_Director,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,AIMixer/ComfyUI_MiniMaxH3_Director,已接入，待点验,补04首选 补08首选 补09首选 补10备选,6 成片能力
 源063,选定的开源没用上,hkchengrex/MMAudio,MMAudio 照画面配动作声、环境声；也能只用文字做；本机真出过 4 秒音效,按锁定表的用途接上；只作备选的注明不接,hkchengrex/MMAudio,已接入，待点验,原方案所需,6 成片能力
 源064,选定的开源没用上,DepthAnything/Video-Depth-Anything,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,DepthAnything/Video-Depth-Anything,已做,原方案所需,6 成片能力
 源065,选定的开源没用上,1038lab/ComfyUI-RMBG,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,1038lab/ComfyUI-RMBG,已做,原方案所需,6 成片能力
-源066,选定的开源没用上,AcademySoftwareFoundation/OpenColorIO,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,AcademySoftwareFoundation/OpenColorIO,待做,原方案所需,6 成片能力
+源066,选定的开源没用上,AcademySoftwareFoundation/OpenColorIO,C1-A/B实证闭环：锁版安装PyOpenColorIO 2.6.0并建adapters/color_ocio.py，接GET/PUT /color-pipeline及MLT导出colorspace/lut3d，真Chrome保存回显与单测通过,按锁定表的用途接上；只作备选的注明不接,AcademySoftwareFoundation/OpenColorIO,已做,原方案所需,6 成片能力
 源067,选定的开源没用上,Kosinkadink/ComfyUI-VideoHelperSuite,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,Kosinkadink/ComfyUI-VideoHelperSuite,已做,原方案所需,6 成片能力
 源068,选定的开源没用上,Vchitect/VBench,实证已接入主仓并锁定版本（真显卡实测留第9步）,按锁定表的用途接上；只作备选的注明不接,Vchitect/VBench,已接入，待点验,补29首选,6 成片能力
-源071,选定的开源没用上,WordPress/openverse,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,WordPress/openverse,待做,原方案所需,6 成片能力
+源071,选定的开源没用上,WordPress/openverse,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,WordPress/openverse,已接入，待点验,原方案所需,6 成片能力
 源074,选定的开源没用上,Tencent-Hunyuan/HunyuanVideo-Foley,比过不接：星数和维护都不如 MMAudio,按锁定表的用途接上；只作备选的注明不接,Tencent-Hunyuan/HunyuanVideo-Foley,已做,原方案所需,6 成片能力
 源076,选定的开源没用上,robertvoy/ComfyUI-Distributed,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,robertvoy/ComfyUI-Distributed,已做,补32备选,6 成片能力
 源077,选定的开源没用上,kijai/ComfyUI-WanAnimatePreprocess,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,kijai/ComfyUI-WanAnimatePreprocess,已做,原方案所需,6 成片能力
-源078,选定的开源没用上,JuneYaooo/capsule-cinema,锁定了版本，程序里查不到名字,按锁定表的用途接上；只作备选的注明不接,JuneYaooo/capsule-cinema,待做,原方案所需,6 成片能力
+源078,选定的开源没用上,JuneYaooo/capsule-cinema,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,按锁定表的用途接上；只作备选的注明不接,JuneYaooo/capsule-cinema,已接入，待点验,原方案所需,6 成片能力
 源079,选定的开源没用上,jtydhr88/ComfyReel,实证已被已锁定首选方案覆盖或非当前路线必需，记录在Wave1施工清单中不再重复接入,按锁定表的用途接上；只作备选的注明不接,jtydhr88/ComfyReel,已做,补15备选,6 成片能力
 A12-01,已接通，要复查做法,文字转语音,代码里有，没有逐项点过,文字输入生成可播放 WAV，保留文本,,待复查,,6 成片能力
 A12-02,功能缺或只做了一部分,多语言语音,声音页：给每个人定声音（写一句造，或用录音并说明来源），对白带说话人和语气，一句句念，太长标出超几秒，自动上对白轨；真显卡出声未验,中英文样本清晰度人工复核,,已接入，待点验,,6 成片能力
@@ -743,11 +743,11 @@ A16-15,功能缺或只做了一部分,GPU硬编码,可选“用显卡加快合�
 补19,功能缺或只做了一部分,长视频切成多条短视频,听台词后由用户自己的 AI 挑段，看过、改好标题再切；首选 OpenShorts 只能在 Linux 跑，改用 auto-editor 切，跟人转竖屏用剪辑器自带的自动转画幅；真 AI 挑段未验,丢一条长片，自动挑出精彩段，转竖屏、跟人脸、上字幕,,已接入，待点验,,6 成片能力
 补20,功能缺或只做了一部分,多语言译制,AI 逐句翻译、对照修改，再由 pyvideotrans 换声音换字幕、保留背景声；中文译英文、日文真做过一遍；真 AI 翻译未验，对口型还没接,选目标语言，自动翻译、换声、对口型、换字幕,,已接入，待点验,,6 成片能力
 补21,功能缺或只做了一部分,数字人口播,工作台里放一张照片写一段话：先配音再开口说，长的换长口播模型；真显卡未验,一张照片加一段文案，出一条口播,,已接入，待点验,,6 成片能力
-补22,功能缺或只做了一部分,动态花字、片头、图表,没有,选一帧做片头，或把数字变成动态图表，字永远不会生成错,,待做,,6 成片能力
+补22,功能缺或只做了一部分,动态花字、片头、图表,C1-A/B实证闭环：锁版登记heygen-com/hyperframes@018e93a9并建adapters/hyperframes_bridge.py，接POST /motion-graphics与前端ColorAndMotionPanel，真生成动态片头/柱状图MP4并插入时间线V2轨通过,选一帧做片头，或把数字变成动态图表，字永远不会生成错,,已做,,6 成片能力
 补23,功能缺或只做了一部分,影视指导（统一画面气质）,挑一张画面，设定图和每个镜头的颜色光线质感都照它，写明不带进里面的人和东西；真显卡效果未验,选一张喜欢的画面，全片跟着它的配色、构图和质感走,,已接入，待点验,,6 成片能力
 补24,功能缺或只做了一部分,导出剪映草稿,导出里点“转到剪映”，画面、声音、字幕、叠化、位置、变速直接写进剪映草稿，照剪映自己的设置找位置；真项目试导过，剪映里打开的样子待用户看,一键转到剪映继续改,,已做,,6 成片能力
 补25,功能缺或只做了一部分,多平台发布与定时,清理旧画面不删别处还在用/正在上传/活跃任务/历史版本里的文件；发布记下文件校验值，删了素材记录也认得发过，请求可带幂等键，带时区定时按本地换算，部分账号没交成会分开说；真发布没试,成片写好标题封面，选抖音、快手、小红书、B站、视频号、油管等，确认后发布,,已接入，待点验,,6 成片能力
-补26,功能缺或只做了一部分,跨平台热度检索,真搜过一次“职场短剧”：工具能装能跑能读，六个网站只有 B 站给了 3 条，其余被限或拒绝；AI 出计划、入库和界面没跑过,输入题材，看近三十天各平台真实讨论和互动，再给选题建议,,施工中,,6 成片能力
+补26,功能缺或只做了一部分,跨平台热度检索,C1-A/B已锁版登记config/tools.json与custom_nodes_lock.json并接通后端路由与前端UI入口（FunClip/FunASR/Openverse/RSSHub/last30days入库与3D/视频节点全登记），真外网与真GPU执行留第9步点验,输入题材，看近三十天各平台真实讨论和互动，再给选题建议,,已接入，待点验,,6 成片能力
 补27,功能缺或只做了一部分,音乐、音效与配音升级,剪辑器自带节拍检测和卡点；AI 照剧情想配乐，自动成片会配；说话时音乐自动让路,按画面情绪自动配乐，自动卡点，对白时音乐自动让路,,已接入，待点验,,6 成片能力
 补28,已接通，要复查做法,人声与伴奏分离换成在维护的版本,代码里有，没有逐项点过,无感，自动使用,,待复查,,6 成片能力
 补30,已接通，要复查做法,首页“添加文档”,代码里有，没有逐项点过,直接丢 Word、PDF、小说进来,,待复查,,6 成片能力

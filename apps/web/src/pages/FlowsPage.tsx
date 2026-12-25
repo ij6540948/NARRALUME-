@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, CheckCircle2, Download, KeyRound, Pencil, Play, Plus, ShieldCheck, Sparkles, Upload, Zap } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { FlowAdvancedPanel } from '@/components/FlowAdvancedPanel';
 import { NowWriting } from '@/components/LiveStage';
 import { StudioSelect } from '@/components/StudioControls';
 import { Mic } from '@/components/Voice';
@@ -243,6 +244,8 @@ export const FlowsPage: React.FC = () => {
             </ul>
           </section>
         )}
+
+        <FlowAdvancedPanel />
 
         <details data-testid="flows-portable-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[13px]">
           <summary className="cursor-pointer font-semibold text-[var(--text)]">高级运维：去密可移植导出/导入、节点回归检查、手动事件触发与运行查询</summary>

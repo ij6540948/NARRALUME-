@@ -1,3 +1,8 @@
+import {
+  parseTusOptions,
+  runTusUpload,
+  shouldUseTusUpload,
+} from './tusUpload';
 import type {
   AgentLogAuditResponse,
   AgentLogsResponse,
@@ -22,6 +27,8 @@ import type {
   ClusterPoolsResponse,
   ClusterWorker,
   Chapter,
+  ColorPipelineConfig,
+  ColorPipelineUpdate,
   ContinuityRecord,
   Delivery,
   DeliveryItem,
@@ -33,8 +40,17 @@ import type {
   Eyes,
   FeedbackOverview,
   Floor,
+  FlowBatchCreateRequest,
+  FlowBatchRecord,
   FlowCard,
   FlowDraft,
+  FlowInvalidateRequest,
+  FlowInvalidateResponse,
+  FlowQualityGateResponse,
+  FlowScheduleCreateRequest,
+  FlowScheduleRecord,
+  FunClipRequest,
+  FunClipResponse,
   Handoff,
   HighlightClip,
   HowItWasMade,
@@ -43,6 +59,8 @@ import type {
   KitItem,
   KitStage,
   KitStageDetail,
+  Last30daysIngestRequest,
+  Last30daysIngestResponse,
   LengthPlan,
   LibraryFind,
   LibraryModel,
@@ -56,8 +74,13 @@ import type {
   Mentioned,
   ModelCacheOverview,
   ModelEntry,
+  MotionGraphicRequest,
+  MotionGraphicResponse,
   OfflineBundlePlanResponse,
   OldDraft,
+  OpenverseImportRequest,
+  OpenverseImportResponse,
+  OpenverseSearchResponse,
   PlatformOptions,
   PlatformStorageInfo,
   PlatformTimingsResponse,
@@ -78,6 +101,8 @@ import type {
   ReferenceAnalysis,
   ReferenceVideo,
   ReleaseVerifyResponse,
+  RsshubTrendsRequest,
+  RsshubTrendsResponse,
   RunOverview,
   ScriptStudy,
   SearchHits,
@@ -97,6 +122,7 @@ import type {
   TrendNarrow,
   TrendRanking,
   TrendWatch,
+  UploadAssetOptions,
   Variant,
   VariantDraft,
   ViralOptions,
@@ -332,9 +358,63 @@ export const narralumeApi = {
     apiFetch<{ items: AssetRecord[] }>(
       `/api/v1/assets${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
     ),
-  uploadAssetFile: async (file: File, projectId?: string) => {
+  probeTusCapabilities: async () => {
+    const res = await fetch(`${API_BASE}/api/v1/assets/tus`, { method: 'OPTIONS' });
+    return parseTusOptions(res);
+  },
+  headTusUpload: async (uploadId: string) => {
+    const res = await fetch(`${API_BASE}/api/v1/assets/tus/${encodeURIComponent(uploadId)}`, {
+      method: 'HEAD',
+      headers: { 'Tus-Resumable': '1.0.0' },
+    });
+    if (!res.ok) throw await readError(res);
+    return {
+      offset: Number(res.headers.get('upload-offset') ?? 0),
+      length: Number(res.headers.get('upload-length') ?? 0),
+      assetId: res.headers.get('x-asset-id'),
+    };
+  },
+  patchTusChunk: async (uploadId: string, chunk: Blob | ArrayBuffer, offset: number) => {
+    const res = await fetch(`${API_BASE}/api/v1/assets/tus/${encodeURIComponent(uploadId)}`, {
+      method: 'PATCH',
+      headers: {
+        'Tus-Resumable': '1.0.0',
+        'Upload-Offset': String(offset),
+        'Content-Type': 'application/offset+octet-stream',
+      },
+      body: chunk,
+    });
+    if (!res.ok) throw await readError(res);
+    return {
+      offset: Number(res.headers.get('upload-offset') ?? offset),
+      assetId: res.headers.get('x-asset-id'),
+    };
+  },
+  cancelTusUpload: async (uploadId: string) => {
+    const res = await fetch(`${API_BASE}/api/v1/assets/tus/${encodeURIComponent(uploadId)}`, {
+      method: 'DELETE',
+      headers: { 'Tus-Resumable': '1.0.0' },
+    });
+    if (!res.ok && res.status !== 204 && res.status !== 404) throw await readError(res);
+    return { upload_id: uploadId, terminated: true };
+  },
+  uploadAssetFile: async (file: File, projectId?: string, opts?: UploadAssetOptions): Promise<AssetRecord> => {
     const buf = await file.arrayBuffer();
     const sha256 = await sha256Hex(buf);
+    const tusRoute = { endpoint: `${API_BASE}/api/v1/assets/tus`, method: 'POST' as const };
+    if (shouldUseTusUpload(file, opts)) {
+      try {
+        const res = await runTusUpload(tusRoute.endpoint, file, sha256, projectId, opts, async (assetId) => {
+          const list = await narralumeApi.listAssets(projectId);
+          return list.items.find((a) => (assetId && a.id === assetId) || (a.original_name === file.name && a.size === buf.byteLength)) ?? null;
+        });
+        if ('aborted' in res) throw new ApiError(499, '已取消断点续传');
+        return res.asset;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 499) throw err;
+      }
+    }
+    opts?.onProgress?.({ bytesSent: 0, bytesTotal: buf.byteLength, percent: 0, uploadId: null, viaTus: false });
     const init = await apiFetch<{ upload_id: string }>('/api/v1/assets/uploads', {
       method: 'POST',
       body: JSON.stringify({
@@ -350,6 +430,7 @@ export const narralumeApi = {
       body: buf,
     });
     if (!put.ok) throw await readError(put);
+    opts?.onProgress?.({ bytesSent: buf.byteLength, bytesTotal: buf.byteLength, percent: 100, uploadId: init.upload_id, viaTus: false });
     return apiFetch<AssetRecord>(`/api/v1/assets/uploads/${init.upload_id}/commit`, {
       method: 'POST',
       body: JSON.stringify({ sha256, project_id: projectId }),
@@ -684,4 +765,76 @@ export const narralumeApi = {
       body: JSON.stringify(body),
     }),
   getReleaseVerify: () => apiFetch<ReleaseVerifyResponse>('/api/v1/platform/release-verify'),
+
+  // C1-A Upstream Extensions: OpenColorIO, Hyperframes, FunClip, Openverse, RSSHub, last30days, Flow Advanced Controls
+  getColorPipeline: (projectId: string) =>
+    apiFetch<ColorPipelineConfig>(`/api/v1/projects/${encodeURIComponent(projectId)}/color-pipeline`),
+  updateColorPipeline: (projectId: string, body: ColorPipelineUpdate) =>
+    apiFetch<ColorPipelineConfig>(`/api/v1/projects/${encodeURIComponent(projectId)}/color-pipeline`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  createMotionGraphic: (projectId: string, body: MotionGraphicRequest) =>
+    apiFetch<MotionGraphicResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/motion-graphics`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  runFunClip: (body: FunClipRequest) =>
+    apiFetch<FunClipResponse>('/api/v1/touchup/funclip', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  searchOpenverse: (q: string, mediaType: 'image' | 'audio' = 'image', page = 1) =>
+    apiFetch<OpenverseSearchResponse>(
+      `/api/v1/stock/openverse/search?${new URLSearchParams({ q, media_type: mediaType, page: String(page) })}`,
+    ),
+  importOpenverse: (body: OpenverseImportRequest) =>
+    apiFetch<OpenverseImportResponse>('/api/v1/stock/openverse/import', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  fetchRsshubTrends: (body: RsshubTrendsRequest) =>
+    apiFetch<RsshubTrendsResponse>('/api/v3/trends/rsshub', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  ingestLast30days: (body: Last30daysIngestRequest) =>
+    apiFetch<Last30daysIngestResponse>('/api/v3/trends/last30days/ingest', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getFlowQualityGate: (projectId: string) =>
+    apiFetch<FlowQualityGateResponse>(`/api/v1/flows/projects/${encodeURIComponent(projectId)}/quality-gate`),
+  createFlowBatch: (body: FlowBatchCreateRequest) =>
+    apiFetch<FlowBatchRecord>('/api/v1/flows/batches', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getFlowBatch: (batchId: string) =>
+    apiFetch<FlowBatchRecord>(`/api/v1/flows/batches/${encodeURIComponent(batchId)}`),
+  updateFlowBatchItem: (batchId: string, itemId: string, body: { state: 'succeeded' | 'failed'; error?: string | null; output?: Record<string, unknown> | null }) =>
+    apiFetch<FlowBatchRecord>(`/api/v1/flows/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  retryFlowBatchItem: (batchId: string, itemId: string) =>
+    apiFetch<FlowBatchRecord>(`/api/v1/flows/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/retry`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  invalidateFlowNodes: (body: FlowInvalidateRequest) =>
+    apiFetch<FlowInvalidateResponse>('/api/v1/flows/invalidate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listFlowSchedules: () => apiFetch<{ items: FlowScheduleRecord[] }>('/api/v1/flows/schedules'),
+  createFlowSchedule: (body: FlowScheduleCreateRequest) =>
+    apiFetch<FlowScheduleRecord>('/api/v1/flows/schedules', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteFlowSchedule: (id: string) =>
+    apiFetch<{ deleted: boolean | string; id?: string }>(`/api/v1/flows/schedules/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };

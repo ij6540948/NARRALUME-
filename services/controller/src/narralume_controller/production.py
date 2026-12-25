@@ -262,6 +262,8 @@ def add_render_job(
         config["presets"][preset] = {"width": width, "height": height, **config["presets"][preset]}
         config |= {k: v for k, v in load_config("sound.json").items() if k.startswith("duck_")}
         timeline = project.timeline_data or {"tracks": []}
+        if cp := (project.settings or {}).get("color_pipeline"):
+            config["color_pipeline"] = cp
         plan = MltProject(timeline, config, preset, known).build()
     except TimelineNotReady as exc:
         raise HTTPException(status_code=409, detail={"code": "timeline_not_ready", "message": str(exc)}) from exc

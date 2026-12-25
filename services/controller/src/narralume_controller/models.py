@@ -520,3 +520,36 @@ class PairingTokenModel(Base):
     token_sha256: Mapped[str] = mapped_column(String, nullable=False)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class FlowBatchModel(Base):
+    """Persisted batch workflow orchestration with bounded concurrency & per-item retry (A20-11)."""
+
+    __tablename__ = "flow_batches"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(String, index=True)
+    workflow_id: Mapped[str] = mapped_column(String, nullable=False)
+    max_concurrency: Mapped[int] = mapped_column(Integer, default=4)
+    state: Mapped[str] = mapped_column(String, default="running", index=True)
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class FlowScheduleModel(Base):
+    """Persisted cron workflow schedule with timezone & overlap policy (A20-26)."""
+
+    __tablename__ = "flow_schedules"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(String, index=True)
+    workflow_id: Mapped[str] = mapped_column(String, nullable=False)
+    name: Mapped[str] = mapped_column(String, default="")
+    cron: Mapped[str] = mapped_column(String, nullable=False)
+    timezone: Mapped[str] = mapped_column(String, default="UTC")
+    overlap_policy: Mapped[str] = mapped_column(String, default="skip")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

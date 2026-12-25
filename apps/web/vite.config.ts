@@ -39,7 +39,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],
-          three: ['three', '@react-three/fiber'],
+          three: ['three', '@react-three/fiber', '@react-three/drei'],
           konva: ['konva', 'react-konva'],
           media: ['wavesurfer.js', 'mediabunny'],
         },

@@ -451,5 +451,6 @@
     "revenue",
     "impressions",
     "clicks"
-  ]
+  ],
+  "rsshub_base_url": "https://rsshub.app"
 }

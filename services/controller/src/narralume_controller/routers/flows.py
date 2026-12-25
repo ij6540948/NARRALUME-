@@ -9,7 +9,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
-from .. import activity, production
+from .. import activity, flow_ops, production
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -35,7 +35,7 @@ from ..helpers import (
     save_idempotency,
     strip_secrets,
 )
-from ..models import ProjectModel, ShotModel, WorkflowDefModel, WorkflowRunModel
+from ..models import FlowBatchModel, FlowScheduleModel, ProjectModel, ShotModel, WorkflowDefModel, WorkflowRunModel
 from ..worker_auth import local_only
 from .canvas import _models
 
@@ -47,9 +47,25 @@ DOOR_HEADER = "X-Narralume-Key"
 _pass: dict[str, str] = {}
 
 
+def _n8n_api_key() -> str:
+    if settings.n8n_api_key.strip():
+        return settings.n8n_api_key.strip()
+    try:
+        return str(load_config("flows.json").get("n8n_api_key") or "").strip()
+    except Exception:
+        return ""
+
+
+@contextmanager
+def _n8n_public(api_key: str) -> Iterator[httpx.Client]:
+    """Official n8n Public REST API v1 client (`X-N8N-API-KEY` + `/api/v1/*`)."""
+    with httpx.Client(base_url=settings.flows_url, timeout=30, trust_env=False, headers={"X-N8N-API-KEY": api_key, "Accept": "application/json"}) as client:
+        yield client
+
+
 @contextmanager
 def _n8n() -> Iterator[httpx.Client]:
-    """登录 n8n。它的账号只在这台电脑上用，第一次打开时自动建好，口令放进 Windows 凭据库。"""
+    """登录 n8n。未配置官方 API Key 时回退本地 Cookie 登录，口令放进 Windows 凭据库。"""
     with httpx.Client(base_url=settings.flows_url, timeout=30, trust_env=False, cookies=_pass) as client:
         try:
             fresh = not client.get("/rest/login").is_success  # 上次的登录还有效就接着用：它限制登录次数，不能每次都重来
@@ -67,19 +83,42 @@ def _n8n() -> Iterator[httpx.Client]:
 def _data(answer: httpx.Response) -> Any:
     if answer.is_error:
         raise HTTPException(status_code=422, detail={"code": "flow_refused", "message": f"这个流程存不进去：{answer.text[:400]}"})
-    return answer.json()["data"]
+    body = answer.json()
+    return body["data"] if isinstance(body, dict) and "data" in body else body
 
 
 def _card(flow: dict[str, Any]) -> dict[str, Any]:
-    return {"id": flow["id"], "name": flow["name"], "on": bool(flow.get("activeVersionId") or flow.get("active")), "updated_at": flow["updatedAt"]}
+    return {"id": flow["id"], "name": flow["name"], "on": bool(flow.get("activeVersionId") or flow.get("active")), "updated_at": flow.get("updatedAt")}
 
 
 @router.get("")
 def list_flows():
     templates = [{"id": t["id"], "name": t["name"], "hint": t["hint"]} for t in _templates()]
+    if api_key := _n8n_api_key():
+        try:
+            with _n8n_public(api_key) as client:
+                flows = _data(client.get("/api/v1/workflows"))
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail={"code": "flows_offline", "message": "工作流服务还没有启动，稍等片刻再打开"}) from exc
+        return {"items": [_card(f) for f in flows if not f.get("isArchived")], "templates": templates, "api_mode": "public_v1"}
     with _n8n() as client:
         flows = _data(client.get("/rest/workflows"))
-    return {"items": [_card(f) for f in flows if not f.get("isArchived")], "templates": templates}
+    return {"items": [_card(f) for f in flows if not f.get("isArchived")], "templates": templates, "api_mode": "local_cookie"}
+
+
+@router.get("/executions", include_in_schema=False)
+def list_flow_executions(workflow_id: str | None = None, limit: int = Query(default=20, ge=1, le=100)):
+    params = {"limit": limit, **({"workflowId": workflow_id} if workflow_id else {})}
+    if api_key := _n8n_api_key():
+        try:
+            with _n8n_public(api_key) as client:
+                items = _data(client.get("/api/v1/executions", params=params))
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail={"code": "flows_offline", "message": f"无法读取 n8n 执行历史：{exc}"}) from exc
+        return {"items": items if isinstance(items, list) else [], "api_mode": "public_v1"}
+    with _n8n() as client:
+        raw = _data(client.get("/rest/executions", params=params))
+    return {"items": raw.get("results", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else []), "api_mode": "local_cookie"}
 
 
 class FlowOpenReq(BaseModel):
@@ -181,7 +220,18 @@ def _changes(old: dict[str, Any] | None, new: dict[str, Any]) -> list[dict[str, 
 
 @router.post("")
 def make_flow(req: FlowMakeReq):
-    """用模板建、说一句话让 AI 写或改、从文件导入。AI 写的先给用户看改了什么，点了确定才存。"""
+    """用模板建、说一句话让 AI 写或改、从文件导入。优先走官方 n8n Public REST API `/api/v1/workflows`。"""
+    if (api_key := _n8n_api_key()) and not req.want:
+        flow = req.flow or next((t["flow"] for t in _templates() if t["id"] == req.template), None)
+        if flow is None:
+            raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个模板"})
+        body = {"name": flow.get("name") or "新流程", "nodes": flow["nodes"], "connections": flow["connections"], "settings": flow.get("settings") or {"executionOrder": "v1"}}
+        try:
+            with _n8n_public(api_key) as client:
+                saved = _data(client.put(f"/api/v1/workflows/{req.flow_id}", json=body) if req.flow_id else client.post("/api/v1/workflows", json=body))
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail={"code": "flows_offline", "message": f"n8n Public API 不可用：{exc}"}) from exc
+        return {**_card(saved), "api_mode": "public_v1"}
     with _n8n() as client:
         old = _data(client.get(f"/rest/workflows/{req.flow_id}")) if req.flow_id else None
         if req.want:
@@ -398,3 +448,104 @@ def flows_portable_export(req: PortableExportReq, db: Session = Depends(get_db))
 @router.post("/portable/import")
 def flows_portable_import(bundle: dict[str, Any], dry_run: bool = Query(default=True), db: Session = Depends(get_db)):
     return import_portable_workflow(bundle, db, dry_run=dry_run)
+
+
+@router.get("/projects/{project_id}/quality-gate")
+def flow_project_quality_gate(project_id: str, db: Session = Depends(get_db)):
+    return flow_ops.evaluate_project_quality_gate(db, project_id)
+
+
+class FlowBatchCreateReq(BaseModel):
+    project_id: str
+    workflow_id: str = Field(min_length=1, max_length=200)
+    items: list[dict[str, Any]] = Field(min_length=1, max_length=500)
+    max_concurrency: int = Field(default=4, ge=1, le=32)
+    idempotency_key: str | None = None
+
+
+@router.post("/batches")
+def create_flow_batch(req: FlowBatchCreateReq, db: Session = Depends(get_db)):
+    if (cached := check_idempotency(db, "flow_batch", req.idempotency_key, req.model_dump())) is not None:
+        return cached
+    if req.project_id not in {"library", "desk"} and db.get(ProjectModel, req.project_id) is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    now_iso = datetime.now(UTC).isoformat()
+    entries = [{"item_id": str(r.get("item_id") or f"item-{i:03d}"), "index": i, "payload": r, "state": "queued", "attempts": 0, "error": None, "output": None, "updated_at": now_iso} for i, r in enumerate(req.items, 1)]
+    batch = FlowBatchModel(project_id=req.project_id, workflow_id=req.workflow_id, max_concurrency=req.max_concurrency, state="queued", items=entries)
+    flow_ops.rebalance_batch(batch)
+    db.add(batch)
+    db.flush()
+    emit_event(db, "flow.batch.created", {"batch_id": batch.id, "workflow_id": batch.workflow_id, "total": len(entries), "max_concurrency": batch.max_concurrency}, project_id=req.project_id)
+    resp = flow_ops.serialize_batch(batch)
+    save_idempotency(db, "flow_batch", req.idempotency_key, req.model_dump(), resp)
+    db.commit()
+    return resp
+
+
+@router.get("/batches/{batch_id}")
+def get_flow_batch(batch_id: str, db: Session = Depends(get_db)):
+    if (batch := db.get(FlowBatchModel, batch_id)) is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批处理记录不存在"})
+    return flow_ops.serialize_batch(batch)
+
+
+class FlowBatchItemUpdateReq(BaseModel):
+    state: Literal["succeeded", "failed"]
+    error: str | None = None
+    output: dict[str, Any] | None = None
+
+
+@router.patch("/batches/{batch_id}/items/{item_id}", include_in_schema=False)
+def update_flow_batch_item(batch_id: str, item_id: str, req: FlowBatchItemUpdateReq, db: Session = Depends(get_db)):
+    return flow_ops.update_batch_item(db, batch_id, item_id, state=req.state, error=req.error, output=req.output)
+
+
+@router.post("/batches/{batch_id}/items/{item_id}/retry", include_in_schema=False)
+def retry_flow_batch_item(batch_id: str, item_id: str, db: Session = Depends(get_db)):
+    return flow_ops.update_batch_item(db, batch_id, item_id, state="queued", error=None, retry_only=True)
+
+
+class FlowInvalidateReq(BaseModel):
+    project_id: str
+    changed_node_ids: list[str] = Field(min_length=1, max_length=500)
+    reason: str = Field(default="upstream_node_changed", max_length=300)
+    apply_stale_markers: bool = True
+
+
+@router.post("/invalidate")
+def flow_invalidate(req: FlowInvalidateReq, db: Session = Depends(get_db)):
+    return flow_ops.compute_invalidation(db, req.project_id, req.changed_node_ids, reason=req.reason, apply_stale_markers=req.apply_stale_markers)
+
+
+class FlowScheduleCreateReq(BaseModel):
+    project_id: str = "library"
+    workflow_id: str = Field(min_length=1, max_length=200)
+    name: str = Field(default="", max_length=120)
+    cron: str = Field(min_length=9, max_length=100)
+    timezone: str = Field(default="UTC", max_length=64)
+    overlap_policy: Literal["skip", "queue", "cancel_previous"] = "skip"
+    enabled: bool = True
+    inputs: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/schedules")
+def create_flow_schedule(req: FlowScheduleCreateReq, db: Session = Depends(get_db)):
+    return flow_ops.create_schedule(db, **req.model_dump())
+
+
+@router.get("/schedules")
+def list_flow_schedules(project_id: str | None = None, db: Session = Depends(get_db)):
+    stmt = select(FlowScheduleModel).order_by(desc(FlowScheduleModel.created_at))
+    rows = db.scalars((stmt.where(FlowScheduleModel.project_id == project_id) if project_id else stmt).limit(200)).all()
+    return {"items": [flow_ops.serialize_schedule(r) for r in rows]}
+
+
+@router.delete("/schedules/{schedule_id}")
+def delete_flow_schedule(schedule_id: str, db: Session = Depends(get_db)):
+    if (row := db.get(FlowScheduleModel, schedule_id)) is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "定时排程不存在"})
+    pid = row.project_id
+    db.delete(row)
+    emit_event(db, "flow.schedule.deleted", {"schedule_id": schedule_id}, project_id=pid)
+    db.commit()
+    return {"deleted": schedule_id}

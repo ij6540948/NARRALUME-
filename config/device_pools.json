@@ -143,7 +143,10 @@
           "quality.score",
           "quality.lips",
           "vision.breakdown",
-          "quality.match"
+          "quality.match",
+          "motion.hyperframes",
+          "asr.funasr",
+          "media.funclip"
         ],
         "deny_tasks": [
           "video.generate",
@@ -217,7 +220,10 @@
           "quality.technical",
           "publish.video",
           "variant.build",
-          "variant.subtitle"
+          "variant.subtitle",
+          "motion.hyperframes",
+          "asr.funasr",
+          "media.funclip"
         ],
         "deny_tasks": [
           "video.generate",
@@ -307,6 +313,18 @@
     "quality.match": [
       "aux_cuda",
       "aux_amd"
+    ],
+    "motion.hyperframes": [
+      "cpu",
+      "aux_cuda"
+    ],
+    "asr.funasr": [
+      "aux_cuda",
+      "cpu"
+    ],
+    "media.funclip": [
+      "aux_cuda",
+      "cpu"
     ]
   },
   "maintenance": [

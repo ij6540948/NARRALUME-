@@ -49,6 +49,8 @@ dependencies = [
   "cachetools==8.0.5",
   "deepdiff==9.3.0",
   "structlog==26.1.0",
+  "opencolorio==2.6.0",
+  "croniter==8.0.1",
 ]
 
 [project.optional-dependencies]

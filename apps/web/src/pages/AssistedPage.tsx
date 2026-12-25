@@ -11,6 +11,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { Better } from '@/components/Better';
 import { AppShell } from '@/components/AppShell';
+import { ColorAndMotionButton } from '@/components/ColorAndMotionPanel';
 import { Blind } from '@/components/Blind';
 import { Compare, Differences, type Side } from '@/components/Compare';
 import { Continuity } from '@/components/Continuity';
@@ -388,7 +389,7 @@ export const AssistedPage: React.FC = () => {
   );
 
   return (
-    <AppShell inWorkspace>
+    <AppShell inWorkspace actions={<ColorAndMotionButton project={project} />}>
       <div className="mx-auto flex h-full min-h-[620px] max-w-[1440px] flex-col gap-3.5 px-6 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

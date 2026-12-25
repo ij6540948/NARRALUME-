@@ -5,13 +5,15 @@ import json
 import re
 import shutil
 import uuid
+import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+import httpx
 import jsonschema
 from adapters.ai_director import DirectorError, look
 from adapters.route_admission import allowed_pools_for_task
-from adapters.viral_breakdown import LOOK, compute_cohort_ranking, read_table
+from adapters.viral_breakdown import LOOK, compute_cohort_ranking, parse_last30days_payload, parse_rss_atom, read_table
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -205,6 +207,79 @@ def set_watch(req: WatchReq, db: Session = Depends(get_db)):
         rest.append({"source": req.source, "keyword": req.keyword, "window": req.window, "market": req.market, "plan": last.params.get("plan", "")})
     save_preference("viral.json", {"watch": {"items": rest}})
     return list_watch()
+
+
+class RssHubFetchReq(BaseModel):
+    route: str = Field(min_length=1, max_length=500)
+    platform: str = Field(default="", max_length=120)
+    market: str = Field(default="", max_length=40)
+    category: str = Field(default="rsshub", max_length=120)
+    limit: int = Field(default=30, ge=1, le=200)
+    base_url: str | None = None
+
+
+@router.post("/trends/rsshub")
+def ingest_rsshub_trends(req: RssHubFetchReq, db: Session = Depends(get_db)):
+    """Fetch standard RSS/Atom XML from configured DIYgod/RSSHub instance and ingest into TrendCandidateModel."""
+    cfg = load_config("viral.json")
+    raw_route = req.route.strip()
+    feed_url = raw_route if raw_route.startswith(("http://", "https://")) else f"{(req.base_url or cfg.get('rsshub_base_url') or 'https://rsshub.app').rstrip('/')}/{raw_route.lstrip('/')}"
+    settings.assert_outbound_allowed(feed_url)
+    try:
+        with httpx.Client(follow_redirects=True, timeout=20.0, trust_env=False, headers={"User-Agent": "NARRALUME/1.3 (RSSHub Reader)"}) as client:
+            resp = client.get(feed_url)
+            resp.raise_for_status()
+            xml_text = resp.text
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail={"code": "rsshub_unreachable", "message": f"RSSHub 拉取失败：{exc}"}) from exc
+    try:
+        feed_title, rows = parse_rss_atom(xml_text, req.platform.strip(), req.limit)
+    except (ET.ParseError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_rss_xml", "message": f"RSS/Atom XML 解析失败：{exc}"}) from exc
+    imp = TrendImportModel(source_id="rsshub", market=req.market, time_range="live", status="committed", rows=[], rejected_rows=[], coverage={"sample_count": len(rows), "feed_title": feed_title}, provenance={"feed_url": feed_url, "route": req.route})
+    db.add(imp)
+    db.flush()
+    ids = viral.save_candidates(db, rows, imp.id, platform=req.platform.strip() or feed_title or "RSSHub", market=req.market, category=req.category.strip() or "rsshub", scope="rsshub")
+    emit_event(db, "trends.rsshub.ingested", {"import_id": imp.id, "feed_url": feed_url, "count": len(ids)})
+    db.commit()
+    return {"engine": "rsshub", "import_id": imp.id, "feed_url": feed_url, "feed_title": feed_title, "count": len(ids), "candidate_ids": ids}
+
+
+class Last30DaysIngestReq(BaseModel):
+    keyword: str = Field(min_length=1, max_length=200)
+    market: str = Field(default="", max_length=40)
+    report: dict[str, Any] = Field(default_factory=dict)
+    items: list[dict[str, Any]] = Field(default_factory=list)
+    generate_advice: bool = False
+    advice_want: str = Field(default="", max_length=1000)
+
+
+@router.post("/trends/last30days/ingest")
+def ingest_last30days(req: Last30DaysIngestReq, db: Session = Depends(get_db)):
+    """Ingest structured multi-platform last30days-skill report into TrendCandidateModel with optional topic advice."""
+    rows, places = parse_last30days_payload(req.report, req.items, load_config("viral.json").get("platform_names") or {})
+    if not rows:
+        raise HTTPException(status_code=422, detail={"code": "empty_discussions", "message": "未提供有效的近 30 天讨论条目"})
+    imp = TrendImportModel(source_id="last30days", market=req.market, time_range="30d", status="committed", rows=[], rejected_rows=[], coverage={"sample_count": len(rows), "places": places, "keyword": req.keyword}, provenance={"engine": "last30days-skill", "keyword": req.keyword})
+    db.add(imp)
+    db.flush()
+    ids = viral.save_candidates(db, rows, imp.id, platform="", market=req.market, category=req.keyword.strip(), scope="discussions")
+    advice_out: dict[str, Any] | None = None
+    if req.generate_advice:
+        cands = [c for cid in ids if (c := db.get(TrendCandidateModel, cid)) is not None]
+        cited = {str(n): {"id": c.id, "title": c.title, "platform": c.platform, "url": (c.provenance or {}).get("source_receipt", ""), "numbers": c.metrics or {}, "seen_at": c.observed_at.isoformat()} for n, c in enumerate(cands, 1)}
+        groups: dict[str, list[int]] = {}
+        for n, c in enumerate(cands, 1):
+            groups.setdefault(str((c.provenance or {}).get("story") or c.platform or req.keyword), []).append(n)
+        ideas = [{"title": f"围绕「{st}」切入「{req.keyword}」实测/故事短片", "angle": f"汇总 {len(ms)} 条近 30 天真实跨平台讨论", "facts": [{"n": m, "say": cited[str(m)]["title"]} for m in ms[:5]]} for st, ms in list(groups.items())[:5]]
+        covers = {"count": len(cands), "platforms": sorted({c.platform for c in cands}), "newest": max(c.observed_at.isoformat() for c in cands), "oldest": min(c.observed_at.isoformat() for c in cands), "without_views": sum("views" not in (c.metrics or {}) for c in cands)}
+        adv = TrendAdviceModel(want=req.advice_want or req.keyword, answer={"summary": f"基于近 30 天「{req.keyword}」共 {len(cands)} 条讨论归类出 {len(ideas)} 个选题。", "groups": [{"name": k, "members": v} for k, v in groups.items()], "ideas": ideas}, cited=cited, covers=covers)
+        db.add(adv)
+        db.flush()
+        advice_out = _advice(adv)
+    emit_event(db, "trends.last30days.ingested", {"import_id": imp.id, "keyword": req.keyword, "count": len(ids)})
+    db.commit()
+    return {"engine": "last30days", "import_id": imp.id, "keyword": req.keyword, "count": len(ids), "candidate_ids": ids, "places": places, "advice": advice_out}
 
 
 # 62. GET /api/v3/trends/imports/{import_id}

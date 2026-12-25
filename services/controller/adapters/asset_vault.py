@@ -203,6 +203,27 @@ class AssetVault:
             return hot, total, digest
         return final_path, total, digest
 
+    def commit_file(self, src_path: Path, expected_sha256: str = "") -> tuple[Path, int, str]:
+        """Atomically ingest a streamed local file (e.g. tus 1.0 upload) into immutable SHA-256 vault."""
+        if not src_path.is_file():
+            raise FileNotFoundError(f"source upload file missing: {src_path}")
+        digest = _file_sha256(src_path)
+        total = src_path.stat().st_size
+        if expected_sha256 and digest != expected_sha256.lower():
+            raise ValueError(f"file sha256 mismatch: expected {expected_sha256}, got {digest}")
+        final_path = self.primary_object_path(digest)
+        final_path.parent.mkdir(parents=True, exist_ok=True)
+        if not final_path.exists():
+            _copy_atomic(src_path, final_path, rclone_exe=self.rclone_exe, bwlimit=self.bwlimit_rclone)
+        if self.hot_cache_enabled:
+            hot = self.hot_object_path(digest)
+            if not hot.exists():
+                _copy_atomic(final_path, hot)
+            self._touch_hot(digest, total)
+            self.evict_hot_cache(protected_shas={digest})
+            return hot, total, digest
+        return final_path, total, digest
+
     def store_bytes(self, data: bytes) -> tuple[Path, int, str]:
         digest = hashlib.sha256(data).hexdigest()
         final_path = self.primary_object_path(digest)

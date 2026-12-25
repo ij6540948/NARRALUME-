@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pysubs2
 from fastapi import APIRouter, Depends, HTTPException
@@ -337,6 +337,56 @@ def highlights(req: HighlightsReq, db: Session = Depends(get_db)):
     script = {i: f"{s['start']:.0f}秒 {s['text']}" for i, s in enumerate(lines, 1)}
     clips = ask_ai("highlights", script, req.want, count=str(req.count), seconds=str(req.seconds))["clips"]
     return {"clips": [{**c, "start": lines[c["first"] - 1]["start"], "end": lines[c["last"] - 1]["end"]} for c in clips if c["first"] <= c["last"] <= len(lines)]}
+
+
+class FunClipReq(BaseModel):
+    asset_id: str
+    project_id: str | None = None
+    mode: Literal["text", "speaker"] = "text"
+    target_text: str | None = Field(default=None, max_length=20_000)
+    speaker_id: str | None = Field(default=None, max_length=120)
+    use_funasr: bool = True
+
+
+@router.post("/funclip")
+async def touchup_funclip(req: FunClipReq, db: Session = Depends(get_db)):
+    """Dispatch real modelscope/FunClip (+ FunASR) text- or speaker-guided clipping job."""
+    asset = _asset(db, req.asset_id, ["video", "audio"])
+    may_use(db, [asset])
+    if req.project_id and db.get(ProjectModel, req.project_id) is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    if req.mode == "text" and not (req.target_text or "").strip():
+        raise HTTPException(status_code=422, detail={"code": "target_text_required", "message": "按文字剪辑模式必须提供 target_text"})
+    if req.mode == "speaker" and not (req.speaker_id or "").strip():
+        raise HTTPException(status_code=422, detail={"code": "speaker_id_required", "message": "按说话人剪辑模式必须提供 speaker_id"})
+
+    params: dict[str, Any] = {
+        "mode": req.mode,
+        "use_funasr": req.use_funasr,
+        "asr_engine": "funasr" if req.use_funasr else "whisperx",
+        "source_asset": asset.id,
+        "touchup": "funclip",
+    }
+    if req.target_text and req.target_text.strip():
+        params["target_text"] = req.target_text.strip()
+    if req.speaker_id and req.speaker_id.strip():
+        params["speaker_id"] = req.speaker_id.strip()
+
+    job = production.add_job(
+        db,
+        req.project_id or asset.project_id or DESK,
+        "media.funclip",
+        params,
+        asset_ids=[asset.id],
+        as_is=True,
+    )
+    db.commit()
+    await production.launch_job(db, job)
+    return {
+        "job": _serialize_job(job),
+        "engine": "funclip",
+        "asr_engine": params["asr_engine"],
+    }
 
 
 @router.get("/results")

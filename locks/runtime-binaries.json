@@ -163,5 +163,16 @@
       "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
       "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
     }
+  },
+  "tusd": {
+    "version": "2.10.4",
+    "windows": {
+      "url": "https://github.com/tus/tusd/releases/download/v2.10.4/tusd_windows_amd64.zip",
+      "sha256": "67ae9c8b308c2836c7b3d972130b7524af0a8e2b6153b81297a8837bf30fca92"
+    },
+    "linux": {
+      "url": "https://github.com/tus/tusd/releases/download/v2.10.4/tusd_linux_amd64.tar.gz",
+      "sha256": "a55e2b9070eb360cbff39dd874090c56ba978126bff39e603e8604a9c916bff0"
+    }
   }
 }

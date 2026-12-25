@@ -7,6 +7,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 
 import { AppShell } from '@/components/AppShell';
+import { ColorAndMotionButton } from '@/components/ColorAndMotionPanel';
 import { ExportModal } from '@/components/ExportModal';
 import { Frame } from '@/components/Frame';
 import { NeedsYou } from '@/components/LiveStage';
@@ -711,7 +712,7 @@ export const GuidedPage: React.FC = () => {
   };
 
   return (
-    <AppShell inWorkspace>
+    <AppShell inWorkspace actions={<ColorAndMotionButton project={project} />}>
       <div className="mx-auto flex min-h-full max-w-[1360px] flex-col gap-4 px-6 py-5">
         <ol className="surface-card flex items-center justify-between gap-2 px-6 py-3.5 xl:px-8">
           {STEPS.map((label, idx) => {

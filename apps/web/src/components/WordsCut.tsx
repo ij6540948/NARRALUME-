@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Play, RotateCcw, Scissors, Sparkles } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Play, RotateCcw, Scissors, Sparkles, UserCheck } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
+import { StudioSwitch } from '@/components/StudioControls';
 import { WordsDub } from '@/components/WordsDub';
 import { narralumeApi } from '@/lib/api';
 import { formatSeconds } from '@/lib/time';
@@ -14,7 +16,8 @@ const outside = (from: number, to: number, end: number) => [[0, from], [to, end]
 
 /** 看着台词剪：删掉哪句剪掉哪段；或者让 AI 挑几段精彩的，点头再切。 */
 export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStarted: () => void; onSeek: (from: number, to: number) => void }> = ({ tool, onBack, onStarted, onSeek }) => {
-  const { touching, setToast, watchRun } = useStudioStore();
+  const { touching, projects, setTouching, setToast, watchRun } = useStudioStore();
+  const navigate = useNavigate();
   const cache = useQueryClient();
   const asset = touching!.assets[0];
   const key = ['words', asset.id];
@@ -26,6 +29,10 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
   const [seconds, setSeconds] = useState(0);
   const [want, setWant] = useState('');
   const [clips, setClips] = useState<Array<HighlightClip & { on: boolean }>>([]);
+  const [funMode, setFunMode] = useState<'text' | 'speaker'>('text');
+  const [funText, setFunText] = useState('');
+  const [funSpeaker, setFunSpeaker] = useState('spk0');
+  const [useFunasr, setUseFunasr] = useState(true);
   const lines = data?.lines ?? [];
   /** 一句话拆成一个个能点的字词；没有逐字时间的，整句算一个。 */
   const parts = lines.map((s, i) => (s.words?.length ? s.words : [s]).map((w, n, all) => ({ id: `${i}-${n}`, text: w.text, start: n ? w.start : s.start, end: all[n + 1]?.start ?? s.end })));
@@ -52,6 +59,27 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
     },
     ...failed,
   });
+  const funclip = useMutation({
+    mutationFn: () => {
+      const keptText = every.filter((w) => !gone.includes(w.id)).map((w) => w.text).join('').trim();
+      const targetText = funText.trim() || keptText;
+      return narralumeApi.runFunClip({
+        asset_id: asset.id,
+        project_id: touching!.projectId || null,
+        mode: funMode,
+        target_text: funMode === 'text' ? targetText : null,
+        speaker_id: funMode === 'speaker' ? funSpeaker.trim() : null,
+        use_funasr: useFunasr,
+      });
+    },
+    onSuccess: (res) => {
+      if (touching!.projectId) void watchRun(touching!.projectId);
+      setToast(`已提交 FunClip 精剪任务（识别引擎：${res.asr_engine}）`);
+      onStarted();
+    },
+    ...failed,
+  });
+  const editorProjectId = touching!.projectId || projects[0]?.id || '';
   const removed = out.reduce((n, w) => n + w.end - w.start, 0);
   /** 全都剪掉了就留回来，不然全剪掉。 */
   const toggle = (ids: string[]) => setGone((now) => (ids.every((x) => now.includes(x)) ? now.filter((x) => !ids.includes(x)) : [...new Set([...now, ...ids])]));
@@ -63,7 +91,20 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
         别的处理
       </button>
       <div>
-        <h3 className="text-[18px] font-semibold">{tool.name}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[18px] font-semibold">{tool.name}</h3>
+          {editorProjectId && (
+            <button
+              type="button"
+              data-testid="open-openreel-transcript"
+              onClick={() => { setTouching(null); navigate(`/projects/${editorProjectId}/manual?cut=transcript`); }}
+              className={PILL}
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)]" />
+              直达剪辑台原生转写精剪
+            </button>
+          )}
+        </div>
         <p className="mt-1 text-[13.5px] text-[var(--muted)]">
           {tool.what}
           {lines.length > 0 && !again && (
@@ -72,6 +113,31 @@ export const WordsCut: React.FC<{ tool: TouchupTool; onBack: () => void; onStart
             </button>
           )}
         </p>
+      </div>
+      <div data-testid="funclip-box" className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-[12.5px]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 font-medium text-[var(--text)]">
+            <UserCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
+            FunClip 台词与说话人精剪
+          </span>
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
+            <StudioSwitch testId="funclip-funasr-switch" ariaLabel="启用中文语音识别" checked={useFunasr} onCheckedChange={setUseFunasr} />
+            <span>启用中文语音识别（FunASR）</span>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" aria-pressed={funMode === 'text'} onClick={() => setFunMode('text')} className={PILL}>按选定台词</button>
+          <button type="button" aria-pressed={funMode === 'speaker'} onClick={() => setFunMode('speaker')} className={PILL}>按说话人</button>
+          {funMode === 'text' ? (
+            <input data-testid="funclip-target-text" value={funText} onChange={(e) => setFunText(e.target.value)} aria-label="保留的台词内容" placeholder="留空自动采用当前保留台词，或粘贴指定句段" className="min-w-[180px] flex-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]" />
+          ) : (
+            <input data-testid="funclip-speaker-id" value={funSpeaker} onChange={(e) => setFunSpeaker(e.target.value)} aria-label="说话人编号" placeholder="例如 spk0、spk1" className="w-36 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)]" />
+          )}
+          <button type="button" data-testid="funclip-run-btn" disabled={funclip.isPending || (funMode === 'speaker' && !funSpeaker.trim()) || (funMode === 'text' && !funText.trim() && !every.some((w) => !gone.includes(w.id)))} onClick={() => funclip.mutate()} className={PRIMARY}>
+            {funclip.isPending ? <Spin /> : <Scissors className="h-3.5 w-3.5" />}
+            一键精剪
+          </button>
+        </div>
       </div>
       {!data ? (
         <Spin />

@@ -2391,6 +2391,328 @@
         ],
         "progress": "whole"
       }
+    ],
+    "motion.hyperframes": [
+      {
+        "name": "Hyperframes",
+        "dir": "hyperframes",
+        "source": {
+          "url": "https://codeload.github.com/heygen-com/hyperframes/tar.gz/{revision}",
+          "revision": "018e93a9156955fb7d081748b811a2be6ee30016"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ]
+        ],
+        "own": [
+          "ffmpeg"
+        ],
+        "command": [
+          "hyperframes",
+          "render",
+          "{input}",
+          "-o",
+          "{out}/motion.mp4"
+        ],
+        "outputs": [
+          "motion.mp4"
+        ]
+      }
+    ],
+    "asr.funasr": [
+      {
+        "name": "FunASR",
+        "dir": "funasr",
+        "source": {
+          "url": "https://codeload.github.com/modelscope/FunASR/tar.gz/{revision}",
+          "revision": "6f7d83a843b409f09bc08f3cbe2ea4992e82dc07"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "uv",
+            "venv",
+            "--python",
+            "3.11",
+            "--clear"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "-e",
+            "."
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "-m",
+          "funasr.bin.inference",
+          "--input",
+          "{input}",
+          "--output_dir",
+          "{out}"
+        ],
+        "outputs": [
+          "*.json",
+          "*.srt"
+        ]
+      }
+    ],
+    "media.funclip": [
+      {
+        "name": "FunClip",
+        "dir": "funclip",
+        "source": {
+          "url": "https://codeload.github.com/modelscope/FunClip/tar.gz/{revision}",
+          "revision": "8079970de3b951fab0219e6eaf9666aa1418c83a"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "uv",
+            "venv",
+            "--python",
+            "3.11",
+            "--clear"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "-r",
+            "requirements.txt"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/funclip/videoclipper.py",
+          "--stage",
+          "2",
+          "--file",
+          "{input}",
+          "--output_dir",
+          "{out}",
+          [
+            "--dest_text",
+            "{target_text}"
+          ],
+          [
+            "--dest_spk",
+            "{speaker_id}"
+          ]
+        ],
+        "outputs": [
+          "*.mp4",
+          "*.srt"
+        ]
+      }
+    ],
+    "video.freevideo": [
+      {
+        "name": "FreeVideo",
+        "dir": "freevideo",
+        "source": {
+          "url": "https://codeload.github.com/FlashML-org/FreeVideo/tar.gz/{revision}",
+          "revision": "f9b785deb02fb4c46e6c78bf686936490ea6f095"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/cli.py",
+          "--input",
+          "{input}",
+          "--output",
+          "{out}/output.mp4"
+        ],
+        "outputs": [
+          "output.mp4"
+        ]
+      }
+    ],
+    "media.capsule_cinema": [
+      {
+        "name": "capsule-cinema",
+        "dir": "capsule-cinema",
+        "source": {
+          "url": "https://codeload.github.com/JuneYaooo/capsule-cinema/tar.gz/{revision}",
+          "revision": "656e15b77ca7758306f248a6314292a9ddac947a"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/main.py",
+          "--output",
+          "{out}"
+        ],
+        "outputs": [
+          "*.mp4",
+          "*.json"
+        ]
+      }
+    ],
+    "media.comfytv": [
+      {
+        "name": "ComfyTV",
+        "dir": "comfytv",
+        "source": {
+          "url": "https://codeload.github.com/jtydhr88/ComfyTV/tar.gz/{revision}",
+          "revision": "0e4535b79ccc0faaf1344b79b29edbc620c072d3"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/main.py",
+          "--output",
+          "{out}"
+        ],
+        "outputs": [
+          "*.mp4",
+          "*.json"
+        ]
+      }
+    ],
+    "asset.trellis3d": [
+      {
+        "name": "TRELLIS.2",
+        "dir": "trellis2",
+        "source": {
+          "url": "https://codeload.github.com/microsoft/TRELLIS.2/tar.gz/{revision}",
+          "revision": "75fbf0183001ed9876c8dbb35de6b68552ee08bd"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/example.py",
+          "--input",
+          "{input}",
+          "--output",
+          "{out}/asset.glb"
+        ],
+        "outputs": [
+          "*.glb"
+        ]
+      }
+    ],
+    "motion.kimodo": [
+      {
+        "name": "kimodo",
+        "dir": "kimodo",
+        "source": {
+          "url": "https://codeload.github.com/nv-tlabs/kimodo/tar.gz/{revision}",
+          "revision": "e1c219c99b4b94ba48be1fb6a1cbc64ecee4c954"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/infer.py",
+          "--prompt",
+          "{prompt}",
+          "--output",
+          "{out}/motion.npz"
+        ],
+        "outputs": [
+          "*.npz",
+          "*.bvh"
+        ]
+      }
+    ],
+    "scene.hy_world": [
+      {
+        "name": "HY-World-2.0",
+        "dir": "hy-world-2",
+        "source": {
+          "url": "https://codeload.github.com/Tencent-Hunyuan/HY-World-2.0/tar.gz/{revision}",
+          "revision": "df9988efb87bfc0f4947eb3889411cf957478b06"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/infer.py",
+          "--prompt",
+          "{prompt}",
+          "--output",
+          "{out}/world.ply"
+        ],
+        "outputs": [
+          "*.ply",
+          "*.mp4"
+        ]
+      }
+    ],
+    "motion.hy_motion": [
+      {
+        "name": "HY-Motion-1.0",
+        "dir": "hy-motion-1",
+        "source": {
+          "url": "https://codeload.github.com/Tencent-Hunyuan/HY-Motion-1.0/tar.gz/{revision}",
+          "revision": "c71ea6c694d8f221c742ff435d9447fa88f91707"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/infer.py",
+          "--prompt",
+          "{prompt}",
+          "--output",
+          "{out}/motion.bvh"
+        ],
+        "outputs": [
+          "*.bvh",
+          "*.npz"
+        ]
+      }
+    ],
+    "video.minimax_h3_director": [
+      {
+        "name": "ComfyUI_MiniMaxH3_Director",
+        "dir": "comfyui-minimaxh3-director",
+        "source": {
+          "url": "https://codeload.github.com/AIMixer/ComfyUI_MiniMaxH3_Director/tar.gz/{revision}",
+          "revision": "6aad6daaa8b80f4231ba624a5a85bcaf4df9fe26"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/__init__.py"
+        ],
+        "outputs": [
+          "*.mp4"
+        ]
+      }
+    ],
+    "video.wan_animate_preprocess": [
+      {
+        "name": "ComfyUI-WanAnimatePreprocess",
+        "dir": "comfyui-wan-animate-preprocess",
+        "source": {
+          "url": "https://codeload.github.com/kijai/ComfyUI-WanAnimatePreprocess/tar.gz/{revision}",
+          "revision": "0e0b6a2a555625acf4d4aefb780e27d06937132f"
+        },
+        "python": ".venv/Scripts/python.exe",
+        "command": [
+          "{home}/__init__.py"
+        ],
+        "outputs": [
+          "*.mp4"
+        ]
+      }
     ]
   }
 }

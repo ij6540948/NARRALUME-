@@ -87,6 +87,55 @@
       "enabled": true,
       "license": "Apache-2.0",
       "dependencies": []
+    },
+    "FreeVideo": {
+      "repo": "https://github.com/FlashML-org/FreeVideo",
+      "commit": "f9b785deb02fb4c46e6c78bf686936490ea6f095",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "capsule-cinema": {
+      "repo": "https://github.com/JuneYaooo/capsule-cinema",
+      "commit": "656e15b77ca7758306f248a6314292a9ddac947a",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "ComfyTV": {
+      "repo": "https://github.com/jtydhr88/ComfyTV",
+      "commit": "0e4535b79ccc0faaf1344b79b29edbc620c072d3",
+      "enabled": true,
+      "license": "GPL-3.0",
+      "dependencies": []
+    },
+    "TRELLIS.2": {
+      "repo": "https://github.com/microsoft/TRELLIS.2",
+      "commit": "75fbf0183001ed9876c8dbb35de6b68552ee08bd",
+      "enabled": true,
+      "license": "MIT",
+      "dependencies": []
+    },
+    "kimodo": {
+      "repo": "https://github.com/nv-tlabs/kimodo",
+      "commit": "e1c219c99b4b94ba48be1fb6a1cbc64ecee4c954",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "HY-World-2.0": {
+      "repo": "https://github.com/Tencent-Hunyuan/HY-World-2.0",
+      "commit": "df9988efb87bfc0f4947eb3889411cf957478b06",
+      "enabled": true,
+      "license": "NOASSERTION",
+      "dependencies": []
+    },
+    "HY-Motion-1.0": {
+      "repo": "https://github.com/Tencent-Hunyuan/HY-Motion-1.0",
+      "commit": "c71ea6c694d8f221c742ff435d9447fa88f91707",
+      "enabled": true,
+      "license": "NOASSERTION",
+      "dependencies": []
     }
   }
 }
