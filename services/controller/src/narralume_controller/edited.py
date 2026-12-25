@@ -49,10 +49,14 @@ def _drawn(db: Session, project_id: str, digest: str) -> AssetModel | None:
 def _clear(db: Session, project_id: str) -> None:
     """时间线改过以后，之前画的那些没有任务还要用的就清掉，不占硬盘。"""
     busy = {i for j in db.scalars(select(JobModel).where(JobModel.project_id == project_id, JobModel.state.in_(production.ACTIVE_JOB_STATES))) for i in j.input_assets or []}
+    files = []
     for old in db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all():
         if (old.source or {}).get("origin") == ORIGIN and old.id not in busy:
+            files.append(old.sha256)
             db.delete(old)
-            production.vault().object_path(old.sha256).unlink(missing_ok=True)
+    db.commit()
+    for sha in set(files) - set(db.scalars(select(AssetModel.sha256).where(AssetModel.sha256.in_(files)))):  # 同样内容别处还有人用就不动文件
+        production.vault().object_path(sha).unlink(missing_ok=True)
 
 
 def _keep(film: Path) -> tuple[Path, int, str]:

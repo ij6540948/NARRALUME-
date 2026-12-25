@@ -164,7 +164,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   const dirty = useRef(false);
   const goal = useRef<'write' | 'recipe' | 'more'>('write');
   const [reading, setReading] = useState('');
-  const [plan, setPlan] = useState<{ id: string; cost: BatchCost } | null>(null);
+  const [plan, setPlan] = useState<{ id: string; revision: number; cost: BatchCost } | null>(null);
   const [script, setScript] = useState<{ draft: string; prompt: string } | null>(null);
   const writing = useWriting(stage === 'studying' ? reading : ['blending', 'writing', 'judging', 'checking', 'improving', 'scripting'].includes(stage) ? (recipe?.recipe_id ?? '') : '');
   const all = useQuery({
@@ -343,8 +343,8 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
     if (dirty.current) await save();
     return narralumeApi.settleVariants(draft!.id, revision.current);
   };
-  const planned = (res: { plan_id: string; cost_estimate: BatchCost }) => {
-    setPlan({ id: res.plan_id, cost: res.cost_estimate });
+  const planned = (res: { plan_id: string; revision: number; cost_estimate: BatchCost }) => {
+    setPlan({ id: res.plan_id, revision: res.revision, cost: res.cost_estimate });
     setScript(null);
     setStage('idle');
   };
@@ -362,10 +362,11 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
       fail(err);
     }
   };
-  const start = async (planId?: string) => {
+  const start = async (ready?: { plan_id: string; revision: number }) => {
     setStage('starting');
     try {
-      await narralumeApi.startBatch(planId ?? (await narralumeApi.planVariants(await settle(), { variant_ids: draft!.chosen })).plan_id);
+      const agreed = ready ?? (await narralumeApi.planVariants(await settle(), { variant_ids: draft!.chosen }));
+      await narralumeApi.startBatch(agreed.plan_id, agreed.revision);
       await bootstrap();
       onStarted();
     } catch (err) {
@@ -663,7 +664,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                 <footer className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] px-6 py-3.5">
                   {draft.variants.some((v) => draft.chosen.includes(v.variant_id) && v.original && !v.original.seen && v.original.findings.some((f) => f.fix)) && <p className="w-full text-[13px] text-[var(--warning)]">有的版本和参考片太像，你还没看过。先看一眼再开做，稳一点。</p>}
                   {plan ? (
-                    <button type="button" data-testid="batch-start" disabled={busy || plan.cost.over} onClick={() => void start(plan.id)} className={PRIMARY}>
+                    <button type="button" data-testid="batch-start" disabled={busy || plan.cost.over} onClick={() => void start({ plan_id: plan.id, revision: plan.revision })} className={PRIMARY}>
                       {stage === 'starting' && <Spin />}
                       开做这 {plan.cost.variant_count} 条
                     </button>

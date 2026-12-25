@@ -133,13 +133,13 @@ def estimate(root: Path, names: list[str]) -> dict[str, Any]:
     return out
 
 
-async def launch(db: Session, plan_id: str, project: ProjectModel, name: str, run_id: str, api: str) -> WorkflowRunModel:
-    """一个版本开成一部项目，自己一条流程；稿子各放各的，几个版本同时做也不打架。"""
+def launch(db: Session, plan_id: str, project: ProjectModel, name: str, run_id: str, api: str) -> WorkflowRunModel:
+    """一个版本开成一部项目，自己一条流程；稿子各放各的，几个版本同时做也不打架。整批的启动由调用的地方交给 Temporal。"""
     root = folder(plan_id) / name
     _profile(root, project.id, api, (folder(plan_id) / f"{name}.svml").read_text(encoding="utf-8"))
     for f in [*folder(plan_id).glob("*.svs"), folder(plan_id) / f"{name}.svml", folder(plan_id) / f"{name}.svrun"]:
         shutil.copy(f, root / f.name)
-    return await production.start_run(db, project, {"mode": "auto", "production_run_id": run_id, "folder": root.as_posix(), "variant": name}, workflow_id=WORKFLOW)
+    return production.open_run(db, project, {"mode": "auto", "production_run_id": run_id, "folder": root.as_posix(), "variant": name}, workflow_id=WORKFLOW)
 
 
 def job(run: WorkflowRunModel) -> dict[str, Any]:

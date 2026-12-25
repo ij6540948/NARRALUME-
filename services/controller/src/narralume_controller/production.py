@@ -353,6 +353,25 @@ async def launch_run(db: Session, run: WorkflowRunModel) -> None:
 
 
 async def start_run(db: Session, proj: ProjectModel, inputs: dict[str, Any], *, workflow_id: str = "auto-produce", version: str = "1.0.0", budget: dict[str, Any] | None = None) -> WorkflowRunModel:
+    run = open_run(db, proj, inputs, workflow_id=workflow_id, version=version, budget=budget)
+    db.commit()
+    await launch_run(db, run)
+    return run
+
+
+async def start_batch(db: Session, batch_id: str, runs: list[WorkflowRunModel]) -> None:
+    """一批流程记录都存好了，整批交给 Temporal 去开。"""
+    try:
+        await orchestrator.start_batch(batch_id, [{"run_id": r.id, "steps": r.steps} for r in runs])
+    except (OrchestratorUnavailable, RPCError) as exc:
+        for run in runs:
+            run.state = "FAILED"
+        db.commit()
+        raise unavailable(exc) from exc
+
+
+def open_run(db: Session, proj: ProjectModel, inputs: dict[str, Any], *, workflow_id: str = "auto-produce", version: str = "1.0.0", budget: dict[str, Any] | None = None) -> WorkflowRunModel:
+    """只建流程记录，不提交、不启动。"""
     has_shots = db.scalar(select(ShotModel.id).where(ShotModel.project_id == proj.id).limit(1)) is not None
     cfg = load_config("director.json")
     mode = inputs.get("mode", "auto")
@@ -370,8 +389,6 @@ async def start_run(db: Session, proj: ProjectModel, inputs: dict[str, Any], *, 
     )
     db.add(run)
     emit_event(db, "workflow.run.started", {"workflow_id": workflow_id}, project_id=proj.id)
-    db.commit()
-    await launch_run(db, run)
     return run
 
 
@@ -727,7 +744,7 @@ async def chief_check(run_id: str, step_id: str, wrote: list[str]) -> list[str]:
     names = {n: s["title"] for n, s in d.stages(cwd).items()}
     with dbm.SessionLocal() as db:
         run = db.get(WorkflowRunModel, run_id)
-        note = {**verdict, "back_to": names[again[0]] if again else "", "at": datetime.now(timezone.utc).isoformat()}
+        note = {**verdict, **({"film": film.id} if film else {}), "back_to": names[again[0]] if again else "", "at": datetime.now(timezone.utc).isoformat()}
         run.steps = [{**s, "chief_said": [*said, note]} if s["step_id"] == step_id else s for s in run.steps]
         emit_event(db, "workflow.run.step", {"run_id": run_id, "step_id": step_id, "chief": note["say"]}, project_id=project_id)
         db.commit()

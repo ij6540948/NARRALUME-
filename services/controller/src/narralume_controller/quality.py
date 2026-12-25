@@ -41,7 +41,7 @@ def look(files: dict[str, str], length: float, wanted: float | None, lines: bool
             longest = (0.0, length)
         took = longest[1] - longest[0]
         bad = took >= length * 0.95 if c.get("whole") else took > c["film" if film else "more_than_s"]
-        out.append({"id": c["id"], "name": c["name"], "ok": not bad, "detail": f"第 {longest[0]:.1f} 秒起，{took:.1f} 秒" if bad and not c.get("whole") else "", **({"soft": True} if c.get("soft") else {})})
+        out.append({"id": c["id"], "name": c["name"], "ok": not bad, "detail": f"第 {longest[0]:.1f} 秒起，{took:.1f} 秒" if bad and not c.get("whole") else "", **{k: True for k in ("soft", "ask_user") if c.get(k)}})
     if not film:
         jumps = re.findall(rf"^{re.escape(cfg['jump']['key'])}=([\d.]+)", files.get(cfg["jump"]["file"], ""), re.M)
         out.append({"id": "jump", "name": cfg["jump"]["name"], "ok": not jumps, "detail": f"第 {float(jumps[0]):.1f} 秒" if jumps else ""})
@@ -250,8 +250,9 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
     wrong = found(film)
     last = db.scalar(select(WorkflowRunModel).where(WorkflowRunModel.project_id == project.id).order_by(WorkflowRunModel.created_at.desc()).limit(1))
     chief = next((s["chief_said"][-1] for s in (last.steps if last else []) if s["step_id"] == "export" and s.get("chief_said")), None)
-    if chief and chief["pass"] is not None:  # 总导演看过整条，量到的那些算不算毛病由它定
-        wrong = [] if chief["pass"] else [f"总导演不放行：{chief['say']}"]
+    if chief and chief["pass"] is not None and chief.get("film") == film["asset_id"]:  # 总导演看过这一条，量到的那些算不算毛病由它定；换了新成片，旧话不算
+        unseen = found({"check": [c for c in film.get("check") or [] if c.get("ask_user")]})  # 它看的是画面，听不到的留给用户
+        wrong = [*([] if chief["pass"] else [f"总导演不放行：{chief['say']}"]), *unseen]
     wrong += [f"镜头 {d['number']}：{d['reason']}" for d in doubts(db, project.id)]
     unchecked = []
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
@@ -262,7 +263,8 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
             wrong.append(f"镜头 {shot.order_index}：台词没有配上")
         seen, dubbed = {s["id"] for s in take.scores or []}, (take.params or {}).get("source") == "lips"
         compared = dubbed or seen & {i["id"] for i in load_config("quality.json")["match"]["items"]} or _match(db, take, shot) is None
-        if LOOK in must and not take.scores or MATCH in must and passed(take) and not compared:
+        skipped = verdict(take) is None and shot.order_index in (project.settings.get("review") or {}).get("missed", [])  # AI 自己说漏看的，写进“没有全部查过”给用户看
+        if skipped or LOOK in must and not take.scores or MATCH in must and passed(take) and not compared:
             unchecked.append(str(shot.order_index))
     busy = db.scalar(select(JobModel.id).where(JobModel.project_id == project.id, JobModel.kind.in_((LOOK, SCORE, LIPS, MATCH)), JobModel.state.in_(production.ACTIVE_JOB_STATES)).limit(1))
     missing = [*(["整条成片还没查"] if not film.get("check") else []), *([f"镜头 {'、'.join(unchecked)} 没有全部查过"] if unchecked else [])]

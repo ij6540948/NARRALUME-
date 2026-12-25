@@ -422,6 +422,22 @@ test('发布到平台：没账号先扫码，没选好发不出去，发之前�
   await expect(box.getByTestId('publish-go')).toBeDisabled();
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(SHOTS_DIR, '25-发布到平台.png') });
+  // 登录好了：没检查过的视频先拦下，用户说看过了才交出去；这里没有真执行机，不会真发
+  const doing = (await (await request.get('/api/v1/jobs?project_id=desk')).json()).items.find((j: { kind: string }) => j.kind === 'publish.video');
+  const lease = await (await request.post(`/api/v1/workers/${id}/lease`, { headers, data: { job_id: doing.id } })).json();
+  await request.post(`/api/v1/workers/${id}/jobs/${doing.id}/commit`, { headers, data: { attempt_id: lease.attempt_id, fence: lease.fence } });
+  await box.getByRole('checkbox', { name: /叙光短剧/ }).check({ timeout: 15_000 });
+  await box.getByTestId('publish-go').click();
+  await expect(box.getByTestId('publish-summary')).toContainText('现在公开发到 抖音');
+  await box.getByTestId('publish-confirm').click();
+  await expect(box.getByTestId('publish-summary')).toContainText('没有检查过');
+  await page.screenshot({ path: path.join(SHOTS_DIR, '74-没检查过先看一遍.png') });
+  await box.getByRole('button', { name: '看过了，还是要发' }).click();
+  await expect(box.getByTestId('sent')).toContainText('正在上传');
+  await box.getByTestId('publish-go').click();
+  await box.getByTestId('publish-confirm').click();
+  await expect(box.getByTestId('publish-summary')).toContainText('已经发过抖音');
+  await box.getByRole('button', { name: '再看看' }).click();
   // 要开窗口登录的平台：还没指定用哪台电脑，说清楚，不拿别的顶上
   await box.getByRole('button', { name: /加账号/ }).click();
   await page.getByRole('button', { name: 'YouTube' }).click();

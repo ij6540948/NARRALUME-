@@ -5,7 +5,7 @@ import { Camera, Check, Plus, QrCode, Send, Sparkles, Trash2, X } from 'lucide-r
 
 import { DeliveryNote } from '@/components/LiveStage';
 
-import { narralumeApi } from '@/lib/api';
+import { ApiError, narralumeApi } from '@/lib/api';
 import type { PublishAccount, PublishPlatform } from '@/lib/types';
 import { Choice, Option, PILL, PRIMARY, Spin } from '@/pages/media/ui';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
@@ -108,19 +108,39 @@ export const PublishModal: React.FC = () => {
     },
     ...failed,
   });
+  const [agreed, setAgreed] = useState<Record<string, true>>({});
+  const [doubt, setDoubt] = useState<ApiError | null>(null); // 主控拿不准、要用户自己看一眼的
   const send = useMutation({
-    mutationFn: () =>
+    mutationFn: (more: Record<string, true>) =>
       narralumeApi.publish({
+        ...more,
         asset_id: publishing!.assetId,
         project_id: publishing!.projectId ?? '',
         cover_id: cover,
         schedule: when || null,
         posts: chosen.map((a) => ({ account_id: a.id, title, desc, tags: tags.split(/[\s,，#]+/).filter(Boolean) })),
       }),
-    onSuccess: refresh,
-    onSettled: () => setSure(false),
-    ...failed,
+    onSuccess: () => {
+      stopAsking();
+      return refresh();
+    },
+    onError: (err: Error) => {
+      if (err instanceof ApiError && err.agree) return setDoubt(err);
+      stopAsking();
+      setToast(err.message);
+    },
   });
+  const stopAsking = () => {
+    setSure(false);
+    setDoubt(null);
+    setAgreed({});
+  };
+  const confirm = () => {
+    const more: Record<string, true> = doubt ? { ...agreed, [doubt.agree]: true } : agreed;
+    setAgreed(more);
+    setDoubt(null);
+    send.mutate(more);
+  };
   const close = () => {
     setPublishing(null);
     setTitle('');
@@ -128,7 +148,7 @@ export const PublishModal: React.FC = () => {
     setTags('');
     setCover('');
     setWhen('');
-    setSure(false);
+    stopAsking();
   };
   if (!publishing) return null;
   const sent = (data?.posts ?? []).filter((p) => p.asset_id === publishing.assetId);
@@ -246,14 +266,14 @@ export const PublishModal: React.FC = () => {
               {sure ? (
                 <>
                   <p data-testid="publish-summary" className="mr-auto text-[13.5px]">
-                    {when ? `${when.replace('T', ' ')} 公开发到` : '现在公开发到'} {chosen.map((a) => `${platformOf(a.platform).name}“${a.name}”`).join('、')}
+                    {doubt ? doubt.message : <>{when ? `${when.replace('T', ' ')} 公开发到` : '现在公开发到'} {chosen.map((a) => `${platformOf(a.platform).name}“${a.name}”`).join('、')}</>}
                   </p>
-                  <button type="button" onClick={() => setSure(false)} className={PILL}>
+                  <button type="button" onClick={stopAsking} className={PILL}>
                     再看看
                   </button>
-                  <button type="button" data-testid="publish-confirm" disabled={send.isPending} onClick={() => send.mutate()} className={PRIMARY}>
+                  <button type="button" data-testid="publish-confirm" disabled={send.isPending} onClick={confirm} className={`${PRIMARY} shrink-0`}>
                     {send.isPending ? <Spin /> : <Send className="h-4 w-4" />}
-                    确认发布
+                    {doubt ? '看过了，还是要发' : '确认发布'}
                   </button>
                 </>
               ) : (

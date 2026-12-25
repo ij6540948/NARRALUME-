@@ -42,10 +42,11 @@ from ..models import (
     WorkflowRunModel,
 )
 from ..viral import LIBRARY, PLACES
+from ..worker_auth import WORKER
 from .core_v1 import IdemOnlyReq, RunResumeReq, pause_run, resume_run, stop_run
 
 router = APIRouter(prefix="/api/v3", tags=["v3-viral-factory"])
-eyes_router = APIRouter(prefix="/api/v1/jobs", tags=["eyes"])
+eyes_router = APIRouter(prefix="/api/v1/jobs", tags=["eyes", WORKER])
 
 
 def _get(db: Session, model: Any, key: str, name: str) -> Any:
@@ -1094,10 +1095,13 @@ def preview_production(req: ProductionPreviewReq, request: Request, db: Session 
         raise HTTPException(status_code=409, detail={"code": "not_approved", "message": "先确认要做哪几个版本"})
     variants = [v for v in adapt.alternatives if not req.variant_ids or v["variant_id"] in req.variant_ids]
     variants = variants[: req.quantity or None]
-    total = len(variants) * adapt.brief["seconds"]
+    if not variants:
+        raise HTTPException(status_code=422, detail={"code": "no_variants", "message": "一个版本都没有选"})
+    total, limits = len(variants) * adapt.brief["seconds"], load_config("hypit.json")["limits"]
     plan = ProductionPlanModel(
         id=str(uuid.uuid4()), workflow_draft_id=req.workflow_draft_id, project_id=req.project_id, variant_factors=req.variant_factors, variants=variants, budget=req.budget,
-        cost_estimate={"variant_count": len(variants), "video_seconds": total},
+        revision=adapt.approved_revision,  # 只对确认过的这一版稿子算数
+        cost_estimate={"variant_count": len(variants), "video_seconds": total, "limits": limits, "over": total > limits["video_seconds"]},
     )
     if req.together:  # 写稿要好几分钟，写完再存，不占着数据库
         recipe = _get(db, RecipeModel, adapt.recipe_id, "配方")
@@ -1113,44 +1117,47 @@ def preview_production(req: ProductionPreviewReq, request: Request, db: Session 
         plan.cost_estimate = variants_kit.estimate(root, names)
     db.add(plan)
     db.commit()
-    return {"plan_id": plan.id, "cost_estimate": plan.cost_estimate, "variants": variants, "required_approvals": ["creator_batch_approval"]}
+    return {"plan_id": plan.id, "revision": plan.revision, "cost_estimate": plan.cost_estimate, "variants": variants, "required_approvals": ["creator_batch_approval"]}
 
 
 # 80. POST /api/v3/production/runs
 class ProductionRunReq(BaseModel):
     plan_id: str
-    expected_revision: int = 1
+    expected_revision: int | None = None
     approval_id: str
-    settings: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.post("/production/runs")
 async def start_production_run(req: ProductionRunReq, request: Request, db: Session = Depends(get_db)):
-    """每个版本开成一部真项目，各走一条自动成片流程；之后可以单独打开接着改。"""
-    plan = _get(db, ProductionPlanModel, req.plan_id, "批量计划")
-    done = db.scalar(select(ProductionRunModel).where(ProductionRunModel.plan_id == plan.id))
-    if done:
-        return {"run_id": done.id, "job_ids": done.job_ids}
-    if plan.cost_estimate.get("over"):
-        raise HTTPException(status_code=409, detail={"code": "over_budget", "message": "这一批超过了上限，少选几个版本，或者把片子改短一点"})
-    adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
-    recipe = db.get(RecipeModel, adapt.recipe_id)
-    brief = adapt.brief
-    base = {"aspect": brief["aspect"], "duration_seconds": brief["seconds"], "locale": brief["target_language"], "reference_ids": recipe.analysis_revision_ids, **req.settings}
-    projects = [production.create_project(db, v["title"], v["idea"], "auto", settings={**base, "variant_id": v["variant_id"]}) for v in plan.variants]
-    run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="RUNNING", job_ids=[])
-    db.add(run)
-    db.commit()
-    for proj in projects:
-        if "requests" in plan.cost_estimate:
-            flow = await variants_kit.launch(db, plan.id, proj, proj.settings["variant_id"], run.id, str(request.base_url).rstrip("/"))
-        else:
-            flow = await production.start_run(db, proj, {"mode": "auto", "production_run_id": run.id})
-        run.job_ids = [*run.job_ids, flow.id]
-        db.commit()
-    ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": run.job_ids}, project_id=plan.project_id)
-    db.commit()
-    return {"run_id": run.id, "job_ids": run.job_ids, "event_cursor": ev.id}
+    """每个版本开成一部真项目，各走一条自动成片流程；之后可以单独打开接着改。记录一次存全，再整批交给 Temporal。"""
+    plan = db.scalar(select(ProductionPlanModel).where(ProductionPlanModel.id == req.plan_id).with_for_update())  # 两下同时点，后一下等前一下存完
+    if plan is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批量计划不存在"})
+    run = db.scalar(select(ProductionRunModel).where(ProductionRunModel.plan_id == plan.id))
+    if run is None:
+        adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+        if adapt is None or adapt.status != "approved" or plan.revision != adapt.approved_revision or req.expected_revision not in (None, plan.revision):
+            raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "稿子在确认以后又改过，重新确认一次再开做"})
+        if plan.cost_estimate.get("over"):
+            raise HTTPException(status_code=409, detail={"code": "over_budget", "message": "这一批超过了上限，少选几个版本，或者把片子改短一点"})
+        brief, recipe = adapt.brief, db.get(RecipeModel, adapt.recipe_id)
+        base = {"aspect": brief["aspect"], "duration_seconds": brief["seconds"], "locale": brief["target_language"], "reference_ids": recipe.analysis_revision_ids}
+        run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="RUNNING", job_ids=[])
+        db.add(run)
+        db.flush()
+        flows = []
+        for v in plan.variants:
+            proj = production.create_project(db, v["title"], v["idea"], "auto", settings={**base, "variant_id": v["variant_id"]})
+            if "requests" in plan.cost_estimate:
+                flows.append(variants_kit.launch(db, plan.id, proj, v["variant_id"], run.id, str(request.base_url).rstrip("/")))
+            else:
+                flows.append(production.open_run(db, proj, {"mode": "auto", "production_run_id": run.id}))
+        db.flush()
+        run.job_ids = [f.id for f in flows]
+        emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": run.job_ids, "approval_id": req.approval_id, "revision": plan.revision}, project_id=plan.project_id)
+    db.commit()  # 先放开计划，再等 Temporal
+    await production.start_batch(db, run.id, _flows(db, run))
+    return {"run_id": run.id, "job_ids": run.job_ids}
 
 
 def _flows(db: Session, run: ProductionRunModel) -> list[WorkflowRunModel]:
@@ -1163,9 +1170,10 @@ def _batch(db: Session, run: ProductionRunModel) -> dict[str, Any]:
         proj = db.get(ProjectModel, flow.project_id)
         step = next((s for s in flow.steps if s["state"] not in {"SUCCEEDED", "QUEUED"}), None)
         items.append({"flow_id": flow.id, "project_id": flow.project_id, "title": proj.title if proj else "已删除", "variant_id": (proj.settings or {}).get("variant_id") if proj else None, "state": flow.state, "step": step["title"] if step else None, "done_steps": sum(s["state"] == "SUCCEEDED" for s in flow.steps), "steps": len(flow.steps), "outputs": flow.outputs or [], **activity.glance(db, flow)})
-    states = {i["state"] for i in items}
-    state = states.pop() if len(states) == 1 else "RUNNING" if states - {"SUCCEEDED", "FAILED", "CANCELED"} else "FINISHED"
-    return {"run_id": run.id, "state": state, "items": items, "feedback": run.feedback_records or [], "created_at": run.created_at.isoformat()}
+    states, wanted = {i["state"] for i in items}, len(db.get(ProductionPlanModel, run.plan_id).variants)
+    missing = max(wanted - len(run.job_ids or []), 0)
+    state = "RUNNING" if states - {"SUCCEEDED", "FAILED", "CANCELED"} and len(states) > 1 else "INCOMPLETE" if missing or not states else states.pop() if len(states) == 1 else "PARTIAL"
+    return {"run_id": run.id, "state": state, "wanted": wanted, "missing": missing, "items": items, "feedback": run.feedback_records or [], "created_at": run.created_at.isoformat()}
 
 
 @router.get("/production/runs")

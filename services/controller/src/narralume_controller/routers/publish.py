@@ -1,6 +1,7 @@
 """把成片发到用户自己的平台账号。扫码登录、上传、定时都由 social-auto-upload 在本机完成；每次发布都由用户在界面上点了才发，自动成片不会自己发。"""
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 from datetime import datetime, timedelta
@@ -35,7 +36,7 @@ def _show(db: Session, a: PublishAccountModel) -> dict[str, Any]:
     """登没登录看最近一次扫码的结果；发的时候被告知登录过期，也算没登录。"""
     past = _jobs(db, account=a.id)
     last = next((j for j in past if j.params["mode"] == "login"), None)
-    lost = next((j for j in past if j.params["mode"] == "post" and j.state == "failed" and "missing or expired" in (j.wait_reason or "")), None)
+    lost = next((j for j in past if j.params["mode"] == "post" and _expired(j)), None)
     state = "new"
     if last:
         state = "ready" if last.state == "succeeded" else "expired" if last.state in {"failed", "cancelled"} else "waiting"
@@ -45,9 +46,25 @@ def _show(db: Session, a: PublishAccountModel) -> dict[str, Any]:
     return {"id": a.id, "platform": a.platform, "name": a.name, "state": state, "code": code, "doing": (last.events or [{}])[-1].get("log_delta") if last and state == "waiting" else None}
 
 
-async def _start(db: Session, account: PublishAccountModel, params: dict[str, Any], **extra: Any) -> JobModel:
+def _add(db: Session, account: PublishAccountModel, params: dict[str, Any], **extra: Any) -> JobModel:
     """有外部后果的事只做一遍，不自动重试，免得发重。"""
-    job = production.add_job(db, extra.pop("project_id", "desk"), KIND, {"platform": account.platform, "account": account.id, "worker_id": account.worker_id, **params}, budget={"retries": 1}, as_is=True, **extra)
+    return production.add_job(db, extra.pop("project_id", "desk"), KIND, {"platform": account.platform, "account": account.id, "worker_id": account.worker_id, **params}, budget={"retries": 1}, as_is=True, **extra)
+
+
+def _expired(job: JobModel) -> bool:
+    """发布工具自己说登录过期了，这一次一定没发出去。"""
+    return job.state == "failed" and load_config("publish.json")["expired_says"] in (job.wait_reason or "")
+
+
+def _sent(db: Session, account: PublishAccountModel, film: AssetModel) -> list[JobModel]:
+    """这个账号发这条片子的全部记录；同一个文件传过两次也认得。"""
+    same = set(db.scalars(select(AssetModel.id).where(AssetModel.sha256 == film.sha256)))
+    posts = db.scalars(select(JobModel).where(JobModel.kind == KIND, JobModel.params["account"].as_string() == account.id, JobModel.params["mode"].as_string() == "post"))
+    return [j for j in posts if j.input_assets[0] in same]
+
+
+async def _start(db: Session, account: PublishAccountModel, params: dict[str, Any], **extra: Any) -> JobModel:
+    job = _add(db, account, params, **extra)
     db.commit()
     await production.launch_job(db, job)
     db.commit()
@@ -170,13 +187,22 @@ class PublishReq(BaseModel):
     cover_id: str = ""
     schedule: datetime | None = None  # 用户电脑上的本地时间
     posts: list[Post] = Field(min_length=1, max_length=30)
-    again: bool = False
+    again: bool = False  # 用户到平台看过了，还是要发
+    seen: bool = False  # 没有检查记录的视频，用户说自己看过了
 
 
 @router.post("")
 async def publish(req: PublishReq, db: Session = Depends(get_db)):
     """用户点了“发布”才走到这里。先全部核对完，再一个账号一个任务发出去。"""
     film = _film(db, req.asset_id)
+    ids = {p.account_id for p in req.posts}
+    if len(ids) < len(req.posts):
+        raise HTTPException(status_code=422, detail={"code": "same_account", "message": "同一个账号选了两遍"})
+    if req.project_id and db.get(ProjectModel, req.project_id) is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    picture = db.get(AssetModel, req.cover_id) if req.cover_id else None
+    if req.cover_id and (picture is None or not picture.mime.startswith("image/")):
+        raise HTTPException(status_code=422, detail={"code": "bad_cover", "message": "封面要用一张图片"})
     project = db.get(ProjectModel, film.project_id)
     ready = quality.delivery(db, project) if project else None
     if ready and ready["asset_id"] == film.id and ready["state"] not in {"ok", "seen"}:
@@ -185,7 +211,8 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
     when = req.schedule.replace(tzinfo=None) if req.schedule else None
     if when and not timedelta(hours=config["after_hours"]) <= when - datetime.now() <= timedelta(days=config["within_days"]):
         raise HTTPException(status_code=422, detail={"code": "bad_time", "message": f"定时要在 {config['after_hours']} 小时以后、{config['within_days']} 天以内"})
-    todo = []
+    todo, ask = [], []
+    db.scalars(select(PublishAccountModel).where(PublishAccountModel.id.in_(ids)).order_by(PublishAccountModel.id).with_for_update()).all()  # 两下同时点，后一下等前一下记完再核对
     for post in req.posts:
         account = _account(db, post.account_id)
         p = platforms[account.platform]
@@ -195,8 +222,19 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
             raise HTTPException(status_code=422, detail={"code": "title_too_long", "message": f"{p['name']}的标题最多 {p['title']} 个字"})
         if when and not p["schedule"]:
             raise HTTPException(status_code=422, detail={"code": "no_schedule", "message": f"{p['name']}不能定时，去掉它或者改成现在发"})
-        sent = [j for j in _jobs(db, account=account.id, mode="post") if j.input_assets[0] == film.id and j.state not in {"failed", "cancelled"}]
-        if sent and not req.again:
-            raise HTTPException(status_code=409, detail={"code": "already_sent", "message": f"这条片子已经发过{p['name']}“{account.name}”了"})
+        past = [] if req.again else _sent(db, account, film)
+        if any(j.state not in {"failed", "cancelled"} for j in past):  # 循环完一起用 409 回给界面，带 agree
+            ask.append(("already_sent", f"这条片子已经发过{p['name']}“{account.name}”了"))
+        elif any(j.attempt_id and not _expired(j) for j in past):  # 有电脑领走做过，发没发成只有平台知道，问用户
+            ask.append(("maybe_sent", f"上次发{p['name']}“{account.name}”没有做完，可能已经发出去了，先到平台里看一眼"))
         todo.append((account, {"mode": "post", "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else ""}, [film.id, *([req.cover_id] if req.cover_id and p["cover"] else [])]))
-    return {"items": [_serialize_job(await _start(db, account, params, project_id=req.project_id or "desk", asset_ids=files)) for account, params, files in todo]}
+    if ask:  # 几个账号一次说全，用户点一次头管的就是看到的这些
+        raise HTTPException(status_code=409, detail={"code": ask[0][0], "agree": "again", "message": "；".join(why for _, why in ask)})
+    if not (ready and ready["asset_id"] == film.id) and not req.seen:
+        raise HTTPException(status_code=409, detail={"code": "not_checked", "agree": "seen", "message": "这条视频没有检查过。你从头到尾看过一遍再发"})
+    jobs = [_add(db, account, params, project_id=req.project_id or "desk", asset_ids=files) for account, params, files in todo]
+    db.commit()
+    said = await asyncio.gather(*[production.launch_job(db, j) for j in jobs], return_exceptions=True)  # 没交成的，它自己已经记下原因
+    if wrong := next((x for x in said if x), None):
+        raise wrong
+    return {"items": [_serialize_job(j) for j in jobs]}

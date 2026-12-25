@@ -586,6 +586,9 @@ export interface BatchCost {
 export interface Batch {
   run_id: string;
   state: string;
+  /** 一共要做几个；missing 是少开了几个。 */
+  wanted: number;
+  missing: number;
   created_at: string;
   items: Array<{ flow_id: string; project_id: string; title: string; variant_id: string | null; state: string; step: string | null; done_steps: number; steps: number; outputs: string[] } & RunGlance>;
   feedback: Array<{ feedback_id: string; variant_id: string; metrics: Record<string, number | null>; exposure_hours: number }>;

@@ -64,7 +64,7 @@ def client(tmp_path_factory, request):
 
 
 def test_other_computers_need_pairing(client: TestClient):
-    """局域网里没配对的电脑用不了接口；配对后才行。"""
+    """局域网里没配对的电脑用不了接口；配对后也只能用执行机该用的，看不了项目、删不了模型、发不了片子。"""
     from fastapi.testclient import TestClient as Remote
 
     far = Remote(client.app, client=(NAMES["far_away"], 50000))
@@ -73,7 +73,11 @@ def test_other_computers_need_pairing(client: TestClient):
     assert far.get("/api/v1/pairing/code").status_code in {401, 403}
     code = client.get("/api/v1/pairing/code").json()["pairing_code"]
     paired = far.post("/api/v1/pairing/redeem", json={"pairing_code": code, "worker_public_id": "far", "nonce": "1"}).json()
-    assert far.get("/api/v1/projects", headers={"Authorization": f"Bearer {paired['worker_token']}"}).status_code == 200
+    far.headers["Authorization"] = f"Bearer {paired['worker_token']}"
+    assert far.post("/api/v1/workers/far/heartbeat", json={}).status_code != 403 and far.get("/api/v1/assets/none/content").status_code == 404
+    assert far.post("/api/v1/workers/other/heartbeat", json={}).json()["detail"]["code"] == "wrong_worker"
+    for refused in (far.get("/api/v1/projects"), far.post("/api/v1/models/remove", json={}), far.post("/api/v1/publish", json={})):
+        assert refused.json()["detail"]["code"] == "not_for_workers"
 
 
 def test_all_86_contracts_registered_in_openapi(client: TestClient):
@@ -403,16 +407,23 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/commands", json={"expected_revision": 1, "alternatives": [{**adp["alternatives"][0], "title": "改过的名字"}, adp["alternatives"][1]]})
     appv = client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/approve", json={"revision": 2}).json()
     plan = client.post("/api/v3/production/preview", json={"workflow_draft_id": appv["workflow_draft_id"]}).json()
+    late = client.post("/api/v3/production/preview", json={"workflow_draft_id": appv["workflow_draft_id"]}).json()
+    assert client.post("/api/v3/production/preview", json={"workflow_draft_id": appv["workflow_draft_id"], "variant_ids": ["没有的"]}).json()["detail"]["code"] == "no_variants"
     monkeypatch.undo()
-    run = client.post("/api/v3/production/runs", json={"plan_id": plan["plan_id"], "approval_id": "ok"}).json()["run_id"]
+    start = {"plan_id": plan["plan_id"], "expected_revision": plan["revision"], "approval_id": "ok"}
+    run = client.post("/api/v3/production/runs", json=start).json()["run_id"]
+    assert client.post("/api/v3/production/runs", json=start).json()["run_id"] == run, "再点一次还是同一批"
     batch = next(b for b in client.get("/api/v3/production/runs").json()["items"] if b["run_id"] == run)
+    assert (batch["wanted"], batch["missing"]) == (2, 0)
+    client.post(f"{url}/commands", json={"expected_revision": 2, "alternatives": adp["alternatives"]})
+    assert client.post("/api/v3/production/runs", json={"plan_id": late["plan_id"], "approval_id": "ok"}).json()["detail"]["code"] == "revision_conflict", "确认以后又改过的不能开做"
     assert [i["title"] for i in batch["items"]] == ["改过的名字", "版本乙"]
     mine = batch["items"][0]["project_id"]
     assert client.post(f"/api/v1/projects/{mine}/assets", json={"asset_ids": [state["asset_id"]]}).status_code == 200
     assert state["asset_id"] in [a["id"] for a in client.get(f"/api/v1/assets?project_id={mine}").json()["items"]]
     made = client.get(f"/api/v1/projects/{batch['items'][0]['project_id']}").json()
     assert made["prompt"] == "故事甲" and made["settings"]["reference_ids"] == [ref] and made["settings"]["aspect"] == NAMES["tall"]
-    assert client.post(f"/api/v3/production/runs/{run}/commands", json={"command": "cancel"}).json()["state"] in {"CANCELED", "FAILED", "FINISHED"}
+    assert client.post(f"/api/v3/production/runs/{run}/commands", json={"command": "cancel"}).json()["state"] in {"CANCELED", "FAILED", "PARTIAL"}
 
     # 回流：只认真成片，并带进下一次改编
     fb = {"publication_id": "p1", "variant_id": "v001", "actual_metric_snapshot": {"views": 5400}, "source": "后台导出"}
@@ -793,7 +804,20 @@ def test_publish_only_when_asked_and_only_once(client, tmp_path):
     assert client.post(url, json={**post, "schedule": later, "posts": [{"account_id": accounts["weibo"]["id"], "title": "渡口"}]}).json()["detail"]["code"] == "no_schedule"
     assert client.post(url, json={**post, "schedule": datetime.now().strftime("%Y-%m-%dT%H:%M")}).json()["detail"]["code"] == "bad_time"
     cover = client.post(f"{url}/cover", json={"asset_id": film, "at": 1}).json()["asset_id"]
-    sent = client.post(url, json={**post, "schedule": later, "cover_id": cover}).json()["items"][0]
+    assert client.post(url, json={**post, "posts": post["posts"] * 2}).json()["detail"]["code"] == "same_account"
+    assert client.post(url, json={**post, "cover_id": film}).json()["detail"]["code"] == "bad_cover"
+    asked = client.post(url, json=post).json()["detail"]
+    assert (asked["code"], asked["agree"]) == ("not_checked", "seen")
+    post["seen"] = True
+    weibo = {**post, "posts": [{"account_id": accounts["weibo"]["id"], "title": "渡口"}]}
+    half = client.post(url, json=weibo).json()["items"][0]["id"]
+    with SessionLocal() as db:  # 电脑领走做到一半断了，发没发出去说不准
+        db.get(JobModel, half).attempt_id = "a1"
+        db.commit()
+    end(half, "failed", "断开了")
+    asked = client.post(url, json=weibo).json()["detail"]
+    assert (asked["code"], asked["agree"]) == ("maybe_sent", "again")
+    sent =client.post(url, json={**post, "schedule": later, "cover_id": cover}).json()["items"][0]
     assert (sent["params"]["tags"], sent["params"]["schedule"], sent["input_assets"]) == ("悬疑,短剧", later.replace("T", " "), [film, cover])
     assert client.post(url, json=post).json()["detail"]["code"] == "already_sent"
     end(sent["id"], "failed", "Douyin cookie is missing or expired")
@@ -1993,6 +2017,36 @@ def test_ai_has_the_last_word():
     assert quality.passed(TakeModel(scores=None)) is None
 
 
+def test_old_word_does_not_cover_a_new_film(client: TestClient):
+    """总导演的话只管它看过的那条成片；听不到的留给用户；清剪辑台旧画面时，别处还在用的文件不动。"""
+    from narralume_controller import edited, production, quality
+    from narralume_controller.models import AssetModel, ProjectModel, WorkflowRunModel
+
+    pid = client.post("/api/v1/projects", json={"title": "交付"}).json()["id"]
+    with production.dbm.SessionLocal() as db:
+        project = db.get(ProjectModel, pid)
+        look = [{"id": "black", "name": "画面黑掉", "ok": False, "detail": ""}, {"id": "mute", "name": "整条片子没有声音", "ok": False, "detail": "", "ask_user": True}]
+        project.settings = {**project.settings, "film": {"asset_id": "new", "check": look}}
+        said = {"pass": True, "say": "可以", "film": "old"}
+        db.add(run := WorkflowRunModel(workflow_id="auto-produce", project_id=pid, version="1", state="SUCCEEDED", inputs={}, budget={}, steps=[{"step_id": "export", "chief_said": [said]}], logs=[], orchestrator_meta={}))
+        db.commit()
+        assert quality.delivery(db, project)["reasons"] == ["画面黑掉", "整条片子没有声音"]
+        run.steps = [{"step_id": "export", "chief_said": [{**said, "film": "new"}]}]
+        db.commit()
+        now = quality.delivery(db, project)
+        assert (now["state"], now["reasons"]) == ("wrong", ["整条片子没有声音"])
+        project.settings = {**project.settings, "film": {**project.settings["film"], "seen": True}}
+        assert quality.delivery(db, project)["state"] == "seen"
+
+        path, size, sha = production.vault().store_bytes(b"drawn once")
+        _, _, alone = production.vault().store_bytes(b"drawn twice")
+        kept = [AssetModel(project_id=p, sha256=s, size=size, mime="video/mp4", source={"origin": o}, original_name="整片.mp4") for p, s, o in ((pid, sha, edited.ORIGIN), (pid, alone, edited.ORIGIN), ("library", sha, "upload"))]
+        db.add_all(kept)
+        db.commit()
+        edited._clear(db, pid)
+        assert path.is_file() and not production.vault().object_path(alone).exists()
+
+
 def test_rough_words_become_a_real_description(client: TestClient, monkeypatch):
     """随手写的一句，带着专业方法和前后镜头去问 AI；没登录就如实说。"""
     from adapters.ai_director import Director, DirectorError
@@ -2103,7 +2157,11 @@ def test_mix_chapters_and_length(client: TestClient, tmp_path: Path, monkeypatch
     assert client.get(url).json()["settings"]["chapters"][1]["name"] == "后来"
     monkeypatch.setattr(chapters, "ask_ai", lambda *a, **k: {"chapters": [{"name": "没有的", "first": 9}]})
     assert client.post(f"{url}/chapters", json={}).status_code == 502
-    assert len(client.post(f"{url}/takes", json={"shot_ids": [first, third]}).json()["items"]) == 2
+    assert len(client.post(f"{url}/takes", json={"shot_ids": [first, third, first]}).json()["items"]) == 2, "同一个镜头只交一次"
+    client.post(f"{url}/commands", json={"command": "update_shot", "payload": {"shot_id": second, "locked": True}})
+    assert client.post(f"{url}/takes", json={"shot_ids": [first, second]}).json()["detail"]["code"] == "locked"
+    empty = client.post("/api/v1/projects", json={"title": "空的"}).json()["id"]
+    assert client.put(f"/api/v1/projects/{empty}/chapters", json={"chapters": [{"name": "一", "shot_id": first}]}).json()["detail"]["code"] == "no_shots"
 
     length = client.get(f"{url}/continuity").json()["length"]
     assert length["timeline"] == sum(s["duration_frames"] for s in project["shots"]) and not length["edited"]

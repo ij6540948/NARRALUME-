@@ -283,7 +283,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
       return true;
     },
     putAssetOnShot: async (projectId, shotId, assetId) => {
-      const done = await attempt('换画面', () => narralumeApi.useOwnMedia(projectId, shotId, assetId), projectId);
+      const done = await attempt('换画面', async () => {
+        await narralumeApi.linkAssets(projectId, [assetId]); // 素材库里拿来的先归进项目，剪辑台才找得到
+        return narralumeApi.useOwnMedia(projectId, shotId, assetId);
+      }, projectId);
       if (done) await refresh(projectId);
       return Boolean(done);
     },

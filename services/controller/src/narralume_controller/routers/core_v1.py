@@ -55,7 +55,7 @@ from ..helpers import (
     sync_timeline,
 )
 from ..paths import find_vendor_dir
-from ..worker_auth import local_only, paired_worker
+from ..worker_auth import WORKER, local_only, paired_worker
 from ..models import (
     AssetModel,
     CharacterBibleModel,
@@ -608,7 +608,7 @@ class UploadCreateReq(BaseModel):
     idempotency_key: str | None = None
 
 
-@router.post("/assets/uploads")
+@router.post("/assets/uploads", tags=[WORKER])
 def create_upload(req: UploadCreateReq, db: Session = Depends(get_db)):
     cached = check_idempotency(db, "asset_upload", req.idempotency_key, req.model_dump())
     if cached is not None:
@@ -629,7 +629,7 @@ def create_upload(req: UploadCreateReq, db: Session = Depends(get_db)):
 
 
 # 11. PUT /api/v1/assets/uploads/{upload_id}/chunks/{index}
-@router.put("/assets/uploads/{upload_id}/chunks/{index}")
+@router.put("/assets/uploads/{upload_id}/chunks/{index}", tags=[WORKER])
 async def put_upload_chunk(
     upload_id: str,
     index: int,
@@ -658,7 +658,7 @@ class UploadCommitReq(BaseModel):
     idempotency_key: str | None = None
 
 
-@router.post("/assets/uploads/{upload_id}/commit")
+@router.post("/assets/uploads/{upload_id}/commit", tags=[WORKER])
 def commit_upload(upload_id: str, req: UploadCommitReq, db: Session = Depends(get_db)):
     cached = check_idempotency(db, f"upload_commit:{upload_id}", req.idempotency_key, req.model_dump())
     if cached is not None:
@@ -733,7 +733,7 @@ def assets_beside(asset_id: str, other_id: str, db: Session = Depends(get_db)):
     return FileResponse(dst, media_type="video/mp4")
 
 
-@router.get("/assets/{asset_id}/content")
+@router.get("/assets/{asset_id}/content", tags=[WORKER])
 def get_asset_content(
     asset_id: str,
     variant: str = "original",
@@ -901,7 +901,7 @@ async def download_model(req: ModelDownloadReq, db: Session = Depends(get_db)):
     return _serialize_job(job)
 
 
-@router.post("/workers/{worker_id}/engines/{engine_id}/install")
+@router.post("/workers/{worker_id}/engines/{engine_id}/install", tags=[WORKER])
 async def install_engine(worker_id: str, engine_id: str, db: Session = Depends(get_db)):
     """让那台电脑自己把第二个视频引擎装好，从官方地址取，不经过主控。"""
     w = db.get(WorkerModel, worker_id)
@@ -1001,7 +1001,7 @@ class WorkerRegisterReq(BaseModel):
     hardware: dict[str, Any] = Field(default_factory=dict)
 
 
-@router.post("/workers/register")
+@router.post("/workers/register", tags=[WORKER])
 def register_worker(req: WorkerRegisterReq, paired: str = Depends(paired_worker), db: Session = Depends(get_db)):
     if req.worker_id != paired:
         raise HTTPException(status_code=403, detail={"code": "wrong_worker", "message": "令牌不属于这台机器"})
@@ -1046,7 +1046,7 @@ class WorkerHeartbeatReq(BaseModel):
     available_models: list[str] = Field(default_factory=list)
 
 
-@router.post("/workers/{worker_id}/heartbeat", dependencies=[Depends(paired_worker)])
+@router.post("/workers/{worker_id}/heartbeat", dependencies=[Depends(paired_worker)], tags=[WORKER])
 def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depends(get_db)):
     w = db.get(WorkerModel, worker_id)
     if not w:
@@ -1070,7 +1070,7 @@ class WorkerWatchReq(BaseModel):
     now: str | None = None
 
 
-@router.post("/workers/{worker_id}/watch", dependencies=[Depends(paired_worker)])
+@router.post("/workers/{worker_id}/watch", dependencies=[Depends(paired_worker)], tags=[WORKER])
 def worker_watch(worker_id: str, req: WorkerWatchReq, db: Session = Depends(get_db)):
     """闲下来的电脑来问该守哪条队。"""
     w = db.get(WorkerModel, worker_id)
@@ -1087,7 +1087,7 @@ class WorkerLeaseReq(BaseModel):
     cache_keys: list[str] = Field(default_factory=list)
 
 
-@router.post("/workers/{worker_id}/lease", dependencies=[Depends(paired_worker)])
+@router.post("/workers/{worker_id}/lease", dependencies=[Depends(paired_worker)], tags=[WORKER])
 def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_db)):
     w = db.get(WorkerModel, worker_id)
     if not w:
@@ -1245,7 +1245,7 @@ class WorkerJobEventReq(BaseModel):
     picture: str | None = Field(default=None, max_length=400_000)  # 要给用户看的图，比如登录二维码
 
 
-@router.post("/workers/{worker_id}/jobs/{job_id}/events", dependencies=[Depends(paired_worker)])
+@router.post("/workers/{worker_id}/jobs/{job_id}/events", dependencies=[Depends(paired_worker)], tags=[WORKER])
 def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
@@ -1277,7 +1277,7 @@ class WorkerJobCommitReq(BaseModel):
     idempotency_key: str | None = None
 
 
-@router.post("/workers/{worker_id}/jobs/{job_id}/commit", dependencies=[Depends(paired_worker)])
+@router.post("/workers/{worker_id}/jobs/{job_id}/commit", dependencies=[Depends(paired_worker)], tags=[WORKER])
 async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
     if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
@@ -1397,6 +1397,8 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
     if not proj or not shot or shot.project_id != project_id:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或镜头不存在"})
     assert_expected_revision(proj, req.expected_revision)
+    if shot.locked:
+        raise HTTPException(status_code=409, detail={"code": "locked", "message": f"镜头 {shot.order_index} 锁定了，先解锁再拍"})
 
     spec = production.shot_job(proj, shot)
     job_resp = await create_job(
@@ -1429,8 +1431,13 @@ class TakesReq(BaseModel):
 
 @router.post("/projects/{project_id}/takes")
 async def create_takes(project_id: str, req: TakesReq, db: Session = Depends(get_db)):
-    """选中的镜头一起出片：每个都照单个出片交给 Temporal。"""
-    return {"items": [await create_shot_take(project_id, shot_id, TakeCreateReq(), db=db) for shot_id in req.shot_ids]}
+    """选中的镜头一起出片：先全部核对，再每个照单个出片交给 Temporal。"""
+    picked = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id, ShotModel.id.in_(req.shot_ids)).order_by(ShotModel.order_index)).all()
+    if len(picked) < len(set(req.shot_ids)):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或镜头不存在"})
+    if locked := [str(s.order_index) for s in picked if s.locked]:
+        raise HTTPException(status_code=409, detail={"code": "locked", "message": f"镜头 {'、'.join(locked)} 锁定了，先解锁再拍"})
+    return {"items": [await create_shot_take(project_id, s.id, TakeCreateReq(), db=db) for s in picked]}
 
 
 @router.post("/projects/{project_id}/scenes/{scene_id}/film")

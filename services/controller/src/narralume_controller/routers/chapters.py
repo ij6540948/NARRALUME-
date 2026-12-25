@@ -33,6 +33,8 @@ class ChaptersReq(BaseModel):
 def _keep(db: Session, project: ProjectModel, chapters: list[dict[str, Any]]) -> dict[str, Any]:
     order = [s.id for s in _shots(db, project.id)]
     given = [c["shot_id"] for c in chapters]
+    if chapters and not order:
+        raise HTTPException(status_code=409, detail={"code": "no_shots", "message": "还没有镜头"})
     if chapters and (given[0] != order[0] or given != [i for i in order if i in given]):
         raise HTTPException(status_code=422, detail={"code": "bad_chapters", "message": "第一章要从第一个镜头开始，后面一章接着一章"})
     project.settings = {**project.settings, "chapters": chapters}

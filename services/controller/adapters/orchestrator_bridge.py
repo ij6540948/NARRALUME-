@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Any, Callable
 
@@ -15,11 +16,12 @@ from temporalio.api.common.v1 import Priority, WorkflowExecution
 from temporalio.api.workflowservice.v1 import PauseActivityRequest, RegisterNamespaceRequest, UnpauseActivityRequest, UpdateActivityOptionsRequest
 from temporalio.client import Client, Schedule, ScheduleActionStartWorkflow, ScheduleAlreadyRunningError, ScheduleIntervalSpec, ScheduleSpec, ScheduleUpdate, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
+from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
 from .temporal_tokens import TemporalTokens
-from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, BackupWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow
+from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, BackupWorkflow, BatchWorkflow, JobWorkflow,ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow
 
 log = logging.getLogger("narralume.temporal")
 BACKUP = "daily-backup"
@@ -81,7 +83,7 @@ class Orchestrator:
                 client = await self.connect()
                 await self.every_day(client, BACKUP, BackupWorkflow.run, backup_hour)
                 await self.every_day(client, TRENDS, TrendWatchWorkflow.run, watch["hour"], {k: watch[k] for k in ("timeout_minutes", "retry_minutes", "attempts")})
-                await Worker(client, task_queue=CONTROL_QUEUE, workflows=[BackupWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
+                await Worker(client, task_queue=CONTROL_QUEUE, workflows=[BackupWorkflow, BatchWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
             except (RPCError, RuntimeError) as exc:
                 log.warning("Temporal 未就绪，3 秒后再连：%s", exc)
                 await asyncio.sleep(3)
@@ -97,6 +99,11 @@ class Orchestrator:
 
     async def start_production(self, run_id: str, steps: list[dict[str, Any]]) -> None:
         await self._start(ProductionWorkflow.run, [run_id, steps], run_id)
+
+    async def start_batch(self, batch_id: str, flows: list[dict[str, Any]]) -> None:
+        """同一批再交一次，Temporal 认得已经交过，不会多开。"""
+        with suppress(WorkflowAlreadyStartedError):
+            await self.client.start_workflow(BatchWorkflow.run, args=[flows], id=batch_id, task_queue=CONTROL_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE)
 
     async def cancel(self, workflow_id: str) -> None:
         await self.client.get_workflow_handle(workflow_id).cancel()

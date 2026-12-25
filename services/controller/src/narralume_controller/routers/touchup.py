@@ -266,12 +266,12 @@ async def subtitled(req: SubtitledReq, db: Session = Depends(get_db)):
     if not _lines(db, film.id)[1]:
         raise HTTPException(status_code=409, detail={"code": "no_words", "message": "先听出这条成片的台词，才能配字幕"})
     aspects, render = load_config("platform.json")["aspects"], load_config("render.json")
-    known = {*aspects, *(x["name"] for x in _tools()["transcribe"]["choices"][0]["items"])}
-    if unknown := [x for x in (req.language, *req.aspects) if x not in known]:
+    languages = {x["name"] for x in _tools()["transcribe"]["choices"][0]["items"]}
+    if unknown := [*({req.language} - languages), *(x for x in req.aspects if x not in aspects)]:
         raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": f"没有登记这种语言或画幅：{'、'.join(unknown)}"})
     how, jobs = render["subtitle_versions"], []
     preset = render["presets"][how["preset"]]
-    for aspect in req.aspects:
+    for aspect in dict.fromkeys(req.aspects):  # 写了两遍的只做一份
         width, height = (n * preset["scale"] for n in aspects[aspect])
         params = {**preset["consumer"], "width": width, "height": height, "translate": how["translate"], "aspect": aspect, "language": req.language, "title": f"{req.language}字幕 {aspect}", "source_asset": film.id}
         jobs.append(production.add_job(db, project.id, how["capability"], params, asset_ids=[film.id], as_is=True))

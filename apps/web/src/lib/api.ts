@@ -79,14 +79,15 @@ const API_BASE = '';
 
 /** 主控明确拒绝时的原因，message 可以直接给用户看。 */
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** agree：主控拿不准，用户同意以后带上这个字段再交一次。 */
+  constructor(public status: number, message: string, public agree = '') {
     super(message);
   }
 }
 
 async function readError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => undefined);
-  return new ApiError(res.status, body?.detail?.message ?? `主控返回错误 ${res.status}`);
+  return new ApiError(res.status, body?.detail?.message ?? `主控返回错误 ${res.status}`, body?.detail?.agree);
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -387,8 +388,9 @@ export const narralumeApi = {
     (await apiFetch<{ workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, { method: 'POST', body: JSON.stringify({ revision }) })).workflow_draft_id,
   /** 开工前先列清楚要做多少。together：写成一套稿子，几个版本共用的镜头只做一次。 */
   planVariants: (draft: string, options: { variant_ids: string[]; together?: boolean; handoff?: boolean; answer?: string }) =>
-    apiFetch<{ plan_id: string; cost_estimate: BatchCost; prompt?: string }>('/api/v3/production/preview', { method: 'POST', body: JSON.stringify({ workflow_draft_id: draft, ...options }) }),
-  startBatch: (planId: string) => apiFetch<{ run_id: string }>('/api/v3/production/runs', { method: 'POST', body: JSON.stringify({ plan_id: planId, approval_id: crypto.randomUUID() }) }),
+    apiFetch<{ plan_id: string; revision: number; cost_estimate: BatchCost; prompt?: string }>('/api/v3/production/preview', { method: 'POST', body: JSON.stringify({ workflow_draft_id: draft, ...options }) }),
+  /** revision：用户看过、同意开做的是哪一版稿子。 */
+  startBatch: (planId: string, revision: number) => apiFetch<{ run_id: string }>('/api/v3/production/runs', { method: 'POST', body: JSON.stringify({ plan_id: planId, expected_revision: revision, approval_id: crypto.randomUUID() }) }),
   listFlows: () => apiFetch<{ items: FlowCard[]; templates: Array<{ id: string; name: string; hint: string }> }>('/api/v1/flows'),
   flowDoor: () => apiFetch<{ header: string; key: string }>('/api/v1/flows/door'),
   openFlow: (flowId: string) => apiFetch<{ url: string }>('/api/v1/flows/open', { method: 'POST', body: JSON.stringify({ flow_id: flowId }) }),

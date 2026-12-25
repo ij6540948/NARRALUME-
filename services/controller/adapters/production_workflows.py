@@ -200,3 +200,13 @@ class ProductionWorkflow:
 
     async def _mark(self, run_id: str, step_id: str, state: str, detail: str = "") -> None:
         await workflow.execute_activity("record_step", args=[run_id, step_id, state, detail], **_DB_CALL)
+
+
+@workflow.defn(name="NarralumeBatch")
+class BatchWorkflow:
+    """一批版本一起开做：每个版本是一条自己的成片流程，开了以后各走各的，单独暂停、停止都行。"""
+
+    @workflow.run
+    async def run(self, flows: list[dict[str, Any]]) -> None:
+        for flow in flows:
+            await workflow.start_child_workflow(ProductionWorkflow.run, args=[flow["run_id"], flow["steps"]], id=flow["run_id"], parent_close_policy=workflow.ParentClosePolicy.ABANDON)

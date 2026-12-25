@@ -14,7 +14,7 @@ from adapters.ai_director import build_handoff_envelope
 from adapters.route_admission import load_route_policy
 
 from .. import production
-from ..worker_auth import paired_worker
+from ..worker_auth import WORKER, paired_worker
 from ..db import get_db
 from ..helpers import check_idempotency, emit_event, save_idempotency, save_preference, validate_domain_def
 from ..models import (
@@ -73,7 +73,7 @@ class QualificationReq(BaseModel):
     idempotency_key: str | None = None
 
 
-@router.post("/cluster/qualifications", dependencies=[Depends(paired_worker)])
+@router.post("/cluster/qualifications", dependencies=[Depends(paired_worker)], tags=[WORKER])
 def register_qualification(req: QualificationReq, db: Session = Depends(get_db)):
     policy = load_route_policy()
     allowed = policy.get("concrete_task_routes", {}).get(req.task_type, [])

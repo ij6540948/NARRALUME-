@@ -230,7 +230,8 @@ const Versions: React.FC<{ batch: Batch }> = ({ batch }) => {
     <section data-testid="batch" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-[16px] font-semibold text-[var(--text)]">
-          {at(batch.created_at)}开做的 {batch.items.length} 个版本
+          {at(batch.created_at)}开做的 {batch.wanted} 个版本
+          {batch.missing > 0 && <span className="ml-3 text-[13px] font-normal text-[var(--warning)]">有 {batch.missing} 个没有开成，要重新开一批</span>}
         </h2>
         <fieldset disabled={busy} className="flex flex-wrap gap-2">
           {done.length > 1 && (

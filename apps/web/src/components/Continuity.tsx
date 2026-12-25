@@ -72,7 +72,7 @@ const Length: React.FC<{ project: ProjectRecord; length: ContinuityRecord['lengt
           镜头加起来 {formatSeconds(now / fps)}，算上转场和声音是 {formatSeconds(length.timeline / fps)}，定好的是 {formatSeconds(length.target / fps)}
           {length.edited && <span className="block text-[12px] text-[var(--muted)]">这条亲手剪过，长短到剪辑台里调。</span>}
         </p>
-        <button type="button" disabled={busy || length.edited || !project.shots?.length} onClick={() => void act(async () => setPlan(await narralumeApi.fitLength(project.id, '')))} className={PILL}>
+        <button type="button" disabled={busy || length.edited || !project.shots?.length} onClick={() => void act(async () => setPlan(await narralumeApi.fitLength(project.id, '')))} className={`${PILL} shrink-0`}>
           {busy && <Spin />}
           对齐时长
         </button>

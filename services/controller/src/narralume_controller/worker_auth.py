@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import get_db
+from .helpers import load_config
 from .models import PairingTokenModel
 
 _bearer = HTTPBearer(auto_error=False)
+WORKER = load_config("device_pools.json")["worker_tag"]  # 接口标签：执行机用得上的
 
 
 def paired_worker(request: Request, cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> str:
@@ -29,9 +31,11 @@ def _is_local(request: Request) -> bool:
 
 
 def lan_guard(request: Request, cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> None:
-    """别的电脑只有配对过才能用接口；主控这台电脑自己打开页面不受影响。"""
+    """别的电脑只有配对过才能用接口，而且只能用标了 worker 的那几个；主控这台电脑自己打开页面不受影响。"""
     if not _is_local(request) and request.url.path not in {"/api/v1/health", "/api/v1/pairing/redeem"}:
         paired_worker(request, cred, db)
+        if WORKER not in request.scope["route"].tags:
+            raise HTTPException(status_code=403, detail={"code": "not_for_workers", "message": "这件事只能在主控电脑上做"})
 
 
 def local_only(request: Request) -> None:
