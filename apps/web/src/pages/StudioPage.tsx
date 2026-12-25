@@ -126,17 +126,17 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
         e.preventDefault();
         void start();
       }}
-      className={`rounded-3xl border bg-[var(--surface)] p-5 focus-within:border-[var(--accent)] ${drop.isDragActive ? 'border-[var(--accent)]' : 'border-[var(--border)]'}`}
+      className={`surface-card rounded-2xl p-5 transition-colors focus-within:border-[var(--accent)] ${drop.isDragActive ? 'border-[var(--accent)]' : ''}`}
     >
       <input {...drop.getInputProps()} />
       <Tabs.Root value={id} onValueChange={(next) => (setId(next as MakeKind['id']), setFiles([]), setMore(''), setChoice(null))}>
-        <Tabs.List aria-label="做什么" className="mb-3 flex gap-6 text-[15px]">
+        <Tabs.List aria-label="做什么" className="mb-3.5 flex flex-wrap gap-5 border-b border-[var(--border-subtle)] text-[14.5px]">
           {kinds.map((k) => (
             <Tabs.Trigger
               key={k.id}
               value={k.id}
               data-testid={`make-${k.id}`}
-              className="border-b-2 border-transparent pb-2 text-[var(--muted)] hover:text-[var(--text)] data-[state=active]:border-[var(--accent)] data-[state=active]:text-[var(--text)]"
+              className="-mb-px border-b-2 border-transparent pb-2.5 font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] data-[state=active]:border-[var(--accent)] data-[state=active]:text-[var(--text)]"
             >
               {k.name}
             </Tabs.Trigger>
@@ -353,16 +353,16 @@ const Made: React.FC<{ job: JobRecord; onChange: () => void; onLook: () => void;
 const Tool: React.FC<{ to: string; name: string; what: string; pictures: Array<string | null | undefined>; children?: React.ReactNode }> = ({ to, name, what, pictures, children }) => {
   const real = pictures.filter(Boolean).slice(0, 3);
   return (
-    <Link to={to} data-testid={`tool-${name}`} className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--accent)]">
-      <span className="flex h-[118px] gap-0.5 overflow-hidden bg-[var(--surface-raised)]">
+    <Link to={to} data-testid={`tool-${name}`} className="surface-card-interactive group flex min-w-0 flex-col overflow-hidden hover:-translate-y-0.5">
+      <span className="flex h-[112px] gap-0.5 overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--surface-raised)]">
         {real.map((p, i) => (
-          <img key={i} src={p!} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover object-top" />
+          <img key={i} src={p!} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]" />
         ))}
-        {real.length === 0 && <span className="flex w-full items-center justify-center text-[var(--muted-dim)]">{children}</span>}
+        {real.length === 0 && <span className="flex w-full items-center justify-center px-3 text-center text-[12.5px] text-[var(--muted)]">{children}</span>}
       </span>
       <span className="px-4 py-3.5">
-        <span className="block text-[15px] font-medium text-[var(--text)]">{name}</span>
-        <span className="mt-1 block text-[12.5px] leading-relaxed text-[var(--muted)]">{what}</span>
+        <span className="block text-[14.5px] font-semibold text-[var(--text)]">{name}</span>
+        <span className="mt-1 block text-[12px] leading-relaxed text-[var(--muted)]">{what}</span>
       </span>
     </Link>
   );
@@ -409,11 +409,11 @@ export const StudioPage: React.FC = () => {
   const reload = () => void cache.invalidateQueries({ queryKey: ['made'] });
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1480px] space-y-9 px-8 py-7">
+      <div className="mx-auto max-w-[1440px] space-y-7 px-6 py-6 xl:px-8">
         {options.error && <p role="alert">{(options.error as Error).message}</p>}
         {options.data && <Maker key={filled.n} kinds={options.data.kinds} looks={options.data.looks} start={filled.asked} onMade={reload} onFill={fill} />}
 
-        <section data-tour="tools" className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+        <section data-tour="tools" className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-4 lg:grid-cols-[repeat(3,minmax(0,1fr))] 2xl:grid-cols-[repeat(6,minmax(0,1fr))]">
           <Tool to="/media?at=radar" name="灵感雷达" what="国内外正在爆的片子，按播放和涨势找" pictures={trends.map((t) => t.provenance.thumbnail)}>
             还没有采过热点
           </Tool>
@@ -433,10 +433,10 @@ export const StudioPage: React.FC = () => {
             还没有发布过
           </Tool>
         </section>
-        <Link to="/flows" data-testid="tool-自动工作流" className="flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] px-5 py-3.5 text-[13.5px] text-[var(--muted)] hover:border-[var(--accent)]">
-          <Workflow className="h-5 w-5 shrink-0" />
-          <span className="font-medium text-[var(--text)]">自动工作流</span>
-          到点就做、来了文件就做、别的软件来叫就做
+        <Link to="/flows" data-testid="tool-自动工作流" className="surface-card-interactive flex items-center gap-3 px-5 py-3.5 text-[13px] text-[var(--muted)]">
+          <Workflow className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
+          <span className="font-semibold text-[var(--text)]">自动工作流</span>
+          <span className="truncate">到点就做、来了文件就做、别的软件来叫就做</span>
         </Link>
 
         {made.length > 0 && (

@@ -11,8 +11,8 @@ import type { AgentLogAuditResponse } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 import { QUANT_OPTIONS, QuantAndOfflineTab, ReleaseVerifyTab } from './GovernanceExtraTabs';
 
-const BTN = 'inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
-const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
+const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50';
+const FIELD = 'h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const STAGE_LABELS: Record<string, string> = { queue_ms: '排队等待', model_load_ms: '加载模型', inference_ms: '推理生成', encode_ms: '封装编码', total_ms: '全链路总耗时' };
 
 /** 审计与基准中心：接通 Wave 3 日志脱敏、阶段耗时、评委对比台账、精度预检、外发授权与发行自检。 */
@@ -53,16 +53,16 @@ export const GovernanceAuditPanel: React.FC = () => {
 
   return (
     <Tabs.Root value={sub} onValueChange={(v) => setSub(v as typeof sub)} data-testid="governance-audit-panel" className="space-y-5 text-[13px] text-[var(--text)]">
-      <Tabs.List aria-label={t('governance.tabs', { defaultValue: '审计与基准分区' })} className="flex flex-wrap gap-2">
+      <Tabs.List aria-label={t('governance.tabs', { defaultValue: '审计与基准分区' })} className="studio-tabs-list">
         {tabList.map(([id, label, Icon]) => (
-          <Tabs.Trigger key={id} value={id} data-testid={`governance-tab-${id}`} className={`${BTN} data-[state=active]:border-[var(--accent)] data-[state=active]:bg-[var(--accent-soft)]`}>
+          <Tabs.Trigger key={id} value={id} data-testid={`governance-tab-${id}`} className="studio-tab-trigger">
             <Icon className="h-3.5 w-3.5" />{label}
           </Tabs.Trigger>
         ))}
       </Tabs.List>
 
       <Tabs.Content value="logs" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="surface-card flex flex-wrap items-center justify-between gap-2 p-4">
           <span className="text-[12.5px] text-[var(--muted)]">{t('governance.logsSummary', { count: logs.data?.count ?? 0, defaultValue: '已展示最近 {{count}} 条脱敏后的助手与外发审计记录。' })}</span>
           <button type="button" data-testid="audit-logs-btn" disabled={runAudit.isPending} onClick={() => runAudit.mutate()} className={BTN}>
             {runAudit.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{t('governance.runAudit', { defaultValue: '一键执行脱敏泄露自检' })}
@@ -73,12 +73,12 @@ export const GovernanceAuditPanel: React.FC = () => {
             {auditOut.ok ? `自检通过：已扫描 ${auditOut.checked_events ?? auditOut.scanned_count ?? 0} 条记录，未发现密钥、令牌或凭据泄露。` : `发现 ${auditOut.leaks?.length ?? 0} 处疑似未脱敏内容，请立即排查。`}
           </p>
         )}
-        <ul className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+        <ul className="surface-card divide-y divide-[var(--border-subtle)] overflow-hidden">
           {(logs.data?.items ?? []).slice(0, 30).map((entry) => (
             <li key={entry.id} className="space-y-1 px-4 py-2.5 text-[12.5px]">
               <div className="flex flex-wrap justify-between gap-2">
                 <span className="font-medium">{entry.event_type}</span>
-                <span className="text-[var(--muted)]">{entry.created_at ? new Date(entry.created_at).toLocaleString('zh-CN') : ''}</span>
+                <span className="metric-num text-[var(--muted)]">{entry.created_at ? new Date(entry.created_at).toLocaleString('zh-CN') : ''}</span>
               </div>
               <p className="truncate text-[12px] text-[var(--muted)]">{Object.entries(entry.payload ?? {}).slice(0, 4).map(([k, v]) => `${k}: ${typeof v === 'object' ? '已记录' : String(v)}`).join(' · ')}</p>
             </li>
@@ -90,13 +90,13 @@ export const GovernanceAuditPanel: React.FC = () => {
       <Tabs.Content value="timings" className="space-y-4">
         {timings.data && (
           <>
-            <p className="text-[12.5px] text-[var(--muted)]">抽样任务 {timings.data.sample_jobs} 个，含有效耗时记录 {timings.data.jobs_with_timings} 个。</p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <p className="metric-num text-[12.5px] text-[var(--muted)]">抽样任务 {timings.data.sample_jobs} 个，含有效耗时记录 {timings.data.jobs_with_timings} 个。</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))]">
               {Object.entries(timings.data.overall).map(([stage, stat]) => (
-                <div key={stage} className="space-y-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+                <div key={stage} className="surface-card space-y-1 p-3.5">
                   <span className="text-[12px] text-[var(--muted)]">{STAGE_LABELS[stage] ?? stage}</span>
-                  <p className="text-[15px] font-semibold tabular-nums">中位 {(stat.p50_ms / 1000).toFixed(2)}s</p>
-                  <p className="text-[11.5px] tabular-nums text-[var(--muted)]">高分位 {(stat.p95_ms / 1000).toFixed(2)}s · 样本 {stat.count}</p>
+                  <p className="metric-num text-[15px] font-semibold">中位 {(stat.p50_ms / 1000).toFixed(2)}s</p>
+                  <p className="metric-num text-[11.5px] text-[var(--muted)]">高分位 {(stat.p95_ms / 1000).toFixed(2)}s · 样本 {stat.count}</p>
                 </div>
               ))}
             </div>
@@ -105,7 +105,7 @@ export const GovernanceAuditPanel: React.FC = () => {
       </Tabs.Content>
 
       <Tabs.Content value="benchmarks" className="space-y-4">
-        <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="surface-card space-y-3 p-4">
           <h3 className="font-medium">{t('governance.addBenchmark', { defaultValue: '登记新评测记录（自动评委与人工盲评严格分离）' })}</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <StudioSelect ariaLabel="媒体类型" value={bm.media_kind} onValueChange={(v) => setBm((f) => ({ ...f, media_kind: v as 'image' | 'video' }))} options={[{ value: 'video', label: '视频评测' }, { value: 'image', label: '图像评测' }]} />
@@ -127,7 +127,7 @@ export const GovernanceAuditPanel: React.FC = () => {
         {benchmarks.data && (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {([['human', '人工盲评台账'], ['vlm', '视觉模型自动评委台账']] as const).map(([kind, title]) => (
-              <section key={kind} data-testid={`benchmarks-${kind}`} className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <section key={kind} data-testid={`benchmarks-${kind}`} className="surface-card space-y-2 p-4">
                 <h4 className="font-medium">{title}（{benchmarks.data.by_reviewer_kind[kind].length}）</h4>
                 <ul className="divide-y divide-[var(--border-subtle)] text-[12px]">
                   {benchmarks.data.by_reviewer_kind[kind].slice(0, 12).map((row) => (

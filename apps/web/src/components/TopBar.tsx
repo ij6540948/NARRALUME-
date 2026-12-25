@@ -15,9 +15,9 @@ import { toHotkeysHookBinding } from '@/lib/shortcuts';
 import type { ProjectRecord } from '@/lib/types';
 import { RUN_ENDED, useStudioStore } from '@/store/useStudioStore';
 
-const ROUND = 'relative flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]';
-const PANEL = 'z-[70] rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text)] shadow-2xl';
-const ROW = 'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[13.5px] text-[var(--text)] hover:bg-[var(--surface-hover)]';
+const ROUND = 'relative flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]';
+const PANEL = 'z-[70] rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text)] shadow-[var(--shadow-elevated)]';
+const ROW = 'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[13.5px] text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]';
 
 const PLACE_DEFS = [
   ['search.places.home', '/', Home],
@@ -92,12 +92,12 @@ export const GlobalSearch: React.FC<{ small?: boolean }> = ({ small }) => {
         data-testid="global-search"
         aria-label={t('search.ariaLabel')}
         onClick={() => setOpen(true)}
-        className={small ? ROUND : 'flex w-[260px] xl:w-[290px] items-center gap-2.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-1.5 text-[13px] text-[var(--muted-dim)] hover:border-[var(--accent)]'}
+        className={small ? ROUND : 'flex h-8 w-[248px] xl:w-[280px] items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 text-[12.5px] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]'}
       >
-        <Search className="h-4 w-4 shrink-0" />
+        <Search className="h-3.5 w-3.5 shrink-0" />
         {!small && <span className="truncate">{t('search.placeholder')}</span>}
       </button>
-      <Command.Dialog open={open} onOpenChange={setOpen} shouldFilter={false} label={t('search.dialogLabel')} overlayClassName="fixed inset-0 z-[90] bg-black/55" contentClassName="fixed left-1/2 top-[12vh] z-[91] w-[min(680px,92vw)] -translate-x-1/2 overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl">
+      <Command.Dialog open={open} onOpenChange={setOpen} shouldFilter={false} label={t('search.dialogLabel')} overlayClassName="fixed inset-0 z-[90] bg-black/55 backdrop-blur-[2px]" contentClassName="fixed left-1/2 top-[12vh] z-[91] w-[min(680px,92vw)] -translate-x-1/2 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-elevated)]">
         <div className="flex items-center gap-3 border-b border-[var(--border-subtle)] px-5">
           <Search className="h-4 w-4 text-[var(--muted)]" />
           <Command.Input value={text} onValueChange={setText} placeholder={t('search.inputPlaceholder')} className="w-full bg-transparent py-4 text-[15px] !outline-none placeholder:text-[var(--muted-dim)]" />
@@ -239,8 +239,8 @@ export const TopBell: React.FC = () => {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger data-testid="top-bell" aria-label={count ? t('topbar.waitingCount', { count }) : t('topbar.notifications')} className={ROUND}>
-        <Bell className="h-4 w-4" />
-        {count > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10.5px] text-white">{count}</span>}
+        <Bell className="h-3.5 w-3.5" />
+        {count > 0 && <span className="metric-num absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-strong)] px-1 text-[10.5px] font-medium text-white">{count}</span>}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={10} className={`${PANEL} max-h-[70vh] w-[380px] overflow-y-auto p-2`}>
@@ -318,17 +318,17 @@ export const AccountMenu: React.FC<{ onTour: () => void }> = ({ onTour }) => {
                 <span className="block text-[12.5px] text-[var(--muted)]">{t('topbar.machinesOnline', { online: machines.filter((m) => m.health === 'online').length, total: machines.length })}</span>
               </span>
             </button>
-            <div role="radiogroup" aria-label={t('topbar.appearance')} className="my-1 flex gap-1 rounded-xl bg-[var(--bg)] p-1">
+            <div role="radiogroup" aria-label={t('topbar.appearance')} className="my-1 flex gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-1">
               {([['dark', t('topbar.darkTheme'), Moon], ['light', t('topbar.lightTheme'), Sun]] as const).map(([id, label, Icon]) => (
-                <button key={id} type="button" role="radio" data-testid={`theme-${id}`} aria-checked={theme === id} onClick={() => setTheme(id)} className="flex flex-1 items-center justify-center gap-2 rounded-lg py-1.5 text-[13px] text-[var(--muted)] aria-checked:bg-[var(--accent-soft)] aria-checked:text-[var(--text)]">
+                <button key={id} type="button" role="radio" data-testid={`theme-${id}`} aria-checked={theme === id} onClick={() => setTheme(id)} className="flex flex-1 items-center justify-center gap-2 rounded-lg py-1.5 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-checked:bg-[var(--surface-raised)] aria-checked:text-[var(--text)] aria-checked:shadow-[var(--shadow-tab-active)]">
                   <Icon className="h-3.5 w-3.5" />
                   {label}
                 </button>
               ))}
             </div>
-            <div role="radiogroup" aria-label={t('topbar.language')} className="my-1 flex gap-1 rounded-xl bg-[var(--bg)] p-1">
+            <div role="radiogroup" aria-label={t('topbar.language')} className="my-1 flex gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-1">
               {([['zh-CN', '中文'], ['en', 'English']] as const).map(([id, label]) => (
-                <button key={id} type="button" role="radio" data-testid={`locale-${id}`} aria-checked={locale === id} onClick={() => setLocale(id)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-[13px] text-[var(--muted)] aria-checked:bg-[var(--accent-soft)] aria-checked:text-[var(--text)]">
+                <button key={id} type="button" role="radio" data-testid={`locale-${id}`} aria-checked={locale === id} onClick={() => setLocale(id)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-checked:bg-[var(--surface-raised)] aria-checked:text-[var(--text)] aria-checked:shadow-[var(--shadow-tab-active)]">
                   <Languages className="h-3.5 w-3.5" aria-hidden="true" />
                   {label}
                 </button>

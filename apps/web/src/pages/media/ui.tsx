@@ -5,9 +5,9 @@ import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { HoverMedia } from '@/components/HoverMedia';
 import { formatClock } from '@/lib/time';
 
-export const PRIMARY = 'btn-iris flex items-center justify-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium disabled:opacity-50';
+export const PRIMARY = 'btn-iris flex h-9 items-center justify-center gap-2 rounded-full px-5 text-[13px] font-medium disabled:opacity-50';
 export const PILL =
-  'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] disabled:opacity-50';
+  'flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] disabled:opacity-50';
 export const Spin: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => <Loader2 className={`animate-spin motion-reduce:animate-none ${className}`} />;
 export const compact = (n: number) => new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 export const clock = (s?: number | null) => formatClock(s, { emptyOnFalsy: true, round: true });
@@ -36,7 +36,7 @@ export const Choice: React.FC<{ label: string; value: string; children: (close: 
         <ChevronDown className="h-3 w-3 text-[var(--muted)]" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={8} collisionPadding={16} className={`z-[70] max-h-[60vh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-2 text-[var(--text)] shadow-2xl ${wide ? 'w-[340px]' : 'w-[230px]'}`}>
+        <Popover.Content align="start" sideOffset={8} collisionPadding={16} className={`z-[70] max-h-[60vh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-2 text-[var(--text)] shadow-[var(--shadow-elevated)] ${wide ? 'w-[340px]' : 'w-[230px]'}`}>
           {children(() => setOpen(false))}
         </Popover.Content>
       </Popover.Portal>
@@ -73,7 +73,7 @@ export const Amount: React.FC<{ label: string; unit: string; value: number; max:
   </Choice>
 );
 export const Option: React.FC<{ on: boolean; onClick: () => void; disabled?: boolean; children: React.ReactNode; hint?: string }> = ({ on, onClick, disabled, children, hint }) => (
-  <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-[13px] hover:bg-[var(--accent-soft)] disabled:opacity-45">
+  <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-[13px] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-45">
     <span className="min-w-0">
       <span className="flex items-center gap-2.5">{children}</span>
       {hint && <span className="mt-0.5 block text-[12px] text-[var(--muted)]">{hint}</span>}

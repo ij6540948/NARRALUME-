@@ -30,7 +30,7 @@ export const LAYOUT_STORAGE_PREFIXES = ['react-resizable-panels:', 'narralume-la
 export const RUN_ENDED = RUN_ENDED_STATES;
 export const JOB_ENDED = JOB_ENDED_STATES;
 
-function loadInitialTheme(): ThemeMode {
+export function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
   return window.localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
 }

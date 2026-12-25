@@ -14,20 +14,20 @@ export const OpticalModeArt: React.FC<{ mode: CreationMode; className?: string }
       <svg viewBox="0 0 140 96" fill="none" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="g-glass-1" x1="20" y1="14" x2="112" y2="86" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#DCE3F8" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="#8295E8" stopOpacity="0.16" />
+            <stop offset="0%" style={{ stopColor: 'var(--optical-fill-a)' }} />
+            <stop offset="100%" style={{ stopColor: 'var(--optical-fill-b)' }} />
           </linearGradient>
           <linearGradient id="g-edge" x1="0" y1="0" x2="140" y2="96" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#F2F4F8" stopOpacity="0.72" />
-            <stop offset="100%" stopColor="#8295E8" stopOpacity="0.35" />
+            <stop offset="0%" style={{ stopColor: 'var(--optical-stroke)' }} />
+            <stop offset="100%" style={{ stopColor: 'var(--optical-stroke-soft)' }} />
           </linearGradient>
         </defs>
         <rect x="26" y="64" width="84" height="16" rx="5" fill="url(#g-glass-1)" stroke="url(#g-edge)" strokeWidth="1.2" />
         <rect x="38" y="47" width="72" height="16" rx="5" fill="url(#g-glass-1)" stroke="url(#g-edge)" strokeWidth="1.2" />
         <rect x="50" y="30" width="60" height="16" rx="5" fill="url(#g-glass-1)" stroke="url(#g-edge)" strokeWidth="1.2" />
         <g transform="rotate(-14 50 28)">
-          <rect x="50" y="16" width="58" height="12" rx="4" fill="#B8C4F2" fillOpacity="0.45" stroke="#E5EBFF" strokeOpacity="0.75" strokeWidth="1.1" />
-          <path d="M62 16L58 28M76 16L72 28M90 16L86 28" stroke="#F2F4F8" strokeOpacity="0.55" strokeWidth="2" />
+          <rect x="50" y="16" width="58" height="12" rx="4" fill="var(--optical-fill-top)" stroke="var(--optical-stroke)" strokeWidth="1.15" />
+          <path d="M62 16L58 28M76 16L72 28M90 16L86 28" stroke="var(--optical-highlight)" strokeOpacity="0.62" strokeWidth="1.9" />
         </g>
       </svg>
     );
@@ -37,15 +37,15 @@ export const OpticalModeArt: React.FC<{ mode: CreationMode; className?: string }
       <svg viewBox="0 0 140 96" fill="none" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="a-glass" x1="24" y1="16" x2="116" y2="82" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#E6ECFF" stopOpacity="0.48" />
-            <stop offset="100%" stopColor="#6D82E0" stopOpacity="0.14" />
+            <stop offset="0%" style={{ stopColor: 'var(--optical-fill-a)' }} />
+            <stop offset="100%" style={{ stopColor: 'var(--optical-fill-b)' }} />
           </linearGradient>
         </defs>
-        <path d="M22 24L74 14L74 62L22 72Z" fill="url(#a-glass)" stroke="#C8D3F5" strokeOpacity="0.5" strokeWidth="1.1" />
-        <path d="M44 30L98 20L98 68L44 78Z" fill="url(#a-glass)" stroke="#D4DDF8" strokeOpacity="0.6" strokeWidth="1.1" />
-        <path d="M66 36L120 26L120 74L66 84Z" fill="url(#a-glass)" stroke="#E4EAFF" strokeOpacity="0.82" strokeWidth="1.3" />
-        <path d="M72 78C80 65 92 61 102 65C108 67 114 60 118 56L118 72L72 80Z" fill="#8295E8" fillOpacity="0.32" />
-        <path d="M92 43L94.3 50.2L101.5 52.5L94.3 54.8L92 62L89.7 54.8L82.5 52.5L89.7 50.2Z" fill="#F2F4F8" />
+        <path d="M22 24L74 14L74 62L22 72Z" fill="url(#a-glass)" stroke="var(--optical-stroke-soft)" strokeWidth="1.15" />
+        <path d="M44 30L98 20L98 68L44 78Z" fill="url(#a-glass)" stroke="var(--optical-stroke-soft)" strokeWidth="1.15" />
+        <path d="M66 36L120 26L120 74L66 84Z" fill="url(#a-glass)" stroke="var(--optical-stroke)" strokeWidth="1.3" />
+        <path d="M72 78C80 65 92 61 102 65C108 67 114 60 118 56L118 72L72 80Z" fill="var(--optical-accent-fill)" />
+        <path d="M92 43L94.3 50.2L101.5 52.5L94.3 54.8L92 62L89.7 54.8L82.5 52.5L89.7 50.2Z" fill="var(--optical-highlight)" />
       </svg>
     );
   }
@@ -54,16 +54,16 @@ export const OpticalModeArt: React.FC<{ mode: CreationMode; className?: string }
       <svg viewBox="0 0 140 96" fill="none" className={className} aria-hidden="true">
         <defs>
           <linearGradient id="m-glass" x1="16" y1="20" x2="124" y2="76" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#DCE4FA" stopOpacity="0.42" />
-            <stop offset="100%" stopColor="#7C90E4" stopOpacity="0.16" />
+            <stop offset="0%" style={{ stopColor: 'var(--optical-fill-a)' }} />
+            <stop offset="100%" style={{ stopColor: 'var(--optical-fill-b)' }} />
           </linearGradient>
         </defs>
-        <rect x="30" y="24" width="84" height="14" rx="4" fill="url(#m-glass)" stroke="#D6DEF7" strokeOpacity="0.6" strokeWidth="1.1" />
-        <rect x="18" y="42" width="104" height="16" rx="4.5" fill="url(#m-glass)" stroke="#E3E9FC" strokeOpacity="0.78" strokeWidth="1.2" />
-        <rect x="28" y="62" width="86" height="15" rx="4" fill="url(#m-glass)" stroke="#C8D2F2" strokeOpacity="0.6" strokeWidth="1.1" />
-        <path d="M36 69.5H45L47 65L50 74L53 66L56 73L59 68L62 71H74" stroke="#E8EEFF" strokeOpacity="0.85" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M68 12H78L73 20Z" fill="#8295E8" stroke="#E8EEFF" strokeWidth="0.9" />
-        <line x1="73" y1="20" x2="73" y2="85" stroke="#8295E8" strokeWidth="2.2" />
+        <rect x="30" y="24" width="84" height="14" rx="4" fill="url(#m-glass)" stroke="var(--optical-stroke-soft)" strokeWidth="1.15" />
+        <rect x="18" y="42" width="104" height="16" rx="4.5" fill="url(#m-glass)" stroke="var(--optical-stroke)" strokeWidth="1.25" />
+        <rect x="28" y="62" width="86" height="15" rx="4" fill="url(#m-glass)" stroke="var(--optical-stroke-soft)" strokeWidth="1.15" />
+        <path d="M36 69.5H45L47 65L50 74L53 66L56 73L59 68L62 71H74" stroke="var(--optical-highlight)" strokeOpacity="0.82" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M68 12H78L73 20Z" fill="var(--optical-accent-stroke)" stroke="var(--optical-highlight)" strokeWidth="0.9" />
+        <line x1="73" y1="20" x2="73" y2="85" stroke="var(--optical-accent-stroke)" strokeWidth="2.2" />
       </svg>
     );
   }
@@ -71,18 +71,18 @@ export const OpticalModeArt: React.FC<{ mode: CreationMode; className?: string }
     <svg viewBox="0 0 140 96" fill="none" className={className} aria-hidden="true">
       <defs>
         <linearGradient id="au-glass" x1="18" y1="22" x2="120" y2="72" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#E4EBFF" stopOpacity="0.45" />
-          <stop offset="100%" stopColor="#768CE2" stopOpacity="0.18" />
+          <stop offset="0%" style={{ stopColor: 'var(--optical-fill-a)' }} />
+          <stop offset="100%" style={{ stopColor: 'var(--optical-fill-b)' }} />
         </linearGradient>
       </defs>
-      <path d="M18 68C48 80 104 68 124 44" stroke="#8295E8" strokeWidth="1.8" strokeOpacity="0.8" />
-      <rect x="20" y="42" width="32" height="28" rx="4" fill="url(#au-glass)" stroke="#CCD6F5" strokeOpacity="0.55" strokeWidth="1.1" />
-      <rect x="42" y="34" width="34" height="30" rx="4" fill="url(#au-glass)" stroke="#D4DDF7" strokeOpacity="0.62" strokeWidth="1.1" />
-      <rect x="64" y="26" width="36" height="32" rx="4" fill="url(#au-glass)" stroke="#DFE6FA" strokeOpacity="0.72" strokeWidth="1.1" />
-      <rect x="86" y="18" width="38" height="34" rx="4.5" fill="url(#au-glass)" stroke="#EDF2FF" strokeOpacity="0.88" strokeWidth="1.3" />
-      <path d="M90 48C96 42 104 38 112 36L121 38V49H90Z" fill="#5D70B8" fillOpacity="0.45" />
-      <circle cx="111" cy="27" r="2.2" fill="#F2F4F8" />
-      <circle cx="96" cy="64" r="2.5" fill="#A6B7F8" />
+      <path d="M18 68C48 80 104 68 124 44" stroke="var(--optical-accent-stroke)" strokeWidth="1.8" strokeOpacity="0.82" />
+      <rect x="20" y="42" width="32" height="28" rx="4" fill="url(#au-glass)" stroke="var(--optical-stroke-soft)" strokeWidth="1.15" />
+      <rect x="42" y="34" width="34" height="30" rx="4" fill="url(#au-glass)" stroke="var(--optical-stroke-soft)" strokeWidth="1.15" />
+      <rect x="64" y="26" width="36" height="32" rx="4" fill="url(#au-glass)" stroke="var(--optical-stroke)" strokeWidth="1.15" />
+      <rect x="86" y="18" width="38" height="34" rx="4.5" fill="url(#au-glass)" stroke="var(--optical-stroke)" strokeWidth="1.35" />
+      <path d="M90 48C96 42 104 38 112 36L121 38V49H90Z" fill="var(--optical-accent-fill)" />
+      <circle cx="111" cy="27" r="2.2" fill="var(--optical-highlight)" />
+      <circle cx="96" cy="64" r="2.5" fill="var(--optical-accent-stroke)" />
     </svg>
   );
 };

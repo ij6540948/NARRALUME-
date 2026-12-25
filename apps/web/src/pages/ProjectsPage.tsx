@@ -176,7 +176,7 @@ export const ProjectsPage: React.FC = () => {
       <span className="block truncate text-[14.5px] font-medium text-[var(--text)]">{p.title}</span>
     );
   const mark = (p: ProjectRecord) => (
-    <button type="button" role="checkbox" aria-checked={chosen.includes(p.id)} aria-label={`选中《${p.title}》`} onClick={(e) => (e.stopPropagation(), toggle(p.id))} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${chosen.includes(p.id) ? 'border-[var(--accent)] bg-[var(--accent)] text-white' : 'border-white/70 bg-black/40 text-transparent opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>
+    <button type="button" role="checkbox" aria-checked={chosen.includes(p.id)} aria-label={`选中《${p.title}》`} onClick={(e) => (e.stopPropagation(), toggle(p.id))} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${chosen.includes(p.id) ? 'border-[var(--accent-strong)] bg-[var(--accent-strong)] text-white' : 'border-white/70 bg-black/45 text-transparent opacity-0 focus-visible:opacity-100 group-hover:opacity-100'}`}>
       <Check className="h-3.5 w-3.5" />
     </button>
   );
@@ -185,19 +185,19 @@ export const ProjectsPage: React.FC = () => {
     <RightClick key={p.id} actions={inTrash ? [{ label: '拿回来', icon: RotateCcw, run: () => act(() => narralumeApi.trashProjects([p.id], false)) }] : actions.of(p)}>
       {grid ? (
         <li data-testid="project-card" onClick={(e) => press(e, p)} className="group cursor-pointer">
-          <div className={`relative overflow-hidden rounded-2xl border ${chosen.includes(p.id) ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
+          <div className={`relative overflow-hidden rounded-2xl border bg-[var(--preview)] shadow-[var(--shadow-card)] transition-[border-color,transform,box-shadow] duration-150 group-hover:-translate-y-0.5 ${chosen.includes(p.id) ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--border-strong)]'}`}>
             <Frame src={p.cover_url} alt={p.title} className="aspect-video w-full object-cover" />
             <span className="absolute left-2.5 top-2.5">{mark(p)}</span>
             {!inTrash && <MoreButton label={`《${p.title}》的操作`} actions={actions.of(p)} className="absolute bottom-2 right-2 bg-black/55 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />}
           </div>
-          <div className="mt-3">{name(p)}</div>
-          <p className="mt-1 flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
-            <span className={`rounded-md px-2 py-0.5 text-[11.5px] ${projectState(p).done ? 'bg-[#65A983]/20 text-[var(--success)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>{projectState(p).done ? '已完成' : '进行中'}</span>
-            {projectState(p).text}
+          <div className="mt-2.5 px-0.5">{name(p)}</div>
+          <p className="mt-1 flex items-center gap-2 px-0.5 text-[12px] text-[var(--muted)]">
+            <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${projectState(p).done ? 'bg-[var(--badge-done-bg)] text-[var(--badge-done-fg)]' : 'bg-[var(--badge-active-bg)] text-[var(--badge-active-fg)]'}`}>{projectState(p).done ? '已完成' : '进行中'}</span>
+            <span className="truncate">{projectState(p).text}</span>
           </p>
         </li>
       ) : (
-        <li data-testid="project-card" onClick={(e) => press(e, p)} className="group flex cursor-pointer items-center gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 last:border-b-0 hover:bg-[var(--surface)]">
+        <li data-testid="project-card" onClick={(e) => press(e, p)} className="group flex cursor-pointer items-center gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 transition-colors last:border-b-0 hover:bg-[var(--surface-raised)]">
           {mark(p)}
           <Frame src={p.cover_url} alt="" empty="" className="h-12 w-[84px] shrink-0 rounded-lg object-cover" />
           <span className="min-w-0 flex-1">{name(p)}</span>
@@ -211,42 +211,55 @@ export const ProjectsPage: React.FC = () => {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1680px] space-y-6 px-8 py-7">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="mr-3 text-[24px] font-semibold text-[var(--text)]">{t('projects.title', { defaultValue: '项目' })}</h1>
-          {SHOWS.map(([id, label]) => (
-            <button key={id} type="button" data-testid={`show-${id}`} aria-pressed={show === id} onClick={() => (setShow(id), setPicked([]))} className={PILL}>
-              {label}
-              {id === 'trash' && trashed.length > 0 && <span className="text-[var(--muted)]">{trashed.length}</span>}
-            </button>
-          ))}
-          <label className="relative ml-auto w-[240px]">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-dim)]" />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="在项目里找" placeholder="在项目里找" className="w-full rounded-full border border-[var(--border)] bg-[var(--surface)] py-1.5 pl-10 pr-4 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]" />
-          </label>
-          <Choice label="排序" value={SORTS.find(([id]) => id === sort)![1]}>
-            {(close) => SORTS.map(([id, label]) => <Option key={id} on={sort === id} onClick={() => (setSort(id), close())}>{label}</Option>)}
-          </Choice>
-          <div className="flex rounded-full border border-[var(--border)] p-0.5">
-            {([[true, '网格', LayoutGrid], [false, '列表', List]] as const).map(([v, label, Icon]) => (
-              <button key={label} type="button" aria-label={label} title={label} aria-pressed={grid === v} onClick={() => change(v)} className="rounded-full p-1.5 text-[var(--muted)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--text)]">
-                <Icon className="h-4 w-4" />
-              </button>
-            ))}
+      <div className="mx-auto max-w-[1520px] space-y-5 px-6 py-6 xl:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[22px] font-semibold tracking-tight text-[var(--text)]">{t('projects.title', { defaultValue: '项目' })}</h1>
+            <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1">
+              {SHOWS.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`show-${id}`}
+                  aria-pressed={show === id}
+                  onClick={() => (setShow(id), setPicked([]))}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-pressed:bg-[var(--surface-raised)] aria-pressed:text-[var(--text)] aria-pressed:shadow-[var(--shadow-tab-active)]"
+                >
+                  {label}
+                  {id === 'trash' && trashed.length > 0 && <span className="metric-num text-[11.5px] text-[var(--muted)]">{trashed.length}</span>}
+                </button>
+              ))}
+            </div>
           </div>
-          <button type="button" onClick={() => navigate('/floor')} className={PILL}>
-            <Clapperboard className="h-3.5 w-3.5" />
-            {t('projects.floor', { defaultValue: '制作现场' })}
-          </button>
-          <input ref={importRef} type="file" accept=".zip" hidden data-testid="import-project-input" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; void handleImportBundle(file); }} />
-          <button type="button" data-testid="import-project-btn" disabled={importing} onClick={() => importRef.current?.click()} className={PILL}>
-            {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Upload className="h-3.5 w-3.5" />}
-            {importing ? t('projects.importingBundle', { defaultValue: '正在导入…' }) : t('projects.importBundle', { defaultValue: '导入项目包' })}
-          </button>
-          <button type="button" onClick={() => navigate('/')} className={PRIMARY}>
-            <Plus className="h-4 w-4" />
-            {t('projects.newProject', { defaultValue: '新建项目' })}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative w-[220px] xl:w-[248px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="在项目里找" placeholder="在项目里找" className="h-8 w-full rounded-full border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] transition-colors hover:border-[var(--border-strong)]" />
+            </label>
+            <Choice label="排序" value={SORTS.find(([id]) => id === sort)![1]}>
+              {(close) => SORTS.map(([id, label]) => <Option key={id} on={sort === id} onClick={() => (setSort(id), close())}>{label}</Option>)}
+            </Choice>
+            <div className="flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
+              {([[true, '网格', LayoutGrid], [false, '列表', List]] as const).map(([v, label, Icon]) => (
+                <button key={label} type="button" aria-label={label} title={label} aria-pressed={grid === v} onClick={() => change(v)} className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:text-[var(--text)] aria-pressed:bg-[var(--surface-raised)] aria-pressed:text-[var(--text)]">
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => navigate('/floor')} className={PILL}>
+              <Clapperboard className="h-3.5 w-3.5" />
+              {t('projects.floor', { defaultValue: '制作现场' })}
+            </button>
+            <input ref={importRef} type="file" accept=".zip" hidden data-testid="import-project-input" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; void handleImportBundle(file); }} />
+            <button type="button" data-testid="import-project-btn" disabled={importing} onClick={() => importRef.current?.click()} className={PILL}>
+              {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Upload className="h-3.5 w-3.5" />}
+              {importing ? t('projects.importingBundle', { defaultValue: '正在导入…' }) : t('projects.importBundle', { defaultValue: '导入项目包' })}
+            </button>
+            <button type="button" onClick={() => navigate('/')} className={PRIMARY}>
+              <Plus className="h-4 w-4" />
+              {t('projects.newProject', { defaultValue: '新建项目' })}
+            </button>
+          </div>
         </div>
 
         {!inTrash && (
@@ -334,9 +347,9 @@ export const ProjectsPage: React.FC = () => {
             </div>
           </div>
         ) : grid ? (
-          <ul className="grid grid-cols-2 gap-x-5 gap-y-7 lg:grid-cols-3 2xl:grid-cols-5">{shown.map(renderItem)}</ul>
+          <ul className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-5 gap-y-7 lg:grid-cols-[repeat(3,minmax(0,1fr))] 2xl:grid-cols-[repeat(5,minmax(0,1fr))]">{shown.map(renderItem)}</ul>
         ) : (
-          <ul className="rounded-2xl border border-[var(--border)]">{shown.map(renderItem)}</ul>
+          <ul className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] shadow-[var(--shadow-card)]">{shown.map(renderItem)}</ul>
         )}
       </div>
 

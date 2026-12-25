@@ -51,7 +51,7 @@ interface PreviewOnlyMedia {
 }
 
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
-const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40';
+const PILL = 'flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)]/85 px-3 text-[12px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:opacity-40';
 const Spin = () => <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />;
 
 /** 用一句话改这个镜头：导演给出改好的样子，用户点了才换。 */
@@ -434,7 +434,7 @@ export const AssistedPage: React.FC = () => {
                   <span className="flex shrink-0 items-center gap-1.5">
                     <button type="button" data-testid="ack-stale-asset-btn" disabled={ackingStale} onClick={() => void acknowledgeStale(currentStale.id)} className="rounded-full border border-[var(--warning)]/50 bg-[var(--surface)] px-2.5 py-0.5 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40">{t('assisted.ackStale', { defaultValue: '确认已阅' })}</button>
                     {shot && (
-                      <button type="button" data-testid="reshoot-stale-asset-btn" disabled={shot.locked || Boolean(job)} onClick={() => void submitShotGenerate(project.id, shot.id)} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[12px] text-white disabled:opacity-40">
+                      <button type="button" data-testid="reshoot-stale-asset-btn" disabled={shot.locked || Boolean(job)} onClick={() => void submitShotGenerate(project.id, shot.id)} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-strong)] px-2.5 py-0.5 text-[12px] font-medium text-white disabled:opacity-40">
                         <RefreshCw className="h-3 w-3" />
                         <span>{t('assisted.reshootStale', { defaultValue: '重拍' })}</span>
                       </button>
@@ -476,12 +476,12 @@ export const AssistedPage: React.FC = () => {
                 </div>
               </div>
               {shot && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] pt-3">
                   <div className="min-w-0">
                     <div className="truncate text-[14px] font-semibold text-[var(--text)]">{shot.title}</div>
                     <p className="line-clamp-1 max-w-[520px] text-[12px] text-[var(--muted)]">{String(shot.camera.summary ?? shot.prompt)}</p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <StageKit stage="video.generate" projectId={project.id} />
                     <button type="button" data-testid="ai-quick-edit-btn" aria-expanded={drawer === 'edit'} disabled={shot.locked} onClick={() => setDrawer(drawer === 'edit' ? null : 'edit')} className={PILL}>
                       <Pencil className="h-3.5 w-3.5" />
@@ -531,9 +531,9 @@ export const AssistedPage: React.FC = () => {
           <ResizablePanel id="assisted-right" panelRef={rightPanelRef} collapsible collapsedSize={0} defaultSize={386} minSize={280} maxSize={560} onResize={(s) => setRightCollapsed(s.inPixels <= 24)} className="pl-1.5">
             <aside className="surface-card flex h-full min-h-0 flex-col overflow-hidden p-4">
               <Tabs.Root value={tab} onValueChange={(v) => setTab(v as (typeof TABS)[number]['id'])} className="flex min-h-0 flex-1 flex-col">
-                <Tabs.List className="mb-3 flex shrink-0 gap-1 rounded-xl bg-[var(--bg)] p-1 text-[13px]">
+                <Tabs.List className="mb-3 flex shrink-0 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-1 text-[12.5px]">
                   {TABS.map(({ id, label, icon: Icon }) => (
-                    <Tabs.Trigger key={id} value={id} data-testid={`ai-right-tab-${id}`} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium text-[var(--muted)] hover:text-[var(--text)] data-[state=active]:bg-[var(--accent-soft)] data-[state=active]:text-[var(--text)]">
+                    <Tabs.Trigger key={id} value={id} data-testid={`ai-right-tab-${id}`} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] data-[state=active]:bg-[var(--surface-raised)] data-[state=active]:text-[var(--text)] data-[state=active]:shadow-[var(--shadow-tab-active)] data-[state=active]:ring-1 data-[state=active]:ring-[var(--border)]">
                       <Icon className="h-3.5 w-3.5" />
                       <span>{label}</span>
                     </Tabs.Trigger>

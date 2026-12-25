@@ -21,7 +21,7 @@ export const StudioSelect: React.FC<{
     <Select.Trigger
       data-testid={testId}
       aria-label={ariaLabel}
-      className={`inline-flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text)] outline-none transition-colors hover:border-[var(--accent)] focus:border-[var(--accent)] ${className}`}
+      className={`inline-flex h-8 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[12.5px] font-medium text-[var(--text)] outline-none transition-colors hover:border-[var(--border-strong)] focus:border-[var(--accent)] ${className}`}
     >
       <Select.Value />
       <Select.Icon>
@@ -32,7 +32,7 @@ export const StudioSelect: React.FC<{
       <Select.Content
         position="popper"
         sideOffset={6}
-        className="z-[100] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 text-[var(--text)] shadow-2xl"
+        className="z-[100] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-1 text-[var(--text)] shadow-[var(--shadow-elevated)]"
       >
         <Select.Viewport>
           {options.map((opt) => (
@@ -64,7 +64,7 @@ export const StudioSwitch: React.FC<{
     aria-label={ariaLabel}
     checked={checked}
     onCheckedChange={onCheckedChange}
-    className="relative h-[22px] w-[40px] shrink-0 cursor-pointer rounded-full border border-[var(--border)] bg-[var(--bg)] transition-colors data-[state=checked]:border-[var(--accent)] data-[state=checked]:bg-[var(--accent)]"
+    className="relative h-[22px] w-[40px] shrink-0 cursor-pointer rounded-full border border-[var(--border)] bg-[var(--bg)] transition-colors data-[state=checked]:border-[var(--accent-strong)] data-[state=checked]:bg-[var(--accent-strong)]"
   >
     <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-[19px]" />
   </Switch.Root>

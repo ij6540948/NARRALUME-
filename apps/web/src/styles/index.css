@@ -1,61 +1,122 @@
+/* hallmark: v2.0.0 | theme: mineral-studio-dark & architectural-studio-light | scope: app */
+/* critique: grounded 4-step neutral cinema surfaces with calibrated iris accent and AA contrast across both skins */
 @import "tailwindcss";
 
 /*
- * NARRALUME · 叙光 — Commercial Design Tokens (1:1 spec/验收基线/visual/design-tokens.json)
- * Strict rule: ZERO decorative gold. Mineral Black (#17181B) & Frost Porcelain (#F2F4F8).
+ * NARRALUME · 叙光 — Commercial Dual-Skin Token System (Step 8 / 提08)
+ * Locked root backgrounds: Dark #17181B (Mineral Studio Dark) & Light #F2F4F8 (Architectural Studio Light).
+ * Strict rule: ZERO decorative gold, ZERO purple-to-blue gradients, ZERO literal colors below token blocks.
  */
 :root,
 [data-theme="dark"] {
   --bg: #17181B;
-  --surface: #202328;
-  --surface-raised: #292D34;
-  --surface-hover: #2E333C;
+  --rail-bg: #141518;
+  --surface: #1E2025;
+  --surface-raised: #252830;
+  --surface-hover: #2C303A;
   --text: #F2F4F8;
-  --muted: #B7BDC8;
-  --muted-dim: #959DAC;
-  --border: #3B414B;
-  --border-subtle: rgba(183, 189, 200, 0.14);
+  --muted: #9BA3B4;
+  --muted-dim: #8D96A8;
+  --border: #343946;
+  --border-strong: #464D5E;
+  --border-subtle: rgba(214, 222, 240, 0.10);
   --accent: #8295E8;
-  --accent-strong: #6A7FE0;
-  --accent-soft: rgba(130, 149, 232, 0.16);
+  --accent-strong: #4F64C8;
+  --accent-hover: #5D73D8;
+  --accent-soft: rgba(130, 149, 232, 0.14);
+  --accent-ring: rgba(130, 149, 232, 0.32);
   --on-accent: #FFFFFF;
+  --iris-top: #5C72D8;
+  --iris-bottom: #4A5FC4;
+  --iris-border: rgba(242, 244, 248, 0.16);
+  --iris-shadow: 0 1px 2px rgba(0, 0, 0, 0.36), 0 6px 18px rgba(74, 95, 196, 0.28);
   --preview: #151515;
   --track-graphic: #57508A;
   --track-subtitle: #3A4A7E;
   --track-audio: #23483A;
-  --success: #65A983;
-  --warning: #D99B60;
-  --error: #DE777C;
+  --success: #64B88E;
+  --success-soft: rgba(100, 184, 142, 0.16);
+  --warning: #E0A262;
+  --warning-soft: rgba(224, 162, 98, 0.16);
+  --error: #EA7E85;
+  --error-soft: rgba(234, 126, 133, 0.16);
   --info: #8295E8;
-  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.32);
-  --glass-bg: rgba(32, 35, 40, 0.78);
+  --badge-done-bg: rgba(100, 184, 142, 0.18);
+  --badge-done-fg: #8FE0B6;
+  --badge-active-bg: rgba(130, 149, 232, 0.22);
+  --badge-active-fg: #C5D1FF;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 10px 28px rgba(0, 0, 0, 0.26);
+  --shadow-elevated: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 44px rgba(0, 0, 0, 0.44);
+  --shadow-tab-active: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --glass-bg: rgba(30, 32, 37, 0.84);
+  --hero-scrim: linear-gradient(180deg, rgba(23, 24, 27, 0.20) 0%, rgba(23, 24, 27, 0.74) 56%, #17181B 100%);
+  --scrollbar-thumb: rgba(155, 163, 180, 0.24);
+  --scrollbar-thumb-hover: rgba(155, 163, 180, 0.44);
+  --optical-fill-a: rgba(220, 227, 248, 0.42);
+  --optical-fill-b: rgba(130, 149, 232, 0.14);
+  --optical-fill-top: rgba(184, 196, 242, 0.44);
+  --optical-stroke: rgba(228, 234, 255, 0.66);
+  --optical-stroke-soft: rgba(200, 211, 245, 0.48);
+  --optical-highlight: #F2F4F8;
+  --optical-accent-fill: rgba(130, 149, 232, 0.34);
+  --optical-accent-stroke: #8295E8;
+  --font-sans: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   color-scheme: dark;
 }
 
 [data-theme="light"] {
   --bg: #F2F4F8;
+  --rail-bg: #EBEFF5;
   --surface: #FFFFFF;
-  --surface-raised: #EAEDF3;
-  --surface-hover: #E1E6F0;
-  --text: #202328;
-  --muted: #505966;
-  --muted-dim: #596270;
-  --border: #CDD3DF;
-  --border-subtle: rgba(32, 35, 40, 0.1);
-  --accent: #5066C2;
-  --accent-strong: #4357B0;
-  --accent-soft: rgba(80, 102, 194, 0.12);
+  --surface-raised: #F8FAFC;
+  --surface-hover: #E8ECF4;
+  --text: #12151C;
+  --muted: #4E586B;
+  --muted-dim: #576275;
+  --border: #D2D8E4;
+  --border-strong: #B8C2D4;
+  --border-subtle: rgba(18, 21, 28, 0.09);
+  --accent: #4458B8;
+  --accent-strong: #3749A3;
+  --accent-hover: #2F4094;
+  --accent-soft: rgba(68, 88, 184, 0.10);
+  --accent-ring: rgba(68, 88, 184, 0.24);
   --on-accent: #FFFFFF;
+  --iris-top: #4A60C6;
+  --iris-bottom: #3B4FB0;
+  --iris-border: rgba(18, 21, 28, 0.10);
+  --iris-shadow: 0 1px 2px rgba(18, 21, 28, 0.12), 0 6px 16px rgba(59, 79, 176, 0.22);
   --preview: #151515;
   --track-graphic: #6E66A8;
   --track-subtitle: #5568AE;
   --track-audio: #3B7259;
-  --success: #3E8B64;
-  --warning: #C07B3B;
-  --error: #C8555B;
-  --info: #5066C2;
-  --shadow-card: 0 8px 24px rgba(23, 24, 27, 0.07);
-  --glass-bg: rgba(255, 255, 255, 0.88);
+  --success: #1F7A52;
+  --success-soft: rgba(31, 122, 82, 0.12);
+  --warning: #9A5513;
+  --warning-soft: rgba(154, 85, 19, 0.12);
+  --error: #BD3842;
+  --error-soft: rgba(189, 56, 66, 0.12);
+  --info: #4458B8;
+  --badge-done-bg: rgba(31, 122, 82, 0.12);
+  --badge-done-fg: #1F7A52;
+  --badge-active-bg: rgba(68, 88, 184, 0.12);
+  --badge-active-fg: #3749A3;
+  --shadow-card: 0 1px 2px rgba(18, 21, 28, 0.04), 0 8px 24px rgba(18, 21, 28, 0.05);
+  --shadow-elevated: 0 4px 12px rgba(18, 21, 28, 0.07), 0 18px 40px rgba(18, 21, 28, 0.10);
+  --shadow-tab-active: 0 1px 2px rgba(18, 21, 28, 0.08);
+  --glass-bg: rgba(255, 255, 255, 0.92);
+  --hero-scrim: linear-gradient(180deg, rgba(242, 244, 248, 0.42) 0%, rgba(242, 244, 248, 0.86) 58%, #F2F4F8 100%);
+  --scrollbar-thumb: rgba(78, 88, 107, 0.22);
+  --scrollbar-thumb-hover: rgba(78, 88, 107, 0.42);
+  --optical-fill-a: rgba(68, 88, 184, 0.16);
+  --optical-fill-b: rgba(68, 88, 184, 0.06);
+  --optical-fill-top: rgba(68, 88, 184, 0.24);
+  --optical-stroke: rgba(55, 73, 163, 0.52);
+  --optical-stroke-soft: rgba(68, 88, 184, 0.34);
+  --optical-highlight: #3749A3;
+  --optical-accent-fill: rgba(68, 88, 184, 0.24);
+  --optical-accent-stroke: #4458B8;
+  --font-sans: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   color-scheme: light;
 }
 
@@ -72,20 +133,29 @@ body,
   overflow-x: clip;
   background-color: var(--bg);
   color: var(--text);
-  font-family: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-.timecode {
+h1,
+h2,
+h3 {
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.timecode,
+.metric-num {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
 }
 
-/* Custom subtle studio scrollbars */
+/* Refined studio scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -93,26 +163,21 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(130, 149, 232, 0.24);
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(130, 149, 232, 0.44);
+  background: var(--scrollbar-thumb-hover);
 }
 
-/* Studio accent pill button matching 01..05 */
+/* Calibrated rational studio-indigo primary CTA */
 .btn-iris {
-  background: linear-gradient(180deg, #8B9FF0 0%, #6D82E0 100%);
-  color: #FFFFFF;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 4px 16px rgba(109, 130, 224, 0.34);
+  background: linear-gradient(180deg, var(--iris-top) 0%, var(--iris-bottom) 100%);
+  color: var(--on-accent);
+  border: 1px solid var(--iris-border);
+  box-shadow: var(--iris-shadow);
   transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
-}
-
-[data-theme="light"] .btn-iris {
-  background: linear-gradient(180deg, #657CE0 0%, #5066C2 100%);
-  box-shadow: 0 4px 14px rgba(80, 102, 194, 0.28);
 }
 
 .btn-iris:hover:not(:disabled) {
@@ -120,6 +185,12 @@ body,
   transform: translateY(-1px);
 }
 
+.btn-iris:active:not(:disabled) {
+  transform: translateY(0);
+  filter: brightness(0.98);
+}
+
+/* Instant high-visibility keyboard focus ring */
 .btn-iris:focus-visible,
 button:focus-visible,
 a:focus-visible,
@@ -152,15 +223,69 @@ summary:focus-visible,
   background-color: var(--accent);
 }
 
+/* Unified studio surface card */
 .surface-card {
   background-color: var(--surface);
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
+  box-shadow: var(--shadow-card);
+}
+
+.surface-card-interactive {
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.surface-card-interactive:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-raised);
 }
 
 .mode-card-active {
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 1px var(--accent), 0 10px 28px rgba(130, 149, 232, 0.22);
+  background-color: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--accent), 0 10px 26px var(--accent-ring);
+}
+
+/* Unified Radix segmented tabs bar for settings & inspector panels */
+.studio-tabs-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface);
+}
+
+.studio-tab-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.studio-tab-trigger:hover {
+  color: var(--text);
+  background-color: var(--surface-hover);
+}
+
+.studio-tab-trigger[data-state="active"] {
+  background-color: var(--surface-raised);
+  border-color: var(--border);
+  color: var(--text);
+  box-shadow: var(--shadow-tab-active);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -174,7 +299,7 @@ summary:focus-visible,
   }
 }
 
-/* 拆解报告正文 */
+/* Breakdown report typography */
 .report h2,
 .report h3 {
   margin: 1.1em 0 0.5em;
@@ -217,12 +342,13 @@ summary:focus-visible,
   color: var(--muted);
 }
 
-/* 新手引导的气泡跟着平台配色走 */
+/* Onboarding tour popover synced to dual-skin tokens */
 .driver-popover.narralume-tour {
   background: var(--surface-raised);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 16px;
+  box-shadow: var(--shadow-elevated);
   font-family: inherit;
 }
 .driver-popover.narralume-tour .driver-popover-description,
@@ -237,14 +363,16 @@ summary:focus-visible,
   padding: 6px 14px;
   text-shadow: none;
 }
-.driver-popover.narralume-tour .driver-popover-arrow { display: none; }
+.driver-popover.narralume-tour .driver-popover-arrow {
+  display: none;
+}
 
-/* 点名的镜头、角色、素材 */
+/* Mention pill inside director composer */
 .mention {
   border-radius: 6px;
   background: var(--accent-soft);
   color: var(--accent);
-  padding: 1px 4px;
+  padding: 1px 5px;
   white-space: nowrap;
 }
 .tiptap p.is-editor-empty:first-child::before {

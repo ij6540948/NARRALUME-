@@ -45,7 +45,7 @@ const Film: React.FC<{ film: Floor['films'][number]; machines: FloorMachineEx[];
   const extraJobs = jobs.filter((j) => !JOB_ENDED.includes(j.state) && !doingIds.has(j.id));
 
   return (
-    <li data-testid="floor-film" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-5">
+    <li data-testid="floor-film" className="surface-card space-y-3 p-5">
       <div className="flex items-center gap-3">
         {film.id ? (
           <Link to={`/projects/${film.id}/auto`} className="min-w-0 flex-1 truncate text-[15px] font-medium text-[var(--text)] hover:underline">
@@ -143,7 +143,7 @@ const Film: React.FC<{ film: Floor['films'][number]; machines: FloorMachineEx[];
 
 const Vital: React.FC<{ name: string; value?: number; unit: string; hot?: boolean }> = ({ name, value, unit, hot }) =>
   value === undefined ? null : (
-    <span className={hot ? 'text-[var(--error)]' : ''}>
+    <span className={`metric-num ${hot ? 'font-medium text-[var(--error)]' : ''}`}>
       {name} {Math.round(value)}
       {unit}
     </span>
@@ -155,19 +155,27 @@ const Machine: React.FC<{ machine: FloorMachineEx }> = ({ machine: m }) => {
   const throttled = Boolean(m.throttle_reason);
   const baseStatus = !m.online ? '不在线' : m.doing.length ? '在忙' : '闲着';
   const statusText = m.online && throttled ? `${baseStatus} · ${t('floor.throttled', { defaultValue: '已限流' })}` : baseStatus;
-  const statusClass = !m.online ? 'text-[var(--muted)]' : throttled ? 'text-[var(--warning)]' : m.doing.length ? 'text-[var(--accent)]' : 'text-[var(--success)]';
+  const statusClass = !m.online
+    ? 'bg-[var(--surface-raised)] text-[var(--muted)]'
+    : throttled
+      ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+      : m.doing.length
+        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+        : 'bg-[var(--success-soft)] text-[var(--success)]';
   return (
-    <li data-testid="floor-machine" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-5 text-[13px]">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="min-w-0 truncate text-[15px] font-medium text-[var(--text)]">
-          {m.pool === 'cpu' ? '没有合用显卡的电脑' : card(m.name)}
-          <span className="ml-2 text-[12.5px] font-normal text-[var(--muted)]">{place(m)}</span>
-        </span>
-        <span className={statusClass}>{statusText}</span>
+    <li data-testid="floor-machine" className="surface-card space-y-3 p-5 text-[13px]">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="truncate text-[14.5px] font-semibold text-[var(--text)]">
+            {m.pool === 'cpu' ? '没有合用显卡的电脑' : card(m.name)}
+          </div>
+          <div className="mt-0.5 truncate text-[12px] text-[var(--muted)]">{place(m)}</div>
+        </div>
+        <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${statusClass}`}>{statusText}</span>
       </div>
       <p className="text-[12.5px] text-[var(--muted)]">{m.role}</p>
       {throttled && (
-        <p role="status" data-testid="machine-throttle-reason" className="flex items-start gap-2 rounded-xl border border-[var(--warning)] bg-[var(--bg)] px-3 py-2 text-[12.5px] text-[var(--warning)]">
+        <p role="status" data-testid="machine-throttle-reason" className="flex items-start gap-2 rounded-xl border border-[var(--warning)]/60 bg-[var(--bg)] px-3 py-2 text-[12.5px] text-[var(--warning)]">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{m.throttle_reason}</span>
         </p>
@@ -178,7 +186,7 @@ const Machine: React.FC<{ machine: FloorMachineEx }> = ({ machine: m }) => {
             <span className="truncate text-[var(--text)]">
               {nameOf(d.kind)}，《{d.film}》
             </span>
-            <span className="shrink-0 text-[var(--muted)]">{long(d.seconds)}</span>
+            <span className="metric-num shrink-0 text-[var(--muted)]">{long(d.seconds)}</span>
           </div>
           <Bar value={d.progress} label={`${nameOf(d.kind)}的进度`} />
         </div>
@@ -194,7 +202,7 @@ const Machine: React.FC<{ machine: FloorMachineEx }> = ({ machine: m }) => {
           <Vital name="硬盘还空" value={v.disk_free === undefined ? undefined : v.disk_free / 2 ** 30} unit="G" hot={v.disk_free !== undefined && v.disk_free < 20 * 2 ** 30} />
         </p>
       )}
-      <p className="text-[12.5px] text-[var(--muted)]">{m.done ? `这一天做完 ${m.done} 件，忙了 ${Math.round(m.busy * 100)}% 的时间` : '这一天还没做过活'}</p>
+      <p className="metric-num border-t border-[var(--border-subtle)] pt-2.5 text-[12px] text-[var(--muted)]">{m.done ? `这一天做完 ${m.done} 件，忙了 ${Math.round(m.busy * 100)}% 的时间` : '这一天还没做过活'}</p>
     </li>
   );
 };
@@ -210,27 +218,31 @@ export const FloorPage: React.FC = () => {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-[1680px] space-y-6 px-8 py-7">
-        <h1 className="text-[24px] font-semibold text-[var(--text)]">{t('floor.title', { defaultValue: '制作现场' })}</h1>
+      <div className="mx-auto max-w-[1520px] space-y-6 px-6 py-6 xl:px-8">
+        <h1 className="text-[22px] font-semibold tracking-tight text-[var(--text)]">{t('floor.title', { defaultValue: '制作现场' })}</h1>
         {(error || jobsQuery.error) && <p className="text-[13.5px] text-[var(--error)]">{((error ?? jobsQuery.error) as Error).message}</p>}
-        <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-          <section className="min-w-0 space-y-3">
-            <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('floor.filmsHeading', { defaultValue: '正在做的片子' })}</h2>
-            {data && data.films.length === 0 && <p className="text-[13.5px] text-[var(--muted)]">{t('floor.emptyFilms', { defaultValue: '现在没有要做的活。开始出片后，每部片子做到哪都会显示在这里，几部可以一起做。' })}</p>}
+        <div className="grid grid-cols-1 gap-7 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+          <section className="min-w-0 space-y-3.5">
+            <h2 className="text-[15.5px] font-semibold text-[var(--text)]">{t('floor.filmsHeading', { defaultValue: '正在做的片子' })}</h2>
+            {data && data.films.length === 0 && (
+              <p className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)]/60 px-6 py-10 text-center text-[13px] leading-relaxed text-[var(--muted)]">
+                {t('floor.emptyFilms', { defaultValue: '现在没有要做的活。开始出片后，每部片子做到哪都会显示在这里，几部可以一起做。' })}
+              </p>
+            )}
             <ul className="space-y-3">{data?.films.map((f) => <Film key={f.id ?? 'desk'} film={f} machines={machines} jobs={jobsOf(f.id)} />)}</ul>
           </section>
-          <section className="min-w-0 space-y-3">
-            <h2 className="text-[16px] font-semibold text-[var(--text)]">{t('floor.machinesHeading', { defaultValue: '电脑和显卡' })}</h2>
+          <section className="min-w-0 space-y-3.5">
+            <h2 className="text-[15.5px] font-semibold text-[var(--text)]">{t('floor.machinesHeading', { defaultValue: '电脑和显卡' })}</h2>
             {data && machines.length === 0 && (
-              <p className="text-[13.5px] text-[var(--muted)]">
+              <p className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)]/60 px-6 py-10 text-center text-[13px] text-[var(--muted)]">
                 还没有接入电脑。到
-                <Link to="/settings?at=machines" className="mx-1 text-[var(--accent)] hover:underline">
+                <Link to="/settings?at=machines" className="mx-1 font-medium text-[var(--accent)] hover:underline">
                   设置
                 </Link>
                 里看怎么接。
               </p>
             )}
-            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">{machines.map((m) => <Machine key={m.id} machine={m} />)}</ul>
+            <ul className="grid grid-cols-1 gap-3.5 md:grid-cols-[repeat(2,minmax(0,1fr))]">{machines.map((m) => <Machine key={m.id} machine={m} />)}</ul>
           </section>
         </div>
       </div>

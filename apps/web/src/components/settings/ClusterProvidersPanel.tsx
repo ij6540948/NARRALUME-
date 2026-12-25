@@ -9,7 +9,7 @@ import { narralumeApi } from '@/lib/api';
 import type { ClusterWorker, ProviderProbeResponse } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 
-const BTN = 'inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
+const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50';
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const SCOPES = ['director.plan', 'script.adapt', 'vision.deep', 'market.interpret', 'quality.semantic'] as const;
 const SCOPE_LABELS: Record<string, string> = {
@@ -169,9 +169,9 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
 
   return (
     <Tabs.Root value={sub} onValueChange={(v) => setSub(v as 'pools' | 'policy' | 'providers')} data-testid="cluster-providers-panel" className="space-y-5 text-[13px] text-[var(--text)]">
-      <Tabs.List aria-label={t('cluster.tabs', { defaultValue: '集群与连接分区' })} className="flex flex-wrap gap-2">
+      <Tabs.List aria-label={t('cluster.tabs', { defaultValue: '集群与连接分区' })} className="studio-tabs-list">
         {([['pools', t('cluster.tabPools', { defaultValue: '资源池与测速' }), Cpu], ['policy', t('cluster.tabPolicy', { defaultValue: '目录与调度策略' }), FolderCog], ['providers', t('cluster.tabProviders', { defaultValue: '单订阅与人工交接' }), Plug]] as const).map(([id, label, Icon]) => (
-          <Tabs.Trigger key={id} value={id} data-testid={`cluster-tab-${id}`} className={`${BTN} data-[state=active]:border-[var(--accent)] data-[state=active]:bg-[var(--accent-soft)]`}>
+          <Tabs.Trigger key={id} value={id} data-testid={`cluster-tab-${id}`} className="studio-tab-trigger">
             <Icon className="h-3.5 w-3.5" />{label}
           </Tabs.Trigger>
         ))}
@@ -179,20 +179,20 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
 
       <Tabs.Content value="pools" className="space-y-4">
           {pools.error && <p role="alert" className="text-[var(--error)]">{(pools.error as Error).message}</p>}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">
             {(pools.data?.pools ?? []).map((p) => (
-              <div key={p.pool_id} className="space-y-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <div key={p.pool_id} className="surface-card space-y-1.5 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">{p.pool_id}</span>
-                  <span className={p.online_devices.length ? 'text-[var(--success)]' : 'text-[var(--muted)]'}>{p.online_devices.length ? `${p.online_devices.length} 台在线` : '暂无设备'}</span>
+                  <span className="font-semibold">{p.pool_id}</span>
+                  <span className={`shrink-0 whitespace-nowrap text-[12px] font-medium ${p.online_devices.length ? 'text-[var(--success)]' : 'text-[var(--muted)]'}`}>{p.online_devices.length ? `${p.online_devices.length} 台在线` : '暂无设备'}</span>
                 </div>
                 {p.device_role && <p className="text-[12.5px] text-[var(--muted)]">{p.device_role}</p>}
-                <p className="text-[12px] text-[var(--muted)]">已认证能力：{p.qualification.length} 项 · 许可任务：{p.capabilities.length} 类</p>
+                <p className="metric-num text-[12px] text-[var(--muted)]">已认证能力：{p.qualification.length} 项 · 许可任务：{p.capabilities.length} 类</p>
                 {p.hold_reason && <p className="text-[12px] text-[var(--warning)]">{p.hold_reason}</p>}
               </div>
             ))}
           </div>
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="surface-card space-y-3 p-4">
             <h3 className="flex items-center gap-1.5 font-medium"><Gauge className="h-4 w-4 text-[var(--accent)]" />节点局域网测速</h3>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <input value={benchHost} onChange={(e) => setBenchHost(e.target.value)} aria-label="测速目标地址" placeholder="目标地址（127.0.0.1）" className={FIELD} />
@@ -224,8 +224,8 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
       </Tabs.Content>
 
       <Tabs.Content value="policy" className="space-y-4">
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <h3 className="font-medium">节点模型目录切换（免重下）</h3>
+          <div className="surface-card space-y-3 p-4">
+            <h3 className="font-semibold">节点模型目录切换（免重下）</h3>
             {workers.length > 0 ? (
               <StudioSelect ariaLabel="选择算力节点" value={activeWorkerId} onValueChange={setDirWorker} options={workers.map((w) => ({ value: w.id, label: `${w.gpu_name}（${w.id}）` }))} />
             ) : (
@@ -235,8 +235,8 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
             <button type="button" disabled={!activeWorkerId || !dirLines.trim() || saveDirs.isPending} onClick={() => saveDirs.mutate()} className={BTN}>切换模型目录</button>
             {dirResult && <p role="status" className="text-[12.5px] text-[var(--success)]">{dirResult}</p>}
           </div>
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <h3 className="flex items-center gap-1.5 font-medium"><ShieldAlert className="h-4 w-4 text-[var(--accent)]" />集群调度策略预览与应用</h3>
+          <div className="surface-card space-y-3 p-4">
+            <h3 className="flex items-center gap-1.5 font-semibold"><ShieldAlert className="h-4 w-4 text-[var(--accent)]" />集群调度策略预览与应用</h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input type="number" min={1} max={4} value={maxParallel} onChange={(e) => setMaxParallel(e.target.value)} aria-label="单卡最大并发" placeholder="单卡最大并发数" className={FIELD} />
               <input value={policyNote} onChange={(e) => setPolicyNote(e.target.value)} aria-label="调整说明" placeholder="策略调整说明（可选）" className={FIELD} />
@@ -254,9 +254,9 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
 
       <Tabs.Content value="providers" className="space-y-4">
           {providers.error && <p role="alert" className="text-[var(--error)]">{(providers.error as Error).message}</p>}
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="surface-card space-y-3.5 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-medium">{t('cluster.providerTitle', { defaultValue: '外部单订阅连接管理' })}</h3>
+              <h3 className="font-semibold">{t('cluster.providerTitle', { defaultValue: '外部单订阅连接管理' })}</h3>
               <span className="text-[12px] text-[var(--muted)]">{activeConn ? `当前激活：${activeConn.provider_id}（已授权 ${activeConn.consent_scope.length} 项）` : '当前未激活外部单订阅'}</span>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -313,8 +313,8 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
               </div>
             )}
           </div>
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <h3 className="flex items-center gap-1.5 font-medium"><Handshake className="h-4 w-4 text-[var(--accent)]" />认知任务与人工交接</h3>
+          <div className="surface-card space-y-3.5 p-5">
+            <h3 className="flex items-center gap-1.5 font-semibold"><Handshake className="h-4 w-4 text-[var(--accent)]" />认知任务与人工交接</h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <StudioSelect ariaLabel="关联项目" value={cogProject || projects[0]?.id || 'desk'} onValueChange={setCogProject} options={[{ value: 'desk', label: '工作台默认' }, ...projects.map((p) => ({ value: p.id, label: p.title }))]} />
               <StudioSelect ariaLabel="认知分工" value={cogRole} onValueChange={setCogRole} options={SCOPES.map((s) => ({ value: s, label: SCOPE_LABELS[s] ?? s }))} />

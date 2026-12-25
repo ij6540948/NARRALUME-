@@ -1,68 +1,123 @@
-/* 叙光的矿物黑、霜瓷白和鸢尾蓝，换掉 OpenReel 原来的绿色；排布和控件都是它自己的 */
+/* hallmark: v2.0.0 | theme: mineral-studio-dark & architectural-studio-light | scope: editor */
+/* critique: seamless NLE token parity with NARRALUME shell across dark and light skins while preserving all native OpenReel controls */
+
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --bg: #17181b;
-  --bg-1: #1b1d21;
-  --bg-2: #202328;
-  --bg-3: #292d34;
-  --bg-elev: #202328;
-  --border: #2c3037;
-  --border-strong: #3b414b;
+  --bg-1: #1e2025;
+  --bg-2: #252830;
+  --bg-3: #2c303a;
+  --bg-elev: #252830;
+  --border: #2f3440;
+  --border-strong: #434a5a;
   --fg: #f2f4f8;
-  --fg-2: #d3d8e1;
-  --fg-3: #b7bdc8;
-  --fg-muted: #8f97a6;
-  --hover: #2e333c;
-  --selected: #2b3252;
-  --chip-selected-bg: #2b3252;
+  --fg-2: #d4d9e4;
+  --fg-3: #9ba3b4;
+  --fg-muted: #8d96a8;
+  --hover: #2c303a;
+  --selected: #28304d;
+  --chip-selected-bg: #28304d;
   --control-bg: #17181b;
-  --text-button-bg: #292d34;
+  --text-button-bg: #252830;
   --track-bg: #17181b;
   --tl-bg: #141518;
-  --stage-bg: #151515;
-  --screen-bg: #151515;
+  --stage-bg: #131417;
+  --screen-bg: #0f1013;
+  --waveform: #7f97e8;
   --accent: #8295e8;
-  --accent-strong: #6a7fe0;
-  --accent-soft: #2b3252;
+  --accent-strong: #4f64c8;
+  --accent-soft: #28304d;
   --accent-fg: #ffffff;
+  --accent-glow: rgba(130, 149, 232, 0.34);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --shadow-md: 0 6px 22px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.52);
   --background: 225 8% 10%;
-  --card: 220 10% 12%;
-  --popover: 218 11% 14%;
-  --secondary: 218 12% 18%;
-  --primary: 229 69% 71%;
+  --foreground: 220 27% 96%;
+  --card: 223 11% 13%;
+  --card-foreground: 220 27% 96%;
+  --popover: 224 13% 17%;
+  --popover-foreground: 220 27% 96%;
+  --secondary: 224 13% 17%;
+  --secondary-foreground: 220 27% 96%;
+  --muted: 224 13% 17%;
+  --muted-foreground: 221 15% 66%;
+  --input: 223 14% 24%;
+  --primary: 229 52% 55%;
   --primary-foreground: 0 0% 100%;
   --ring: 229 69% 71%;
-  --c-video: #34508c;
-  --c-text: #57508a;
-  --c-audio: #23483a;
-  --c-music: #24406b;
-  --c-music-waveform: #7fa6e8;
+  --c-video: #334e8a;
+  --c-text: #564f8a;
+  --c-audio: #244a3c;
+  --c-music: #25416d;
+  --c-music-waveform: #8ea5eb;
 }
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f2f4f8;
+  --bg-1: #ffffff;
+  --bg-2: #f8fafc;
+  --bg-3: #e8ecf4;
+  --bg-elev: #ffffff;
+  --border: #d9dfe9;
+  --border-strong: #bec7d8;
+  --fg: #12151c;
+  --fg-2: #343d4d;
+  --fg-3: #4e586b;
+  --fg-muted: #576275;
+  --hover: #e8ecf4;
+  --selected: #e2e7f8;
+  --chip-selected-bg: #e2e7f8;
+  --control-bg: #f8fafc;
+  --text-button-bg: #f8fafc;
+  --track-bg: #f2f4f8;
+  --tl-bg: #ebeef5;
+  --stage-bg: #e9edf4;
+  --screen-bg: #151515;
+  --waveform: #4a60c6;
+  --accent: #4458b8;
+  --accent-strong: #3749a3;
+  --accent-soft: #e2e7f8;
+  --accent-fg: #ffffff;
+  --accent-glow: rgba(68, 88, 184, 0.24);
+  --shadow-sm: 0 1px 2px rgba(18, 21, 28, 0.05);
+  --shadow-md: 0 6px 20px rgba(18, 21, 28, 0.07);
+  --shadow-lg: 0 20px 52px rgba(18, 21, 28, 0.12);
+  --background: 220 27% 96%;
+  --foreground: 222 22% 9%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 22% 9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 22% 9%;
+  --secondary: 210 40% 98%;
+  --secondary-foreground: 222 22% 9%;
+  --muted: 220 27% 96%;
+  --muted-foreground: 219 16% 36%;
+  --input: 220 24% 86%;
+  --primary: 230 46% 49%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 230 46% 49%;
+  --c-video: #4c6cb4;
+  --c-text: #6a62a6;
+  --c-audio: #336e55;
+  --c-music: #4568a8;
+  --c-music-waveform: #dbe6fb;
+}
+
+:root body {
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+:root input[spellcheck="false"][value*=":"] {
+  font-variant-numeric: tabular-nums;
+}
+
 :root .workspace-audio-property [data-slot='slider-range'] {
   background: var(--accent);
 }
-:root[data-theme='light'] {
-  --bg: #f2f4f8;
-  --bg-2: #eaedf3;
-  --bg-3: #e1e6f0;
-  --border: #dde2eb;
-  --border-strong: #cdd3df;
-  --fg: #202328;
-  --fg-2: #3a414c;
-  --fg-3: #505966;
-  --fg-muted: #6a7382;
-  --hover: #e1e6f0;
-  --selected: #dfe4f7;
-  --chip-selected-bg: #dfe4f7;
-  --accent: #5066c2;
-  --accent-strong: #4357b0;
-  --accent-soft: #dfe4f7;
-  --accent-fg: #ffffff;
-  --primary: 228 48% 54%;
-  --ring: 228 48% 54%;
-  --c-music: #4f74b8;
-  --c-music-waveform: #dbe6fb;
-}
-/* 防双头重复：仅隐藏品牌、项目名输入与在线多人协作，完整保留 OpenReel 原生模式切换与导出控件 */
+
+/* Prevent duplicate header chrome only; keep native .workspace-mode and [data-editor-export-control] fully visible */
 .workspace-topbar .workspace-brand,
 .workspace-topbar .workspace-project > input,
 .workspace-topbar .workspace-collab {

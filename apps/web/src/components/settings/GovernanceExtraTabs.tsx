@@ -8,8 +8,8 @@ import { narralumeApi } from '@/lib/api';
 import type { OfflineBundlePlanResponse, QuantValidateResponse } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 
-const BTN = 'inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
-const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
+const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50';
+const FIELD = 'h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const plainQuantText = (raw: string) =>
   raw
     .replace(/comfyui/gi, '主力节点图引擎')
@@ -84,8 +84,8 @@ export const QuantAndOfflineTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-        <h3 className="flex items-center gap-1.5 font-medium"><Cpu className="h-4 w-4 text-[var(--accent)]" />{t('governance.quantTitle', { defaultValue: '模型精度与显卡兼容性预检' })}</h3>
+      <div className="surface-card space-y-3.5 p-5">
+        <h3 className="flex items-center gap-1.5 font-semibold"><Cpu className="h-4 w-4 text-[var(--accent)]" />{t('governance.quantTitle', { defaultValue: '模型精度与显卡兼容性预检' })}</h3>
         <p className="text-[12px] text-[var(--muted)]">{t('governance.quantHint', { defaultValue: '校验精度格式、执行引擎、加载器与显卡显存是否匹配；冲突时直接拦截并给出明确替代建议，绝不偷偷降质。' })}</p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
           <StudioSelect ariaLabel="模型精度格式" value={quantFormat} onValueChange={(v) => { setQuantFormat(v); const next = LOADER_BY_PAIR[`${v}:${backend}`]?.[0]?.value; if (next) setLoader(next); }} options={QUANT_OPTIONS} />
@@ -111,9 +111,9 @@ export const QuantAndOfflineTab: React.FC = () => {
         )}
       </div>
 
-      <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="surface-card space-y-3.5 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 font-medium"><HardDriveDownload className="h-4 w-4 text-[var(--accent)]" />{t('governance.offlineBundleTitle', { defaultValue: '离线模型分发清单与校验计划' })}</h3>
+          <h3 className="flex items-center gap-1.5 font-semibold"><HardDriveDownload className="h-4 w-4 text-[var(--accent)]" />{t('governance.offlineBundleTitle', { defaultValue: '离线模型分发清单与校验计划' })}</h3>
           <button type="button" data-testid="offline-bundle-btn" disabled={planBundle.isPending} onClick={() => planBundle.mutate()} className={BTN}>
             {planBundle.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{t('governance.offlineBundleRun', { defaultValue: '生成离线分发计划' })}
           </button>
@@ -142,9 +142,9 @@ export const ReleaseVerifyTab: React.FC = () => {
   const verify = useQuery({ queryKey: ['release-verify'], queryFn: narralumeApi.getReleaseVerify });
   const d = verify.data;
   return (
-    <div data-testid="release-verify-panel" className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div data-testid="release-verify-panel" className="surface-card space-y-3.5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 font-medium"><ShieldCheck className="h-4 w-4 text-[var(--accent)]" />{t('governance.releaseVerifyTitle', { defaultValue: '发行前全项健康与锁版自检' })}</h3>
+        <h3 className="flex items-center gap-1.5 font-semibold"><ShieldCheck className="h-4 w-4 text-[var(--accent)]" />{t('governance.releaseVerifyTitle', { defaultValue: '发行前全项健康与锁版自检' })}</h3>
         <button type="button" onClick={() => void verify.refetch()} className={BTN}>
           <RefreshCw className={`h-3.5 w-3.5 ${verify.isFetching ? 'animate-spin' : ''}`} />{t('governance.refresh', { defaultValue: '重新检查' })}
         </button>
@@ -154,13 +154,13 @@ export const ReleaseVerifyTab: React.FC = () => {
         <div className="space-y-3 text-[12.5px]">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3.5 py-2.5">
             <span className={d.ok ? 'font-medium text-[var(--success)]' : 'font-medium text-[var(--warning)]'}>{d.ok ? '全项门禁自检通过' : '存在待处理检查项'}</span>
-            <span className="text-[12px] text-[var(--muted)]">清单摘要 {d.manifest_sha256.slice(0, 12)} · 路由 {d.routes_count} 条</span>
+            <span className="metric-num text-[12px] text-[var(--muted)]">清单摘要 {d.manifest_sha256.slice(0, 12)} · 路由 {d.routes_count} 条</span>
           </div>
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <li className="rounded-xl bg-[var(--bg)] p-3"><span className="block text-[11.5px] text-[var(--muted)]">上游与运行时锁版</span><span className={d.locks.ok ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{d.locks.ok ? `已锁定（${d.locks.vendor_commits_count} 源）` : `${d.locks.issues.length} 项异常`}</span></li>
-            <li className="rounded-xl bg-[var(--bg)] p-3"><span className="block text-[11.5px] text-[var(--muted)]">前端空按钮扫描</span><span className={d.fake_buttons_disabled_ok ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{d.fake_buttons_disabled_ok ? '零假按钮' : '需核查'}</span></li>
-            <li className="rounded-xl bg-[var(--bg)] p-3"><span className="block text-[11.5px] text-[var(--muted)]">适配器红线</span><span className={d.adapters_ok ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{d.adapters_ok ? '全部达标' : '存在超限'}</span></li>
-            <li className="rounded-xl bg-[var(--bg)] p-3"><span className="block text-[11.5px] text-[var(--muted)]">敏感日志脱敏</span><span className={d.sensitive_log_audit.ok ? 'text-[var(--success)]' : 'text-[var(--error)]'}>{d.sensitive_log_audit.ok ? '零泄露' : '发现疑似泄露'}</span></li>
+          <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
+            <li className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3"><span className="block text-[11.5px] text-[var(--muted)]">上游与运行时锁版</span><span className={`metric-num mt-0.5 block font-medium ${d.locks.ok ? 'text-[var(--success)]' : 'text-[var(--warning)]'}`}>{d.locks.ok ? `已锁定（${d.locks.vendor_commits_count} 源）` : `${d.locks.issues.length} 项异常`}</span></li>
+            <li className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3"><span className="block text-[11.5px] text-[var(--muted)]">前端空按钮扫描</span><span className={`mt-0.5 block font-medium ${d.fake_buttons_disabled_ok ? 'text-[var(--success)]' : 'text-[var(--warning)]'}`}>{d.fake_buttons_disabled_ok ? '零假按钮' : '需核查'}</span></li>
+            <li className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3"><span className="block text-[11.5px] text-[var(--muted)]">适配器红线</span><span className={`mt-0.5 block font-medium ${d.adapters_ok ? 'text-[var(--success)]' : 'text-[var(--warning)]'}`}>{d.adapters_ok ? '全部达标' : '存在超限'}</span></li>
+            <li className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3"><span className="block text-[11.5px] text-[var(--muted)]">敏感日志脱敏</span><span className={`mt-0.5 block font-medium ${d.sensitive_log_audit.ok ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}>{d.sensitive_log_audit.ok ? '零泄露' : '发现疑似泄露'}</span></li>
           </ul>
           {d.locks.issues.length > 0 && <ul className="list-disc pl-5 text-[12px] text-[var(--warning)]">{d.locks.issues.map((x, i) => <li key={i}>{x}</li>)}</ul>}
         </div>

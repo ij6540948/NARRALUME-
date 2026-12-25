@@ -289,14 +289,14 @@ const DirectorImportDialog: React.FC<{ project: ProjectRecord }> = ({ project })
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button type="button" data-testid="director-import-btn" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
-          <FileUp className="h-4 w-4" />
+        <button type="button" data-testid="director-import-btn" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
+          <FileUp className="h-3.5 w-3.5 text-[var(--muted)]" />
           <span>导入导演工程文件</span>
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65" />
-        <Dialog.Content data-testid="director-import-dialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 w-[min(560px,92vw)] -translate-x-1/2 -translate-y-1/2 space-y-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[13px] text-[var(--text)] shadow-2xl">
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
+        <Dialog.Content data-testid="director-import-dialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 w-[min(560px,92vw)] -translate-x-1/2 -translate-y-1/2 space-y-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[13px] text-[var(--text)] shadow-[var(--shadow-elevated)]">
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-[16px] font-semibold">导入导演工程文件</Dialog.Title>
             <Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)]"><X className="h-4 w-4" /></Dialog.Close>
@@ -373,29 +373,29 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
     }
   };
   const addButton = (
-    <div className="w-full space-y-2.5">
+    <div className="w-full space-y-2">
       {shots.some((s) => s.selected_take_id) && (
-        <button type="button" data-testid="ai-review" title="把每个镜头抽几个时刻交给你登录的 AI 看，哪里不对、怎么改都写出来" disabled={reviewing} onClick={() => void review()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)] disabled:opacity-50">
-          {reviewing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Eye className="h-4 w-4" />}
+        <button type="button" data-testid="ai-review" title="把每个镜头抽几个时刻交给你登录的 AI 看，哪里不对、怎么改都写出来" disabled={reviewing} onClick={() => void review()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:opacity-50">
+          {reviewing ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Eye className="h-3.5 w-3.5 text-[var(--muted)]" />}
           <span>{reviewing ? 'AI 正在看画面' : '请 AI 看做好的画面'}</span>
         </button>
       )}
       {said && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">{said}</p>}
-      <Link to={`/projects/${project.id}/stage`} data-testid="open-stage" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
-        <Box className="h-4 w-4" />
+      <Link to={`/projects/${project.id}/stage`} data-testid="open-stage" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
+        <Box className="h-3.5 w-3.5 text-[var(--muted)]" />
         <span>先预演走位和镜头</span>
       </Link>
-      <Link to={`/projects/${project.id}/canvas`} data-testid="open-canvas" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
-        <Waypoints className="h-4 w-4" />
+      <Link to={`/projects/${project.id}/canvas`} data-testid="open-canvas" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
+        <Waypoints className="h-3.5 w-3.5 text-[var(--muted)]" />
         <span>铺到画布上改</span>
       </Link>
-      <button type="button" data-testid="add-shot" onClick={() => void addShot(project.id)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
-        <Plus className="h-4 w-4" />
+      <button type="button" data-testid="add-shot" onClick={() => void addShot(project.id)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
+        <Plus className="h-3.5 w-3.5 text-[var(--muted)]" />
         <span>添加镜头</span>
       </button>
       <DirectorImportDialog project={project} />
-      <button type="button" data-testid="open-tray" aria-expanded={tray} onClick={() => setTray(!tray)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
-        <Images className="h-4 w-4" />
+      <button type="button" data-testid="open-tray" aria-expanded={tray} onClick={() => setTray(!tray)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/70 py-2 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]">
+        <Images className="h-3.5 w-3.5 text-[var(--muted)]" />
         <span>{tray ? '收起素材' : '拖素材到镜头上'}</span>
       </button>
       {tray && <AssetTray projectId={project.id} className="max-h-[320px]" />}
@@ -478,7 +478,7 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
           </div>
         </section>
       )}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[repeat(2,minmax(0,1fr))]">
         {shots.map((shot, idx) => {
           const job = latest((j) => j.params.shot_id === shot.id);
           const busy = Boolean(job && !JOB_ENDED.includes(job.state));
@@ -712,8 +712,8 @@ export const GuidedPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex min-h-full max-w-[1360px] flex-col gap-5 px-6 py-5">
-        <ol className="surface-card flex items-center justify-between gap-2 px-8 py-4">
+      <div className="mx-auto flex min-h-full max-w-[1360px] flex-col gap-4 px-6 py-5">
+        <ol className="surface-card flex items-center justify-between gap-2 px-6 py-3.5 xl:px-8">
           {STEPS.map((label, idx) => {
             const n = idx + 1;
             const done = n < step;
@@ -726,11 +726,11 @@ export const GuidedPage: React.FC = () => {
                     data-testid={`guided-step-${n}`}
                     aria-current={current ? 'step' : undefined}
                     onClick={() => void go(n)}
-                    className={`flex items-center gap-2.5 whitespace-nowrap rounded-full px-4 py-1.5 text-[14px] font-medium ${
-                      current ? 'bg-[var(--accent-soft)] text-[var(--text)] ring-1 ring-[var(--accent)]' : done ? 'text-[var(--text)]' : 'text-[var(--muted-dim)] hover:text-[var(--muted)]'
+                    className={`flex items-center gap-2.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-colors ${
+                      current ? 'bg-[var(--accent-soft)] text-[var(--text)] ring-1 ring-[var(--accent)]' : done ? 'text-[var(--text)] hover:bg-[var(--surface-hover)]' : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'
                     }`}
                   >
-                    <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${current ? 'bg-[var(--accent)] text-white' : done ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border border-[var(--border)] text-[var(--muted-dim)]'}`}>
+                    <span className={`metric-num flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold ${current ? 'bg-[var(--accent-strong)] text-white' : done ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border border-[var(--border)] text-[var(--muted)]'}`}>
                       {done ? <Check className="h-3.5 w-3.5" /> : n}
                     </span>
                     <span>{label}</span>

@@ -158,7 +158,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       </a>
 
       {/* Unified Single-Logo Top Header Bar */}
-      <header className="flex h-[58px] shrink-0 items-center justify-between gap-2 xl:gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg)] px-3.5 xl:px-5">
+      <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 xl:gap-4 border-b border-[var(--border-subtle)] bg-[var(--rail-bg)] px-3.5 xl:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link to="/" className="shrink-0">
             <BrandLogo />
@@ -180,7 +180,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           >
             <Tabs.List
               aria-label={t('topbar.modeSwitch')}
-              className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1"
+              className="flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 shadow-[var(--shadow-tab-active)]"
             >
               {MODE_TABS.map((tab) => {
                 const isAct = currentModeFromPath === tab.id && !/\/(canvas|stage)$/.test(location.pathname);
@@ -189,10 +189,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                     key={tab.id}
                     value={tab.id}
                     data-testid={tab.testId}
-                    className={`flex items-center gap-1.5 rounded-full px-2.5 2xl:px-3.5 py-1.5 text-[12.5px] 2xl:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                    className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 2xl:px-3.5 text-[12.5px] font-medium whitespace-nowrap transition-colors ${
                       isAct
                         ? 'btn-iris text-white'
-                        : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                        : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'
                     }`}
                   >
                     {tab.icon}
@@ -208,7 +208,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         ) : null}
 
         {/* Right Action Controls */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
           {isStudioRoute && currentProject && (
             <>
               <nav aria-label={t('nav.canvasAndStage')} className="hidden min-[1440px]:flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
@@ -216,7 +216,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   { to: 'canvas', label: t('nav.canvas'), icon: Waypoints },
                   { to: 'stage', label: t('nav.stage'), icon: Box },
                 ].map(({ to, label, icon: Icon }) => (
-                  <NavLink key={to} title={label} aria-label={label} to={`/projects/${currentProject.id}/${to}`} className={({ isActive }) => `flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium ${isActive ? 'bg-[var(--surface-raised)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
+                  <NavLink key={to} title={label} aria-label={label} to={`/projects/${currentProject.id}/${to}`} className={({ isActive }) => `flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium transition-colors ${isActive ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-[var(--shadow-tab-active)]' : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]'}`}>
                     <Icon className="h-3.5 w-3.5" />
                     <span className="hidden 2xl:inline">{label}</span>
                   </NavLink>
@@ -229,17 +229,17 @@ export const AppShell: React.FC<AppShellProps> = ({
                   data-testid="topbar-more-btn"
                   aria-label={t('nav.moreActions')}
                   title={t('nav.moreActions')}
-                  className="flex min-[1440px]:hidden h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  className="flex min-[1440px]:hidden h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </Popover.Trigger>
                 <Popover.Portal>
-                  <Popover.Content align="end" sideOffset={8} className="z-[70] w-[190px] rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-1.5 text-[var(--text)] shadow-2xl">
+                  <Popover.Content align="end" sideOffset={8} className="z-[70] w-[190px] rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-1.5 text-[var(--text)] shadow-[var(--shadow-elevated)]">
                     {[
                       { to: 'canvas', label: t('nav.canvas'), icon: Waypoints },
                       { to: 'stage', label: t('nav.stage'), icon: Box },
                     ].map(({ to, label, icon: Icon }) => (
-                      <Link key={to} to={`/projects/${currentProject.id}/${to}`} onClick={() => setMoreOpen(false)} className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] text-[var(--text)] hover:bg-[var(--surface-hover)]">
+                      <Link key={to} to={`/projects/${currentProject.id}/${to}`} onClick={() => setMoreOpen(false)} className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]">
                         <Icon className="h-4 w-4 text-[var(--muted)]" />
                         <span>{label}</span>
                       </Link>
@@ -256,9 +256,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => openDetachedPreview(currentProject.id)}
                 title={t('topbar.openPreviewWindow')}
                 aria-label={t('topbar.openPreviewWindow')}
-                className="flex h-8 w-8 2xl:w-auto 2xl:px-3 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[13px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                className="flex h-8 w-8 2xl:w-auto 2xl:px-3 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
               >
-                <Monitor className="h-4 w-4 shrink-0" />
+                <Monitor className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden 2xl:inline">{t('topbar.previewWindow')}</span>
               </button>
 
@@ -270,20 +270,21 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => setHistoryOpen(!historyOpen)}
                 title={t('topbar.history')}
                 aria-label={t('topbar.history')}
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
               >
-                <History className="h-4 w-4" />
+                <History className="h-3.5 w-3.5" />
               </button>
 
               <button
                 type="button"
                 data-testid="topbar-export-btn"
                 onClick={() => (onExport ? onExport() : setExportOpen(true))}
-                className="btn-iris flex items-center gap-1.5 rounded-full px-3.5 xl:px-4 py-1.5 text-[13px] font-medium whitespace-nowrap"
+                className="btn-iris flex h-8 items-center gap-1.5 rounded-full px-3.5 xl:px-4 text-[12.5px] font-medium whitespace-nowrap"
               >
                 <Upload className="h-3.5 w-3.5" />
                 <span>{t('topbar.export')}</span>
               </button>
+              <span className="mx-0.5 hidden h-4 w-px bg-[var(--border-subtle)] xl:inline-block" aria-hidden="true" />
             </>
           )}
 
@@ -311,12 +312,12 @@ export const AppShell: React.FC<AppShellProps> = ({
           collapsedSize={60}
           minSize={164}
           maxSize={240}
-          defaultSize={compactViewport ? 60 : 164}
+          defaultSize={compactViewport ? 60 : 168}
           onResize={(size) => setSidebarCollapsed(size.inPixels <= 84)}
-          className="flex h-full flex-col bg-[var(--bg)]"
+          className="flex h-full flex-col bg-[var(--rail-bg)]"
         >
-          <aside className={`flex h-full flex-col justify-between py-4 ${sidebarCollapsed ? 'items-center px-2' : 'px-3'}`}>
-            <nav aria-label={t('nav.mainNav')} className="flex w-full flex-col gap-1.5">
+          <aside className={`flex h-full flex-col justify-between py-3.5 ${sidebarCollapsed ? 'items-center px-2' : 'px-2.5'}`}>
+            <nav aria-label={t('nav.mainNav')} className="flex w-full flex-col gap-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -326,36 +327,42 @@ export const AppShell: React.FC<AppShellProps> = ({
                     to={item.to}
                     title={sidebarCollapsed ? item.label : undefined}
                     aria-label={item.label}
-                    className={`flex items-center rounded-xl py-2.5 text-[14px] font-medium transition-colors ${
+                    className={`relative flex items-center rounded-xl py-2.5 text-[13.5px] font-medium transition-colors ${
                       sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
                     } ${
                       item.active
-                        ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-sm ring-1 ring-[var(--border-subtle)]'
+                        ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-[var(--shadow-tab-active)] ring-1 ring-[var(--border-subtle)]'
                         : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
                     }`}
                   >
-                    <Icon className="h-[17px] w-[17px] shrink-0" />
+                    {item.active && !sidebarCollapsed && (
+                      <span aria-hidden="true" className="absolute bottom-2 left-0.5 top-2 w-[3px] rounded-full bg-[var(--accent)]" />
+                    )}
+                    <Icon className={`h-[17px] w-[17px] shrink-0 ${item.active ? 'text-[var(--accent)]' : ''}`} />
                     {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                   </Link>
                 );
               })}
             </nav>
 
-            <div className="flex w-full flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-3">
+            <div className="flex w-full flex-col gap-1 border-t border-[var(--border-subtle)] pt-3">
               <Link
                 to="/settings"
                 data-testid="nav-settings"
                 title={sidebarCollapsed ? t('nav.settings') : undefined}
                 aria-label={t('nav.settings')}
-                className={`flex items-center rounded-xl py-2.5 text-[14px] font-medium transition-colors ${
+                className={`relative flex items-center rounded-xl py-2.5 text-[13.5px] font-medium transition-colors ${
                   sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
                 } ${
                   location.pathname === '/settings'
-                    ? 'bg-[var(--surface-raised)] text-[var(--text)]'
+                    ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-[var(--shadow-tab-active)] ring-1 ring-[var(--border-subtle)]'
                     : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
                 }`}
               >
-                <Settings className="h-[17px] w-[17px] shrink-0" />
+                {location.pathname === '/settings' && !sidebarCollapsed && (
+                  <span aria-hidden="true" className="absolute bottom-2 left-0.5 top-2 w-[3px] rounded-full bg-[var(--accent)]" />
+                )}
+                <Settings className={`h-[17px] w-[17px] shrink-0 ${location.pathname === '/settings' ? 'text-[var(--accent)]' : ''}`} />
                 {!sidebarCollapsed && <span className="truncate">{t('nav.settings')}</span>}
               </Link>
               <button
@@ -364,7 +371,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={toggleSidebar}
                 aria-label={sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
                 title={sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
-                className={`flex items-center rounded-xl py-2 text-[13px] text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)] ${
+                className={`flex items-center rounded-xl py-2 text-[12.5px] text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--text)] ${
                   sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
                 }`}
               >
@@ -382,7 +389,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             {children}
 
             {historyOpen && currentProject && (
-              <aside className="fixed bottom-4 right-4 top-[68px] z-40 flex w-[336px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl">
+              <aside className="fixed bottom-4 right-4 top-[66px] z-40 flex w-[340px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-elevated)]">
                 <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
                   <div className="flex items-center gap-2 text-[14.5px] font-semibold">
                     <History className="h-4 w-4 text-[var(--accent)]" />

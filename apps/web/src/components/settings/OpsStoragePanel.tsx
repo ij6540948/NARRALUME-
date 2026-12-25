@@ -9,7 +9,7 @@ import { StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
-const BTN = 'inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
+const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50';
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const SVC_NAMES: Record<string, string> = { postgres: '数据库', temporal: '任务调度', canvas: '画布服务', flows: '工作流服务', local_worker: '本机算力' };
 const fmtMb = (bytes: unknown) => `${(Number(bytes || 0) / 1048576).toFixed(1)} MB`;
@@ -179,9 +179,9 @@ export const OpsStoragePanel: React.FC = () => {
 
   return (
     <Tabs.Root value={sub} onValueChange={(v) => setSub(v as 'storage' | 'health' | 'bundles')} data-testid="ops-storage-panel" className="space-y-5 text-[13px] text-[var(--text)]">
-      <Tabs.List aria-label={t('ops.tabs', { defaultValue: '运维分区' })} className="flex flex-wrap gap-2">
+      <Tabs.List aria-label={t('ops.tabs', { defaultValue: '运维分区' })} className="studio-tabs-list">
         {([['storage', t('settings.storage', { defaultValue: '存储与清理' }), HardDrive], ['health', t('settings.diagnostics', { defaultValue: '系统诊断' }), Activity], ['bundles', `${t('settings.bundles', { defaultValue: '版本快照' })}与${t('settings.plugins', { defaultValue: '插件管理' })}`, Package]] as const).map(([id, label, Icon]) => (
-          <Tabs.Trigger key={id} value={id} data-testid={`ops-tab-${id}`} className={`${BTN} data-[state=active]:border-[var(--accent)] data-[state=active]:bg-[var(--accent-soft)]`}>
+          <Tabs.Trigger key={id} value={id} data-testid={`ops-tab-${id}`} className="studio-tab-trigger">
             <Icon className="h-3.5 w-3.5" />{label}
           </Tabs.Trigger>
         ))}
@@ -190,12 +190,12 @@ export const OpsStoragePanel: React.FC = () => {
       <Tabs.Content value="storage" className="space-y-4">
           {storage.error && <p role="alert" className="text-[var(--error)]">{(storage.error as Error).message}</p>}
           {storage.data && (
-            <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="surface-card space-y-3.5 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium">{t('ops.vaultStatus', { defaultValue: '分级存储与磁盘配额' })}</span>
-                <span className={quota.ok ? 'text-[var(--success)]' : 'text-[var(--error)]'}>{quota.ok ? '空间充足' : String(quota.message || '空间紧张')}</span>
+                <span className="font-semibold">{t('ops.vaultStatus', { defaultValue: '分级存储与磁盘配额' })}</span>
+                <span className={`shrink-0 whitespace-nowrap text-[12px] font-medium ${quota.ok ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}>{quota.ok ? '空间充足' : String(quota.message || '空间紧张')}</span>
               </div>
-              <p className="break-all text-[12.5px] text-[var(--muted)]">路径：{String(quota.path ?? '默认')} · 剩余 {String(quota.free_gb ?? '-')} GB / 总计 {String(quota.total_gb ?? '-')} GB（预警 {String(quota.warn_free_gb ?? '-')} GB / 停派 {String(quota.min_free_gb ?? '-')} GB）</p>
+              <p className="metric-num break-all text-[12.5px] text-[var(--muted)]">路径：{String(quota.path ?? '默认')} · 剩余 {String(quota.free_gb ?? '-')} GB / 总计 {String(quota.total_gb ?? '-')} GB（预警 {String(quota.warn_free_gb ?? '-')} GB / 停派 {String(quota.min_free_gb ?? '-')} GB）</p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <input value={vaultRoot} onChange={(e) => setVaultRoot(e.target.value)} aria-label="主存储绝对路径" placeholder="新主存储绝对路径（留空不改）" className={FIELD} />
                 <input type="number" min={1} value={minFreeGb} onChange={(e) => setMinFreeGb(e.target.value)} aria-label="停派预留 GB" placeholder={`停派预留 GB（现 ${String(quota.min_free_gb ?? 20)}）`} className={FIELD} />
@@ -242,8 +242,8 @@ export const OpsStoragePanel: React.FC = () => {
               {reclaimOut && <p role="status" className="text-[12.5px] text-[var(--muted)]">已清理：上传残留 {Number(reclaimOut.uploads ?? 0)} · 代理 {Number(reclaimOut.proxies ?? 0)} · 热缓存 {Number(reclaimOut.hot_cache_evicted ?? 0)}，共 {fmtMb(reclaimOut.bytes)}</p>}
             </div>
           )}
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <h3 className="font-medium">{t('ops.gcTitle', { defaultValue: '安全垃圾回收与隔离恢复' })}</h3>
+          <div className="surface-card space-y-3.5 p-5">
+            <h3 className="font-semibold">{t('ops.gcTitle', { defaultValue: '安全垃圾回收与隔离恢复' })}</h3>
             <p className="text-[12.5px] text-[var(--muted)]">引用中、保留期内或未备份原片受保护；清理仅移入隔离区，可按批次恢复。</p>
             <div className="flex flex-wrap items-center gap-2">
               <input type="number" min={0} max={3650} value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} aria-label="保留天数" className={`${FIELD} w-[110px]`} />
@@ -258,22 +258,22 @@ export const OpsStoragePanel: React.FC = () => {
 
       <Tabs.Content value="health" className="space-y-4">
           {(health.error || version.error || diag.error) && <p role="alert" className="text-[var(--error)]">{((health.error ?? version.error ?? diag.error) as Error).message}</p>}
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="surface-card space-y-3.5 p-5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-medium">服务健康与版本信息</h3>
+              <h3 className="font-semibold">服务健康与版本信息</h3>
               <button type="button" onClick={() => { void health.refetch(); void version.refetch(); void diag.refetch(); }} className={BTN}><RefreshCw className="h-3.5 w-3.5" />刷新</button>
             </div>
-            {version.data && <p className="text-[12.5px] text-[var(--muted)]">程序 {version.data.app_version} · 协议 {version.data.schema_version} · 迁移 {version.data.alembic_revision ?? '未读'} / 目标 {version.data.head_revision ?? '未读'} · {version.data.offline_mode ? '完全离线' : '联网可用'}</p>}
-            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {version.data && <p className="metric-num text-[12.5px] text-[var(--muted)]">程序 {version.data.app_version} · 协议 {version.data.schema_version} · 迁移 {version.data.alembic_revision ?? '未读'} / 目标 {version.data.head_revision ?? '未读'} · {version.data.offline_mode ? '完全离线' : '联网可用'}</p>}
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))]">
               {Object.entries(services).map(([k, s]) => (
                 <li key={k} className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2">
                   <span>{SVC_NAMES[k] ?? k}</span>
-                  <span className={s.up ? 'text-[var(--success)]' : 'text-[var(--error)]'}>{s.up ? `正常（${String(s.latency_ms ?? 0)} ms）` : '离线'}</span>
+                  <span className={`metric-num ${s.up ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}>{s.up ? `正常（${String(s.latency_ms ?? 0)} ms）` : '离线'}</span>
                 </li>
               ))}
             </ul>
           </div>
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="surface-card space-y-3.5 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 font-medium"><ShieldCheck className="h-4 w-4 text-[var(--accent)]" />一键自检诊断与安全修复</span>
               <span className={diag.data?.ok ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{diag.data ? (diag.data.ok ? '全部通过' : '发现待处理项') : '检查中…'}</span>
@@ -288,8 +288,8 @@ export const OpsStoragePanel: React.FC = () => {
       </Tabs.Content>
 
       <Tabs.Content value="bundles" className="space-y-4">
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <h3 className="font-medium">{t('settings.bundles', { defaultValue: '版本快照与回滚' })}</h3>
+          <div className="surface-card space-y-3.5 p-5">
+            <h3 className="font-semibold">{t('settings.bundles', { defaultValue: '版本快照与回滚' })}</h3>
             <div className="flex flex-wrap gap-2">
               <input value={bundleLabel} onChange={(e) => setBundleLabel(e.target.value)} aria-label="快照备注" placeholder="快照名称（可选）" className={`${FIELD} max-w-[260px]`} />
               <button type="button" disabled={snapBundle.isPending} onClick={() => snapBundle.mutate()} className={BTN}>生成快照</button>
@@ -307,8 +307,8 @@ export const OpsStoragePanel: React.FC = () => {
               {bundles.data && bundles.data.bundles.length === 0 && <li className="py-2 text-[var(--muted)]">还没有生成过发行快照。</li>}
             </ul>
           </div>
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <h3 className="flex items-center gap-1.5 font-medium"><Puzzle className="h-4 w-4 text-[var(--accent)]" />{t('settings.plugins', { defaultValue: '插件清单校验与登记' })}</h3>
+          <div className="surface-card space-y-3.5 p-5">
+            <h3 className="flex items-center gap-1.5 font-semibold"><Puzzle className="h-4 w-4 text-[var(--accent)]" />{t('settings.plugins', { defaultValue: '插件清单校验与登记' })}</h3>
             <textarea rows={3} value={pluginText} onChange={(e) => setPluginText(e.target.value)} aria-label="插件配置清单" placeholder="粘贴插件配置清单内容（含标识、版本、兼容区间、权限与校验值）" className={FIELD} />
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={!pluginText.trim() || checkPlugin.isPending} onClick={() => checkPlugin.mutate()} className={BTN}>校验清单</button>

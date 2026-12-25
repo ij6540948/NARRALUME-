@@ -33,7 +33,7 @@ const JobLine: React.FC<{ job: Pick<JobRecord, 'state' | 'progress' | 'wait_reas
   </div>
 );
 
-const BUTTON = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[13px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
+const BUTTON = 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)] disabled:opacity-50';
 const ENGINE_LABELS: Record<string, string> = {
   comfyui_wangp: '本地视频双引擎',
   aux_media_audio: '辅助影音引擎',
@@ -55,8 +55,8 @@ const PLACES = [
 
 const Section: React.FC<{ title: string; hint: string; children: React.ReactNode }> = ({ title, hint, children }) => (
   <section className="space-y-6">
-    <div>
-      <h2 className="text-[18px] font-semibold text-[var(--text)]">{title}</h2>
+    <div className="border-b border-[var(--border-subtle)] pb-4">
+      <h2 className="text-[19px] font-semibold tracking-tight text-[var(--text)]">{title}</h2>
       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">{hint}</p>
     </div>
     <div className="min-w-0 space-y-4">{children}</div>
@@ -64,8 +64,8 @@ const Section: React.FC<{ title: string; hint: string; children: React.ReactNode
 );
 
 const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="flex flex-wrap items-center justify-between gap-3 text-[14px] text-[var(--text)]">
-    <span>{label}</span>
+  <div className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-[13.5px] text-[var(--text)]">
+    <span className="font-medium">{label}</span>
     {children}
   </div>
 );
@@ -75,10 +75,10 @@ const AiChoice: React.FC<{ prefs: Preferences; save: (change: Parameters<typeof 
   const test = useMutation({ mutationFn: narralumeApi.checkAi });
   return (
     <>
-      <div role="radiogroup" aria-label="写内容的 AI" className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div role="radiogroup" aria-label="写内容的 AI" className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))]">
         {prefs.ai.map((c) => (
-          <button key={c.id} type="button" role="radio" aria-checked={c.active} data-testid={`ai-${c.id}`} onClick={() => save({ ai: c.id })} className={`rounded-xl border p-4 text-left ${c.active ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]'}`}>
-            <span className="flex items-center justify-between text-[15px] font-medium text-[var(--text)]">
+          <button key={c.id} type="button" role="radio" aria-checked={c.active} data-testid={`ai-${c.id}`} onClick={() => save({ ai: c.id })} className={`surface-card-interactive p-4 text-left ${c.active ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]' : ''}`}>
+            <span className="flex items-center justify-between text-[14.5px] font-semibold text-[var(--text)]">
               {c.name}
               {c.active && <Check className="h-4 w-4 text-[var(--accent)]" />}
             </span>
@@ -87,7 +87,7 @@ const AiChoice: React.FC<{ prefs: Preferences; save: (change: Parameters<typeof 
         ))}
       </div>
       {active && (
-        <>
+        <div className="surface-card divide-y divide-[var(--border-subtle)] px-5 py-1">
           <Row label="指定型号">
             <input
               key={`${active.id}${active.model}`}
@@ -95,10 +95,10 @@ const AiChoice: React.FC<{ prefs: Preferences; save: (change: Parameters<typeof 
               aria-label="AI 型号"
               placeholder="不填就用它自己的默认"
               onBlur={(e) => e.target.value.trim() !== active.model && save({ ai_model: e.target.value.trim() })}
-              className="w-[260px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px]"
+              className="h-8 w-[260px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
             />
           </Row>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 py-3.5">
             <button type="button" data-testid="ai-check" disabled={test.isPending} onClick={() => test.mutate()} className={BUTTON}>
               {test.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
               <span>试一下能不能用</span>
@@ -106,11 +106,13 @@ const AiChoice: React.FC<{ prefs: Preferences; save: (change: Parameters<typeof 
             {test.data && <span role="status" className="text-[13px] text-[var(--muted)]">能用，它回答：{test.data.answer}</span>}
           </div>
           {(test.error || !active.installed) && (
-            <p role="alert" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 text-[13px] leading-relaxed">
-              {test.error ? (test.error as Error).message : `${active.login_help}。不想装也可以：制作时点“自己找 AI 写”，把内容拿去别处问，再贴回来。`}
-            </p>
+            <div className="py-3.5">
+              <p role="alert" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3.5 text-[13px] leading-relaxed text-[var(--text)]">
+                {test.error ? (test.error as Error).message : `${active.login_help}。不想装也可以：制作时点“自己找 AI 写”，把内容拿去别处问，再贴回来。`}
+              </p>
+            </div>
           )}
-        </>
+        </div>
       )}
     </>
   );
@@ -330,16 +332,24 @@ export const SettingsComputePage: React.FC = () => {
 
   return (
     <AppShell>
-      <div className="mx-auto grid max-w-[1180px] grid-cols-[190px_minmax(0,1fr)] gap-10 px-8 py-8">
-        <nav aria-label={t('settings.navLabel', { defaultValue: '设置分类' })} className="space-y-1">
-          <h1 className="mb-5 px-3 text-[22px] font-semibold text-[var(--text)]">{t('settings.title', { defaultValue: '设置' })}</h1>
+      <div className="mx-auto grid max-w-[1260px] grid-cols-1 gap-8 px-6 py-7 lg:grid-cols-[208px_minmax(0,1fr)] xl:px-8">
+        <nav aria-label={t('settings.navLabel', { defaultValue: '设置分类' })} className="space-y-1 lg:sticky lg:top-6 lg:h-fit lg:border-r lg:border-[var(--border-subtle)] lg:pr-5">
+          <h1 className="mb-4 px-3 text-[21px] font-semibold tracking-tight text-[var(--text)]">{t('settings.title', { defaultValue: '设置' })}</h1>
           {PLACES.map(([id, key, fallback]) => (
-            <button key={id} type="button" data-testid={`settings-${id}`} aria-current={at === id ? 'page' : undefined} onClick={() => setParams({ at: id })} className="block w-full rounded-xl px-3 py-2 text-left text-[14px] text-[var(--muted)] hover:text-[var(--text)] aria-[current=page]:bg-[var(--accent-soft)] aria-[current=page]:text-[var(--text)]">
+            <button
+              key={id}
+              type="button"
+              data-testid={`settings-${id}`}
+              aria-current={at === id ? 'page' : undefined}
+              onClick={() => setParams({ at: id })}
+              className="relative block w-full rounded-xl px-3.5 py-2 text-left text-[13.5px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--text)] aria-[current=page]:bg-[var(--surface-raised)] aria-[current=page]:text-[var(--text)] aria-[current=page]:shadow-[var(--shadow-tab-active)] aria-[current=page]:ring-1 aria-[current=page]:ring-[var(--border-subtle)]"
+            >
+              {at === id && <span aria-hidden="true" className="absolute bottom-2 left-0.5 top-2 w-[3px] rounded-full bg-[var(--accent)]" />}
               {t(key, { defaultValue: fallback })}
             </button>
           ))}
         </nav>
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-[960px]">
         {offline && <p role="alert" className="mb-6 text-[13.5px]">{(offline as Error).message}</p>}
 
         {at === 'ai' && (
@@ -404,7 +414,7 @@ export const SettingsComputePage: React.FC = () => {
         {at === 'defaults' && (
         <Section title="新项目默认" hint="只影响以后新建的项目，每个项目里还可以单独改。">
           {options && prefs.data && (
-            <>
+            <div className="surface-card divide-y divide-[var(--border-subtle)] px-5 py-1">
               <Row label="画幅">
                 <div className="flex flex-wrap items-center gap-2">
                   <PlainHint why={currentAspect?.why} recommended={currentAspect?.recommended} />
@@ -440,7 +450,7 @@ export const SettingsComputePage: React.FC = () => {
                   <StudioSelect ariaLabel="默认成片规格" value={String(d.render_preset)} onValueChange={(render_preset) => setDefault({ render_preset })} options={options.render_presets.filter((p) => p.kind === 'film').map((p) => ({ value: p.id, label: p.name }))} />
                 </div>
               </Row>
-            </>
+            </div>
           )}
         </Section>
         )}
@@ -527,8 +537,9 @@ export const SettingsComputePage: React.FC = () => {
 
         {at === 'look' && (
         <Section title={t('settings.appearanceAndLanguage', { defaultValue: '外观与语言' })} hint="深浅外观、界面语言、自定义快捷键与面板布局随时可调。">
+          <div className="surface-card divide-y divide-[var(--border-subtle)] px-5 py-1">
           <Row label={t('topbar.appearance', { defaultValue: '外观' })}>
-            <div role="radiogroup" aria-label="外观" className="flex gap-3">
+            <div role="radiogroup" aria-label="外观" className="flex gap-2">
               {(
                 [
                   ['dark', '深色', Moon],
@@ -543,7 +554,7 @@ export const SettingsComputePage: React.FC = () => {
             </div>
           </Row>
           <Row label={t('topbar.language', { defaultValue: '界面语言' })}>
-            <div role="radiogroup" aria-label={t('topbar.language', { defaultValue: '界面语言' })} className="flex gap-3">
+            <div role="radiogroup" aria-label={t('topbar.language', { defaultValue: '界面语言' })} className="flex gap-2">
               <button type="button" role="radio" data-testid="settings-locale-zh-CN" aria-checked={locale === 'zh-CN'} onClick={() => setLocale('zh-CN')} className={`${BUTTON} ${locale === 'zh-CN' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
                 <Languages className="h-3.5 w-3.5" />
                 <span>中文</span>
@@ -566,6 +577,7 @@ export const SettingsComputePage: React.FC = () => {
               <span>{t('settings.resetLayout', { defaultValue: '恢复默认布局' })}</span>
             </button>
           </Row>
+          </div>
         </Section>
         )}
         </div>

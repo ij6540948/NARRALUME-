@@ -134,36 +134,28 @@ export const HomePage: React.FC = () => {
   return (
     <AppShell>
       <div className="relative min-h-full">
-        {/* Subtle atmospheric coastal hero backdrop matching reference 01_创作首页.png */}
+        {/* Subtle atmospheric coastal hero backdrop synced via theme token */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[220px] overflow-hidden"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[210px] overflow-hidden"
         >
           <img
             src="/media/coast-lighthouse.jpg"
             alt=""
             className={`h-full w-full object-cover object-center transition-opacity ${
-              theme === 'dark' ? 'opacity-28' : 'opacity-10'
+              theme === 'dark' ? 'opacity-[0.24]' : 'opacity-[0.08]'
             }`}
           />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                theme === 'dark'
-                  ? 'linear-gradient(180deg, rgba(23,24,27,0.18) 0%, rgba(23,24,27,0.72) 55%, #17181B 100%)'
-                  : 'linear-gradient(180deg, rgba(242,244,248,0.35) 0%, rgba(242,244,248,0.82) 60%, #F2F4F8 100%)',
-            }}
-          />
+          <div className="absolute inset-0" style={{ background: 'var(--hero-scrim)' }} />
         </div>
 
-        <div className="relative mx-auto max-w-[1280px] px-8 pb-10 pt-8">
+        <div className="relative mx-auto max-w-[1240px] px-6 pb-9 pt-6 xl:px-8">
           {/* Hero Prompt Composer */}
-          <h1 className="mb-4 text-[30px] font-semibold tracking-tight text-[var(--text)]">
+          <h1 className="mb-3.5 text-[28px] font-semibold tracking-tight text-[var(--text)] xl:text-[30px]">
             {t('home.title', { defaultValue: '写下你的想法，开始创作' })}
           </h1>
 
-          <div data-speak className="surface-card mb-6 bg-[var(--glass-bg)] p-5 shadow-[var(--shadow-card)] backdrop-blur-md">
+          <div data-speak className="surface-card mb-5 bg-[var(--glass-bg)] p-5 backdrop-blur-md">
             <textarea
               ref={promptRef}
               data-testid="home-prompt-input"
@@ -284,28 +276,29 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* 4 Optical-Glass Entry Cards */}
-          <div data-tour="modes" className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div data-tour="modes" className="mb-7 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
             {entryCards.map((card) => {
               const active = selectedMode === card.mode;
               return (
                 <button
                   key={card.mode}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSelectedMode(card.mode)}
                   onDoubleClick={() => {
                     setSelectedMode(card.mode);
                     navigate(`/${card.mode}`);
                   }}
-                  className={`surface-card group flex flex-col items-center justify-center px-5 py-6 text-center transition-all hover:bg-[var(--surface-raised)] ${
-                    active ? 'mode-card-active bg-[var(--surface-raised)]' : ''
+                  className={`surface-card-interactive group relative flex flex-col items-center justify-center px-4 py-5 text-center ${
+                    active ? 'mode-card-active' : ''
                   }`}
                 >
                   <OpticalModeArt
                     mode={card.mode}
-                    className="mb-3 h-[84px] w-[124px] transition-transform duration-200 group-hover:scale-[1.03]"
+                    className="mb-2.5 h-[74px] w-[112px] transition-transform duration-200 group-hover:scale-[1.03]"
                   />
-                  <div className="text-[16px] font-semibold text-[var(--text)]">{card.title}</div>
-                  <div className="mt-1.5 text-[12px] leading-relaxed text-[var(--muted)]">
+                  <div className="text-[15.5px] font-semibold text-[var(--text)]">{card.title}</div>
+                  <div className="mt-1 text-[12px] leading-relaxed text-[var(--muted)]">
                     {card.subtitle}
                   </div>
                 </button>
@@ -315,23 +308,23 @@ export const HomePage: React.FC = () => {
 
           {/* Recent Projects Grid */}
           <div className="mb-4 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <h2 className="text-[18px] font-semibold text-[var(--text)]">{t('home.recentProjects', { defaultValue: '最近项目' })}</h2>
-              <span className="hidden h-px w-48 bg-[var(--border-subtle)] sm:inline-block" />
+            <div className="flex items-center gap-3.5">
+              <h2 className="text-[17px] font-semibold text-[var(--text)]">{t('home.recentProjects', { defaultValue: '最近项目' })}</h2>
+              <span className="hidden h-px w-36 bg-[var(--border-subtle)] sm:inline-block" />
             </div>
             <button
               type="button"
               onClick={() => promptRef.current?.focus()}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[13px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
+              className="flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[12.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{t('projects.newProject', { defaultValue: '新建项目' })}</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-[repeat(3,minmax(0,1fr))]">
             {recentShowcase.length === 0 && (
-              <p className="col-span-full rounded-2xl border border-dashed border-[var(--border)] px-6 py-10 text-center text-[13.5px] text-[var(--muted)]">
+              <p className="col-span-full rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)]/60 px-6 py-10 text-center text-[13.5px] text-[var(--muted)]">
                 还没有项目。在上面写下想法，点“开始创作”，第一部作品就会出现在这里。
               </p>
             )}
@@ -339,7 +332,7 @@ export const HomePage: React.FC = () => {
               const completed = proj.status === 'completed';
               return (
                 <RightClick key={proj.id} actions={actions.of(proj)}>
-                <article className="group relative aspect-[16/9.4] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#151515] text-left shadow-[var(--shadow-card)] transition-transform hover:-translate-y-0.5 hover:border-[var(--accent)]">
+                <article className="group relative aspect-[16/9.4] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--preview)] text-left shadow-[var(--shadow-card)] transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-[var(--accent)]">
                   <button
                     type="button"
                     aria-label={proj.title}
@@ -353,23 +346,23 @@ export const HomePage: React.FC = () => {
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/25 to-transparent" />
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 p-4 pr-12">
-                      <div className="text-[17px] font-semibold text-[#F2F4F8]">{proj.title}</div>
-                      <div className="mt-1.5 flex items-center gap-2 text-[12px] text-[#B7BDC8]">
+                      <div className="truncate text-[16px] font-semibold text-white">{proj.title}</div>
+                      <div className="mt-1.5 flex items-center gap-2 text-[12px] text-white/80">
                         <span
                           className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
                             completed
-                              ? 'bg-[#65A983]/25 text-[#9EE3BA]'
-                              : 'bg-[#8295E8]/25 text-[#C5D0FF]'
+                              ? 'bg-[var(--badge-done-bg)] text-[var(--badge-done-fg)]'
+                              : 'bg-[var(--badge-active-bg)] text-[var(--badge-active-fg)]'
                           }`}
                         >
                           {completed ? '已完成' : '进行中'}
                         </span>
-                        <span>{projectState(proj).text}</span>
+                        <span className="truncate">{projectState(proj).text}</span>
                       </div>
                     </div>
                   </button>
                   <div className="absolute bottom-4 right-4 z-10">
-                    <MoreButton label={`《${proj.title}》的操作`} actions={actions.of(proj)} className="bg-black/35 text-[#F2F4F8]/80 hover:bg-black/60" />
+                    <MoreButton label={`《${proj.title}》的操作`} actions={actions.of(proj)} className="bg-black/40 text-white/85 hover:bg-black/65" />
                   </div>
                 </article>
                 </RightClick>
