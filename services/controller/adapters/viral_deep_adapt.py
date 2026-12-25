@@ -101,7 +101,7 @@ def _offline_skeleton(brief: dict[str, Any], clean_traits: list[str], axes: list
     ml, md = _MKT.get(mkt, mkt), _MOD.get(mode, mode)
     anchor, sl = tp or sb[:32] or f"{ml}原创短剧", round(max(2.0, secs / 3.0), 1)
     s3 = max(2.0, round(secs - 2 * sl, 1))
-    names = [n.strip() for n in re.split(r"[、,，/;；\n]+", ch) if n.strip()] if ch else []
+    names = [n.strip() for n in re.split(r"(?:\s+(?:vs\.?|VS\.?|versus)\s+|对决|对战|对抗|[、,，/;；\n]+|(?<=[\u4e00-\u9fff])(?:与|和)(?=[\u4e00-\u9fff]))", ch) if n and n.strip()] if ch else []
     chars = [{"name": nm[:24], "role": "lead" if i == 0 else ("antagonist" if i == 1 else "supporting"), "identity_and_flaw": f"围绕「{anchor}」展开的核心人物", "appearance": f"适配 {ws or ml + '当代舞台'} 的高辨识视觉造型", "costume": f"与「{tp or anchor}」身份一致的标志服饰", "voice_style": f"符合 {lang} 母语节奏的自然声线"} for i, nm in enumerate(names[:6])] or [
         {"name": "核心主角（待命名）", "role": "lead", "identity_and_flaw": f"处于「{anchor}」风暴中心的主动破局者", "appearance": "高对比电影轮廓与鲜明记忆点", "costume": f"契合 {ws or ml + '新舞台'} 的标志服装", "voice_style": f"{lang} 自然情绪声线"},
         {"name": "核心对手（待命名）", "role": "antagonist", "identity_and_flaw": f"与主角在「{anchor}」目标上正面对立的对手", "appearance": "与主角形成冷暖反差的压迫感", "costume": "权威感与危机感并存的服饰", "voice_style": f"{lang} 低沉克制声线"},

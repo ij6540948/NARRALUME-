@@ -8,6 +8,7 @@ Implements 4 locked-OSS workflows:
 """
 from __future__ import annotations
 
+import copy
 import subprocess
 import tempfile
 import uuid
@@ -250,12 +251,27 @@ def execute_project_smart_rough_cut(project_id: str, req: SmartRoughCutReq, db: 
 
     _ensure_pre_edit_revision(db, proj, "smart_rough_cut.pre_snapshot")
     fps = _fps_from_project(proj)
+    prev_tracks = {
+        str(t.get("id")): copy.deepcopy(t)
+        for t in ((proj.timeline_data or {}).get("tracks") or [])
+        if isinstance(t, dict) and str(t.get("id")) in {"V2", "A2", "A3"}
+    }
     try:
         res = run_smart_rough_cut(req.mode, media_entries, fps=fps)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail={"code": "invalid_rough_cut_mode", "message": str(exc)}) from exc
 
-    proj.timeline_data = res["timeline_data"]
+    new_tl = res["timeline_data"]
+    if prev_tracks and isinstance(new_tl, dict):
+        merged_tracks = []
+        for trk in new_tl.get("tracks") or []:
+            tid = str(trk.get("id")) if isinstance(trk, dict) else ""
+            if tid in prev_tracks and not (trk.get("clips") or []):
+                merged_tracks.append(prev_tracks[tid])
+            else:
+                merged_tracks.append(trk)
+        new_tl["tracks"] = merged_tracks
+    proj.timeline_data = new_tl
     flag_modified(proj, "timeline_data")
     rev = record_revision(
         db,
@@ -408,8 +424,18 @@ def create_project_shorts(project_id: str, req: LongToShortsCreateReq, db: Sessi
                 media_info=probe_media(p_ref), source={"kind": "long_to_shorts.reframed", "parent_asset_id": src_asset.id},
                 original_name=f"short_{idx:02d}_{req.target_aspect.replace(':', 'x')}.mp4",
             )
-            dur_clip = max(0.5, float(clip.get("end_s", 1.0)) - float(clip.get("start_s", 0.0)))
+            orig_start = float(clip.get("start_s", 0.0))
+            dur_clip = max(0.5, float(clip.get("end_s", 1.0)) - orig_start)
             clip_for_tl["start_s"], clip_for_tl["end_s"] = 0.0, dur_clip
+            shifted_subs = []
+            for sub in clip_for_tl.get("subtitles") or []:
+                if not isinstance(sub, dict):
+                    continue
+                s0 = max(0.0, float(sub.get("start_s", orig_start)) - orig_start)
+                s1 = min(dur_clip, float(sub.get("end_s", orig_start + dur_clip)) - orig_start)
+                if s1 > s0:
+                    shifted_subs.append({**sub, "start_s": round(s0, 3), "end_s": round(s1, 3)})
+            clip_for_tl["subtitles"] = shifted_subs
         else:
             child_asset = AssetModel(
                 project_id=child.id, sha256=src_asset.sha256, size=src_asset.size, mime=src_asset.mime,

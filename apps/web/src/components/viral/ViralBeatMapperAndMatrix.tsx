@@ -25,6 +25,9 @@ import {
   Wand2,
 } from 'lucide-react';
 
+import { formatBeatRoleZh, sanitizeRawEnumText } from '@/lib/friendlyErrors';
+import { useStudioStore } from '@/store/useStudioStore';
+
 export interface ReferencePackOption {
   id: string;
   name: string;
@@ -110,14 +113,24 @@ const CAMERA_MOVE_LABELS: Record<string, string> = {
   handheld: '手持纪实',
 };
 
+const BATCH_STATE_LABELS: Record<string, string> = {
+  RUNNING: '队列运行中',
+  PAUSED: '已暂停',
+  WAITING_MANUAL: '已暂停',
+  WAITING_DEVICE: '等待算力机',
+  SUCCEEDED: '已完成',
+  COMPLETED: '已完成',
+  FAILED: '执行失败',
+  PARTIAL_FAILED: '部分失败',
+  CANCELLED: '已取消',
+  CANCELED: '已取消',
+};
+
 function formatHumanSkeletonText(raw: string): string {
-  return String(raw || '')
-    .replace(/\[golden_3s_hook\]/g, '【黄金 3 秒钩子】')
-    .replace(/\[pain_conflict\]/g, '【痛点冲突】')
-    .replace(/\[beat_escalation\]/g, '【节奏推进】')
-    .replace(/\[plot_reversal\]/g, '【情绪反转】')
-    .replace(/\[climax_cta\]/g, '【高潮收尾】')
-    .replace(/\b(golden_3s_hook|setup|pain_conflict|escalation|beat_escalation|plot_reversal|climax_cta)\b/g, (m) => BEAT_ROLE_LABELS[m] || m);
+  const withPain = String(raw || '')
+    .replace(/\[pain_conflict\]/gi, '痛点与冲突')
+    .replace(/\bpain_conflict\b/gi, '痛点与冲突');
+  return sanitizeRawEnumText(withPain);
 }
 
 function translateCameraTag(raw: string, map: Record<string, string>): string {
@@ -150,6 +163,7 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
   onRewriteScene,
   onPromoteToProject,
 }) => {
+  const { aiBrainReady } = useStudioStore();
   const [matrixExpanded, setMatrixExpanded] = useState(true);
   const [bibleExpanded, setBibleExpanded] = useState(true);
   const [openRewriteIdx, setOpenRewriteIdx] = useState<number | null>(null);
@@ -174,9 +188,9 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
         })
       : [];
 
-  const wbSetting = worldBible ? String(worldBible.setting || '').trim() : '';
-  const wbTone = worldBible ? String(worldBible.tone_and_visual_style || worldBible.tone || '').trim() : '';
-  const wbMotif = worldBible ? String(worldBible.core_motif || '').trim() : '';
+  const wbSetting = worldBible ? formatHumanSkeletonText(String(worldBible.setting || '').trim()) : '';
+  const wbTone = worldBible ? formatHumanSkeletonText(String(worldBible.tone_and_visual_style || worldBible.tone || '').trim()) : '';
+  const wbMotif = worldBible ? formatHumanSkeletonText(String(worldBible.core_motif || '').trim()) : '';
   const hasWorldBible = Boolean(wbSetting || wbTone || wbMotif);
   const charsList = Array.isArray(adaptedCharacters) ? adaptedCharacters.filter((c) => c && typeof c === 'object') : [];
 
@@ -270,7 +284,7 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
             <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--muted)]">
               {antiReskinInfo.evidence.slice(0, 4).map((ev, idx) => (
                 <li key={idx} className="text-[var(--text)]">
-                  {ev}
+                  {formatHumanSkeletonText(ev)}
                 </li>
               ))}
             </ul>
@@ -278,7 +292,7 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
           {antiReskinInfo.isRisky && antiReskinInfo.directives.length > 0 && (
             <div className="rounded-lg bg-[var(--surface)]/85 px-2.5 py-1.5 text-[11px] text-[var(--muted)]">
               <span className="font-semibold text-[var(--text)]">建议重构方向：</span>
-              {antiReskinInfo.directives.slice(0, 3).join('；')}
+              {antiReskinInfo.directives.slice(0, 3).map((d) => formatHumanSkeletonText(d)).join('；')}
             </div>
           )}
         </div>
@@ -318,15 +332,19 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
                 <span>全新原创重构（彻底换血）</span>
               </div>
               {matrixEntries.map(([axisKey, rawVal]) => {
-                const axisLabel = RECONSTRUCTION_AXIS_LABELS[axisKey] || axisKey;
+                const axisLabel = RECONSTRUCTION_AXIS_LABELS[axisKey] || formatBeatRoleZh(axisKey);
                 const valObj =
                   rawVal && typeof rawVal === 'object' ? (rawVal as Record<string, unknown>) : null;
-                const borrowed = valObj
-                  ? String(valObj.borrowed_dna || valObj.original || valObj.source || '抽象节奏机制').trim()
-                  : '抽象节奏机制';
-                const newDesign = valObj
-                  ? String(valObj.new_design || valObj.reconstructed || valObj.adapted || '').trim()
-                  : String(rawVal || '').trim();
+                const borrowed = formatHumanSkeletonText(
+                  valObj
+                    ? String(valObj.borrowed_dna || valObj.original || valObj.source || '抽象节奏机制').trim()
+                    : '抽象节奏机制',
+                );
+                const newDesign = formatHumanSkeletonText(
+                  valObj
+                    ? String(valObj.new_design || valObj.reconstructed || valObj.adapted || '').trim()
+                    : String(rawVal || '').trim(),
+                );
                 return (
                   <div
                     key={axisKey}
@@ -405,10 +423,10 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
                       const chName = String(ch.name || `新角色 #${idx + 1}`);
                       const rawRole = String(ch.role || '').toLowerCase();
                       const roleLabel = CHARACTER_ROLE_LABELS[rawRole] || (rawRole ? String(ch.role) : '核心角色');
-                      const flaw = String(ch.identity_and_flaw || ch.description || '').trim();
-                      const appearance = String(ch.appearance || '').trim();
-                      const costume = String(ch.costume || '').trim();
-                      const voiceStyle = String(ch.voice_style || '').trim();
+                      const flaw = formatHumanSkeletonText(String(ch.identity_and_flaw || ch.description || '').trim());
+                      const appearance = formatHumanSkeletonText(String(ch.appearance || '').trim());
+                      const costume = formatHumanSkeletonText(String(ch.costume || '').trim());
+                      const voiceStyle = formatHumanSkeletonText(String(ch.voice_style || '').trim());
                       return (
                         <div
                           key={`${chName}-${idx}`}
@@ -477,7 +495,7 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
                 className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-left text-[11.5px] transition hover:border-[var(--accent)]"
               >
                 <span className="font-semibold text-[var(--text)]">方案 {alt.variant || ai + 1}：</span>
-                <span className="text-[var(--muted)]">{alt.hook}</span>
+                <span className="text-[var(--muted)]">{formatHumanSkeletonText(String(alt.hook || ''))}</span>
               </button>
             ))}
           </div>
@@ -493,7 +511,9 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
           const newStoryBeat = String(sc.new_story_beat || '');
           const subtext = String(sc.subtext || '');
           const beatRoleRaw = String(sc.beat_role || '').trim();
-          const beatRoleLabel = BEAT_ROLE_LABELS[beatRoleRaw] || beatRoleRaw;
+          const beatRoleLabel = beatRoleRaw
+            ? BEAT_ROLE_LABELS[beatRoleRaw.toLowerCase()] || formatBeatRoleZh(beatRoleRaw)
+            : '';
           const origMechanism = String(sc.original_mechanism_borrowed || '').trim();
           const causalLink = String(sc.causal_link || '').trim();
           const cameraSize = String(sc.camera_shot_size || '').trim();
@@ -549,7 +569,7 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
                   </div>
                   {causalLink && (
                     <div className="text-[10.5px] leading-snug text-[var(--muted)]/85">
-                      因果推进：{causalLink}
+                      因果推进：{formatHumanSkeletonText(causalLink)}
                     </div>
                   )}
                 </div>
@@ -617,44 +637,56 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
                   )}
                 </div>
 
-                {/* New Story Beat */}
-                <input
-                  type="text"
-                  disabled={isLocked}
-                  value={newStoryBeat}
-                  onChange={(e) => patchScene({ new_story_beat: e.target.value })}
-                  placeholder="全新剧情事件（本场原创发生的具体冲突、动作与转折）..."
-                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)] disabled:opacity-60"
-                />
+                {/* New Story Beat (Multi-line readable textarea) */}
+                <label className="block space-y-1">
+                  <span className="text-[10.5px] font-medium text-[var(--muted)]">全新剧情事件</span>
+                  <textarea
+                    rows={2}
+                    disabled={isLocked}
+                    value={newStoryBeat}
+                    onChange={(e) => patchScene({ new_story_beat: e.target.value })}
+                    placeholder="全新剧情事件（本场原创发生的具体冲突、动作与转折）..."
+                    className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-[var(--text)] disabled:opacity-60"
+                  />
+                </label>
 
                 {/* Cinematic Visual Prompt */}
-                <textarea
-                  rows={2}
-                  disabled={isLocked}
-                  value={visualPrompt}
-                  onChange={(e) => patchScene({ visual_prompt: e.target.value })}
-                  placeholder={`电影级画面提示词（主角外观、场景光影、镜头构图，留空将沿用：${formatHumanSkeletonText(String(sc.purpose || '核心节奏节点'))}）`}
-                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-[var(--text)] disabled:opacity-60"
-                />
+                <label className="block space-y-1">
+                  <span className="text-[10.5px] font-medium text-[var(--muted)]">电影级画面提示词</span>
+                  <textarea
+                    rows={2}
+                    disabled={isLocked}
+                    value={visualPrompt}
+                    onChange={(e) => patchScene({ visual_prompt: e.target.value })}
+                    placeholder={`电影级画面提示词（主角外观、场景光影、镜头构图，留空将沿用：${formatHumanSkeletonText(String(sc.purpose || '核心节奏节点'))}）`}
+                    className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-[var(--text)] disabled:opacity-60"
+                  />
+                </label>
 
-                {/* Subtext + Original Dialogue */}
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[0.85fr_1.15fr]">
-                  <input
-                    type="text"
-                    disabled={isLocked}
-                    value={subtext}
-                    onChange={(e) => patchScene({ subtext: e.target.value })}
-                    placeholder="潜台词（角色未说出口的真实意图）..."
-                    className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--muted)] focus:text-[var(--text)] disabled:opacity-60"
-                  />
-                  <input
-                    type="text"
-                    disabled={isLocked}
-                    value={dlgText}
-                    onChange={(e) => patchScene({ dialogue: [e.target.value] })}
-                    placeholder="编辑本场本土化原创台词或旁白..."
-                    className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--text)] disabled:opacity-60"
-                  />
+                {/* Subtext + Original Dialogue (Both multi-line textareas for clean long-sentence readability) */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[0.9fr_1.1fr]">
+                  <label className="block space-y-1">
+                    <span className="text-[10.5px] font-medium text-[var(--muted)]">角色潜台词</span>
+                    <textarea
+                      rows={2}
+                      disabled={isLocked}
+                      value={subtext}
+                      onChange={(e) => patchScene({ subtext: e.target.value })}
+                      placeholder="潜台词（角色未说出口的真实意图）..."
+                      className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-[var(--muted)] focus:text-[var(--text)] disabled:opacity-60"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10.5px] font-medium text-[var(--muted)]">本土化原创台词 / 旁白</span>
+                    <textarea
+                      rows={2}
+                      disabled={isLocked}
+                      value={dlgText}
+                      onChange={(e) => patchScene({ dialogue: [e.target.value] })}
+                      placeholder="编辑本场本土化原创台词或旁白..."
+                      className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-[var(--text)] disabled:opacity-60"
+                    />
+                  </label>
                 </div>
 
                 {/* Bound Reference Packs + Inline AI Deep Scene Rewrite Toggle */}
@@ -703,46 +735,65 @@ export const ViralBeatMapperCard: React.FC<BeatMapperProps> = ({
                       ) : (
                         <Wand2 className="h-3 w-3 text-[var(--accent)]" />
                       )}
-                      <span>{isRewritingThis ? '重写本场中…' : 'AI 深度重写本场'}</span>
+                      <span>
+                        {isRewritingThis
+                          ? '改写本场中…'
+                          : aiBrainReady
+                            ? 'AI 深度重写本场'
+                            : '按指令改写本场（离线直存）'}
+                      </span>
                     </button>
                   )}
                 </div>
 
-                {/* Inline AI Deep Scene Rewrite Bar */}
+                {/* Inline Scene Rewrite Bar (Honest online AI vs offline direct save) */}
                 {onRewriteScene && rewriteBarOpen && (
                   <div
                     data-testid={`viral-scene-rewrite-bar-${sIdx}`}
-                    className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)]/25 p-2"
+                    className="space-y-1.5 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)]/25 p-2"
                   >
-                    <input
-                      type="text"
-                      value={rewriteInstr}
-                      onChange={(e) =>
-                        setRewriteDrafts((prev) => ({ ...prev, [sIdx]: e.target.value }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && rewriteInstr.trim() && !isRewritingThis) {
-                          e.preventDefault();
-                          onRewriteScene(sIdx, rewriteInstr.trim());
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={rewriteInstr}
+                        onChange={(e) =>
+                          setRewriteDrafts((prev) => ({ ...prev, [sIdx]: e.target.value }))
                         }
-                      }}
-                      placeholder="输入单场重写指令（例如：改成古代医馆验毒反转，台词更犀利）..."
-                      className="min-w-[200px] flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
-                    />
-                    <button
-                      type="button"
-                      disabled={isRewritingThis || !rewriteInstr.trim()}
-                      data-testid={`viral-scene-rewrite-submit-${sIdx}`}
-                      onClick={() => onRewriteScene(sIdx, rewriteInstr.trim())}
-                      className="btn-iris flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium disabled:opacity-50"
-                    >
-                      {isRewritingThis ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3 w-3" />
-                      )}
-                      <span>{isRewritingThis ? '正在重写…' : '执行重写'}</span>
-                    </button>
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && rewriteInstr.trim() && !isRewritingThis) {
+                            e.preventDefault();
+                            onRewriteScene(sIdx, rewriteInstr.trim());
+                          }
+                        }}
+                        placeholder="输入单场改写指令（例如：改成古代医馆验毒反转，台词更犀利）..."
+                        className="min-w-[200px] flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
+                      />
+                      <button
+                        type="button"
+                        disabled={isRewritingThis || !rewriteInstr.trim()}
+                        data-testid={`viral-scene-rewrite-submit-${sIdx}`}
+                        onClick={() => onRewriteScene(sIdx, rewriteInstr.trim())}
+                        className="btn-iris flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium disabled:opacity-50"
+                      >
+                        {isRewritingThis ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        <span>
+                          {isRewritingThis
+                            ? '正在改写…'
+                            : aiBrainReady
+                              ? '执行 AI 重写'
+                              : '按指令离线直存'}
+                        </span>
+                      </button>
+                    </div>
+                    {!aiBrainReady && (
+                      <div className="text-[10.5px] text-[var(--muted)]">
+                        当前未连接外接 AI 大脑：提交后将按您的改写指令直接更新本场并重算原创度；在「设置 → AI 大脑」接入模型后可启用深度智能润色。
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -943,7 +994,7 @@ export const ViralOriginalityAuditCard: React.FC<OriginalityPanelProps> = ({ sim
       </div>
       {isWarn && (
         <div className="rounded-lg border border-[var(--error)]/40 bg-[var(--error)]/10 p-2.5 text-[11.5px] text-[var(--error)]">
-          已触发高相似拦截：请先在左侧「逐镜映射编辑器」中修改故事主线或使用「AI 深度重写本场」，再点击「保存全部修改并复检原创度」。
+          已触发高相似拦截：请先在左侧「逐镜映射编辑器」中修改故事主线或使用单场改写功能，再点击「保存全部修改并复检原创度」。
         </div>
       )}
     </section>
@@ -976,7 +1027,7 @@ export const ViralBatchRunPanel: React.FC<BatchRunControlsProps> = ({
           <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
           <span className="font-medium text-[var(--text)]">批次 {prodRunId.slice(0, 8)}</span>
           <span className="timecode rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
-            {prodRunState || 'RUNNING'}
+            {BATCH_STATE_LABELS[String(prodRunState || 'RUNNING').toUpperCase()] || prodRunState || '队列运行中'}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">

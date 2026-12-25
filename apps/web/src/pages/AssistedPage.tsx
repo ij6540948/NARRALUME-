@@ -13,6 +13,7 @@ import {
   History,
   Lock,
   Maximize2,
+  MoreHorizontal,
   Pause,
   Pencil,
   Play,
@@ -37,9 +38,7 @@ import { AppShell } from '@/components/AppShell';
 import { AssetMentionInput } from '@/components/AssetMentionInput';
 import { BeforeAfterCompare } from '@/components/BeforeAfterCompare';
 import { FlowingNMark } from '@/components/BrandLogo';
-import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
-import { LiveMiniTrackAssembly } from '@/components/LiveMiniTrackAssembly';
 import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
@@ -148,6 +147,34 @@ export const AssistedPage: React.FC = () => {
   const [agentSessions, setAgentSessions] = useState<Array<{ id: string; mode: string; message_count: number; messages?: unknown[]; created_at: string }>>([]);
   const [agentAuditLogs, setAgentAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [showAuditLogs, setShowAuditLogs] = useState(false);
+  const [monitorMoreOpen, setMonitorMoreOpen] = useState(false);
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const monitorMoreRef = useRef<HTMLDivElement | null>(null);
+  const chatMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!monitorMoreOpen && !chatMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (monitorMoreOpen && monitorMoreRef.current && !monitorMoreRef.current.contains(e.target as Node)) {
+        setMonitorMoreOpen(false);
+      }
+      if (chatMenuOpen && chatMenuRef.current && !chatMenuRef.current.contains(e.target as Node)) {
+        setChatMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMonitorMoreOpen(false);
+        setChatMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [monitorMoreOpen, chatMenuOpen]);
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
@@ -616,37 +643,94 @@ export const AssistedPage: React.FC = () => {
     setContinuityLocks((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   };
 
+  const dockIsActive = activeJobsList.length > 0 || aiPaused || failedJobsList.length > 0;
+  const timelineTracks = project.timeline_data?.tracks || [];
+  const a1TrackCount = timelineTracks.find((t) => t.id === 'A1' || (t.kind === 'audio' && t.name.includes('对白')))?.clips?.length || 0;
+  const t1TrackCount = timelineTracks.find((t) => t.kind === 'subtitle' || t.id === 'T1')?.clips?.length || 0;
+
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex min-h-[calc(100vh-100px)] max-w-[1840px] flex-col gap-2.5 px-5 pb-32 pt-3 md:px-7">
-        {/* Header Bar with Continuity Locks + One-Click Rollback + Manual Handoff */}
+      <div
+        className={`mx-auto flex min-h-[calc(100vh-56px)] max-w-[1840px] flex-col gap-3 px-4 pt-3 md:px-6 ${
+          dockIsActive ? 'pb-24' : 'pb-5'
+        }`}
+      >
+        {/* Slim Single-Row Header: Title + Inline Collapsible AI Crew Pill + Rollback & Pro Editor */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div>
-            <h1 className="text-[20px] font-semibold text-[var(--text)]">AI 导演 · 对话式创作</h1>
-            <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-              基于项目《{project.title}》，可视化对比导演提案、预览改前改后差异、多版本挑选与随时人工微调回滚。
-            </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-[19px] font-semibold tracking-tight text-[var(--text)]">AI 导演 · 对话式创作</h1>
+                <span className="hidden truncate rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11.5px] text-[var(--muted)] sm:inline-block">
+                  《{project.title}》
+                </span>
+              </div>
+            </div>
+
+            <WorkstationAgentStrip
+              compact
+              station="assisted_director"
+              projectId={project.id}
+              agents={[
+                { role: 'director', label: '总导演调度', actionLabel: '总导演拆解', hint: '结合当前镜头与连续性锁定，提出调度与叙事升级方案' },
+                { role: 'character_designer', label: '角色服装圣经', actionLabel: '角色定妆锁', hint: '审查并补全出场角色的外貌、服装与跨镜锚点' },
+                { role: 'take_critic', label: '多候选审片官', actionLabel: '审片选优建议', hint: '点评当前镜头及多个候选 Take 的表演、景别与构图优劣' },
+                { role: 'consistency_auditor', label: '连续性复审官', actionLabel: '连续性体检', hint: '核查跨镜头人物脸型、服装与影调是否发生漂移' },
+              ]}
+              buildPrompt={(role) => {
+                const shotCtx = activeShot
+                  ? `当前焦点：第 ${safeIdx + 1}/${shots.length} 镜「${activeShot.title}」，描述：${activeShot.prompt}`
+                  : `当前项目尚无镜头，创意：${project.prompt}`;
+                const charCtx = characters.map((c) => `${c.name}（${c.costume}）`).join('、');
+                return `项目：《${project.title}》（共 ${shots.length} 镜）\n${shotCtx}\n已登记角色锁：${charCtx || '暂无'}\n连续性约束：${continuityLocks.join('、')}\n请以【${role}】身份给出简洁可执行的专业建议。`;
+              }}
+              buildContext={() => ({
+                active_shot_id: activeShot?.id,
+                shot_count: shots.length,
+                takes_count: shotTakes.length,
+                continuity_locks: continuityLocks,
+              })}
+              onApplyResult={(role, data) => {
+                const cleanSuggestion = sanitizeDirectorText(data.suggestions[0] || data.summary);
+                if (role === 'character_designer') {
+                  const sd = data.structured_data || {};
+                  const rawChars = Array.isArray(sd.characters) ? (sd.characters as Array<Record<string, unknown>>) : [];
+                  if (rawChars.length > 0 && rawChars[0]?.name) {
+                    const c0 = rawChars[0];
+                    setNewCharName(String(c0.name));
+                    setNewCharCostume(String(c0.costume || c0.appearance || ''));
+                    setRightTab('bible');
+                  } else if (cleanSuggestion) {
+                    setRightTab('bible');
+                    setNewCharCostume(cleanSuggestion.slice(0, 60));
+                  }
+                } else if (role === 'take_critic') {
+                  setTakesOpen(true);
+                  setQuickEditOpen(false);
+                  if (cleanSuggestion) setChatInput(cleanSuggestion.slice(0, 120));
+                } else if (cleanSuggestion) {
+                  setRightTab('chat');
+                  setChatInput(cleanSuggestion.slice(0, 160));
+                }
+              }}
+              applyLabel="填入导演指令 / 面板"
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {['跨镜角色锁', '全片光影风格锁'].map((tag) => {
-              const on = continuityLocks.includes(tag);
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleLockTag(tag)}
-                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition-colors ${
-                    on
-                      ? 'border-[var(--accent)]/60 bg-[var(--accent-soft)] text-[var(--text)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)]'
-                  }`}
-                >
-                  {on ? <Lock className="h-3 w-3 text-[var(--accent)]" /> : <Unlock className="h-3 w-3" />}
-                  <span>{tag}</span>
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              onClick={() => toggleLockTag('跨镜角色与光影锁')}
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition-colors ${
+                continuityLocks.includes('跨镜角色与光影锁') || continuityLocks.length > 0
+                  ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--text)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)]'
+              }`}
+              title="开启后 AI 导演提案自动保持跨镜角色外貌、服装与影调一致"
+            >
+              <Lock className="h-3 w-3 text-[var(--accent)]" />
+              <span>一致性锁 ({continuityLocks.length})</span>
+            </button>
 
             <button
               type="button"
@@ -658,7 +742,7 @@ export const AssistedPage: React.FC = () => {
                   ? '撤销上一次 AI 方案采纳，恢复改前镜头序列'
                   : '当前处于初始版本，采纳导演方案或修改镜头后才可撤销回滚'
               }
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
             >
               <Undo2 className="h-3.5 w-3.5" />
               <span>撤销回滚</span>
@@ -667,69 +751,19 @@ export const AssistedPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/projects/${project.id}/manual`)}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>切入专业多轨精剪</span>
+              <span>专业精剪</span>
             </button>
           </div>
         </div>
 
-        {/* Specialist AI Crew Strip for Assisted Director Mode */}
-        <WorkstationAgentStrip
-          compact
-          station="assisted_director"
-          projectId={project.id}
-          agents={[
-            { role: 'director', label: '总导演调度', actionLabel: '总导演拆解', hint: '结合当前镜头与连续性锁定，提出调度与叙事升级方案' },
-            { role: 'character_designer', label: '角色服装圣经', actionLabel: '角色定妆锁', hint: '审查并补全出场角色的外貌、服装与跨镜锚点' },
-            { role: 'take_critic', label: '多候选审片官', actionLabel: '审片选优建议', hint: '点评当前镜头及多个候选 Take 的表演、景别与构图优劣' },
-            { role: 'consistency_auditor', label: '连续性复审官', actionLabel: '连续性体检', hint: '核查跨镜头人物脸型、服装与影调是否发生漂移' },
-          ]}
-          buildPrompt={(role) => {
-            const shotCtx = activeShot
-              ? `当前焦点：第 ${safeIdx + 1}/${shots.length} 镜「${activeShot.title}」，描述：${activeShot.prompt}`
-              : `当前项目尚无镜头，创意：${project.prompt}`;
-            const charCtx = characters.map((c) => `${c.name}（${c.costume}）`).join('、');
-            return `项目：《${project.title}》（共 ${shots.length} 镜）\n${shotCtx}\n已登记角色锁：${charCtx || '暂无'}\n连续性约束：${continuityLocks.join('、')}\n请以【${role}】身份给出简洁可执行的专业建议。`;
-          }}
-          buildContext={() => ({
-            active_shot_id: activeShot?.id,
-            shot_count: shots.length,
-            takes_count: shotTakes.length,
-            continuity_locks: continuityLocks,
-          })}
-          onApplyResult={(role, data) => {
-            const cleanSuggestion = sanitizeDirectorText(data.suggestions[0] || data.summary);
-            if (role === 'character_designer') {
-              const sd = data.structured_data || {};
-              const rawChars = Array.isArray(sd.characters) ? (sd.characters as Array<Record<string, unknown>>) : [];
-              if (rawChars.length > 0 && rawChars[0]?.name) {
-                const c0 = rawChars[0];
-                setNewCharName(String(c0.name));
-                setNewCharCostume(String(c0.costume || c0.appearance || ''));
-                setRightTab('bible');
-              } else if (cleanSuggestion) {
-                setRightTab('bible');
-                setNewCharCostume(cleanSuggestion.slice(0, 60));
-              }
-            } else if (role === 'take_critic') {
-              setTakesOpen(true);
-              setQuickEditOpen(false);
-              if (cleanSuggestion) setChatInput(cleanSuggestion.slice(0, 120));
-            } else if (cleanSuggestion) {
-              setRightTab('chat');
-              setChatInput(cleanSuggestion.slice(0, 160));
-            }
-          }}
-          applyLabel="填入导演指令 / 面板"
-        />
-
-        {/* 3-Column Cinema Director Cockpit (1440×900 Above-the-Fold Chat Input Guaranteed) */}
-        <div className="grid min-h-[440px] flex-1 grid-cols-1 gap-3.5 lg:grid-cols-[188px_1fr_410px]">
-          {/* Left Shot Filmstrip with Per-Shot Status & Lock */}
-          <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-3 lg:max-h-[calc(100vh-252px)] lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
-            <div className="hidden items-center justify-between text-[12px] font-semibold text-[var(--muted)] lg:flex">
+        {/* 3-Column Cinema Director Cockpit (Aligned with 03_AI辅助.png · Maximized Central Video Monitor) */}
+        <div className="grid min-h-[500px] flex-1 grid-cols-1 gap-3.5 lg:h-[calc(100vh-204px)] lg:grid-cols-[172px_1fr_396px] xl:grid-cols-[184px_1fr_420px]">
+          {/* Left Shot Filmstrip (FIRST <aside> inside <main>, first span.timecode = shots.length) */}
+          <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-2.5 lg:h-full lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
+            <div className="flex shrink-0 items-center justify-between px-1 text-[12px] font-semibold text-[var(--muted)]">
               <span>镜头列表</span>
               <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">{shots.length}</span>
             </div>
@@ -739,7 +773,7 @@ export const AssistedPage: React.FC = () => {
               return (
                 <div
                   key={shot.id}
-                  className={`relative aspect-[16/10] w-[132px] shrink-0 overflow-hidden rounded-xl border bg-[#0E0E0D] transition-all lg:w-full ${
+                  className={`group relative aspect-[16/10] w-[124px] shrink-0 overflow-hidden rounded-xl border bg-[#0E0E0D] transition-all lg:w-full ${
                     active
                       ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/45 shadow-md'
                       : isSampling
@@ -755,10 +789,10 @@ export const AssistedPage: React.FC = () => {
                       className="h-full w-full object-cover"
                     />
                   </button>
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 via-black/25 to-transparent px-2 pb-1.5 pt-4 text-[10px] text-white">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 via-black/20 to-transparent px-2 pb-1.5 pt-4 text-[10px] text-white">
                     <div className="flex items-center justify-between gap-1">
                       <span className="truncate font-medium">{shot.title}</span>
-                      <span className="timecode shrink-0 text-[9.5px] text-white/70">
+                      <span className="timecode shrink-0 text-[9.5px] text-white/75">
                         {((shot.duration_frames || 72) / 24).toFixed(1)}s
                       </span>
                     </div>
@@ -774,8 +808,10 @@ export const AssistedPage: React.FC = () => {
                       setToast(shot.locked ? `已解锁镜头 ${idx + 1}` : `已锁定镜头 ${idx + 1}，防止误改`);
                     }}
                     title={shot.locked ? '点击解锁' : '点击锁定防误改'}
-                    className={`absolute right-1.5 top-1.5 rounded-full p-1 backdrop-blur-sm ${
-                      shot.locked ? 'bg-white text-[#111110]' : 'bg-black/62 text-white/75 hover:bg-black/85'
+                    className={`absolute right-1.5 top-1.5 rounded-full p-1 backdrop-blur-sm transition-opacity ${
+                      shot.locked
+                        ? 'bg-white text-[#111110] opacity-100'
+                        : 'bg-black/62 text-white/80 opacity-0 group-hover:opacity-100 hover:bg-black/85'
                     }`}
                   >
                     {shot.locked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
@@ -793,21 +829,21 @@ export const AssistedPage: React.FC = () => {
             </button>
           </aside>
 
-          {/* Center Broadcast Cinema Preview Monitor + Inline Quick-Edit + Multi-Take Comparison */}
-          <section className="surface-card flex flex-col overflow-hidden p-3.5 lg:max-h-[calc(100vh-252px)]">
-            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
+          {/* Center Maximized Unobstructed Broadcast Monitor + Sleek Single-Row Transport & Director Tools */}
+          <section className="surface-card flex flex-col overflow-hidden p-3 lg:h-full">
+            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[320px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
               {hasActiveAssistedJobs && livePreview.activeJobId && livePreview.activeJobId !== 'preview-paused' && (
                 <LiveSamplingOverlay preview={livePreview} shotId={activeShot?.id} />
               )}
               {hasActiveAssistedJobs && !livePreview.livePreviewEnabled && (
-                <div className="absolute bottom-12 right-3 z-20 flex items-center gap-1.5 rounded-full border border-white/18 bg-black/78 px-3 py-1 text-[11px] text-white/90 backdrop-blur-md">
+                <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 rounded-full border border-white/18 bg-black/78 px-3 py-1 text-[11px] text-white/90 backdrop-blur-md">
                   <span>实时预览已按省流模式暂停</span>
                   <button
                     type="button"
                     onClick={() => livePreview.setLivePreviewEnabled(true)}
                     className="underline hover:text-white"
                   >
-                    点击随时开启
+                    开启
                   </button>
                 </div>
               )}
@@ -828,7 +864,7 @@ export const AssistedPage: React.FC = () => {
                   >
                     <Sparkles className="h-7 w-7 text-white/60" />
                     <div className="text-[14.5px] font-semibold">
-                      {hasActiveAssistedJobs ? '镜头渲染排队中 · 等待算力节点返回画面' : '暂无预览画面 · 点击下方生成或发送导演指令'}
+                      {hasActiveAssistedJobs ? '镜头渲染排队中 · 等待算力节点返回画面' : '暂无预览画面 · 在右侧对话或点击下方生成'}
                     </div>
                     <p className="line-clamp-2 text-[12px] leading-relaxed text-white/60">
                       当前镜头：{activeShot.title}
@@ -853,9 +889,9 @@ export const AssistedPage: React.FC = () => {
                   className="flex max-w-[440px] flex-col items-center justify-center gap-3 px-6 text-center text-white"
                 >
                   <Sparkles className="h-8 w-8 text-white/75" />
-                  <div className="text-[16px] font-semibold">暂无预览画面 · 点击下方生成或发送导演指令</div>
+                  <div className="text-[16px] font-semibold">暂无预览画面 · 在右侧和 AI 导演对话开拍</div>
                   <p className="text-[12.5px] leading-relaxed text-white/65">
-                    当前工程还没有分镜画面。你可以直接在右侧和 AI 导演对话生成第一镜，或点击下方按钮快速开拍。
+                    当前工程还没有分镜画面。你可以直接告诉右侧 AI 导演想要什么镜头，或点击下方快速开拍。
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     <button
@@ -872,140 +908,17 @@ export const AssistedPage: React.FC = () => {
                     >
                       + 新增第一镜
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setStudioDrawerOpen(true)}
-                      className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-[12.5px] text-white hover:bg-white/20"
-                    >
-                      打开图像/视频/3D工坊
-                    </button>
                   </div>
                 </div>
               )}
 
-              {/* Bottom-left Subtle Cinema Slate Caption */}
+              {/* Subtle Unobtrusive Cinema Slate Badge (Bottom-Left Only · Zero Cluttered Overlays!) */}
               {activeShot && (
                 <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-full border border-white/14 bg-black/62 px-3 py-1 text-[11px] text-white/92 backdrop-blur-md">
                   <span className="timecode font-semibold text-white">SHOT {String(safeIdx + 1).padStart(2, '0')}</span>
                   <span className="opacity-40">·</span>
                   <span className="max-w-[240px] truncate">{activeShot.title}</span>
-                </div>
-              )}
-
-              {/* Top-left Floating Director SceneBuilder Pills */}
-              {activeShot && (
-                <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="ai-quick-edit-btn"
-                    onClick={() => {
-                      const next = !quickEditOpen;
-                      setQuickEditOpen(next);
-                      setTakesOpen(false);
-                      if (next) {
-                        window.setTimeout(() => {
-                          document.querySelector('[data-testid="ai-quick-edit-drawer"]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                        }, 60);
-                      }
-                    }}
-                    className="flex items-center gap-1 rounded-full border border-white/16 bg-black/62 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-md transition hover:border-white/40 hover:bg-black/82"
-                  >
-                    <Pencil className="h-3 w-3" />
-                    <span>改词/换装重拍</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={activeShot.locked}
-                    title={activeShot.locked ? '当前镜头已锁定，解锁后可末帧续写' : '从本镜头末帧无缝延续生成下一段画面'}
-                    onClick={() => submitShotGenerate(project.id, activeShot.id, 'video.extend')}
-                    className="flex items-center gap-1 rounded-full border border-white/16 bg-black/62 px-3 py-1 text-[11.5px] font-medium text-white backdrop-blur-md transition hover:border-white hover:bg-white hover:text-[#111110] disabled:cursor-not-allowed disabled:opacity-65"
-                  >
-                    <Sparkles className="h-3 w-3" />
-                    <span>末帧续写</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ai-cloud-veo-btn"
-                    disabled={cloudFlowBusy}
-                    title={cloudFlowBusy ? '正在准备 Google 订阅出片通道，请稍候…' : '通过已绑定的 Google 订阅（Veo / Flow）为当前镜头出片'}
-                    onClick={async () => {
-                      setCloudFlowOpen(true);
-                      setQuickEditOpen(false);
-                      setTakesOpen(false);
-                      if (!backendOnline) {
-                        setFlowHandoff({
-                          flow_url: 'https://labs.google/fx/tools/flow',
-                          copy_ready_prompt: activeShot.prompt,
-                          instructions: '启动主控端后，若已登记 Google 账号将自动直连 Veo 出片并支持满额自动切号，或一键使用 Google Flow 网页积分。',
-                        });
-                        return;
-                      }
-                      setCloudFlowBusy(true);
-                      try {
-                        const res = await narralumeApi.googleVeoGenerate({
-                          project_id: project.id,
-                          shot_id: activeShot.id,
-                          aspect_ratio: project.settings?.aspect || '16:9',
-                        });
-                        if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
-                          updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
-                          setToast('Google 云端 Veo 已生成成片并自动挂载至本镜头与时间线！');
-                          setCloudFlowOpen(false);
-                        } else if (res.flow_handoff && typeof res.flow_handoff === 'object') {
-                          setFlowHandoff(res.flow_handoff as Record<string, unknown>);
-                          setToast('已生成 Google Flow 创作包，可直接用您的 Google 订阅积分生成并回传');
-                        }
-                      } catch (err) {
-                        const ho = await narralumeApi.googleFlowHandoff(project.id, activeShot.id, project.settings?.aspect || '16:9').catch(() => null);
-                        if (ho) setFlowHandoff(ho);
-                        setToast(`云端直连提示：${formatApiError(err)}`);
-                      } finally {
-                        setCloudFlowBusy(false);
-                      }
-                    }}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
-                  >
-                    <Cloud className="h-3 w-3" />
-                    <span>{cloudFlowBusy ? '准备订阅通道...' : 'Google 订阅出片'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ai-open-media-studio-btn"
-                    onClick={() => setStudioDrawerOpen(true)}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
-                  >
-                    <SlidersHorizontal className="h-3 w-3" />
-                    <span>图像/视频精修与运镜</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ai-takes-compare-btn"
-                    onClick={() => {
-                      const next = !takesOpen;
-                      setTakesOpen(next);
-                      setQuickEditOpen(false);
-                      if (next) {
-                        window.setTimeout(() => {
-                          document.querySelector('[data-testid="ai-takes-compare-drawer"]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                        }, 60);
-                      }
-                    }}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-black/80"
-                  >
-                    <Camera className="h-3 w-3" />
-                    <span>多 Take 对比 ({shotTakes.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateShot(project.id, activeShot.id, { locked: !activeShot.locked });
-                      setToast(activeShot.locked ? '已解除该镜头锁定' : '已锁定该满意镜头，后续改动不会覆盖');
-                    }}
-                    className="flex items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm hover:bg-black/80"
-                  >
-                    {activeShot.locked ? <Lock className="h-3 w-3 text-[#99F6E4]" /> : <Unlock className="h-3 w-3" />}
-                    <span>{activeShot.locked ? '已锁定' : '锁定满意镜'}</span>
-                  </button>
+                  {activeShot.locked && <Lock className="h-3 w-3 text-emerald-300" />}
                 </div>
               )}
 
@@ -1016,25 +929,212 @@ export const AssistedPage: React.FC = () => {
               )}
             </div>
 
-            {/* Inline Quick-Edit & Wardrobe Swap Retake Drawer */}
+            {/* Clean Single-Row Transport + Focused Director Tool Strip (Below Monitor, Never Covering Footage) */}
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 px-0.5 text-[12px] text-[var(--muted)]">
+              {/* Left: Transport Scrub Bar */}
+              <div className="flex min-w-[220px] flex-1 items-center gap-2.5">
+                <button
+                  type="button"
+                  data-testid="ai-play-btn"
+                  onClick={() => setPlaying(!playing)}
+                  aria-label="播放预览"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                >
+                  {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                </button>
+                <span data-testid="ai-playhead-tc" className="timecode shrink-0 text-[11.5px]">
+                  {formatShortDuration(playheadFrame)} / {formatShortDuration(totalFrames)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={totalFrames}
+                  value={playheadFrame}
+                  onChange={(e) => setPlayheadFrame(Number(e.target.value))}
+                  aria-label="AI 辅助序列播放进度条"
+                  className="h-1.5 min-w-[80px] flex-1 cursor-pointer accent-[var(--accent)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPreviewMuted((m) => !m)}
+                  title={previewMuted ? '取消静音' : '静音预览'}
+                  aria-label={previewMuted ? '取消静音' : '静音预览'}
+                  className="rounded p-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                >
+                  {previewMuted ? <VolumeX className="h-4 w-4 text-[var(--accent)]" /> : <Volume2 className="h-4 w-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = previewWrapRef.current;
+                    if (el && el.requestFullscreen) {
+                      el.requestFullscreen().catch(() => {});
+                    } else if (activeShot?.selected_take_id) {
+                      window.open(`/preview/${activeShot.selected_take_id}`, '_blank', 'noopener');
+                    }
+                  }}
+                  title="全屏监看预览"
+                  aria-label="全屏监看预览"
+                  className="rounded p-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                >
+                  <Maximize2 className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Right: Focused 4-Action Director Bar */}
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="ai-takes-compare-btn"
+                  onClick={() => {
+                    const next = !takesOpen;
+                    setTakesOpen(next);
+                    setQuickEditOpen(false);
+                    setCloudFlowOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                    takesOpen
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                      : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  <Camera className="h-3 w-3" />
+                  <span>多 Take ({shotTakes.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="ai-quick-edit-btn"
+                  disabled={!activeShot}
+                  onClick={() => {
+                    const next = !quickEditOpen;
+                    setQuickEditOpen(next);
+                    setTakesOpen(false);
+                    setCloudFlowOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition disabled:opacity-40 ${
+                    quickEditOpen
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                      : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  <Pencil className="h-3 w-3" />
+                  <span>改词/换装</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="ai-open-media-studio-btn"
+                  onClick={() => setStudioDrawerOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)]"
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  <span>精修与运镜</span>
+                </button>
+
+                <div ref={monitorMoreRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMonitorMoreOpen((v) => !v)}
+                    aria-label="更多镜头操作"
+                    title="末帧续写、锁定镜头与云端订阅出片"
+                    className={`flex h-7 w-7 items-center justify-center rounded-full border transition ${
+                      monitorMoreOpen
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
+                        : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                  </button>
+                  {monitorMoreOpen && activeShot && (
+                    <div className="absolute bottom-full right-0 z-40 mb-1.5 w-[180px] space-y-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[12px] text-[var(--text)] shadow-xl">
+                      <button
+                        type="button"
+                        disabled={activeShot.locked}
+                        onClick={() => {
+                          setMonitorMoreOpen(false);
+                          void submitShotGenerate(project.id, activeShot.id, 'video.extend');
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--surface-raised)] disabled:opacity-40"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>末帧续写延长</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMonitorMoreOpen(false);
+                          updateShot(project.id, activeShot.id, { locked: !activeShot.locked });
+                          setToast(activeShot.locked ? '已解除该镜头锁定' : '已锁定该满意镜头，后续改动不会覆盖');
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--surface-raised)]"
+                      >
+                        {activeShot.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                        <span>{activeShot.locked ? '解锁当前镜头' : '锁定满意镜头'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="ai-cloud-veo-btn"
+                        disabled={cloudFlowBusy}
+                        onClick={async () => {
+                          setMonitorMoreOpen(false);
+                          setCloudFlowOpen(true);
+                          setQuickEditOpen(false);
+                          setTakesOpen(false);
+                          if (!backendOnline) {
+                            setFlowHandoff({
+                              flow_url: 'https://labs.google/fx/tools/flow',
+                              copy_ready_prompt: activeShot.prompt,
+                              instructions: '启动主控端后，若已登记账号将自动直连云端出片，或一键使用云端订阅积分。',
+                            });
+                            return;
+                          }
+                          setCloudFlowBusy(true);
+                          try {
+                            const res = await narralumeApi.googleVeoGenerate({
+                              project_id: project.id,
+                              shot_id: activeShot.id,
+                              aspect_ratio: project.settings?.aspect || '16:9',
+                            });
+                            if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
+                              updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
+                              setToast('云端通道已生成成片并自动挂载至本镜头与时间线！');
+                              setCloudFlowOpen(false);
+                            } else if (res.flow_handoff && typeof res.flow_handoff === 'object') {
+                              setFlowHandoff(res.flow_handoff as Record<string, unknown>);
+                              setToast('已生成云端创作包，可直接使用订阅积分生成并回传');
+                            }
+                          } catch (err) {
+                            const ho = await narralumeApi.googleFlowHandoff(project.id, activeShot.id, project.settings?.aspect || '16:9').catch(() => null);
+                            if (ho) setFlowHandoff(ho);
+                            setToast(`云端直连提示：${formatApiError(err)}`);
+                          } finally {
+                            setCloudFlowBusy(false);
+                          }
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--surface-raised)] disabled:opacity-40"
+                      >
+                        <Cloud className="h-3.5 w-3.5" />
+                        <span>{cloudFlowBusy ? '准备通道中…' : '云端协作出片'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Inline Collapsible Drawers (Only Rendered When Actively Opened) */}
             {cloudFlowOpen && activeShot && (
               <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
                     <Cloud className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    <span>Google Flow 订阅主力出片（备用通道支持自动切号直连）</span>
+                    <span>云端订阅主力出片（支持导入回流至当前镜头）</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       disabled={cloudFlowBusy || !backendOnline}
-                      title={
-                        !backendOnline
-                          ? '主控服务未连接，请先启动主控服务再启用备用直连通道'
-                          : cloudFlowBusy
-                            ? '正在调用云端备用出片通道，请稍候…'
-                            : '使用已配置的备用 API 通道直接为当前镜头出片'
-                      }
                       onClick={async () => {
                         setCloudFlowBusy(true);
                         try {
@@ -1049,7 +1149,7 @@ export const AssistedPage: React.FC = () => {
                             setToast('备用通道已完成云端出片并自动挂载至本镜头与时间线！', 'success');
                             setCloudFlowOpen(false);
                           } else {
-                            setToast(String(res.message || '暂未配置备用密钥，请直接使用上方 Google Flow 订阅通道'), 'warning');
+                            setToast(String(res.message || '暂未配置备用密钥，请使用订阅网页通道'), 'warning');
                           }
                         } catch (err) {
                           setToast(`备用直连失败：${formatApiError(err)}`, 'error');
@@ -1068,11 +1168,11 @@ export const AssistedPage: React.FC = () => {
                       className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
                     >
                       <ExternalLink className="h-3 w-3" />
-                      <span>打开 Google Flow</span>
+                      <span>打开网页通道</span>
                     </a>
                     <label className="btn-iris flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[11px]">
                       <Upload className="h-3 w-3" />
-                      <span>导入 Flow 成片到此镜头</span>
+                      <span>导入成片</span>
                       <input
                         type="file"
                         accept="video/*,image/*"
@@ -1082,17 +1182,17 @@ export const AssistedPage: React.FC = () => {
                           e.target.value = '';
                           if (!f) return;
                           if (!backendOnline) {
-                            setToast('主控服务未连接，请先启动主控服务后再导入 Google Flow 成片', 'warning');
+                            setToast('主控服务未连接，请先启动主控服务后再导入云端成片', 'warning');
                             return;
                           }
                           try {
                             const uploaded = await narralumeApi.uploadAssetFile(f, project.id);
                             const imp = await narralumeApi.googleFlowImport(project.id, activeShot.id, String(uploaded.id));
                             updateShot(project.id, activeShot.id, { preview_url: imp.preview_url, status: 'ready' });
-                            setToast('已将 Google Flow 成片自动挂载至本镜头与时间线！', 'success');
+                            setToast('已将云端成片自动挂载至本镜头与时间线！', 'success');
                             setCloudFlowOpen(false);
                           } catch (err) {
-                            setToast(`导入 Google Flow 成片失败：${formatApiError(err)}`, 'error');
+                            setToast(`导入成片失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                       />
@@ -1108,7 +1208,7 @@ export const AssistedPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       navigator.clipboard?.writeText(String(flowHandoff?.copy_ready_prompt || activeShot.prompt)).catch(() => {});
-                      setToast('已复制导演提示词，请粘贴到 Google Flow 生成');
+                      setToast('已复制导演提示词');
                     }}
                     className="flex shrink-0 items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
                   >
@@ -1133,13 +1233,13 @@ export const AssistedPage: React.FC = () => {
                     type="text"
                     value={wardrobePreset}
                     onChange={(e) => setWardrobePreset(e.target.value)}
-                    placeholder="输入目标服装/造型（如：黑色风衣、米白针织衫、礼服）"
+                    placeholder="目标服装/造型（如：黑色风衣）"
                     aria-label="服装换装描述"
                     className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-[var(--muted)]">仅作用于当前镜头，其余已锁定镜头保持原样</span>
+                  <span className="text-[11px] text-[var(--muted)]">仅作用于当前镜头，已锁定镜头受保护</span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -1149,7 +1249,7 @@ export const AssistedPage: React.FC = () => {
                       }}
                       className="rounded-lg border border-[var(--border)] px-3 py-1 text-[12px] hover:border-[var(--accent)]"
                     >
-                      仅保存改词
+                      保存改词
                     </button>
                     <button
                       type="button"
@@ -1166,10 +1266,12 @@ export const AssistedPage: React.FC = () => {
             )}
 
             {/* Multi-Take Candidate Comparison Drawer */}
-            {takesOpen && activeShot && (
+            {takesOpen && (
               <div data-testid="ai-takes-compare-drawer" className="mt-2.5 space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-[var(--text)]">镜头 {safeIdx + 1} · 多 Take 候选对比挑选</span>
+                  <span className="font-medium text-[var(--text)]">
+                    {activeShot ? `镜头 ${safeIdx + 1} · 多 Take 候选对比挑选` : '多 Take 候选对比挑选'}
+                  </span>
                   <div className="flex items-center gap-1.5">
                     {shotTakes.length >= 2 && (
                       <button
@@ -1182,7 +1284,7 @@ export const AssistedPage: React.FC = () => {
                         {takesCompareMode ? '返回列表' : '左右滑块对比'}
                       </button>
                     )}
-                    {backendOnline && shotTakes.length >= 2 && (
+                    {backendOnline && activeShot && shotTakes.length >= 2 && (
                       <button
                         type="button"
                         onClick={async () => {
@@ -1199,18 +1301,32 @@ export const AssistedPage: React.FC = () => {
                         AI 智能选优
                       </button>
                     )}
+                    {activeShot && (
+                      <button
+                        type="button"
+                        disabled={activeShot.locked}
+                        title={activeShot.locked ? '当前镜头已锁定受保护，请先解锁后再拍摄新候选 Take' : '为当前镜头额外生成一个新的候选版本用于对比挑选'}
+                        onClick={() => submitShotGenerate(project.id, activeShot.id)}
+                        className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-0.5 text-[11px] text-[var(--accent)] disabled:opacity-40"
+                      >
+                        + 拍新候选 Take
+                      </button>
+                    )}
                     <button
                       type="button"
-                      disabled={activeShot.locked}
-                      title={activeShot.locked ? '当前镜头已锁定受保护，请先解锁后再拍摄新候选 Take' : '为当前镜头额外生成一个新的候选版本用于对比挑选'}
-                      onClick={() => submitShotGenerate(project.id, activeShot.id)}
-                      className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-0.5 text-[11px] text-[var(--accent)] disabled:opacity-40"
+                      onClick={() => setTakesOpen(false)}
+                      aria-label="关闭多 Take 对比"
+                      className="rounded-full p-0.5 text-[var(--muted)] hover:text-[var(--text)]"
                     >
-                      + 拍新候选 Take
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
-                {takesCompareMode && shotTakes.length >= 2 && shotTakes[0]?.preview_url && (activeTake?.preview_url || shotTakes[1]?.preview_url) ? (
+                {shotTakes.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/50 px-3 py-4 text-center text-[11.5px] text-[var(--muted)]">
+                    当前工程暂无镜头候选版本，请先点击左侧「新增镜头」或在右侧采纳 AI 导演提案。
+                  </div>
+                ) : takesCompareMode && shotTakes.length >= 2 && shotTakes[0]?.preview_url && (activeTake?.preview_url || shotTakes[1]?.preview_url) ? (
                   (() => {
                     const beforeTake = shotTakes[0];
                     const afterTake = activeTake && activeTake.id !== beforeTake.id ? activeTake : shotTakes[1];
@@ -1258,73 +1374,10 @@ export const AssistedPage: React.FC = () => {
                 )}
               </div>
             )}
-
-            {/* Real Interactive Playhead & Scrub Transport Controls */}
-            <div className="mt-3 flex items-center gap-3 px-1 text-[12px] text-[var(--muted)]">
-              <button
-                type="button"
-                data-testid="ai-play-btn"
-                onClick={() => setPlaying(!playing)}
-                aria-label="播放预览"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
-              >
-                {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              </button>
-              <span data-testid="ai-playhead-tc" className="timecode min-w-[92px]">
-                {formatShortDuration(playheadFrame)} / {formatShortDuration(totalFrames)}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={totalFrames}
-                value={playheadFrame}
-                onChange={(e) => setPlayheadFrame(Number(e.target.value))}
-                aria-label="AI 辅助序列播放进度条"
-                className="mx-1 h-1.5 flex-1 cursor-pointer accent-[var(--accent)]"
-              />
-              <button
-                type="button"
-                onClick={() => setPreviewMuted((m) => !m)}
-                title={previewMuted ? '取消静音' : '静音预览'}
-                aria-label={previewMuted ? '取消静音' : '静音预览'}
-                className="rounded p-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
-              >
-                {previewMuted ? <VolumeX className="h-4 w-4 text-[var(--accent)]" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const el = previewWrapRef.current;
-                  if (el && el.requestFullscreen) {
-                    el.requestFullscreen().catch(() => {});
-                  } else if (activeShot?.selected_take_id) {
-                    window.open(`/preview/${activeShot.selected_take_id}`, '_blank', 'noopener');
-                  }
-                }}
-                title="全屏监看预览"
-                aria-label="全屏监看预览"
-                className="rounded p-1 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
-              >
-                <Maximize2 className="h-4 w-4" />
-              </button>
-            </div>
-            {activeShot && (
-              <div className="mt-2 border-t border-[var(--border-subtle)] pt-2">
-                <ContextualActionBar
-                  compact
-                  objectType="video"
-                  projectId={project.id}
-                  shotId={activeShot.id}
-                  previewUrl={activeTake?.preview_url || activeShot.preview_url || undefined}
-                  label={activeShot.title}
-                  onExtendShot={() => submitShotGenerate(project.id, activeShot.id, 'video.extend')}
-                />
-              </div>
-            )}
           </section>
 
-          {/* Right 3-Tab Panel: AI 导演对话 | 角色与世界观 | 版本历史 */}
-          <aside className="surface-card flex max-h-[calc(100vh-252px)] min-h-[360px] flex-col overflow-hidden p-3.5">
+          {/* Right Pure Conversational Panel: AI 导演 | 角色与世界观 | 版本历史 */}
+          <aside className="surface-card flex min-h-[380px] flex-col overflow-hidden p-3.5 lg:h-full">
             <div className="mb-2.5 flex shrink-0 items-center gap-1 rounded-xl bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'chat', label: 'AI 导演', icon: Sparkles },
@@ -1352,77 +1405,90 @@ export const AssistedPage: React.FC = () => {
 
             {rightTab === 'chat' && (
               <>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setPlanningDepth('normal')}
-                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 ${planningDepth === 'normal' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
+                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 ${planningDepth === 'normal' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
                     >
-                      快速出方案
+                      快速方案
                     </button>
                     <button
                       type="button"
                       onClick={() => setPlanningDepth('deep')}
-                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 ${planningDepth === 'deep' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
+                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 ${planningDepth === 'deep' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
                     >
-                      深度复核方案
+                      深度复核
                     </button>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    {backendOnline && (
-                      <button
-                        type="button"
-                        data-testid="ai-auto-organize-btn"
-                        onClick={async () => {
-                          try {
-                            const res = await narralumeApi.agentAutoOrganize(project.id);
-                            setToast(`AI 导演已自动整理 ${res.organized_count} 项项目素材并归档`, 'success');
-                          } catch (err) {
-                            setToast(`自动整理素材失败：${formatApiError(err)}`, 'error');
-                          }
-                        }}
-                        className="whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                        title="自动识别并归集项目素材"
-                      >
-                        整理素材
-                      </button>
-                    )}
-                    {backendOnline && (
-                      <button
-                        type="button"
-                        data-testid="ai-new-session-btn"
-                        onClick={async () => {
-                          try {
-                            const s = await narralumeApi.createAgentSession(project.id, 'assisted');
-                            setAgentSessions((prev) => [{ id: s.id, mode: 'assisted', message_count: 0, messages: [], created_at: new Date().toISOString() }, ...prev]);
-                            setActiveAgentSession(project.id, s.id, []);
-                            setToast(`已新建并切换至导演会话（当前共 ${agentSessions.length + 1} 个会话）`, 'success');
-                          } catch (err) {
-                            setToast(`新建导演会话失败：${formatApiError(err)}`, 'error');
-                          }
-                        }}
-                        className="whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                        title="新建多轮导演会话"
-                      >
-                        + 新会话({Math.max(1, agentSessions.length)})
-                      </button>
-                    )}
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       data-testid="ai-diff-preview-btn"
                       disabled={!chosenProposal}
                       title={chosenProposal ? '查看所选方案修改前后的画面与镜头差异' : '当前暂无待审导演方案，发送指令生成提案后可对比差异'}
                       onClick={handleOpenDiffPreview}
-                      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-40"
+                      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
                     >
                       <GitCompareArrows className="h-3 w-3" />
-                      <span>改前改后对比</span>
+                      <span>差异预览</span>
                     </button>
+                    {backendOnline && (
+                      <div ref={chatMenuRef} className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setChatMenuOpen((v) => !v)}
+                          aria-label="会话与素材整理菜单"
+                          className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        >
+                          <MoreHorizontal className="h-3.5 w-3.5" />
+                        </button>
+                        {chatMenuOpen && (
+                          <div className="absolute right-0 top-full z-40 mt-1.5 w-[164px] space-y-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[11.5px] shadow-xl">
+                            <button
+                              type="button"
+                              data-testid="ai-new-session-btn"
+                              onClick={async () => {
+                                setChatMenuOpen(false);
+                                try {
+                                  const s = await narralumeApi.createAgentSession(project.id, 'assisted');
+                                  setAgentSessions((prev) => [{ id: s.id, mode: 'assisted', message_count: 0, messages: [], created_at: new Date().toISOString() }, ...prev]);
+                                  setActiveAgentSession(project.id, s.id, []);
+                                  setToast(`已新建导演会话（共 ${agentSessions.length + 1} 个）`, 'success');
+                                } catch (err) {
+                                  setToast(`新建导演会话失败：${formatApiError(err)}`, 'error');
+                                }
+                              }}
+                              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[var(--text)] hover:bg-[var(--surface-raised)]"
+                            >
+                              <span>+ 新建导演会话</span>
+                              <span className="timecode text-[10px] text-[var(--muted)]">{Math.max(1, agentSessions.length)}</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="ai-auto-organize-btn"
+                              onClick={async () => {
+                                setChatMenuOpen(false);
+                                try {
+                                  const res = await narralumeApi.agentAutoOrganize(project.id);
+                                  setToast(`AI 导演已自动整理 ${res.organized_count} 项项目素材并归档`, 'success');
+                                } catch (err) {
+                                  setToast(`自动整理素材失败：${formatApiError(err)}`, 'error');
+                                }
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text)] hover:bg-[var(--surface-raised)]"
+                            >
+                              <span>自动整理项目素材</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {backendOnline && agentSessions.length > 0 && (
+                {backendOnline && agentSessions.length > 1 && (
                   <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-1 text-[10.5px]">
                     {agentSessions.slice(0, 6).map((sess, sIdx) => {
                       const activeSess = agentSessionIds[project.id] === sess.id || (!agentSessionIds[project.id] && sIdx === 0);
@@ -1912,28 +1978,45 @@ export const AssistedPage: React.FC = () => {
           </Dialog.Portal>
         </Dialog.Root>
 
-        {/* Bottom Shot Filmstrip Strip (No duplicate Play/Pause bar; quick prev/next shot + direct generate) */}
-        <div className="surface-card mb-28 flex flex-wrap items-center justify-between gap-4 px-5 py-3">
+        {/* Clean Single Bottom Sequence & Generate Bar (Aligned with 03_AI辅助.png · Zero Duplicate Track Stack) */}
+        <div className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => jumpToShot(Math.max(0, safeIdx - 1))} title="上一镜" className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-1.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
+            <button
+              type="button"
+              onClick={() => jumpToShot(Math.max(0, safeIdx - 1))}
+              title="上一镜"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-1.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+            >
               <SkipBack className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={() => jumpToShot(Math.min(shots.length - 1, safeIdx + 1))} title="下一镜" className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-1.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
+            <button
+              type="button"
+              onClick={() => jumpToShot(Math.min(shots.length - 1, safeIdx + 1))}
+              title="下一镜"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-1.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+            >
               <SkipForward className="h-3.5 w-3.5" />
             </button>
             <span className="timecode text-[12px] text-[var(--muted)]">
               {shots.length === 0 ? '共 0 镜' : `第 ${safeIdx + 1} / ${shots.length} 镜`}
             </span>
+            {(a1TrackCount > 0 || t1TrackCount > 0) && (
+              <span className="hidden rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] xl:inline-block">
+                {a1TrackCount > 0 ? `配音 ${a1TrackCount}` : ''}
+                {a1TrackCount > 0 && t1TrackCount > 0 ? ' · ' : ''}
+                {t1TrackCount > 0 ? `字幕 ${t1TrackCount}` : ''}
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-1 items-center gap-2.5 overflow-x-auto">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
             {shots.map((shot, idx) => (
               <button
                 key={shot.id}
                 type="button"
                 onClick={() => jumpToShot(idx)}
-                className={`relative h-[54px] w-[108px] shrink-0 overflow-hidden rounded-lg border bg-[#151515] ${
-                  idx === safeIdx ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)]'
+                className={`relative h-[46px] w-[92px] shrink-0 overflow-hidden rounded-lg border bg-[#151515] transition-all ${
+                  idx === safeIdx ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40' : 'border-[var(--border-subtle)] opacity-80 hover:opacity-100'
                 }`}
               >
                 <MediaPreview compact src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
@@ -1955,14 +2038,14 @@ export const AssistedPage: React.FC = () => {
                   : '提交当前选中镜头至算力队列生成预览视频'
             }
             onClick={() => activeShot && submitShotGenerate(project.id, activeShot.id)}
-            className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2.5 text-[13.5px] font-medium disabled:opacity-40"
+            className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2 text-[13px] font-medium disabled:opacity-40"
           >
             <Sparkles className="h-4 w-4" />
             <span>生成当前镜头</span>
           </button>
         </div>
 
-        {/* Always-Accessible Live Visual Execution & Human-Intervention Floating Dock (AI Assisted Mode) */}
+        {/* Live Visual Execution Dock (Hidden Automatically When Idle so Bottom Is Never Obstructed) */}
         <LiveExecutionDock
           visible
           defaultMinimized={activeJobsList.length === 0}
@@ -2111,16 +2194,6 @@ export const AssistedPage: React.FC = () => {
               .catch((err) => setToast(`取消失败：${formatApiError(err)}`, 'error'));
           }}
         />
-        <LiveMiniTrackAssembly
-          shots={shots}
-          timeline={project.timeline_data}
-          activeShotIdx={safeIdx}
-          activeJobShotId={hasActiveAssistedJobs ? livePreview.shotId : null}
-          onSelectShot={(i) => jumpToShot(i)}
-          onOpenManual={() => navigate(`/projects/${project.id}/manual`)}
-          title="导演同步故事板与多轨装配条"
-        />
-        <div className="h-24" />
       </div>
     </AppShell>
   );

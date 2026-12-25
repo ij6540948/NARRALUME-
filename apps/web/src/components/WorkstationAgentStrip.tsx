@@ -40,6 +40,7 @@ export const WorkstationAgentStrip: React.FC<WorkstationAgentStripProps> = ({
   const navigate = useNavigate();
   const { backendOnline, aiBrainReady, setToast } = useStudioStore();
   const [busyRole, setBusyRole] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<{
@@ -111,63 +112,75 @@ export const WorkstationAgentStrip: React.FC<WorkstationAgentStripProps> = ({
   return (
     <div
       data-testid={`workstation-agent-strip-${station}`}
-      className={`rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/85 ${compact ? 'px-3 py-2' : 'px-3.5 py-2.5'} ${className}`}
+      className={`rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/75 transition-all ${panelOpen || result || errorMsg ? 'px-3 py-2' : 'inline-flex px-2.5 py-1.5'} ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--text)]">
-            <Bot className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>本工位 AI 专家团</span>
-          </span>
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] ${
-              aiBrainReady
-                ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300'
-                : 'bg-[var(--surface-raised)] text-[var(--muted)]'
-            }`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${aiBrainReady ? 'bg-emerald-500' : 'bg-[var(--muted)]'}`} />
-            {aiBrainReady ? 'AI 大脑在线' : '未连 AI 大脑（点右侧配置）'}
-          </span>
-          {agents.map((ag) => {
-            const isBusy = busyRole === ag.role;
-            return (
-              <button
-                key={ag.role}
-                type="button"
-                data-testid={`agent-btn-${ag.role}`}
-                disabled={Boolean(busyRole)}
-                title={ag.hint || `呼叫 ${ag.label} 协助处理当前工位`}
-                onClick={() => void handleInvoke(ag)}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
-              >
-                {isBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3 text-[var(--accent)]" />}
-                <span>{isBusy ? `${ag.label}思考中…` : ag.actionLabel || ag.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => navigate('/settings?tab=ai')}
-            title="前往设置配置外接 AI 订阅、本地 Ollama 托底模型及 30 岗 Agent 人设"
-            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+            onClick={() => setPanelOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text)] hover:text-[var(--accent)]"
           >
-            <Settings2 className="h-3 w-3" />
-            <span>{aiBrainReady ? '管理岗位' : '去连 AI 大脑'}</span>
+            <Bot className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>AI 专家助手</span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] ${
+                aiBrainReady
+                  ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300'
+                  : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${aiBrainReady ? 'bg-emerald-500' : 'bg-[var(--muted)]'}`} />
+              {aiBrainReady ? `${agents.length} 位在线` : '待接入'}
+            </span>
+            {panelOpen ? <ChevronUp className="h-3 w-3 text-[var(--muted)]" /> : <ChevronDown className="h-3 w-3 text-[var(--muted)]" />}
           </button>
-          {(result || errorMsg) && (
+
+          {(panelOpen || Boolean(busyRole)) &&
+            agents.map((ag) => {
+              const isBusy = busyRole === ag.role;
+              return (
+                <button
+                  key={ag.role}
+                  type="button"
+                  data-testid={`agent-btn-${ag.role}`}
+                  disabled={Boolean(busyRole)}
+                  title={ag.hint || `呼叫 ${ag.label} 协助处理当前工位`}
+                  onClick={() => {
+                    setPanelOpen(true);
+                    void handleInvoke(ag);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+                >
+                  {isBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3 text-[var(--accent)]" />}
+                  <span>{isBusy ? `${ag.label}思考中…` : ag.actionLabel || ag.label}</span>
+                </button>
+              );
+            })}
+        </div>
+        {(panelOpen || result || errorMsg) && (
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="rounded-full p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
-              aria-label={expanded ? '收起专家建议' : '展开专家建议'}
+              onClick={() => navigate('/settings?tab=ai')}
+              title="前往设置配置外接 AI 订阅、本地 Ollama 托底模型及 30 岗 Agent 人设"
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
             >
-              {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              <Settings2 className="h-3 w-3" />
+              <span>{aiBrainReady ? '管理' : '去连 AI'}</span>
             </button>
-          )}
-        </div>
+            {(result || errorMsg) && (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="rounded-full p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                aria-label={expanded ? '收起专家建议' : '展开专家建议'}
+              >
+                {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {expanded && errorMsg && (

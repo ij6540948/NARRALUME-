@@ -54,6 +54,7 @@ import { ExportModal } from './ExportModal';
 import { MediaCreationDrawer } from './MediaCreationDrawer';
 import { StudioCopilotPanel } from './StudioCopilotPanel';
 import { formatApiError, narralumeApi } from '@/lib/api';
+import { formatFriendlyJobError } from '@/lib/friendlyErrors';
 import { tUi } from '@/lib/i18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
@@ -481,21 +482,46 @@ export const AppShell: React.FC<AppShellProps> = ({
   const searchTab = new URLSearchParams(location.search).get('tab') || '';
 
   const isHomeRoute = location.pathname === '/';
-  const heroOverlayMode = isHomeRoute && !mainScrolled;
+  const heroOverlayMode = false;
 
-  // Airy 6-item editorial top spatial links (localized via tUi)
-  const spatialNav = [
-    { key: 'home', label: tUi(locale, 'nav_home'), active: isHomeRoute, run: () => navigate('/') },
+  // Kling × RunningHub Left Slim Studio Rail (6 unmistakable destinations, zero logo inside aside)
+  const leftRailNav = [
+    { key: 'home', label: '首页', icon: Home, active: isHomeRoute, run: () => navigate('/') },
     {
       key: 'studio',
-      label: tUi(locale, 'nav_studio'),
+      label: '拍片',
+      icon: Clapperboard,
       active: isStudioRoute,
       run: () => navigate(`/projects/${currentProjectId}/${currentModeFromPath}`),
     },
-    { key: 'projects', label: tUi(locale, 'nav_projects'), active: location.pathname === '/projects', run: () => navigate('/projects') },
-    { key: 'viral', label: tUi(locale, 'nav_viral'), active: location.pathname === '/viral', run: () => navigate('/viral') },
-    { key: 'media', label: tUi(locale, 'nav_media_global'), active: location.pathname === '/media', run: () => navigate('/media?tab=assets') },
-    { key: 'wall', label: tUi(locale, 'nav_wall'), active: location.pathname === '/wall', run: () => navigate('/wall') },
+    {
+      key: 'workshop',
+      label: '工坊',
+      icon: Wand2,
+      active: studioDrawerOpen,
+      run: () => openStudioTool('image'),
+    },
+    {
+      key: 'viral',
+      label: '爆款',
+      icon: Globe2,
+      active: location.pathname === '/viral',
+      run: () => navigate('/viral?view=adapt'),
+    },
+    {
+      key: 'media',
+      label: '资产',
+      icon: FolderOpen,
+      active: location.pathname === '/media',
+      run: () => navigate('/media?tab=assets'),
+    },
+    {
+      key: 'projects',
+      label: '项目',
+      icon: LayoutGrid,
+      active: location.pathname === '/projects',
+      run: () => navigate('/projects'),
+    },
   ];
 
   // Categorized Full-Studio Interactive Atlas: EVERY feature with plain-language keywords + live availability
@@ -517,10 +543,13 @@ export const AppShell: React.FC<AppShellProps> = ({
       group: '视觉 · 声音 · 角色独立工坊',
       items: [
         { label: 'AI 生图 / 局部改图与换装', desc: '涂抹重绘 · 服装换装 · 扩图 · 去物', keywords: '生图 改图 换装 衣服 遮罩 局部重绘 去物 背景 扩图 超分', availKey: 'image_generation', icon: ImageIcon, run: () => openStudioTool('image') },
+        { label: '图片一键拆多图层', desc: '单图拆 2–6 层透明 PNG，支持黑/白/棋盘格验边', keywords: '拆图层 图层 透明 png 抠图 分层', availKey: 'image_generation', icon: Layers, run: () => openStudioTool('image', 'image_layers') },
         { label: 'AI 视频生成与局部精修', desc: '首尾帧 · 音画同出 · 去物换字 · 动作迁移', keywords: '视频 图生视频 续写 延长 换字 动作迁移 首尾帧', availKey: 'video_generation', icon: Film, run: () => openStudioTool('video') },
+        { label: '数字人口播对口型', desc: '一张正面人像 + 台词/音频自动驱动自然口播', keywords: '数字人 口播 对口型 说话 播音', availKey: 'video_generation', icon: Sparkles, run: () => openStudioTool('video', 'digital_human') },
         { label: '视频 4K 超分与 60fps 补帧', desc: '直接上传已有视频变高清或补成流畅 60 帧（无需首尾帧）', keywords: '视频超分 超分 放大 变清晰 补帧 60fps 4k 画质增强', availKey: 'video_enhance', icon: Sparkles, run: () => openStudioTool('video', 'video_enhance') },
+        { label: '按文字剪视频 / 四模式智能粗剪', desc: '像改文档删台词，自动去静音并写入可精剪多轨时间线', keywords: '文字剪辑 粗剪 口播 混剪 剪映 草稿', availKey: 'always_ready', icon: SlidersHorizontal, run: () => navigate(`/projects/${currentProjectId}/manual?tool=rough_cut`) },
         { label: '配音 · 声音克隆 · 口型同步', desc: '多角色情绪配音 · 口型对齐 · 降噪转字幕', keywords: '声音 配音 声音克隆 克隆 口型 口型同步 字幕 转字幕 降噪 人声分离 配乐 音效 tts asr', availKey: 'audio_studio', icon: Mic, run: () => openStudioTool('audio') },
-        { label: '3D 导演运镜与景别', desc: '推拉摇移环绕动态预演与焦距控制', keywords: '运镜 3d 机位 镜头 推镜 拉镜 环绕 构图', availKey: 'always_ready', icon: Camera, run: () => openStudioTool('camera') },
+        { label: '3D 导演运镜与白模预演', desc: '推拉摇移环绕动态预演与三维白模机位回流', keywords: '运镜 3d 机位 镜头 白模 预演', availKey: 'always_ready', icon: Camera, run: () => openStudioTool('camera') },
         { label: '虚拟演员与参考资产包', desc: '跨镜头锁脸、服装、商品与场景一致', keywords: '角色 人物 演员 锁脸 一致性 参考包 lora', availKey: 'lora_or_ref_pack', icon: Wand2, run: () => navigate('/media?tab=packs') },
         { label: '本地素材库与去重', desc: '统一管理图片/视频/音频，右键直达精修', keywords: '素材 上传 去重 资产库', availKey: 'always_ready', icon: FolderOpen, run: () => navigate('/media?tab=assets') },
       ],
@@ -529,8 +558,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       group: '爆款出海与全网监察',
       items: [
         { label: '全球热点趋势雷达', desc: '追踪各国爆款选题风向并一键立项', keywords: '热点 趋势 选题 爆款', availKey: 'always_ready', icon: Radar, run: () => navigate('/viral?view=radar') },
-        { label: '双片逐镜拆解（拉片）', desc: '拆解节奏钩子、镜头节拍与对白结构', keywords: '拆解 拉片 复刻 节奏 钩子', availKey: 'always_ready', icon: SplitSquareHorizontal, run: () => navigate('/viral?view=breakdown') },
-        { label: '跨市场多语量产', desc: '原创本土化改编 · 英/日/西多语批量变体', keywords: '出海 多语言 英语 日语 本土化 批量 变体', availKey: 'always_ready', icon: Globe2, run: () => navigate('/viral?view=adapt') },
+        { label: '双片逐镜拆解与元素替换', desc: '拆解节奏钩子、换主角/换商品合规复刻', keywords: '拆解 拉片 复刻 节奏 钩子 替换', availKey: 'always_ready', icon: SplitSquareHorizontal, run: () => navigate('/viral?view=breakdown') },
+        { label: '六轴深度原创改编与出海', desc: '拒绝改名换皮 · 世界观/角色/反转六轴重建 + 多语量产', keywords: '出海 多语言 英语 日语 本土化 批量 变体 改编 爆款', availKey: 'always_ready', icon: Globe2, run: () => navigate('/viral?view=adapt') },
+        { label: '长视频智能切竖屏短视频', desc: '整句不断句 · 人脸追踪 9:16 居中 · 批量转独立子工程', keywords: '长视频 切短 切片 竖屏 短视频', availKey: 'always_ready', icon: Film, run: () => navigate('/viral?view=shorts') },
         { label: '全网浏览量与完播率监察', desc: 'YouTube/抖音/TikTok 播放增速预警与回流', keywords: '监测 监察 播放量 观看率 完播率 回流', availKey: 'always_ready', icon: Activity, run: () => navigate('/viral?view=monitor') },
         { label: '工作室副屏大屏', desc: '独立副屏实时监看全网播放与 GPU 算力', keywords: '大屏 副屏 监控墙', availKey: 'always_ready', icon: Monitor, run: () => navigate('/wall') },
       ],
@@ -587,56 +617,6 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const activeJobCount = liveJobs.filter((j) => ['queued', 'running', 'leased'].includes(String(j.state))).length;
 
-  // Context-aware zero-friction production journey status for studio routes
-  const projShots = currentProject?.shots ?? [];
-  const generatedShotsCount = projShots.filter((s) => Boolean(s.preview_url)).length;
-  const timelineClipsCount = (currentProject?.timeline_data?.tracks ?? []).reduce(
-    (sum, t) => sum + (t.clips?.length ?? 0),
-    0,
-  );
-  const journeySteps = [
-    {
-      num: 1,
-      label: '剧本分镜',
-      done: projShots.length > 0,
-      meta: projShots.length > 0 ? `${projShots.length} 镜` : '待拆镜',
-      active: currentModeFromPath === 'guided',
-      run: () => handleModeSwitch('guided'),
-    },
-    {
-      num: 2,
-      label: 'AI 导演与画面',
-      done: generatedShotsCount > 0,
-      meta: generatedShotsCount > 0 ? `${generatedShotsCount}/${projShots.length} 已出片` : '待生成',
-      active: currentModeFromPath === 'assisted' || currentModeFromPath === 'auto',
-      run: () => handleModeSwitch(generatedShotsCount === 0 ? 'auto' : 'assisted'),
-    },
-    {
-      num: 3,
-      label: '多轨精剪配音',
-      done: generatedShotsCount > 0 && timelineClipsCount > 0,
-      meta: generatedShotsCount > 0 ? `${timelineClipsCount} 片段` : '待生成入轨',
-      active: currentModeFromPath === 'manual',
-      run: () => handleModeSwitch('manual'),
-    },
-    {
-      num: 4,
-      label: '高清成片交付',
-      done: currentProject?.status === 'completed',
-      meta: currentProject?.status === 'completed' ? '已完成' : '导出',
-      active: exportOpen,
-      run: () => setExportOpen(true),
-    },
-  ];
-  const nextNaturalAction =
-    projShots.length === 0
-      ? { label: '下一步：生成剧本与分镜', run: () => handleModeSwitch('guided') }
-      : generatedShotsCount === 0
-        ? { label: '下一步：一键生成镜头画面', run: () => handleModeSwitch('auto') }
-        : currentModeFromPath !== 'manual'
-          ? { label: '下一步：进入多轨精剪与配音', run: () => handleModeSwitch('manual') }
-          : { label: '下一步：一键导出高清成片', run: () => setExportOpen(true) };
-
   return (
     <div className="relative flex h-screen w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
       <a
@@ -647,28 +627,22 @@ export const AppShell: React.FC<AppShellProps> = ({
         跳至主创作区
       </a>
 
-      {/* Zero-Chrome Floating Cinema Header (3 Calm Anchors · Zero Left Sidebar Wall · Zero Top Button Spam) */}
+      {/* Slim Unified Studio Top Bar (Single Row · Zero Stacked Ribbons) */}
       <header
         role="banner"
         aria-label="叙光顶栏导航"
-        className={`z-30 flex h-[54px] shrink-0 items-center justify-between gap-2 px-3.5 transition-all duration-300 md:px-5 ${
-          heroOverlayMode
-            ? 'fixed inset-x-0 top-0 border-b border-white/10 bg-black/22 text-white backdrop-blur-md'
-            : isHomeRoute
-              ? 'fixed inset-x-0 top-0 border-b border-[var(--border-subtle)] bg-[var(--header-bg)] text-[var(--text)] backdrop-blur-xl'
-              : 'relative border-b border-[var(--border-subtle)] bg-[var(--header-bg)] text-[var(--text)] backdrop-blur-xl'
-        }`}
+        className="relative z-30 flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--header-bg)] px-3.5 text-[var(--text)] backdrop-blur-xl transition-colors md:px-4"
       >
         {/* Anchor 1 · Single Clean Cinema Brand */}
-        <div className="flex min-w-0 shrink items-center gap-2">
+        <div className="flex min-w-0 shrink items-center gap-2.5">
           <button type="button" data-testid="brand-home-btn" onClick={() => navigate('/')} className="shrink-0 cursor-pointer text-left">
-            <BrandLogo inverted={heroOverlayMode} />
+            <BrandLogo inverted={false} />
           </button>
           {isStudioRoute && currentProject && (
             <>
-              <span className="hidden h-3.5 w-px shrink-0 bg-[var(--border)] lg:inline-block" />
+              <span className="hidden h-3.5 w-px shrink-0 bg-[var(--border)] sm:inline-block" />
               <span
-                className="hidden min-w-0 max-w-[110px] truncate text-[12px] font-medium text-[var(--text)] lg:inline-block xl:max-w-[152px]"
+                className="hidden min-w-0 max-w-[140px] truncate text-[12px] font-medium text-[var(--text)] sm:inline-block xl:max-w-[200px]"
                 title={currentProject.title}
               >
                 {currentProject.title}
@@ -677,7 +651,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           )}
         </div>
 
-        {/* Anchor 2 · Airy Editorial Spatial Nav (or 4-Mode Studio Pill inside Workspace) */}
+        {/* Anchor 2 · Inside Workspace: 4-Mode Switcher | Outside: Calm Quick Search Trigger */}
         {isStudioRoute ? (
           <div
             role="tablist"
@@ -694,7 +668,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   aria-selected={isAct}
                   data-testid={tab.testId}
                   onClick={() => handleModeSwitch(tab.id)}
-                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11.5px] font-medium xl:gap-1.5 xl:px-2.5 xl:text-[12px] ${
+                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-medium xl:gap-1.5 xl:px-3 xl:text-[12px] ${
                     isAct
                       ? 'btn-iris'
                       : 'text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
@@ -707,34 +681,19 @@ export const AppShell: React.FC<AppShellProps> = ({
             })}
           </div>
         ) : (
-          <nav aria-label="主空间导航" className="hidden items-center gap-7 md:flex">
-            {spatialNav.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={item.run}
-                className={`relative py-1 text-[13px] tracking-[0.02em] transition-colors ${
-                  heroOverlayMode
-                    ? item.active
-                      ? 'font-semibold text-white'
-                      : 'text-white/70 hover:text-white'
-                    : item.active
-                      ? 'font-semibold text-[var(--text)]'
-                      : 'text-[var(--muted)] hover:text-[var(--text)]'
-                }`}
-              >
-                <span>{item.label}</span>
-                {item.active && (
-                  <span
-                    aria-hidden="true"
-                    className={`absolute inset-x-0 -bottom-[17px] h-[1.5px] rounded-full ${
-                      heroOverlayMode ? 'bg-white' : 'bg-[var(--accent)]'
-                    }`}
-                  />
-                )}
-              </button>
-            ))}
-          </nav>
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            className="hidden h-8 w-[min(340px,34vw)] items-center justify-between gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-3.5 text-[12px] text-[var(--muted)] transition hover:border-[var(--border)] hover:text-[var(--text)] md:flex"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Search className="h-3.5 w-3.5 shrink-0 opacity-70" />
+              <span className="truncate">搜索项目、AI 工具或功能…</span>
+            </span>
+            <kbd className="rounded border border-[var(--border-subtle)] bg-[var(--bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-dim)]">
+              ⌘K
+            </kbd>
+          </button>
         )}
 
         {/* Anchor 3 · Full-Studio Atlas Trigger + Single Quiet Unified Glass Utility Capsule */}
@@ -1205,8 +1164,67 @@ export const AppShell: React.FC<AppShellProps> = ({
         </>
       )}
 
-      {/* Edge-to-Edge Full-Width Viewport (Zero Left Sidebar Wall!) */}
+      {/* Kling × RunningHub Slim Left Studio Rail + Unobstructed Full-Height Canvas */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside
+          aria-label="工作室主导航"
+          className="hidden w-[66px] shrink-0 flex-col items-center justify-between border-r border-[var(--border-subtle)] bg-[var(--surface)]/70 py-3 backdrop-blur-xl md:flex"
+        >
+          <nav className="flex w-full flex-col items-center gap-1.5 px-1.5">
+            {leftRailNav.map((item) => {
+              const NavIcon = item.icon;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-testid={`rail-nav-${item.key}`}
+                  onClick={item.run}
+                  title={item.label}
+                  className={`group flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2 text-[10.5px] font-medium transition-all ${
+                    item.active
+                      ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
+                      : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <NavIcon className="h-[17px] w-[17px]" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex w-full flex-col items-center gap-1.5 border-t border-[var(--border-subtle)] px-1.5 pt-2.5">
+            <button
+              type="button"
+              data-testid="rail-nav-wall"
+              onClick={() => navigate('/wall')}
+              title="算力与播放监控墙"
+              className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition-all ${
+                location.pathname === '/wall'
+                  ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Monitor className="h-4 w-4" />
+              <span>监控</span>
+            </button>
+            <button
+              type="button"
+              data-testid="rail-nav-settings"
+              onClick={() => navigate('/settings')}
+              title="设置中心与算力管理"
+              className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition-all ${
+                location.pathname === '/settings'
+                  ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Settings className="h-4 w-4" />
+              <span>设置</span>
+            </button>
+          </div>
+        </aside>
+
         <main
           ref={mainRef}
           id="narralume-main-content"
@@ -1280,90 +1298,6 @@ export const AppShell: React.FC<AppShellProps> = ({
               </form>
             </div>
           )}
-          {isStudioRoute && currentProject && (
-            <div
-              data-testid="studio-journey-rail"
-              className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--header-bg)] px-4 py-1.5 backdrop-blur-xl md:px-5"
-            >
-              <div className="flex items-center gap-1 overflow-x-auto py-0.5 text-[11.5px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {journeySteps.map((st, idx) => (
-                  <React.Fragment key={st.num}>
-                    <button
-                      type="button"
-                      onClick={st.run}
-                      className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 transition-colors ${
-                        st.active
-                          ? 'bg-[var(--accent-soft)] font-semibold text-[var(--text)]'
-                          : st.done
-                            ? 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
-                            : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-                      }`}
-                    >
-                      <span
-                        className={`flex h-4 w-4 items-center justify-center rounded-full text-[9.5px] font-semibold ${
-                          st.done
-                            ? 'bg-[var(--success)] text-white'
-                            : st.active
-                              ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                              : 'bg-[var(--surface-raised)] text-[var(--muted)]'
-                        }`}
-                      >
-                        {st.done ? <Check className="h-2.5 w-2.5" /> : st.num}
-                      </span>
-                      <span className="whitespace-nowrap">{st.label}</span>
-                      <span className="hidden text-[10px] text-[var(--muted-dim)] xl:inline">· {st.meta}</span>
-                    </button>
-                    {idx < journeySteps.length - 1 && (
-                      <span className="text-[10px] text-[var(--border)]">/</span>
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => openStudioTool('image')}
-                  className="hidden items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] md:flex"
-                >
-                  <ImageIcon className="h-3 w-3" />
-                  <span>生图/改图</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openStudioTool('audio')}
-                  className="hidden items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] md:flex"
-                >
-                  <Mic className="h-3 w-3" />
-                  <span>配音/口型</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openStudioTool('camera')}
-                  className="hidden items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] md:flex"
-                >
-                  <Camera className="h-3 w-3" />
-                  <span>3D 运镜</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/media?tab=packs')}
-                  className="hidden items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] xl:flex"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  <span>参考包</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="studio-next-step-btn"
-                  onClick={nextNaturalAction.run}
-                  className="btn-iris flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11.5px] font-medium"
-                >
-                  <span className="whitespace-nowrap">{nextNaturalAction.label}</span>
-                  <ArrowRight className="h-3 w-3" />
-                </button>
-              </div>
-            </div>
-          )}
           <div className="relative z-[1] min-h-full pb-16 md:pb-0">{children}</div>
 
           {/* Collapsible Live Task Queue Drawer (A01-08, A21-15) */}
@@ -1420,7 +1354,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                           </span>
                         </div>
                         {job.wait_reason ? (
-                          <div className="text-[11px] text-[var(--muted)]">{String(job.wait_reason)}</div>
+                          <div className="text-[11px] leading-relaxed text-[var(--muted)]">
+                            {formatFriendlyJobError(String(job.wait_reason))}
+                          </div>
                         ) : null}
                         <div className="flex items-center justify-end gap-1.5 pt-1">
                           {['queued', 'running', 'leased', 'WAITING_DEVICE'].includes(state) && (
@@ -1658,7 +1594,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 aria-live={toastLevel === 'error' ? 'assertive' : 'polite'}
                 data-testid="studio-toast"
                 data-toast-level={toastLevel}
-                className={`pointer-events-auto fixed bottom-6 right-6 z-[120] flex w-fit max-w-[min(460px,calc(100vw-32px))] items-start gap-2.5 rounded-2xl px-4 py-3 text-[12.5px] text-[var(--text)] shadow-2xl backdrop-blur-xl transition-all ${
+                className={`pointer-events-auto fixed left-1/2 top-16 z-[120] flex w-fit max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-start gap-2.5 rounded-2xl px-4 py-2.5 text-[12.5px] text-[var(--text)] shadow-2xl backdrop-blur-xl transition-all ${
                   toastLevel === 'error'
                     ? 'border-2 border-rose-600/80 bg-[var(--surface)]/98 ring-1 ring-rose-500/20 dark:border-rose-500/80'
                     : toastLevel === 'warning'

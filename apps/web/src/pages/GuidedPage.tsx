@@ -551,7 +551,35 @@ export const GuidedPage: React.FC = () => {
   }, [project?.id, backendOnline, project?.script_data]);
 
   const shots = project?.shots ?? [];
-  const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
+  const v1Track = (project?.timeline_data?.tracks ?? []).find((t) => t.id === 'V1' || t.kind === 'video');
+  const v1ReadyClips = (v1Track?.clips ?? []).filter(
+    (c) => Boolean(c.preview_url) || (Boolean(c.asset_id) && !c.asset_id.startsWith('placeholder')),
+  );
+  const renderedShotCount = shots.filter((s) => Boolean(s.preview_url)).length;
+  const timelineReadyCount = v1ReadyClips.length;
+  const hasReadyStep5Media = renderedShotCount > 0 || timelineReadyCount > 0;
+  const step5PreviewItems =
+    renderedShotCount > 0
+      ? shots.map((s) => ({
+          id: s.id,
+          title: s.title,
+          preview_url: s.preview_url || undefined,
+          duration_frames: Math.max(24, s.duration_frames || 144),
+        }))
+      : timelineReadyCount > 0
+        ? v1ReadyClips.map((c, idx) => ({
+            id: c.id || `v1-clip-${idx}`,
+            title: c.label || `时间线视频片段 ${idx + 1}`,
+            preview_url: c.preview_url || (c.asset_id ? `/api/v1/assets/${c.asset_id}/content` : undefined),
+            duration_frames: Math.max(24, c.timeline_duration_frames || 120),
+          }))
+        : shots.map((s) => ({
+            id: s.id,
+            title: s.title,
+            preview_url: s.preview_url || undefined,
+            duration_frames: Math.max(24, s.duration_frames || 144),
+          }));
+  const totalFrames = Math.max(120, step5PreviewItems.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
 
   // Poll live project shot results when in Step 4 and any shot is queued/running
   useEffect(() => {
@@ -591,17 +619,6 @@ export const GuidedPage: React.FC = () => {
     const mainEl = document.querySelector('main');
     if (mainEl) mainEl.scrollTop = 0;
   }, [step, project?.id]);
-
-  // Synchronize top AppShell studio-journey-rail highlight with Guided Step 1..5
-  useEffect(() => {
-    const rail = document.querySelector('[data-testid="studio-journey-rail"]');
-    if (!rail) return;
-    const mappedStage = step <= 3 ? '0' : step === 4 ? '1' : '3';
-    rail.setAttribute('data-guided-sync-stage', mappedStage);
-    return () => {
-      rail.removeAttribute('data-guided-sync-stage');
-    };
-  }, [step]);
 
   useEffect(() => {
     return () => {
@@ -722,16 +739,16 @@ export const GuidedPage: React.FC = () => {
     }
   };
 
-  // Resolve current preview shot & in-shot seek offset in Step 5 from previewFrame
+  // Resolve current preview item & in-clip seek offset in Step 5 from previewFrame (supports both generated shots & imported V1 clips)
   let accF = 0;
-  let previewShot = shots[0];
+  let previewShot = step5PreviewItems[0];
   let previewShotIdx = 0;
   let previewShotStartFrame = 0;
-  for (let i = 0; i < shots.length; i++) {
-    const dur = shots[i].duration_frames || 144;
-    const isLast = i === shots.length - 1;
+  for (let i = 0; i < step5PreviewItems.length; i++) {
+    const dur = step5PreviewItems[i].duration_frames || 144;
+    const isLast = i === step5PreviewItems.length - 1;
     if ((previewFrame >= accF && previewFrame < accF + dur) || (isLast && previewFrame >= accF)) {
-      previewShot = shots[i];
+      previewShot = step5PreviewItems[i];
       previewShotIdx = i;
       previewShotStartFrame = accF;
       break;
@@ -876,10 +893,13 @@ export const GuidedPage: React.FC = () => {
   const isStepReallyDone = (num: number): boolean => {
     if (num === 1) return Boolean((ideaText || project.prompt || '').trim());
     if (num === 2) return scenes.length > 0;
-    if (num === 3) return shots.length > 0;
+    if (num === 3) return shots.length > 0 || timelineReadyCount > 0;
     if (num === 4) {
-      return shots.some(
-        (s) => Boolean(s.preview_url) || ['generated', 'ready', 'succeeded'].includes(String(s.status || '').toLowerCase()),
+      return (
+        timelineReadyCount > 0 ||
+        shots.some(
+          (s) => Boolean(s.preview_url) || ['generated', 'ready', 'succeeded'].includes(String(s.status || '').toLowerCase()),
+        )
       );
     }
     return false;
@@ -1034,28 +1054,9 @@ export const GuidedPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <style>{`
-        [data-testid="studio-journey-rail"][data-guided-sync-stage="1"] > div:first-child button:nth-of-type(1),
-        [data-testid="studio-journey-rail"][data-guided-sync-stage="3"] > div:first-child button:nth-of-type(1) {
-          background-color: transparent !important;
-          font-weight: 400 !important;
-          color: var(--muted) !important;
-        }
-        [data-testid="studio-journey-rail"][data-guided-sync-stage="1"] > div:first-child button:nth-of-type(2),
-        [data-testid="studio-journey-rail"][data-guided-sync-stage="3"] > div:first-child button:nth-of-type(4) {
-          background-color: var(--accent-soft) !important;
-          font-weight: 600 !important;
-          color: var(--text) !important;
-        }
-        [data-testid="studio-journey-rail"][data-guided-sync-stage="1"] > div:first-child button:nth-of-type(2) > span:first-child,
-        [data-testid="studio-journey-rail"][data-guided-sync-stage="3"] > div:first-child button:nth-of-type(4) > span:first-child {
-          background-color: var(--accent) !important;
-          color: var(--on-accent) !important;
-        }
-      `}</style>
-      <div className={`mx-auto flex max-w-[1680px] flex-col gap-5 px-4 py-5 md:px-7 ${step === 4 ? 'pb-36' : 'pb-24'}`}>
-        {/* Cinema Production-Slate 5-Step Horizontal Stepper Bar */}
-        <div className="surface-card flex items-center justify-between gap-2 overflow-x-auto px-4 py-3.5 md:px-7">
+      <div className={`mx-auto flex max-w-[1520px] flex-col gap-5 px-4 py-5 md:px-7 ${step === 4 && hasActiveGuidedJobs ? 'pb-28' : 'pb-12'}`}>
+        {/* Clean Single 5-Step Production Wizard Bar (Aligned with 02_引导制作.png) */}
+        <div className="surface-card flex items-center justify-between gap-2 overflow-x-auto px-4 py-3 md:px-8">
           {STEPS.map((s, idx) => {
             const done = s.num < step && isStepReallyDone(s.num);
             const skipped = s.num < step && !isStepReallyDone(s.num);
@@ -1255,7 +1256,7 @@ export const GuidedPage: React.FC = () => {
                     />
                   </div>
                   <p className="text-[11px] text-[var(--muted-dim)]">
-                    所选为整集目标时长；系统会按剧本节奏与本机显卡显存自动拆分单镜长度（16GB 卡优先 3–5 秒/镜）
+                    所选为整集目标时长；系统会按剧本节奏与本机算力自动拆分单镜长度（通常 3–5 秒/镜）
                   </p>
                 </div>
               </div>
@@ -2220,7 +2221,7 @@ export const GuidedPage: React.FC = () => {
 
         {/* Step 4: Honest Per-Shot Generation Monitor & Safe Batch Confirmation Queue */}
         {step === 4 && (
-          <div className="space-y-4 pb-28">
+          <div className={`space-y-4 ${hasActiveGuidedJobs ? 'pb-24' : 'pb-4'}`}>
             {awaitingBatchConfirm && shots.filter((s) => !s.locked).length > 0 && !hasActiveGuidedJobs && (
               <div
                 data-testid="guided-batch-confirm-banner"
@@ -2398,7 +2399,7 @@ export const GuidedPage: React.FC = () => {
           </div>
         )}
 
-        {/* Step 5: Playable Sequence Preview (Respecting Project Aspect Ratio) & Commercial Export Hub */}
+        {/* Step 5: Playable Sequence Preview (Supporting Both Generated Shots & Imported V1 Timeline Clips) & Commercial Export Hub */}
         {step === 5 && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.25fr_1fr]">
             <div className="surface-card flex flex-col gap-3 overflow-hidden p-4">
@@ -2418,12 +2419,16 @@ export const GuidedPage: React.FC = () => {
                     alt={previewShot?.title || '成片预览'}
                     playing={previewPlaying}
                     seekTimeSec={previewSeekSec}
-                    className="h-full w-full object-contain bg-black"
+                    className="h-full w-full bg-black object-contain"
                   />
                   <div className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm">
-                    {shots.length > 0
-                      ? `镜头 ${previewShotIdx + 1} / ${shots.length} · ${previewShot?.title}`
-                      : '尚未生成分镜画面 · 请先返回第 3 步拆镜'}
+                    {renderedShotCount > 0
+                      ? `镜头 ${previewShotIdx + 1} / ${step5PreviewItems.length} · ${previewShot?.title}`
+                      : timelineReadyCount > 0
+                        ? `时间线片段 ${previewShotIdx + 1} / ${timelineReadyCount} · ${previewShot?.title}`
+                        : shots.length > 0
+                          ? `分镜 ${previewShotIdx + 1} / ${shots.length} · ${previewShot?.title}`
+                          : '尚未生成或导入画面 · 可返回第 3 步拆镜或导入本地视频'}
                   </div>
                   <div className="timecode absolute right-3 top-3 rounded-full bg-black/68 px-2 py-0.5 text-[10.5px] text-white/85 backdrop-blur-sm">
                     {aspect}
@@ -2451,79 +2456,104 @@ export const GuidedPage: React.FC = () => {
               </div>
             </div>
             <div className="surface-card flex flex-col justify-between gap-4 p-6">
-              {(() => {
-                const renderedCount = shots.filter((s) => Boolean(s.preview_url)).length;
-                return (
+              <div className="space-y-3">
+                <h2 className="text-[20px] font-semibold text-[var(--text)]">成片预演与多格式商业导出</h2>
+                {!hasReadyStep5Media ? (
+                  <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[var(--text)]">
+                    <div className="font-semibold text-[var(--warning)]">
+                      当前尚未生成或导入动态视频画面（0 / {shots.length} 镜已完成）
+                    </div>
+                    <p className="mt-1 text-[var(--muted)]">
+                      请先返回「第 4 步 · 生成」渲染镜头画面，或进入专业多轨导入自有视频素材；目前也可先导出时间线草稿包（.otio）与字幕（.srt）。
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    data-testid="guided-step5-ready-summary"
+                    className="space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-500/8 px-3.5 py-3 text-[12.5px] leading-relaxed"
+                  >
+                    <div className="flex items-center gap-2 font-semibold text-[var(--text)]">
+                      <span className="h-2 w-2 rounded-full bg-[var(--success)]" />
+                      <span>
+                        {renderedShotCount === 0 && timelineReadyCount > 0
+                          ? `时间线已就绪 · V1 主轨包含 ${timelineReadyCount} 段真实视频片段（总长 ${formatShortDuration(totalFrames)}）`
+                          : timelineReadyCount > 0
+                            ? `画面已就绪 · 已完成 ${renderedShotCount} / ${shots.length} 镜，V1 主轨已装配 ${timelineReadyCount} 段片段`
+                            : `画面已就绪 · 已完成 ${renderedShotCount} / ${shots.length} 个镜头画面`}
+                      </span>
+                    </div>
+                    <p className="text-[var(--muted)]">
+                      {renderedShotCount === 0 && timelineReadyCount > 0
+                        ? '已检测到工程时间线 V1 轨存在本地/导入视频片段，无需重复生成即可直接交付高清 MP4 成片或导出剪映专业版草稿 (.zip)。'
+                        : '已同步完整多轨时间线（画面、叠加、字幕、对白与配乐），可直接交付高清 MP4 成片、9:16 竖屏短剧、Premiere/达芬奇 .otio 或剪映专业版草稿 (.zip)。'}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2.5">
+                {hasReadyStep5Media ? (
                   <>
-                    <div className="space-y-2.5">
-                      <h2 className="text-[20px] font-semibold text-[var(--text)]">成片预演与多格式商业导出</h2>
-                      {renderedCount === 0 ? (
-                        <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[var(--text)]">
-                          <div className="font-semibold text-[var(--warning)]">
-                            当前尚未生成动态视频画面（0 / {shots.length} 镜已完成）
-                          </div>
-                          <p className="mt-1 text-[var(--muted)]">
-                            请先返回「第 4 步 · 生成」渲染镜头画面，或进入专业多轨导入自有视频素材；目前可先导出剧本/分镜时间线草稿包（.otio）与字幕（.srt）。
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="text-[13px] leading-relaxed text-[var(--muted)]">
-                          当前工程已生成 {renderedCount}/{shots.length} 个镜头画面并同步完整 6 轨时间线（画面、叠加、字幕、对白、配乐、音效），可直接导出 MP4 母版、9:16 竖屏短剧、Premiere/达芬奇 .otio 工程包或双语 .srt 字幕。
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-col gap-2.5">
-                      {renderedCount === 0 ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => updateGuidedStep(project.id, 4)}
-                            className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium"
-                          >
-                            <Sparkles className="h-4 w-4" />
-                            <span>返回第 4 步生成镜头画面</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openExportWithFormat('mp4_1080p')}
-                            className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] text-[var(--text)] hover:border-[var(--accent)]"
-                          >
-                            <Download className="h-4 w-4" />
-                            <span>导出工程草稿 / 字幕包（.otio / .srt）</span>
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => openExportWithFormat('mp4_1080p')}
-                          className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium"
-                        >
-                          <Download className="h-4 w-4" />
-                          <span>打开商业级导出面板</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        data-testid="guided-export-jianying-btn"
-                        title="打开导出面板并预选剪映专业版草稿 (.zip)，支持多轨时间线与字幕兼容打包"
-                        onClick={() => openExportWithFormat('jianying')}
-                        className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
-                      >
-                        <FolderArchive className="h-4 w-4 text-[var(--accent)]" />
-                        <span>导出剪映草稿 (.zip)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/projects/${project.id}/manual`)}
-                        className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)]"
-                      >
-                        <Film className="h-4 w-4" />
-                        <span>进入专业多轨精剪</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      data-testid="guided-export-hd-btn"
+                      onClick={() => openExportWithFormat('mp4_1080p')}
+                      className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-semibold"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>导出高清成片</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="guided-export-jianying-btn"
+                      title="打开导出面板并预选剪映专业版草稿 (.zip)，支持多轨时间线与字幕兼容打包"
+                      onClick={() => openExportWithFormat('jianying')}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/60 bg-[var(--accent-soft)] py-2.5 text-[14px] font-semibold text-[var(--text)] transition hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                    >
+                      <FolderArchive className="h-4 w-4" />
+                      <span>导出剪映专业版草稿 (.zip)</span>
+                    </button>
                   </>
-                );
-              })()}
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => updateGuidedStep(project.id, 4)}
+                      className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      <span>返回第 4 步生成镜头画面</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openExportWithFormat('mp4_1080p')}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>导出工程草稿 / 字幕包（.otio / .srt）</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="guided-export-jianying-btn"
+                      title="打开导出面板并预选剪映专业版草稿 (.zip)，支持多轨时间线与字幕兼容打包"
+                      onClick={() => openExportWithFormat('jianying')}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
+                    >
+                      <FolderArchive className="h-4 w-4 text-[var(--accent)]" />
+                      <span>导出剪映专业版草稿 (.zip)</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigate(`/projects/${project.id}/manual`)}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  <Film className="h-4 w-4" />
+                  <span>进入专业多轨精剪</span>
+                </button>
+              </div>
+
               <div className="border-t border-[var(--border-subtle)] pt-3">
                 <div className="mb-1.5 text-[11.5px] font-medium text-[var(--muted)]">成片之后，还可以继续做什么</div>
                 <ContextualActionBar objectType="export" projectId={project.id} label={project.title} />
@@ -2633,7 +2663,7 @@ export const GuidedPage: React.FC = () => {
           }}
           onTakeover={() => navigate(`/projects/${project.id}/manual`)}
         />
-        {step === 4 && <div className="h-24" />}
+        {step === 4 && hasActiveGuidedJobs && <div className="h-20" />}
       </div>
     </AppShell>
   );

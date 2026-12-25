@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -79,7 +79,11 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
     [libraryAssets],
   );
 
-  const [selectedAssetId, setSelectedAssetId] = useState<string>(() => videoAssets[0]?.id || '');
+  const [selectedAssetId, setSelectedAssetId] = useState<string>(() => {
+    const projVideo = videoAssets.find((a) => a.project_id === projectId);
+    return projVideo?.id || videoAssets[0]?.id || '';
+  });
+  const prevProjectIdRef = useRef<string>(projectId);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
 
@@ -96,6 +100,22 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
   const [clips, setClips] = useState<AnalyzedShortClip[]>([]);
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([]);
   const [createdProjects, setCreatedProjects] = useState<CreatedShortProject[]>([]);
+
+  // When bound project changes, sync selection to the newly bound project's video & clear stale clip state
+  useEffect(() => {
+    if (prevProjectIdRef.current !== projectId) {
+      prevProjectIdRef.current = projectId;
+      setClips([]);
+      setSelectedClipIds([]);
+      setCreatedProjects([]);
+      setAnalyzedAssetId('');
+      const projVideo = videoAssets.find((a) => a.project_id === projectId);
+      setSelectedAssetId(projVideo?.id || videoAssets[0]?.id || '');
+    } else if (!selectedAssetId && videoAssets.length > 0) {
+      const projVideo = videoAssets.find((a) => a.project_id === projectId);
+      setSelectedAssetId(projVideo?.id || videoAssets[0]?.id || '');
+    }
+  }, [projectId, videoAssets, selectedAssetId]);
 
   const effectiveAssetId = selectedAssetId || videoAssets[0]?.id || '';
 
@@ -132,8 +152,8 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
       setToast('请先从素材库点选或上传一条长视频', 'warning');
       return;
     }
-    const clampedMin = Math.max(12, Math.min(60, minSeconds));
-    const clampedMax = Math.max(clampedMin, Math.min(60, maxSeconds));
+    const clampedMin = Math.max(3, Math.min(180, minSeconds));
+    const clampedMax = Math.max(clampedMin, Math.min(180, maxSeconds));
     setAnalyzing(true);
     setCreatedProjects([]);
     try {
@@ -284,7 +304,7 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
         </div>
 
         {/* Slicing Parameters */}
-        <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-4 text-[12px] md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-4 text-[12px] md:grid-cols-[0.9fr_1.25fr_0.85fr]">
           {/* Clip Count */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -310,46 +330,46 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
           </div>
 
           {/* Min / Max Duration */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-[var(--text)]">单条最短 / 最长秒数</span>
-              <span className="timecode text-[11px] text-[var(--muted)]">
+          <div className="min-w-0 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="whitespace-nowrap font-medium text-[var(--text)]">单条最短 / 最长秒数</span>
+              <span className="timecode shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)]">
                 {minSeconds}s ~ {maxSeconds}s
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <label className="flex flex-1 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5">
-                <span className="text-[11px] text-[var(--muted)]">最短</span>
+              <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5">
+                <span className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)]">最短</span>
                 <input
                   type="number"
-                  min={12}
-                  max={60}
+                  min={3}
+                  max={180}
                   value={minSeconds}
                   onChange={(e) => {
-                    const next = Math.max(12, Math.min(60, Number(e.target.value) || 12));
+                    const next = Math.max(3, Math.min(180, Number(e.target.value) || 3));
                     setMinSeconds(next);
                     if (next > maxSeconds) setMaxSeconds(next);
                   }}
-                  className="timecode w-full bg-transparent text-right text-[12px] font-medium text-[var(--text)] outline-none"
+                  className="timecode min-w-[44px] w-full flex-1 bg-transparent text-right text-[12px] font-medium text-[var(--text)] outline-none"
                 />
-                <span className="text-[11px] text-[var(--muted)]">秒</span>
+                <span className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)]">秒</span>
               </label>
-              <span className="text-[var(--muted)]">-</span>
-              <label className="flex flex-1 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5">
-                <span className="text-[11px] text-[var(--muted)]">最长</span>
+              <span className="shrink-0 text-[var(--muted)]">-</span>
+              <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5">
+                <span className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)]">最长</span>
                 <input
                   type="number"
-                  min={12}
-                  max={60}
+                  min={3}
+                  max={180}
                   value={maxSeconds}
                   onChange={(e) => {
-                    const next = Math.max(12, Math.min(60, Number(e.target.value) || 60));
+                    const next = Math.max(3, Math.min(180, Number(e.target.value) || 60));
                     setMaxSeconds(next);
                     if (next < minSeconds) setMinSeconds(next);
                   }}
-                  className="timecode w-full bg-transparent text-right text-[12px] font-medium text-[var(--text)] outline-none"
+                  className="timecode min-w-[44px] w-full flex-1 bg-transparent text-right text-[12px] font-medium text-[var(--text)] outline-none"
                 />
-                <span className="text-[11px] text-[var(--muted)]">秒</span>
+                <span className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)]">秒</span>
               </label>
             </div>
           </div>
@@ -485,7 +505,7 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
                             {formatTimecode(clip.start_s)} - {formatTimecode(clip.end_s)}
                           </span>
                           <span className="timecode text-[11px] text-[var(--muted)]">
-                            时长 {Math.max(1, Math.round(clip.duration_s || clip.end_s - clip.start_s))}s
+                            时长 {Math.max(0.1, Number(clip.duration_s || clip.end_s - clip.start_s) || 0).toFixed(1)}s
                           </span>
                         </div>
 

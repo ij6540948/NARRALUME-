@@ -588,3 +588,24 @@ def test_wave4_5_element_swap_remake_enforces_permission_consent_and_queues_vide
         json={"swap_target": "character", "prompt": "再次尝试", "portrait_brand_authorized": True, "consent_holder": "授权主体"},
     )
     assert r_rev.status_code == 403, r_rev.text
+
+
+def test_real_walkthrough_vs_character_hint_splits_into_two_characters():
+    """Regression: `A vs B` in new_characters_hint MUST split into 2 distinct characters (lead & antagonist)."""
+    from adapters.viral_deep_adapt import _offline_skeleton
+
+    sk = _offline_skeleton(
+        {
+            "target_market": "CN",
+            "target_language": "zh-CN",
+            "new_theme_or_product": "悬疑非遗微短剧",
+            "new_characters_hint": "盲人调香师陆沉 vs 表面温润的拍卖行鉴定师顾清",
+        },
+        [],
+        ["world_setting"],
+    )
+    assert len(sk["characters"]) == 2
+    assert sk["characters"][0]["role"] == "lead" and "陆沉" in sk["characters"][0]["name"]
+    assert sk["characters"][1]["role"] == "antagonist" and "顾清" in sk["characters"][1]["name"]
+    assert sk["characters"][0]["name"] != sk["characters"][1]["name"]
+

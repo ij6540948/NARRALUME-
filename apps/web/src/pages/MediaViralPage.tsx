@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   BarChart3,
   Bookmark,
@@ -12,6 +13,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  FolderOpen,
   FolderPlus,
   Globe2,
   Import,
@@ -20,6 +22,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings2,
   ShieldCheck,
   ShieldOff,
   Sparkles,
@@ -53,7 +56,39 @@ import {
   type AnalysisCoverageReport,
   type ReferenceBreakdownProfileKey,
 } from '@/lib/api';
+import { formatFriendlyJobError, sanitizeRawEnumText } from '@/lib/friendlyErrors';
 import { useStudioStore } from '@/store/useStudioStore';
+
+const SWAP_JOB_ACTIVE_STATES = new Set(['queued', 'leased', 'running', 'waiting_device', 'retry_wait', 'pending']);
+
+const SWAP_JOB_STATE_LABELS: Record<string, string> = {
+  queued: '排队等待算力中',
+  leased: '算力机已认领',
+  running: '正在渲染替换画面',
+  waiting_device: '等待算力机 / 模型就绪',
+  retry_wait: '重试等待中',
+  pending: '排队中',
+  succeeded: '已完成替换渲染',
+  completed: '已完成替换渲染',
+  failed: '执行未完成',
+  canceled: '已取消',
+  cancelled: '已取消',
+};
+
+async function pollJobById(jobId: string): Promise<Record<string, unknown> | null> {
+  const apiMaybe = narralumeApi as typeof narralumeApi & {
+    getJob?: (id: string) => Promise<Record<string, unknown>>;
+  };
+  if (typeof apiMaybe.getJob === 'function') {
+    return await apiMaybe.getJob(jobId);
+  }
+  const res = await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
+    credentials: 'same-origin',
+    headers: { 'X-Narralume-Csrf': '1' },
+  });
+  if (!res.ok) return null;
+  return (await res.json()) as Record<string, unknown>;
+}
 
 export interface MediaViralPageProps {
   zoneMode?: 'assets' | 'viral';
@@ -100,6 +135,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     projects,
+    activeProjectId,
+    aiBrainReady,
     backendOnline,
     viralCampaign,
     setViralCampaign,
@@ -181,7 +218,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   const [recipeConflicts, setRecipeConflicts] = useState<string[]>([]);
   const [refKeyframeUrl, setRefKeyframeUrl] = useState<string | null>(null);
   const [videoMd, setVideoMd] = useState<string>('');
-  const [refUrl, setRefUrl] = useState('');
+  const [refUrl, setRefUrl] = useState(() => searchParams.get('refUrl') || '');
   const [refPermission, setRefPermission] = useState<'owned' | 'licensed' | 'public_reference_abstract_only'>('owned');
   const [autoDownloadUrl, setAutoDownloadUrl] = useState(true);
   const [breakdownBusy, setBreakdownBusy] = useState(false);
@@ -202,7 +239,15 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   const [selectedVariantIds, setSelectedVariantIds] = useState<string[]>([]);
   const [prodRunId, setProdRunId] = useState<string | null>(() => viralCampaign.prodRunId || null);
   const [prodRunState, setProdRunState] = useState<string>('');
-  const [selectedSourceProjectId, setSelectedSourceProjectId] = useState<string>(() => viralCampaign.projectId || '');
+  const [selectedSourceProjectId, setSelectedSourceProjectId] = useState<string>(() => {
+    const fromQuery = searchParams.get('projectId') || '';
+    if (fromQuery) return fromQuery;
+    if (activeProjectId && activeProjectId !== 'workspace-default') return activeProjectId;
+    return viralCampaign.projectId || '';
+  });
+  const [boundProjectAssetCount, setBoundProjectAssetCount] = useState<number>(0);
+  const [assetsRefreshing, setAssetsRefreshing] = useState<boolean>(false);
+  const lastSyncedGlobalProjectRef = useRef<string>(activeProjectId || '');
   const [adaptMode, setAdaptMode] = useState<
     'structure_borrow' | 'theme_swap' | 'deep_rewrite' | 'localize' | 'multi_ref_fusion' | 'creative_upgrade'
   >('localize');
@@ -256,8 +301,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   } | null>(null);
 
   // Wave 4 Deep Reconstruction Brief, Anti-Reskin & Scene Rewrite / Promote state
-  const [userStoryBrief, setUserStoryBrief] = useState('');
-  const [newThemeOrProduct, setNewThemeOrProduct] = useState('');
+  const [userStoryBrief, setUserStoryBrief] = useState(() => searchParams.get('brief') || '');
+  const [newThemeOrProduct, setNewThemeOrProduct] = useState(() => (searchParams.get('brief') || '').slice(0, 60));
   const [newWorldSetting, setNewWorldSetting] = useState('');
   const [newCharactersHint, setNewCharactersHint] = useState('');
   const [reconstructAxes, setReconstructAxes] = useState<string[]>(() =>
@@ -286,21 +331,82 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     state: string;
     workflow_file: string;
     consent_recorded: boolean;
+    progress?: number | null;
+    wait_reason?: string | null;
+    error_message?: string | null;
+    output_asset_id?: string | null;
+    output_preview_url?: string | null;
   } | null>(null);
 
-  const pid = selectedSourceProjectId || projects[0]?.id || 'coast-light';
+  const resolvedActiveGlobalId =
+    activeProjectId && activeProjectId !== 'workspace-default' ? activeProjectId : '';
+  const pid =
+    (selectedSourceProjectId && projects.some((p) => p.id === selectedSourceProjectId)
+      ? selectedSourceProjectId
+      : '') ||
+    (resolvedActiveGlobalId && projects.some((p) => p.id === resolvedActiveGlobalId)
+      ? resolvedActiveGlobalId
+      : '') ||
+    selectedSourceProjectId ||
+    resolvedActiveGlobalId ||
+    projects[0]?.id ||
+    'coast-light';
   const sourceProject = projects.find((p) => p.id === pid) || projects[0];
 
-  // Sync incoming cross-tab / PublishMonitor jumps into local campaign selectors before persisting back
+  const handleBindProjectChange = useCallback(
+    (nextProjectId: string) => {
+      if (!nextProjectId) return;
+      lastSyncedGlobalProjectRef.current = nextProjectId;
+      setSelectedSourceProjectId(nextProjectId);
+      setViralCampaign({ projectId: nextProjectId });
+      void selectProject(nextProjectId);
+    },
+    [selectProject, setViralCampaign],
+  );
+
+  // Sync incoming Home composer handoff params (`refUrl`, `brief`, `assetId`) whenever URL query changes
   useEffect(() => {
-    if (viralCampaign.projectId && viralCampaign.projectId !== selectedSourceProjectId) {
+    const qRefUrl = (searchParams.get('refUrl') || '').trim();
+    const qBrief = (searchParams.get('brief') || '').trim();
+    const qAssetId = (searchParams.get('assetId') || '').trim();
+    if (qRefUrl) setRefUrl(qRefUrl);
+    if (qBrief) {
+      setUserStoryBrief(qBrief);
+      setNewThemeOrProduct((prev) => prev || qBrief.slice(0, 60));
+    }
+    if (qAssetId) setSelectedRefAssetId(qAssetId);
+  }, [searchParams]);
+
+  // Sync global activeProjectId -> selectedSourceProjectId so jumping from any specific project into /viral?view=shorts|breakdown|adapt never silently falls back to projects[0]
+  useEffect(() => {
+    const queryPid = searchParams.get('projectId');
+    if (queryPid && queryPid !== selectedSourceProjectId) {
+      setSelectedSourceProjectId(queryPid);
+      if (queryPid !== activeProjectId) {
+        void selectProject(queryPid);
+      }
+      return;
+    }
+    if (resolvedActiveGlobalId) {
+      const globalChanged = resolvedActiveGlobalId !== lastSyncedGlobalProjectRef.current;
+      const currentMissingOrPlaceholder =
+        !selectedSourceProjectId ||
+        selectedSourceProjectId === 'workspace-default' ||
+        (projects.length > 0 && !projects.some((p) => p.id === selectedSourceProjectId));
+      if (globalChanged || currentMissingOrPlaceholder) {
+        lastSyncedGlobalProjectRef.current = resolvedActiveGlobalId;
+        if (selectedSourceProjectId !== resolvedActiveGlobalId) {
+          setSelectedSourceProjectId(resolvedActiveGlobalId);
+        }
+      }
+    } else if (viralCampaign.projectId && !selectedSourceProjectId) {
       setSelectedSourceProjectId(viralCampaign.projectId);
     }
     if (viralCampaign.targetMarket && viralCampaign.targetMarket !== targetMarket) {
       setTargetMarket(viralCampaign.targetMarket);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, viralCampaign.projectId, viralCampaign.targetMarket]);
+  }, [tab, resolvedActiveGlobalId, projects, searchParams, viralCampaign.projectId, viralCampaign.targetMarket]);
 
   // Persist active viral campaign across tab switches & cross-page jumps
   useEffect(() => {
@@ -309,11 +415,77 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       recipeId: recipeId || '',
       adaptationId: adaptationId || '',
       prodRunId: prodRunId || '',
-      projectId: selectedSourceProjectId || '',
+      projectId: pid || '',
       targetMarket,
       targetLang,
     });
-  }, [refId, recipeId, adaptationId, prodRunId, selectedSourceProjectId, targetMarket, targetLang, setViralCampaign]);
+  }, [refId, recipeId, adaptationId, prodRunId, pid, targetMarket, targetLang, setViralCampaign]);
+
+  // Lightweight polling for Element-Swap Remake job so UI never freezes on stale `queued` state
+  useEffect(() => {
+    if (!backendOnline || !swapReceipt?.job_id) return;
+    const stateLow = String(swapReceipt.state || '').toLowerCase();
+    if (!SWAP_JOB_ACTIVE_STATES.has(stateLow)) return;
+    let cancelled = false;
+    const pollOnce = async () => {
+      try {
+        const job = await pollJobById(swapReceipt.job_id);
+        if (cancelled || !job) return;
+        const nextState = String(job.state || swapReceipt.state || 'queued');
+        const nextWait = typeof job.wait_reason === 'string' && job.wait_reason.trim() ? job.wait_reason.trim() : null;
+        const outputs = (job.outputs && typeof job.outputs === 'object' ? job.outputs : {}) as Record<string, unknown>;
+        const events = Array.isArray(job.events) ? (job.events as Array<Record<string, unknown>>) : [];
+        const lastEvt = events.length > 0 ? events[events.length - 1] : null;
+        const rawErr =
+          nextWait ||
+          String(
+            outputs.error ||
+              outputs.detail ||
+              outputs.message ||
+              lastEvt?.error ||
+              lastEvt?.detail ||
+              lastEvt?.message ||
+              '',
+          ).trim() ||
+          null;
+        const outAssetId =
+          typeof outputs.asset_id === 'string'
+            ? outputs.asset_id
+            : typeof outputs.output_asset_id === 'string'
+              ? outputs.output_asset_id
+              : null;
+        const outPreview =
+          typeof outputs.preview_url === 'string'
+            ? outputs.preview_url
+            : outAssetId
+              ? `/api/v1/assets/${outAssetId}/content`
+              : null;
+        const prog = typeof job.progress === 'number' ? job.progress : null;
+        setSwapReceipt((prev) =>
+          prev && prev.job_id === swapReceipt.job_id
+            ? {
+                ...prev,
+                state: nextState,
+                progress: prog,
+                wait_reason: nextWait,
+                error_message: rawErr,
+                output_asset_id: outAssetId,
+                output_preview_url: outPreview,
+              }
+            : prev,
+        );
+      } catch {
+        // non-fatal polling miss, next tick retries
+      }
+    };
+    const immediateTimer = window.setTimeout(() => void pollOnce(), 900);
+    const interval = window.setInterval(() => void pollOnce(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(immediateTimer);
+      window.clearInterval(interval);
+    };
+  }, [backendOnline, swapReceipt?.job_id, swapReceipt?.state]);
 
   useEffect(() => {
     const qAsset = searchParams.get('assetId');
@@ -323,20 +495,45 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     }
   }, [searchParams]);
 
-  // Ensure library assets & reference packs load immediately (skip when redirecting legacy URL)
+  // Ensure bound project's assets & reference packs load immediately (bound project assets prioritized first)
   useEffect(() => {
     if (isLegacyViralRedirect || !backendOnline) return;
-    narralumeApi
-      .listAssets()
-      .then((res) => {
-        const items = (res.items || []) as Array<Record<string, unknown>>;
-        setUploadedAssets(items);
-        setLibraryAssets(items as unknown as LibraryAsset[]);
+    let cancelled = false;
+    setAssetsRefreshing(true);
+    const hasSpecificPid = Boolean(pid && pid !== 'workspace-default' && pid !== 'coast-light');
+    Promise.all([
+      hasSpecificPid
+        ? narralumeApi.listAssets(pid).catch(() => ({ items: [] as Array<Record<string, unknown>> }))
+        : Promise.resolve({ items: [] as Array<Record<string, unknown>> }),
+      narralumeApi.listAssets(),
+    ])
+      .then(([projRes, allRes]) => {
+        if (cancelled) return;
+        const projItems = (projRes.items || []) as Array<Record<string, unknown>>;
+        const allItems = (allRes.items || []) as Array<Record<string, unknown>>;
+        setBoundProjectAssetCount(projItems.length);
+        const seen = new Set<string>();
+        const merged: Array<Record<string, unknown>> = [];
+        for (const item of [...projItems, ...allItems]) {
+          const aid = String(item.id || '');
+          if (aid && !seen.has(aid)) {
+            seen.add(aid);
+            merged.push(item);
+          }
+        }
+        setUploadedAssets(merged);
+        setLibraryAssets(merged as unknown as LibraryAsset[]);
       })
-      .catch((err) => setToast(`加载素材清单失败：${formatApiError(err)}`, 'warning'));
+      .catch((err) => {
+        if (!cancelled) setToast(`加载素材清单失败：${formatApiError(err)}`, 'warning');
+      })
+      .finally(() => {
+        if (!cancelled) setAssetsRefreshing(false);
+      });
     narralumeApi
       .listReferencePacks(pid)
       .then((res) => {
+        if (cancelled) return;
         const packs = (res.items || []).map((x) => ({
           id: String(x.id || ''),
           name: String(x.name || '未命名参考包'),
@@ -345,7 +542,12 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         }));
         setReferencePacks(packs);
       })
-      .catch((err) => setToast(`加载参考资产包失败：${formatApiError(err)}`, 'warning'));
+      .catch((err) => {
+        if (!cancelled) setToast(`加载参考资产包失败：${formatApiError(err)}`, 'warning');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isLegacyViralRedirect, backendOnline, pid, setToast]);
 
   // P1-9: Hydrate full reference analysis (shots / media_observed / video_md / revision) from backend
@@ -1223,10 +1425,18 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         consent_holder: swapConsentHolder.trim(),
         workflow_variant: swapVariant,
       });
-      setSwapReceipt(res);
-      setToast(`已提交元素替换式复刻任务（编号 ${res.job_id.slice(0, 8)} · 状态：${res.state}）`, 'success');
+      setSwapReceipt({
+        ...res,
+        progress: null,
+        wait_reason: null,
+        error_message: null,
+        output_asset_id: null,
+        output_preview_url: null,
+      });
+      const initLabel = SWAP_JOB_STATE_LABELS[String(res.state || '').toLowerCase()] || '排队等待算力中';
+      setToast(`已提交元素替换式复刻任务（编号 ${res.job_id.slice(0, 8)} · ${initLabel}）`, 'success');
     } catch (err) {
-      setToast(`元素替换式复刻派发失败：${formatApiError(err)}`, 'error');
+      setToast(`元素替换式复刻派发失败：${formatFriendlyJobError(formatApiError(err))}`, 'error');
     } finally {
       setSwapBusy(false);
     }
@@ -1308,7 +1518,11 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         const adp = await narralumeApi.adaptRecipe(rid, buildAdaptationPayload());
         applyAdaptationResponse(adp);
         if (adp.QA_state === 'SIMILARITY_WARNING_REQUIRES_REWRITE' || adp.QA_state === 'BLOCKED_SIMILARITY') {
-          setToast('原创查重拦截：当前改编与参考相似度偏高，请先在下方微调故事主线或使用「AI 深度重写本场」并保存复检后再批准投产');
+          setToast(
+            aiBrainReady
+              ? '原创查重拦截：当前改编与参考相似度偏高，请先在下方微调故事主线或使用「AI 深度重写本场」并保存复检后再批准投产'
+              : '原创查重拦截：当前改编与参考相似度偏高，请先在下方微调故事主线或使用「按指令改写本场（离线直存）」并保存复检后再批准投产',
+          );
         } else if (adp.auto_rewritten) {
           setToast(`已自动完成二轮深度重构并通过 ${targetMarket} (${targetLang}) 反换名洗稿与原创查重`);
         } else {
@@ -1378,7 +1592,12 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           prev.map((item, idx) => (idx === sceneIdx ? { ...item, ...res.scene } : item)),
         );
       }
-      setToast(`已完成第 ${sceneIdx + 1} 场 AI 深度重写并刷新原创查重（v${res.revision}）`, 'success');
+      setToast(
+        aiBrainReady
+          ? `已完成第 ${sceneIdx + 1} 场 AI 深度重写并刷新原创查重（v${res.revision}）`
+          : `已按指令改写并直存第 ${sceneIdx + 1} 场，并刷新原创查重（v${res.revision}）`,
+        'success',
+      );
     } catch (err) {
       setToast(`第 ${sceneIdx + 1} 场深度重写失败：${formatApiError(err)}`, 'error');
     } finally {
@@ -1623,6 +1842,22 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     shorts: { title: '长片智能切短', subtitle: '自动识别长视频高光片段，坚持整句边界不断句并智能追踪人脸转为 9:16 独立短视频工程。' },
   };
 
+  const sanitizedRecipeTraits = useMemo(
+    () =>
+      recipeTraits.map((item) => ({
+        ...item,
+        ...(typeof item.trait === 'string' ? { trait: sanitizeRawEnumText(item.trait) } : {}),
+        ...(typeof item.summary === 'string' ? { summary: sanitizeRawEnumText(item.summary) } : {}),
+        ...(typeof item.note === 'string' ? { note: sanitizeRawEnumText(item.note) } : {}),
+      })),
+    [recipeTraits],
+  );
+  const sanitizedRecipeConflicts = useMemo(
+    () => recipeConflicts.map((c) => sanitizeRawEnumText(c)),
+    [recipeConflicts],
+  );
+  const sanitizedVideoMd = useMemo(() => sanitizeRawEnumText(videoMd), [videoMd]);
+
   if (isLegacyViralRedirect && rawTab) {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('tab');
@@ -1633,7 +1868,49 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   const videoLibraryAssets = libraryAssets.filter((a) => String(a.mime || '').startsWith('video/'));
 
   const innerContent = (
-      <div className={zoneMode === 'viral' ? 'space-y-6' : 'mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8'}>
+      <div className={zoneMode === 'viral' ? 'space-y-5' : 'mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8'}>
+        {zoneMode === 'viral' && (tab === 'breakdown' || tab === 'adapt' || tab === 'shorts') && projects.length > 0 && (
+          <div
+            data-testid="viral-bound-project-bar"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-2.5 text-[12px] shadow-2xs"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <div className="flex shrink-0 items-center gap-1.5 font-semibold text-[var(--text)]">
+                <FolderOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span className="whitespace-nowrap">当前绑定工程：</span>
+              </div>
+              <select
+                data-testid="viral-bound-project-select"
+                aria-label="当前绑定工程"
+                value={pid}
+                onChange={(e) => handleBindProjectChange(e.target.value)}
+                className="min-w-[180px] max-w-[340px] rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[12px] font-medium text-[var(--text)] outline-none transition focus:border-[var(--accent)]"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}（{(p.shots || []).length} 镜 · {String(p.settings?.aspect || '16:9')}）
+                  </option>
+                ))}
+              </select>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                {assetsRefreshing && <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />}
+                <span>
+                  本工程素材 {boundProjectAssetCount} 条 · 视频库 {videoLibraryAssets.length} 条 · 参考包 {referencePacks.length} 个
+                </span>
+              </span>
+            </div>
+            {sourceProject && (
+              <button
+                type="button"
+                onClick={() => navigate(`/projects/${sourceProject.id}/${sourceProject.active_mode || 'guided'}`)}
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)]"
+              >
+                <span>返回工程</span>
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
         {zoneMode === 'assets' && (
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
             <div>
@@ -3026,7 +3303,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                                 第 {String(ep.episode_number ?? i + 1)} 集 · {String(ep.shot_count ?? 0)} 镜 / {String(ep.duration_s ?? 0)}s
                               </div>
                               <div className="truncate text-[11px] text-[var(--muted)]">
-                                {String(ep.narrative_arc || ep.hook_strategy || '已提取结构骨架')}
+                                {sanitizeRawEnumText(String(ep.narrative_arc || ep.hook_strategy || '已提取结构骨架'))}
                               </div>
                             </div>
                           ))}
@@ -3205,19 +3482,122 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     </button>
                   </div>
 
-                  {swapReceipt && (
-                    <div
-                      data-testid="element-swap-receipt"
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 px-3.5 py-2 text-[11.5px] text-[var(--text)]"
-                    >
-                      <span className="font-medium">
-                        任务已入队：{swapReceipt.job_id.slice(0, 12)} · 状态 {swapReceipt.state}
-                      </span>
-                      <span className="text-[var(--success)]">
-                        {swapReceipt.consent_recorded ? '✓ 商用授权声明已留痕' : '授权待核验'}
-                      </span>
-                    </div>
-                  )}
+                  {swapReceipt && (() => {
+                    const stLow = String(swapReceipt.state || '').toLowerCase();
+                    const isActive = SWAP_JOB_ACTIVE_STATES.has(stLow);
+                    const isFailed = stLow === 'failed';
+                    const isSucceeded = stLow === 'succeeded' || stLow === 'completed';
+                    const isWaiting = stLow === 'waiting_device' || stLow === 'retry_wait';
+                    const statusLabel = SWAP_JOB_STATE_LABELS[stLow] || '处理中';
+                    const progPct =
+                      typeof swapReceipt.progress === 'number' && Number.isFinite(swapReceipt.progress)
+                        ? Math.round(swapReceipt.progress <= 1 ? swapReceipt.progress * 100 : swapReceipt.progress)
+                        : null;
+                    const rawIssue = swapReceipt.error_message || swapReceipt.wait_reason || '';
+                    const needsModelOrGuidance =
+                      isFailed ||
+                      isWaiting ||
+                      /WAITING_MODEL|WAITING_NODE|WAITING_ENGINE|WAITING_DEVICE|safetensors|model.*not.*found|缺少/i.test(rawIssue);
+                    const friendlyGuidance = rawIssue
+                      ? formatFriendlyJobError(rawIssue)
+                      : isFailed
+                        ? '元素替换任务未能完成，请检查本地算力机与所需模型权重后重试。'
+                        : '';
+
+                    return (
+                      <div
+                        data-testid="element-swap-receipt"
+                        className={`space-y-2 rounded-xl border px-3.5 py-2.5 text-[11.5px] text-[var(--text)] ${
+                          isFailed
+                            ? 'border-[var(--error)]/40 bg-[var(--error)]/10'
+                            : isSucceeded
+                              ? 'border-[var(--success)]/45 bg-[var(--success)]/12'
+                              : isWaiting
+                                ? 'border-[var(--warning)]/40 bg-[var(--warning)]/10'
+                                : 'border-[var(--accent)]/35 bg-[var(--accent-soft)]/30'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isActive && <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />}
+                            {isSucceeded && <CheckCircle2 className="h-3.5 w-3.5 text-[var(--success)]" />}
+                            {isFailed && <AlertTriangle className="h-3.5 w-3.5 text-[var(--error)]" />}
+                            <span className="font-medium">
+                              替换任务 #{swapReceipt.job_id.slice(0, 8)}
+                            </span>
+                            <span
+                              data-testid="element-swap-status-badge"
+                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                                isFailed
+                                  ? 'bg-[var(--error)]/15 text-[var(--error)]'
+                                  : isSucceeded
+                                    ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                                    : 'bg-[var(--surface)] text-[var(--text)]'
+                              }`}
+                            >
+                              {statusLabel}
+                              {stLow === 'running' && progPct !== null ? ` · ${progPct}%` : ''}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-[var(--success)]">
+                            {swapReceipt.consent_recorded ? '✓ 商用授权声明已留痕' : '授权待核验'}
+                          </span>
+                        </div>
+
+                        {needsModelOrGuidance && friendlyGuidance && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)]/90 px-3 py-2 text-[11.5px]">
+                            <span className="leading-relaxed text-[var(--text)]">{friendlyGuidance}</span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => navigate('/settings?tab=models')}
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                              >
+                                <Settings2 className="h-3 w-3" />
+                                <span>前往「设置 → 模型与能力组合」</span>
+                              </button>
+                              {isFailed && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void narralumeApi
+                                      .retryJob(swapReceipt.job_id)
+                                      .then(() => {
+                                        setSwapReceipt((prev) =>
+                                          prev ? { ...prev, state: 'queued', error_message: null, wait_reason: null } : prev,
+                                        );
+                                        setToast('已重新提交元素替换式复刻任务', 'success');
+                                      })
+                                      .catch((err) => setToast(`重试失败：${formatApiError(err)}`, 'error'));
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                                >
+                                  <RefreshCw className="h-3 w-3" />
+                                  <span>重试</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {isSucceeded && swapReceipt.output_preview_url && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--success)]/30 bg-[var(--surface)] px-3 py-2">
+                            <span className="text-[11.5px] text-[var(--text)]">
+                              替换成片已自动存入当前工程素材库，可立即查看或载入时间线精剪。
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => navigate('/media?tab=assets')}
+                              className="btn-iris inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium"
+                            >
+                              <span>前往素材库查看成片</span>
+                              <ArrowRight className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </section>
@@ -3236,9 +3616,9 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
               analyzedRefIds={analyzedRefIds}
               refRevision={refRevision}
               analysisData={analysisData}
-              recipeTraits={recipeTraits}
-              recipeConflicts={recipeConflicts}
-              videoMd={videoMd}
+              recipeTraits={sanitizedRecipeTraits}
+              recipeConflicts={sanitizedRecipeConflicts}
+              videoMd={sanitizedVideoMd}
               busy={breakdownBusy}
               onSelectRefAsset={(id) => {
                 setSelectedRefAssetId(id);
@@ -3394,7 +3774,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                         <button
                           key={p.id}
                           type="button"
-                          onClick={() => setSelectedSourceProjectId(p.id)}
+                          onClick={() => handleBindProjectChange(p.id)}
                           className={`group flex items-center gap-2.5 rounded-xl border p-2 text-left transition-all ${
                             active
                               ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]/30'
@@ -3741,7 +4121,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                       editLogline={editLogline}
                       adaptAlternatives={adaptAlternatives}
                       adaptScenesDraft={adaptScenesDraft}
-                      recipeTraits={recipeTraits}
+                      recipeTraits={sanitizedRecipeTraits}
                       referencePacks={referencePacks}
                       backendOnline={backendOnline}
                       savingScript={savingScript}

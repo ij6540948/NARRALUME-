@@ -15,6 +15,7 @@ import { ContextualActionBar } from './ContextualActionBar';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import { formatApiError, narralumeApi } from '@/lib/api';
+import { formatFriendlyJobError } from '@/lib/friendlyErrors';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export interface DigitalHumanPanelProps {
@@ -60,8 +61,8 @@ function extractFirstOutputAssetId(job: Record<string, unknown>): string | null 
 
 function extractReadableError(job: Record<string, unknown>): string {
   const candidates: string[] = [];
-  if (typeof job.wait_reason === 'string' && job.wait_reason.trim()) candidates.push(job.wait_reason.trim());
   if (typeof job.error === 'string' && job.error.trim()) candidates.push(job.error.trim());
+  if (typeof job.wait_reason === 'string' && job.wait_reason.trim()) candidates.push(job.wait_reason.trim());
   if (Array.isArray(job.events)) {
     for (let i = job.events.length - 1; i >= 0; i -= 1) {
       const ev = job.events[i] as Record<string, unknown> | null;
@@ -73,18 +74,14 @@ function extractReadableError(job: Record<string, unknown>): string {
     }
   }
   const raw = candidates[0] || '';
-  if (/weight|checkpoint|safetensors|model.*not.*found|missing.*model|no such file/i.test(raw)) {
-    return `数字人口播模型权重尚未安装或算力节点缺少对应模型，请在设置页检查模型目录后重试（详情：${raw}）`;
-  }
-  return raw || '任务执行失败，请检查算力机状态或输入素材后重试';
+  return formatFriendlyJobError(raw, '数字人口播任务暂未完成，请检查模型文件与算力机状态后重试').replace(
+    /^\s*WAITING_[A-Z_]+\s*[:：]\s*/i,
+    '',
+  );
 }
 
 function sanitizeWaitReason(raw: string): string {
-  return raw
-    .replace(/50\s*系主力显卡/g, '本地主力显卡')
-    .replace(/aux_cuda\s*辅助机/g, '辅助算力节点')
-    .replace(/Wan2\.1\s*InfiniteTalk\s*/gi, '')
-    .trim();
+  return formatFriendlyJobError(raw, '正在等待算力机就绪').replace(/^\s*WAITING_[A-Z_]+\s*[:：]\s*/i, '');
 }
 
 function formatStateZh(state: string, progress: number | null): string {
@@ -291,12 +288,18 @@ export const DigitalHumanPanel: React.FC<DigitalHumanPanelProps> = ({
       });
 
       const rawRes = res as unknown as Record<string, unknown>;
+      const initialTtsState =
+        typeof rawRes.tts_state === 'string' && rawRes.tts_state
+          ? rawRes.tts_state
+          : typeof rawRes.tts_job_state === 'string' && rawRes.tts_job_state
+            ? rawRes.tts_job_state
+            : 'queued';
       setConsentRecorded(Boolean(res.consent_recorded || rawRes.consent_record));
       setTtsJob(
         res.tts_job_id
           ? {
               jobId: res.tts_job_id,
-              state: 'queued',
+              state: initialTtsState,
               progress: 0,
               waitReason: null,
               errorMessage: null,
@@ -326,7 +329,7 @@ export const DigitalHumanPanel: React.FC<DigitalHumanPanelProps> = ({
         'success',
       );
     } catch (err) {
-      const msg = `提交数字人口播失败：${formatApiError(err)}`;
+      const msg = `提交数字人口播失败：${formatFriendlyJobError(formatApiError(err))}`;
       setInlineError(msg);
       setToast(msg, 'error');
     } finally {
@@ -348,7 +351,7 @@ export const DigitalHumanPanel: React.FC<DigitalHumanPanelProps> = ({
       }
       setToast('已重新排队执行该任务', 'success');
     } catch (err) {
-      const msg = `重试任务失败：${formatApiError(err)}`;
+      const msg = `重试任务失败：${formatFriendlyJobError(formatApiError(err))}`;
       setInlineError(msg);
       setToast(msg, 'error');
     }
@@ -643,8 +646,32 @@ export const DigitalHumanPanel: React.FC<DigitalHumanPanelProps> = ({
                   {formatStateZh(ttsJob.state, ttsJob.progress)}
                 </span>
               </div>
-              {ttsJob.waitReason && ttsJob.state !== 'succeeded' && ttsJob.state !== 'failed' && (
-                <div className="text-[11px] text-[var(--muted)]">{ttsJob.waitReason}</div>
+              {ttsJob.state === 'WAITING_DEVICE' ? (
+                <div
+                  data-testid="digital-human-tts-waiting-guide"
+                  className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--muted)]"
+                >
+                  <p>
+                    自动口播配音需要<strong className="text-[var(--text)]">辅助语音算力节点</strong>在线才能合成。如果您已有录好的人声干声（WAV / MP3），可直接切换为「选择已有音频驱动」上传干声，立即由本地主力显卡直接生成口播视频，无需等待。
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDriveMode('audio');
+                        setToast('已切换为「选择已有音频驱动」，上传或选择干声后即可由主力显卡立即出片', 'info');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      <Mic className="h-3 w-3 text-[var(--accent)]" />
+                      <span>切换「选择已有音频驱动」立即出片</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                ttsJob.waitReason &&
+                ttsJob.state !== 'succeeded' &&
+                ttsJob.state !== 'failed' && <div className="text-[11px] text-[var(--muted)]">{ttsJob.waitReason}</div>
               )}
               {ttsJob.state === 'failed' && (
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--error)]">

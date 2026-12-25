@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Activity,
@@ -13,6 +13,7 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { MediaViralPage } from '@/pages/MediaViralPage';
+import { useStudioStore } from '@/store/useStudioStore';
 
 type ViralZoneView = 'radar' | 'breakdown' | 'adapt' | 'monitor' | 'shorts';
 
@@ -66,9 +67,18 @@ const BEGINNER_SIX_STEPS: Array<{ step: string; title: string; detail: string; v
 export const ViralRemakeZonePage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [showGuide, setShowGuide] = useState(false);
+  const { activeProjectId, selectProject } = useStudioStore();
 
   const rawView = (searchParams.get('view') || searchParams.get('tab') || 'radar') as ViralZoneView;
   const activeView: ViralZoneView = VIRAL_ENTRIES.some((e) => e.id === rawView) ? rawView : 'radar';
+
+  // Preserve explicit ?projectId=... entry context into global activeProjectId so Viral tabs never mis-bind
+  useEffect(() => {
+    const incomingPid = searchParams.get('projectId');
+    if (incomingPid && incomingPid !== activeProjectId) {
+      void selectProject(incomingPid);
+    }
+  }, [searchParams, activeProjectId, selectProject]);
 
   const selectView = (next: ViralZoneView) => {
     setSearchParams({ view: next }, { replace: true });
@@ -76,9 +86,9 @@ export const ViralRemakeZonePage: React.FC = () => {
 
   return (
     <AppShell>
-      <div data-testid="viral-remake-zone-page" className="mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8">
+      <div data-testid="viral-remake-zone-page" className="mx-auto max-w-[1380px] space-y-5 px-4 py-5 md:px-8">
         {/* Crisp Goal-Direct Viral Remake Zone Header */}
-        <header className="space-y-4 border-b border-[var(--border-subtle)] pb-5">
+        <header className="space-y-3.5 border-b border-[var(--border-subtle)] pb-4">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <div className="eyebrow-label">VIRAL REMAKE &amp; GLOBAL LOCALIZATION STUDIO</div>

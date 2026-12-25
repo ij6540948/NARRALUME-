@@ -19,6 +19,7 @@ import {
 
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
 import { formatApiError, narralumeApi } from '@/lib/api';
+import { formatFriendlyJobError } from '@/lib/friendlyErrors';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export interface LayerDecomposePanelProps {
@@ -89,8 +90,8 @@ function extractAllOutputAssetIds(job: Record<string, unknown>): Array<{ assetId
 
 function extractReadableJobError(job: Record<string, unknown>): string {
   const candidates: string[] = [];
-  if (typeof job.wait_reason === 'string' && job.wait_reason.trim()) candidates.push(job.wait_reason.trim());
   if (typeof job.error === 'string' && job.error.trim()) candidates.push(job.error.trim());
+  if (typeof job.wait_reason === 'string' && job.wait_reason.trim()) candidates.push(job.wait_reason.trim());
   if (Array.isArray(job.events)) {
     for (let i = job.events.length - 1; i >= 0; i -= 1) {
       const ev = job.events[i] as Record<string, unknown> | null;
@@ -102,17 +103,17 @@ function extractReadableJobError(job: Record<string, unknown>): string {
     }
   }
   const raw = candidates[0] || '';
-  if (/weight|checkpoint|safetensors|model.*not.*found|missing.*model|no such file/i.test(raw)) {
-    return `多图层拆分模型权重尚未安装或缺失，请先在设置中下载对应图像分层模型后重试（详情：${raw}）`;
-  }
-  return raw || '图片拆图层任务执行失败，请检查模型权重与算力机状态后重试';
+  return formatFriendlyJobError(raw, '图片拆图层任务暂未完成，请检查模型文件与算力机状态后重试').replace(
+    /^\s*WAITING_[A-Z_]+\s*[:：]\s*/i,
+    '',
+  );
 }
 
 function sanitizeWaitReason(raw: string): string {
-  return raw
-    .replace(/50\s*系主力显卡/g, '本地主力显卡')
-    .replace(/Qwen-Image-Layered\s*/gi, '')
-    .trim();
+  return formatFriendlyJobError(raw, '等待可用算力机认领多图层拆分任务').replace(
+    /^\s*WAITING_[A-Z_]+\s*[:：]\s*/i,
+    '',
+  );
 }
 
 function decomposeStateLabel(state: string, progress: number | null): string {
@@ -357,7 +358,7 @@ export const LayerDecomposePanel: React.FC<LayerDecomposePanelProps> = ({
       });
       setToast(`已提交 ${res.layer_count || layerCount} 层透明拆图任务，正在实时同步进度`, 'success');
     } catch (err) {
-      const msg = `提交拆图层任务失败：${formatApiError(err)}`;
+      const msg = `提交拆图层任务失败：${formatFriendlyJobError(formatApiError(err))}`;
       setInlineError(msg);
       setToast(msg, 'error');
     } finally {
@@ -383,7 +384,7 @@ export const LayerDecomposePanel: React.FC<LayerDecomposePanelProps> = ({
       );
       setToast('已重新排队执行图片拆图层任务', 'success');
     } catch (err) {
-      const msg = `重试拆图层任务失败：${formatApiError(err)}`;
+      const msg = `重试拆图层任务失败：${formatFriendlyJobError(formatApiError(err))}`;
       setInlineError(msg);
       setToast(msg, 'error');
     }

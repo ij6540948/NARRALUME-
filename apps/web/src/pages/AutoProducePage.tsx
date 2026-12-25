@@ -44,9 +44,33 @@ import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
 import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { formatApiError, narralumeApi } from '@/lib/api';
+import { formatFriendlyJobError } from '@/lib/friendlyErrors';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
+
+const JOB_KIND_LABELS: Record<string, string> = {
+  'video.generate': '视频镜头生成',
+  'image.keyframe': '分镜关键帧',
+  'image.generate': '画面生成',
+  'audio.tts': '角色配音',
+  'audio.bgm': '背景配乐',
+  'render.final': '成片合成导出',
+  'video.element_swap': '元素替换复刻',
+};
+
+const JOB_STATE_LABELS: Record<string, string> = {
+  queued: '排队中',
+  leased: '已认领',
+  running: '执行中',
+  waiting_device: '等待算力机',
+  retry_wait: '重试等待中',
+  succeeded: '已完成',
+  completed: '已完成',
+  failed: '未完成',
+  canceled: '已取消',
+  cancelled: '已取消',
+};
 
 const WORKER_POOL_LABELS: Record<string, string> = {
   video: '主力视频卡',
@@ -132,7 +156,7 @@ export const AutoProducePage: React.FC = () => {
   const [showClusterTelemetry, setShowClusterTelemetry] = useState(false);
   const [clusterWorkers, setClusterWorkers] = useState<Array<Record<string, unknown>>>([]);
   const [temporalConnected, setTemporalConnected] = useState<boolean | null>(null);
-  const [temporalHint, setTemporalHint] = useState<string>('');
+  const [showDurableGuide, setShowDurableGuide] = useState(false);
   const [manualPausedFallback, setManualPausedFallback] = useState(false);
 
   // Real interactive shot-by-shot preview player (replaces static w-1/4 bar)
@@ -171,7 +195,7 @@ export const AutoProducePage: React.FC = () => {
       detail: `当前工程《${project?.title || '本片'}》待生成分镜实片后执行跨镜视觉一致性打分`,
       reviewer: 'ai_semantic',
     },
-    { check: '主力显卡最终成片渲染校验', status: 'NOT_RUN', detail: '等待 6×16GB 主力算力机上线执行后自动补全实测', reviewer: 'technical' },
+    { check: '主力显卡最终成片渲染校验', status: 'NOT_RUN', detail: '等待主力算力机上线执行后自动补全实测', reviewer: 'technical' },
   ]);
   const [reviewStatus, setReviewStatus] = useState<'PASS' | 'FAIL'>('PASS');
   const [reviewNote, setReviewNote] = useState('');
@@ -239,7 +263,6 @@ export const AutoProducePage: React.FC = () => {
         const orch = (h?.orchestrator || {}) as Record<string, unknown>;
         if (typeof orch.connected === 'boolean') {
           setTemporalConnected(orch.connected);
-          setTemporalHint(String(orch.endpoint || orch.address || '127.0.0.1:7233'));
         }
       })
       .catch(() => {});
@@ -400,6 +423,15 @@ export const AutoProducePage: React.FC = () => {
     await updateShot(project.id, editingShot.id, { prompt: editPrompt, duration_frames: editFrames });
     await invalidateAutoRunForShot(project.id, editingShot.id);
     setEditingShot(null);
+  };
+
+  const handleLaunchAutoRun = async () => {
+    if (!project) return;
+    if (backendOnline && temporalConnected === false) {
+      setShowDurableGuide(true);
+      return;
+    }
+    await startAutoRun(project.id);
   };
 
   const handleManualTakeover = async () => {
@@ -646,13 +678,13 @@ export const AutoProducePage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1840px] flex-col gap-4 px-5 pb-36 pt-4">
-        {/* Clean Top Production Scope Pill: 单集自动成片 (default) | 整部剧连续量产 | 多剧目授权接力 */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="mx-auto flex max-w-[1840px] flex-col gap-3.5 px-5 pb-10 pt-3.5">
+        {/* Unified Commercial Single-Row Top Bar: Scope + Sub-Tabs + Restrained Service & Cluster Status */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)]/85 px-2.5 py-1.5 shadow-2xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div
               data-testid="auto-scope-switcher"
-              className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 text-[12.5px] shadow-2xs"
+              className="flex items-center gap-0.5 rounded-full bg-[var(--bg)]/80 p-0.5 text-[12px]"
             >
               {(
                 [
@@ -669,13 +701,13 @@ export const AutoProducePage: React.FC = () => {
                     type="button"
                     data-testid={`auto-scope-${sc.id}`}
                     onClick={() => handleScopeChange(sc.id)}
-                    className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 font-medium transition-all ${
+                    className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-medium transition-all ${
                       active
                         ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
                         : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{sc.label}</span>
                   </button>
                 );
@@ -683,84 +715,127 @@ export const AutoProducePage: React.FC = () => {
             </div>
 
             {prodScope === 'single' && (
-              <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
-                {[
-                  { id: 'pipeline', label: '流水线全景', icon: Layers },
-                  { id: 'dag', label: '可视化自由编排', icon: SlidersHorizontal },
-                  { id: 'variants', label: '批量变体实验', icon: FlaskConical },
-                  { id: 'quality', label: '质检与数据回流', icon: BarChart3 },
-                ].map((t) => {
-                  const Icon = t.icon;
-                  const active = subTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      data-testid={`auto-subtab-${t.id}`}
-                      onClick={() => setSubTab(t.id as 'pipeline' | 'dag' | 'variants' | 'quality')}
-                      className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium transition-all ${
-                        active ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{t.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <>
+                <span className="hidden h-4 w-px bg-[var(--border-subtle)] lg:inline-block" aria-hidden="true" />
+                <div className="flex flex-wrap items-center gap-0.5 rounded-full bg-[var(--bg)]/60 p-0.5 text-[12px]">
+                  {[
+                    { id: 'pipeline', label: '流水线全景', icon: Layers },
+                    { id: 'dag', label: '自由编排', icon: SlidersHorizontal },
+                    { id: 'variants', label: '批量变体', icon: FlaskConical },
+                    { id: 'quality', label: '质检回流', icon: BarChart3 },
+                  ].map((t) => {
+                    const Icon = t.icon;
+                    const active = subTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        data-testid={`auto-subtab-${t.id}`}
+                        onClick={() => setSubTab(t.id as 'pipeline' | 'dag' | 'variants' | 'quality')}
+                        className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-medium transition-all ${
+                          active
+                            ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-2xs ring-1 ring-[var(--border)]'
+                            : 'text-[var(--muted)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="hidden text-[12px] text-[var(--muted)] xl:inline">
-              {prodScope === 'single'
-                ? '每一步产物与审批点全可视化 · 随时可暂停接管、锁定满意镜或单镜局部重拍'
-                : '耐久工作流持续编排 · 跨集与集内连续性防冲突保护 · 多卡自动接力量产'}
-            </span>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {backendOnline && temporalConnected === false && (
+              <button
+                type="button"
+                data-testid="auto-durable-status-pill"
+                onClick={() => navigate('/settings?tab=system')}
+                title="点击前往「设置 → 系统与引擎」启动后台耐久调度服务"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg)]/80 px-2.5 py-1 text-[11.5px] font-medium text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--muted-dim)]" />
+                <span>后台耐久调度：待启动 · 去设置</span>
+              </button>
+            )}
             <button
               type="button"
               data-testid="auto-cluster-toggle-btn"
               onClick={() => setShowClusterTelemetry((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition ${
+              className={`flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
                 showClusterTelemetry
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg)]/70 text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
               }`}
             >
-              <Cpu className="h-3.5 w-3.5" />
+              <Cpu className="h-3.5 w-3.5 shrink-0" />
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                   videoWorkersOnline > 0 ? 'bg-[var(--success)]' : 'bg-[var(--muted)]'
                 }`}
               />
-              <span>{videoWorkersOnline > 0 ? `机群算力 · ${videoWorkersOnline} 节点在线` : '机群算力状态'}</span>
+              <span>{videoWorkersOnline > 0 ? `机群算力 · ${videoWorkersOnline} 在线` : '机群算力状态'}</span>
             </button>
           </div>
         </div>
 
-        {/* Formal Temporal Orchestrator Offline Guidance Banner (Prevents mystery 503 when launching auto runs) */}
-        {backendOnline && temporalConnected === false && (
+        {/* Gentle On-Demand Guidance Dialog when launching Auto-Produce while durable scheduler is offline */}
+        {showDurableGuide && (
           <div
-            data-testid="auto-temporal-offline-banner"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-rose-500/[0.08] px-4 py-3 text-[12.5px]"
+            data-testid="auto-durable-guide-modal"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+            onClick={() => setShowDurableGuide(false)}
           >
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
-              <div className="space-y-0.5">
-                <div className="font-semibold text-[var(--text)]">
-                  正式耐久自动编排服务（Temporal）当前未连接（{temporalHint || '127.0.0.1:7233'}）
+            <div
+              className="surface-card w-full max-w-md space-y-4 p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-raised)] text-[var(--accent)]">
+                  <AlertTriangle className="h-4.5 w-4.5" />
                 </div>
-                <div className="text-[11.5px] text-[var(--muted)]">
-                  单集/整剧自动流水线依赖正式耐久编排底座执行断点续跑与审批保护；单镜生图、视频生成、超分补帧及引导/手动剪辑不受影响，可直接使用。
+                <div className="space-y-1">
+                  <h3 className="text-[15px] font-semibold text-[var(--text)]">后台耐久调度服务尚未启动</h3>
+                  <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
+                    全自动流水线依赖后台耐久调度服务实现断点续跑与分镜审批。您也可以先直接使用单镜生图、视频生成或引导/多轨剪辑；如需开启全自动调度，前往「设置」一键启动即可。
+                  </p>
                 </div>
               </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowDurableGuide(false)}
+                  className="rounded-full border border-[var(--border)] px-3.5 py-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+                >
+                  暂不启动
+                </button>
+                {project && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDurableGuide(false);
+                      void startAutoRun(project.id);
+                    }}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    仍尝试启动
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDurableGuide(false);
+                    navigate('/settings?tab=system');
+                  }}
+                  className="btn-iris rounded-full px-4 py-1.5 text-[12px] font-medium"
+                >
+                  前往设置一键开启
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/settings?tab=system')}
-              className="shrink-0 rounded-full bg-rose-500 px-3.5 py-1.5 text-[12px] font-medium text-white shadow-xs transition hover:bg-rose-600"
-            >
-              前往设置一键部署 / 启动
-            </button>
           </div>
         )}
 
@@ -870,7 +945,7 @@ export const AutoProducePage: React.FC = () => {
         )}
 
         {prodScope === 'single' && project && subTab === 'pipeline' && (
-          <div className="space-y-4 pb-24">
+          <div className="space-y-4 pb-4">
             {/* Top Row: Hero Pipeline Status + Production Settings */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
               <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.28fr_1fr]">
@@ -889,7 +964,11 @@ export const AutoProducePage: React.FC = () => {
                       {isActivelyRunning && (
                         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--cinema-mark)]" />
                       )}
-                      <span>镜头 {activePreviewIdx + 1}/{shots.length} · {activePreviewShot?.title}</span>
+                      <span>
+                        {shots.length > 0
+                          ? `镜头 ${activePreviewIdx + 1}/${shots.length}${activePreviewShot?.title ? ` · ${activePreviewShot.title}` : ''}`
+                          : '待拆解分镜 · 自动成片预览'}
+                      </span>
                     </span>
                     {lockedCount > 0 && (
                       <span className="flex items-center gap-1 rounded-full border border-emerald-400/25 bg-black/68 px-2.5 py-0.5 text-[11px] text-emerald-200 backdrop-blur-md">
@@ -1035,7 +1114,7 @@ export const AutoProducePage: React.FC = () => {
                         onClick={() =>
                           isActivelyRunning || isPaused
                             ? togglePauseAutoRun(project.id)
-                            : startAutoRun(project.id)
+                            : void handleLaunchAutoRun()
                         }
                         className="btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium"
                       >
@@ -1214,7 +1293,7 @@ export const AutoProducePage: React.FC = () => {
                 >
                   <span
                     className={`h-2 w-2 rounded-full ${
-                      videoWorkersOnline > 0 ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                      videoWorkersOnline > 0 ? 'bg-[var(--success)]' : 'bg-[var(--muted-dim)]'
                     }`}
                   />
                   <span>
@@ -1456,7 +1535,7 @@ export const AutoProducePage: React.FC = () => {
                     <span className="text-[var(--muted)]">
                       {videoWorkersOnline > 0
                         ? `本地 ${videoWorkersOnline} 台主力显卡节点在线，支持逐镜暂停、恢复、取消或单镜重拍。`
-                        : '等待 6×16GB 主力算力机上线；可先暂停接管、锁定满意镜或调整单镜。'}
+                        : '等待主力算力机上线；可先暂停接管、锁定满意镜或调整单镜。'}
                     </span>
                     <div className="flex items-center gap-2">
                       <button type="button" onClick={() => togglePauseAutoRun(project.id)} className="rounded-full border border-[var(--border)] px-3.5 py-1 text-[12px]">
@@ -1598,11 +1677,24 @@ export const AutoProducePage: React.FC = () => {
                 </ul>
                 {projectJobs.length > 0 && (
                   <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
-                    {projectJobs.slice(0, 6).map((j) => (
-                      <div key={String(j.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg)]/60 px-3 py-2">
-                        <span className="text-[var(--text)]">
-                          {String(j.kind)} · 状态：{String(j.state)}
-                        </span>
+                    {projectJobs.slice(0, 6).map((j) => {
+                      const rawKind = String(j.kind || '');
+                      const rawState = String(j.state || '').toLowerCase();
+                      const kindLabel = JOB_KIND_LABELS[rawKind] || rawKind || '生产任务';
+                      const stateLabel = JOB_STATE_LABELS[rawState] || rawState || '排队中';
+                      const reasonRaw = typeof j.wait_reason === 'string' ? j.wait_reason : '';
+                      return (
+                        <div key={String(j.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg)]/60 px-3 py-2">
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[var(--text)]">
+                              {kindLabel} · 状态：{stateLabel}
+                            </span>
+                            {reasonRaw && (
+                              <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                                {formatFriendlyJobError(reasonRaw)}
+                              </div>
+                            )}
+                          </div>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
@@ -1632,7 +1724,8 @@ export const AutoProducePage: React.FC = () => {
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1955,7 +2048,7 @@ export const AutoProducePage: React.FC = () => {
               {consistencyResult && (
                 <div data-testid="auto-consistency-result" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/70 p-3 text-[12px]">
                   <div className="font-medium text-[var(--text)]">
-                    跨镜角色核验结果：{String(consistencyResult.status)} · 引擎：{String(consistencyResult.engine || 'opencv')}
+                    跨镜角色核验结果：{String(consistencyResult.status)} · 引擎：{String(consistencyResult.engine || '视觉一致性引擎')}
                   </div>
                   {typeof consistencyResult.reason === 'string' && (
                     <div className="mt-1 text-[var(--muted)]">{consistencyResult.reason}</div>
@@ -2230,9 +2323,9 @@ export const AutoProducePage: React.FC = () => {
 
         {project && <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} />}
 
-        {/* Always-Accessible Live Visual Execution & Human-Intervention Floating Dock (Single-Episode Auto Mode only so Series Cockpit CTA is never occluded) */}
+        {/* Live Execution Floating Dock: only shown on non-pipeline subtabs when a real run is active/waiting so pipeline tracks & 6-stage cards are NEVER occluded */}
         {project && <LiveExecutionDock
-          visible={prodScope === 'single'}
+          visible={prodScope === 'single' && subTab !== 'pipeline' && Boolean(run) && (isActivelyRunning || isWaitingApproval || isRunFailed)}
           defaultMinimized={!run}
           modeLabel="全自动制片"
           statusTitle={
@@ -2243,7 +2336,7 @@ export const AutoProducePage: React.FC = () => {
                 : run?.state === 'SUCCEEDED'
                   ? `全自动成片已完成 · ${completedSteps}/${steps.length} 阶段通过`
                   : run?.state === 'DEGRADED_PREVIEW'
-                    ? '仅生成降级预览（MLT 未启用，未达正式母版）'
+                    ? '仅生成草稿预览（正式合成引擎未就绪）'
                     : run?.state === 'WAITING_AI_HANDOFF'
                       ? '等待 AI 编剧授权或人工接管'
                       : run?.state === 'WAITING_LOCALIZATION'
@@ -2274,10 +2367,7 @@ export const AutoProducePage: React.FC = () => {
           isRunning={isActivelyRunning}
           isPaused={isPaused}
           isWaitingApproval={isWaitingApproval}
-          hasFailed={
-            isRunFailed ||
-            projectJobs.some((j) => String(j.state || '').toLowerCase() === 'failed')
-          }
+          hasFailed={isRunFailed}
           stages={steps.map((st) => ({
             id: st.step_id,
             label: st.title,
@@ -2319,7 +2409,7 @@ export const AutoProducePage: React.FC = () => {
               stateRaw: stLow,
             };
           })}
-          onStartOrResume={() => (isPaused ? togglePauseAutoRun(project.id) : startAutoRun(project.id))}
+          onStartOrResume={() => (isPaused ? togglePauseAutoRun(project.id) : void handleLaunchAutoRun())}
           onPause={() => togglePauseAutoRun(project.id)}
           onApprove={() => approveAutoRunStoryboard(project.id)}
           onTakeover={handleManualTakeover}
@@ -2339,7 +2429,6 @@ export const AutoProducePage: React.FC = () => {
               .catch((err) => setToast(`取消任务失败：${formatApiError(err)}`));
           }}
         />}
-        <div className="h-32" />
       </div>
     </AppShell>
   );

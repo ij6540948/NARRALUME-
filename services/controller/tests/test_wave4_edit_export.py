@@ -429,3 +429,55 @@ def test_r7_frozen_config_dir_resolution_for_smart_editing_and_jianying(tmp_path
     assert presets["rough_cut_modes"]["talking_head"]["label"] == "Frozen Mode"
     assert _load_jianying_cfg()["tested_jianying_versions"] == ["5.9.0-frozen"]
 
+
+def test_real_walkthrough_fixes_shifted_subtitles_and_preserved_v2_a2(wave4_env):
+    """Regression for real click-through bugs: reframed short clips starting >0s keep T1 subtitles, and rough cut preserves V2/A2."""
+    client, tmp_path, db_mod = wave4_env
+    proj = client.post("/api/v1/projects", json={"title": "真点修复回归工程"}).json()
+    pid = proj["id"]
+    vid_id = _register_asset(db_mod, pid, _make_synthetic_video(tmp_path / "shift_test.mp4", with_silence=True), "video/mp4", "shift_test.mp4")
+
+    # 1. Seed V2 + A2 tracks, then run smart_rough_cut -> V2 & A2 MUST remain preserved
+    tracks = [
+        {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": [
+            {"id": "v2-keep", "asset_id": "overlay-keep", "label": "品牌角标", "timeline_start_frame": 0, "timeline_duration_frames": 48, "source_pts": 0}
+        ]},
+        {"id": "V1", "name": "视频轨", "kind": "video", "order": 1, "locked": False, "muted": False, "clips": [
+            {"id": "v1-src", "asset_id": vid_id, "label": "原片", "timeline_start_frame": 0, "timeline_duration_frames": 144, "source_pts": 0}
+        ]},
+        {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "locked": False, "muted": False, "clips": [
+            {"id": "s1", "asset_id": "sub-1", "text": "前段开场句。", "timeline_start_frame": 0, "timeline_duration_frames": 48, "source_pts": 0},
+            {"id": "s2", "asset_id": "sub-2", "text": "后段高光反转句！", "timeline_start_frame": 48, "timeline_duration_frames": 96, "source_pts": 48},
+        ]},
+        {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "locked": False, "muted": False, "clips": [
+            {"id": "a2-keep", "asset_id": "bgm-keep", "label": "背景音乐", "timeline_start_frame": 0, "timeline_duration_frames": 144, "source_pts": 0}
+        ]},
+    ]
+    assert client.post(f"/api/v1/projects/{pid}/timeline/commands", json={"command": "replace_tracks", "payload": {"tracks": tracks}}).status_code == 200
+    r_rc = client.post(f"/api/v6/reinforce/projects/{pid}/smart-rough-cut", json={"mode": "talking_head", "asset_ids": [vid_id]})
+    assert r_rc.status_code == 200, r_rc.text
+    rc_tracks = {t["id"]: t["clips"] for t in r_rc.json()["timeline_data"]["tracks"]}
+    assert len(rc_tracks["V2"]) == 1 and rc_tracks["V2"][0]["id"] == "v2-keep"
+    assert len(rc_tracks["A2"]) == 1 and rc_tracks["A2"][0]["id"] == "a2-keep"
+
+    # 2. Reframed short clip starting at 2.0s..6.0s MUST shift subtitle timestamps into [0.0, 4.0] so T1 is NOT empty!
+    clip_non_zero = {
+        "clip_id": "clip-shift-1",
+        "title": "非零起点切片",
+        "start_s": 2.0,
+        "end_s": 6.0,
+        "subtitles": [{"start_s": 2.2, "end_s": 5.5, "text": "后段高光反转句！"}],
+        "sentence_boundary_aligned": True,
+        "score_label": "参考评分（仅供参考）",
+    }
+    r_sh = client.post(
+        f"/api/v6/reinforce/projects/{pid}/long-to-shorts/create",
+        json={"asset_id": vid_id, "selected_clips": [clip_non_zero], "create_child_projects": True, "render_reframed": True, "target_aspect": "9:16"},
+    )
+    assert r_sh.status_code == 200, r_sh.text
+    child_tl = r_sh.json()["created_projects"][0]["timeline_data"]
+    t1_clips = next(t["clips"] for t in child_tl["tracks"] if t["id"] == "T1")
+    assert len(t1_clips) == 1 and "高光反转" in t1_clips[0]["text"]
+    assert t1_clips[0]["timeline_start_frame"] >= 0
+
+

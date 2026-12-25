@@ -37,6 +37,24 @@ const AppBootstrap: React.FC<{ children: React.ReactNode }> = ({ children }) => 
     bootstrap();
   }, [bootstrap]);
 
+  useEffect(() => {
+    const onPreloadError = () => {
+      try {
+        const key = 'narralume.chunk_reload_at';
+        const prev = Number(window.sessionStorage.getItem(key) || '0');
+        const now = Date.now();
+        if (now - prev > 15_000) {
+          window.sessionStorage.setItem(key, String(now));
+          window.location.reload();
+        }
+      } catch {
+        window.location.reload();
+      }
+    };
+    window.addEventListener('vite:preloadError', onPreloadError);
+    return () => window.removeEventListener('vite:preloadError', onPreloadError);
+  }, []);
+
   return <>{children}</>;
 };
 

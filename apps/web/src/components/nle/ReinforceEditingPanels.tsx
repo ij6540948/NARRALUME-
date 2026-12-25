@@ -24,6 +24,7 @@ import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect } from '@/components/StudioControls';
 import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
 import { formatApiError, narralumeApi } from '@/lib/api';
+import { formatFriendlyEngineLabel } from '@/lib/friendlyErrors';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
@@ -37,6 +38,7 @@ export interface ReinforceLibraryAsset {
   thumb?: string;
   targetTrack?: 'V1' | 'A1' | 'A2';
   kind?: 'video' | 'audio' | 'image';
+  mime?: string;
 }
 
 export interface ReinforceEditingPanelsProps {
@@ -99,6 +101,61 @@ const DEFAULT_ROUGH_CUT_PRESETS: Record<SmartRoughCutModeId, RoughCutPresetMeta>
 };
 
 const ROUGH_CUT_ORDER: SmartRoughCutModeId[] = ['talking_head', 'montage_mix', 'movie_recap', 'batch_ad'];
+
+const IMAGE_OR_KEYFRAME_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|avif|tiff?|svg)(\?|#|$)/i;
+const NON_MEDIA_EXT_RE = /\.(json|zip|otio|mlt|srt|vtt|txt|pdf|xml|cube)(\?|#|$)/i;
+const KEYFRAME_NAME_RE = /(^|[\s/_-])(ref_kf|narralume_keyframe|keyframe|kf_|mask_|still_|poster_|thumb_)/i;
+
+function isEditableVideoOrAudioCandidate(opts: {
+  kind?: string;
+  mime?: string;
+  label?: string;
+  meta?: string;
+  url?: string;
+}): boolean {
+  if (opts.kind === 'image') return false;
+  const mime = String(opts.mime || '').trim().toLowerCase();
+  if (
+    mime.startsWith('image/') ||
+    mime.includes('json') ||
+    mime.includes('zip') ||
+    mime.startsWith('text/') ||
+    mime.startsWith('application/')
+  ) {
+    return false;
+  }
+  const meta = String(opts.meta || '').trim().toLowerCase();
+  if (meta.includes('image/') || meta.includes('图片素材') || meta.includes('json') || meta.includes('zip')) {
+    return false;
+  }
+  const label = String(opts.label || '').trim();
+  const url = String(opts.url || '').trim();
+  if (/^(AI\s*关键帧|局部编辑遮罩|参考图片|图片素材)/i.test(label)) return false;
+  const haystack = `${label} ${url}`;
+  if (IMAGE_OR_KEYFRAME_EXT_RE.test(haystack) || NON_MEDIA_EXT_RE.test(haystack) || KEYFRAME_NAME_RE.test(haystack)) {
+    return false;
+  }
+  if (/\/thumbnail(\?|#|$)/i.test(url)) return false;
+  return true;
+}
+
+function sanitizeRoughCutCopy(raw: string): string {
+  return String(raw || '')
+    .replace(/基于\s*PySceneDetect\s*自动切镜/gi, '智能识别镜头切点')
+    .replace(/PySceneDetect/gi, '智能分镜切点识别')
+    .replace(/WyattBlue\/auto[-_]?editor|auto[-_]?editor/gi, '智能节奏粗剪引擎')
+    .replace(/faster[-_]?whisper|whisper/gi, '语音识别字幕引擎')
+    .replace(/ffmpeg[_-]?silencedetect/gi, '智能静音识别')
+    .replace(/OpenMontage[^\s，。]*/gi, '智能剪辑模板')
+    .trim();
+}
+
+function formatCompareShotLabel(title: string | undefined | null, idx: number): string {
+  const clean = String(title || '').trim();
+  if (!clean) return `镜 ${String(idx + 1).padStart(2, '0')}`;
+  if (/^(?:镜|第)/.test(clean)) return clean;
+  return `镜 ${String(idx + 1).padStart(2, '0')} · ${clean}`;
+}
 
 function isRealBackendAssetId(id?: string | null): id is string {
   return Boolean(id && id.trim() && !id.startsWith('local-') && !id.startsWith('sub-') && id !== 'clip');
@@ -163,9 +220,9 @@ function extractBundleMediaFromObj(obj: Record<string, unknown> | undefined): {
       if (u) extraAssets.push({ label, kind, url: u });
     }
   };
-  maybeAddNamedId('lineart_asset_id', '线稿参考 (Lineart)', 'lineart');
-  maybeAddNamedId('normal_asset_id', '法线贴图 (Normal)', 'normal');
-  maybeAddNamedId('keyframe_asset_id', '关键帧参考 (Keyframe)', 'keyframe');
+  maybeAddNamedId('lineart_asset_id', '线稿参考', 'lineart');
+  maybeAddNamedId('normal_asset_id', '法线贴图', 'normal');
+  maybeAddNamedId('keyframe_asset_id', '关键帧参考', 'keyframe');
 
   // Support backend `toonflow_previs_bridge.py` `by_kind` structure (`depth_video`, `whitebox_video`, `lineart_video`, `normal_video`, `keyframes`)
   const byKind = obj.by_kind as Record<string, unknown> | undefined;
@@ -179,15 +236,15 @@ function extractBundleMediaFromObj(obj: Record<string, unknown> | undefined): {
     const kfId = firstId(byKind.keyframes);
     if (lineartId) {
       const u = toAssetContentUrl(lineartId);
-      if (u) extraAssets.push({ label: '线稿视频 (Lineart)', kind: 'lineart', url: u });
+      if (u) extraAssets.push({ label: '线稿视频', kind: 'lineart', url: u });
     }
     if (normalId) {
       const u = toAssetContentUrl(normalId);
-      if (u) extraAssets.push({ label: '法线视频 (Normal)', kind: 'normal', url: u });
+      if (u) extraAssets.push({ label: '法线视频', kind: 'normal', url: u });
     }
     if (kfId) {
       const u = toAssetContentUrl(kfId);
-      if (u) extraAssets.push({ label: '预演关键帧 (Keyframe)', kind: 'keyframe', url: u });
+      if (u) extraAssets.push({ label: '预演关键帧', kind: 'keyframe', url: u });
     }
   }
 
@@ -237,40 +294,80 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
     onSectionChange?.(next);
   };
 
-  // Deduplicated video asset candidates from V1 timeline clips, project shots, and media library
+  // Deduplicated playable video/audio asset candidates (strictly excludes image keyframes / ref_kf_* / .png/.jpg/.webp)
   const videoAssets = useMemo(() => {
     const map = new Map<string, { id: string; label: string; thumb?: string }>();
+    const libraryById = new Map(libraryAssets.map((a) => [a.id, a]));
     const tracks = project.timeline_data?.tracks ?? [];
     const v1 = tracks.find((t) => t.id === 'V1') || tracks.find((t) => t.kind === 'video');
     for (const c of v1?.clips ?? []) {
       const aid = isRealBackendAssetId(c.asset_id) ? c.asset_id : extractAssetIdFromUrl(c.preview_url);
-      if (aid && !map.has(aid)) {
-        map.set(aid, {
-          id: aid,
-          label: formatFriendlyAssetName({ original_name: c.label || aid }),
-          thumb: c.preview_url || toAssetContentUrl(aid),
-        });
+      if (!aid || map.has(aid)) continue;
+      const libRef = libraryById.get(aid);
+      if (
+        libRef &&
+        !isEditableVideoOrAudioCandidate({
+          kind: libRef.kind,
+          mime: libRef.mime,
+          label: libRef.label,
+          meta: libRef.meta,
+          url: libRef.thumb,
+        })
+      ) {
+        continue;
       }
+      if (!isEditableVideoOrAudioCandidate({ label: c.label, url: c.preview_url || undefined })) continue;
+      map.set(aid, {
+        id: aid,
+        label: formatFriendlyAssetName({ original_name: c.label || aid, mime: libRef?.mime || 'video/mp4' }),
+        thumb: c.preview_url || toAssetContentUrl(aid),
+      });
     }
     for (const s of project.shots ?? []) {
       const aid = isRealBackendAssetId(s.asset_id) ? s.asset_id : extractAssetIdFromUrl(s.preview_url);
-      if (aid && !map.has(aid)) {
-        map.set(aid, {
-          id: aid,
-          label: formatFriendlyAssetName({ original_name: s.title || aid }),
-          thumb: s.preview_url || toAssetContentUrl(aid),
-        });
+      if (!aid || map.has(aid)) continue;
+      const libRef = libraryById.get(aid);
+      if (
+        libRef &&
+        !isEditableVideoOrAudioCandidate({
+          kind: libRef.kind,
+          mime: libRef.mime,
+          label: libRef.label,
+          meta: libRef.meta,
+          url: libRef.thumb,
+        })
+      ) {
+        continue;
       }
+      if (!isEditableVideoOrAudioCandidate({ label: s.title, url: s.preview_url || undefined })) continue;
+      map.set(aid, {
+        id: aid,
+        label: formatFriendlyAssetName({ original_name: s.title || aid, mime: libRef?.mime || 'video/mp4' }),
+        thumb: s.preview_url || toAssetContentUrl(aid),
+      });
     }
-    for (const a of libraryAssets) {
-      if (a.targetTrack === 'A1' || a.targetTrack === 'A2' || a.kind === 'audio') continue;
-      if (isRealBackendAssetId(a.id) && !map.has(a.id)) {
-        map.set(a.id, {
-          id: a.id,
-          label: formatFriendlyAssetName({ original_name: a.label || a.id }),
-          thumb: a.thumb || toAssetContentUrl(a.id),
-        });
+    const orderedLibAssets = [
+      ...libraryAssets.filter((a) => a.kind !== 'audio'),
+      ...libraryAssets.filter((a) => a.kind === 'audio'),
+    ];
+    for (const a of orderedLibAssets) {
+      if (!isRealBackendAssetId(a.id) || map.has(a.id)) continue;
+      if (
+        !isEditableVideoOrAudioCandidate({
+          kind: a.kind,
+          mime: a.mime,
+          label: a.label,
+          meta: a.meta,
+          url: a.thumb,
+        })
+      ) {
+        continue;
       }
+      map.set(a.id, {
+        id: a.id,
+        label: formatFriendlyAssetName({ original_name: a.label || a.id, mime: a.mime }),
+        thumb: a.thumb || toAssetContentUrl(a.id),
+      });
     }
     return Array.from(map.values());
   }, [project.timeline_data, project.shots, libraryAssets]);
@@ -347,7 +444,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
       if ((res.segments || []).length === 0) {
         setTranscriptNotice('未识别到语音台词片段，请确认素材包含有效音轨或先导入带配音视频。');
       } else {
-        setToast(`已提取 ${res.segments.length} 段字幕台词（引擎：${res.engine}），点击任意句子即可标记删减`, 'success');
+        setToast(`已提取 ${res.segments.length} 段字幕台词（${formatFriendlyEngineLabel(res.engine)}），点击任意句子即可标记删减`, 'success');
       }
     } catch (err) {
       const friendly = formatApiError(err);
@@ -480,8 +577,10 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
             if (src) {
               merged[key] = {
                 ...prev[key],
-                ...(typeof src.label === 'string' && src.label ? { label: src.label } : {}),
-                ...(typeof src.description === 'string' && src.description ? { description: src.description } : {}),
+                ...(typeof src.label === 'string' && src.label ? { label: sanitizeRoughCutCopy(src.label) } : {}),
+                ...(typeof src.description === 'string' && src.description
+                  ? { description: sanitizeRoughCutCopy(src.description) }
+                  : {}),
                 ...(typeof src.upstream_reference === 'string' ? { upstream_reference: src.upstream_reference } : {}),
               };
             }
@@ -599,8 +698,8 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
 
   const handleExportPrevisPacket = async () => {
     if (!backendOnline) {
-      setToast('主控服务未连接，已本地导出当前剧本结构包', 'info');
-      triggerJsonDownload('toonflow_previs_packet.json', {
+      setToast('主控服务未连接，已本地导出剧本预演包 (.json)', 'info');
+      triggerJsonDownload('previs_script_packet.json', {
         project_id: project.id,
         title: project.title,
         prompt: project.prompt,
@@ -616,14 +715,14 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
       if (res.download_url) {
         const a = document.createElement('a');
         a.href = res.download_url;
-        a.download = 'toonflow_previs_packet.json';
+        a.download = 'previs_script_packet.json';
         document.body.appendChild(a);
         a.click();
         a.remove();
       } else {
-        triggerJsonDownload('toonflow_previs_packet.json', res.packet || {});
+        triggerJsonDownload('previs_script_packet.json', res.packet || {});
       }
-      setToast('已导出剧本预演包 toonflow_previs_packet.json，可直接导入 Toonflow 预演台', 'success');
+      setToast('已导出剧本预演包 (.json)，可直接导入本地三维白模预演台', 'success');
     } catch (err) {
       const friendly = formatApiError(err);
       setPrevisError(`导出剧本预演包失败：${friendly}`);
@@ -667,7 +766,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
   const handleImportPrevisDir = async () => {
     const trimmed = previsDirPath.trim();
     if (!trimmed) {
-      setToast('请先输入本机 Toonflow 预演导出目录路径', 'warning');
+      setToast('请先输入本机预演导出目录路径', 'warning');
       return;
     }
     if (!backendOnline) {
@@ -728,7 +827,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
           toAssetContentUrl(matchedClip?.asset_id);
         entries.push({
           key: shot.id,
-          label: `镜 ${String(idx + 1).padStart(2, '0')} · ${shot.title}`,
+          label: formatCompareShotLabel(shot.title, idx),
           depthUrl: parsed.depthUrl,
           whiteboxUrl: parsed.whiteboxUrl,
           renderUrl,
@@ -806,9 +905,13 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
       data-testid="nle-reinforce-panels"
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-float)]"
     >
-      {/* Top Drawer Header & Tab Strip */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2.5">
-        <div role="tablist" aria-label="智能剪辑与预演工具" className="flex items-center gap-1 rounded-xl bg-[var(--bg)] p-1 text-[12px]">
+      {/* Top Drawer Header & Tab Strip (compact & non-clipping on small viewports) */}
+      <div className="flex min-w-0 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2">
+        <div
+          role="tablist"
+          aria-label="智能剪辑与预演工具"
+          className="flex min-w-0 items-center gap-1 overflow-x-auto rounded-xl bg-[var(--bg)] p-1 text-[11.5px] [scrollbar-width:none]"
+        >
           {(
             [
               { id: 'transcript', label: '文字剪辑', icon: FileText },
@@ -826,13 +929,13 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
                 aria-selected={active}
                 data-testid={`reinforce-tab-${tab.id}`}
                 onClick={() => switchSection(tab.id)}
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition-colors ${
                   active
                     ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'text-[var(--muted)] hover:text-[var(--text)]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -844,7 +947,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
             data-testid="reinforce-panel-close-btn"
             onClick={onClose}
             aria-label="收起智能剪辑与预演面板"
-            className="rounded-full p-1 text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+            className="shrink-0 rounded-full p-1 text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -852,16 +955,16 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3 text-[12px]">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3.5 py-3 text-[12px]">
         {/* ==================== TAB 1: 按文字剪视频 (补18) ==================== */}
         {currentSection === 'transcript' && (
           <div data-testid="nle-transcript-edit-panel" className="space-y-3">
             <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[13.5px] font-semibold text-[var(--text)]">按文字剪视频</span>
                 {transcriptEngine && (
                   <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
-                    识别引擎：{transcriptEngine}
+                    识别引擎：{formatFriendlyEngineLabel(transcriptEngine)}
                   </span>
                 )}
               </div>
@@ -1146,7 +1249,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
                 <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
                   <span>
-                    生成 {roughResult.clips_created} 段可编辑片段 · 去除 {Number(roughResult.removed_silence_s || 0).toFixed(1)} 秒停顿 · 引擎 {roughResult.engine}
+                    生成 {roughResult.clips_created} 段可编辑片段 · 去除 {Number(roughResult.removed_silence_s || 0).toFixed(1)} 秒停顿 · {formatFriendlyEngineLabel(roughResult.engine)}
                   </span>
                 </div>
                 <div className="timecode text-[11px] text-[var(--muted)]">
@@ -1165,7 +1268,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
           <div data-testid="nle-previs-bridge-panel" className="space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="space-y-0.5">
-                <div className="text-[13.5px] font-semibold text-[var(--text)]">三维白模预演台（Toonflow / Blender MCP 桥接）</div>
+                <div className="text-[13.5px] font-semibold text-[var(--text)]">三维白模预演台</div>
                 <p className="text-[11.5px] leading-relaxed text-[var(--muted)]">
                   导出当前剧本至本地三维预演台摆位演镜，再将白模、深度图、线稿与关键帧一键回写到同一项目进行对照出片。
                 </p>
@@ -1186,9 +1289,9 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-2.5">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="font-semibold text-[var(--text)]">Toonflow 三维白模预演台</span>
+                  <span className="font-semibold text-[var(--text)]">本地三维白模预演台 (Toonflow)</span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
                       previsStatus?.toonflow?.reachable
                         ? 'bg-[var(--success)]/15 text-[var(--success)]'
                         : 'bg-[var(--surface-raised)] text-[var(--muted)]'
@@ -1197,7 +1300,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
                     {previsStatus?.toonflow?.reachable ? '在线就绪' : '未连接'}
                   </span>
                 </div>
-                <div className="text-[10.5px] text-[var(--muted)]">上游工程：HBAI-Ltd/Toonflow-app</div>
+                <div className="text-[10.5px] text-[var(--muted)]">三维白模摆位与机位运动预演</div>
                 {previsStatus?.toonflow?.reachable ? (
                   <a
                     href={previsStatus.toonflow.url}
@@ -1205,22 +1308,21 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
                   >
-                    <span>打开本地 Toonflow 预演台</span>
+                    <span>打开本地三维白模预演台</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 ) : (
                   <p className="text-[10.5px] leading-snug text-[var(--muted)]">
-                    {previsStatus?.toonflow?.launch_hint ||
-                      '请在本机原样启动 Toonflow-app（默认端口 3000），完成三维机位预演后导出 exportBundle 回传即可。'}
+                    请在本机启动本地三维白模预演台（默认端口 3000），完成机位预演后导出预演导出包 (.zip) 回传即可。
                   </p>
                 )}
               </div>
 
               <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-2.5">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="font-semibold text-[var(--text)]">Blender MCP 搭景服务</span>
+                  <span className="font-semibold text-[var(--text)]">本地 3D 搭景桥接 (Blender)</span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
                       previsStatus?.blender_mcp?.reachable
                         ? 'bg-[var(--success)]/15 text-[var(--success)]'
                         : 'bg-[var(--surface-raised)] text-[var(--muted)]'
@@ -1229,15 +1331,11 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
                     {previsStatus?.blender_mcp?.reachable ? '在线就绪' : '未连接'}
                   </span>
                 </div>
-                <div className="text-[10.5px] text-[var(--muted)]">上游工程：ahujasid/mcp-for-blender</div>
+                <div className="text-[10.5px] text-[var(--muted)]">外部 3D 自动搭景与摄影机路径同步</div>
                 <p className="text-[10.5px] leading-snug text-[var(--muted)]">
                   {previsStatus?.blender_mcp?.reachable
-                    ? `已就绪（${
-                        previsStatus.blender_mcp.endpoint ||
-                        String((previsStatus.blender_mcp as unknown as Record<string, unknown>).url || '本地服务')
-                      }），可直接协同外部 AI 搭景与摄影机路径导入。`
-                    : previsStatus?.blender_mcp?.launch_hint ||
-                      '如需在 Blender 内自动搭景或同步镜头路径，启动原生 mcp-for-blender 插件服务后刷新状态即可。'}
+                    ? '本地 3D 搭景桥接服务已就绪，可直接协同外部搭景与摄影机路径导入。'
+                    : '如需在 Blender 内自动搭景或同步镜头路径，启动本地 3D 搭景桥接服务后刷新状态即可。'}
                 </p>
               </div>
             </div>
@@ -1246,7 +1344,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="text-[12px] font-medium text-[var(--text)]">1. 导出当前剧本结构到预演台</div>
-                <div className="text-[10.5px] text-[var(--muted)]">生成标准 toonflow_previs_packet.json（含分场、镜头号与机位描述）</div>
+                <div className="text-[10.5px] text-[var(--muted)]">生成剧本预演包 (.json)，含分场、镜头号与机位描述</div>
               </div>
               <button
                 type="button"
@@ -1262,7 +1360,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
 
             {/* Step 2: Upload ZIP Dropzone + Optional Local Dir Import */}
             <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
-              <div className="text-[12px] font-medium text-[var(--text)]">2. 回写 Toonflow 预演导出包到同一项目</div>
+              <div className="text-[12px] font-medium text-[var(--text)]">2. 回写预演导出包 (.zip) 到同一项目</div>
               <input
                 ref={zipInputRef}
                 type="file"
@@ -1304,10 +1402,10 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
               >
                 <Upload className="h-4 w-4 text-[var(--accent)]" />
                 <span className="text-[12px] font-medium text-[var(--text)]">
-                  {previsImporting ? '正在导入并绑定项目分镜…' : '上传 Toonflow 预演导出包 (.zip)'}
+                  {previsImporting ? '正在导入并绑定项目分镜…' : '上传预演导出包 (.zip)'}
                 </span>
                 <span className="text-[10.5px] text-[var(--muted)]">
-                  拖拽或点击选择 exportBundle .zip，自动解析白模视频、深度视频、线稿、法线贴图与关键帧
+                  拖拽或点击选择预演导出包 (.zip)，自动解析白模视频、深度视频、线稿、法线贴图与关键帧
                 </span>
               </div>
 
@@ -1320,7 +1418,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
                     data-testid="previs-import-dir-input"
                     value={previsDirPath}
                     onChange={(e) => setPrevisDirPath(e.target.value)}
-                    placeholder="输入本机 exportBundle 目录路径（如 D:\Toonflow\exportBundle）"
+                    placeholder="输入本机预演导出目录路径（如 D:\Previs\Export）"
                     className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)] placeholder:text-[var(--muted)]"
                   />
                   <button
@@ -1475,7 +1573,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)]/70 px-3 py-4 text-center text-[11px] text-[var(--muted)]">
-                  当前项目尚未回写三维预演包。上传 Toonflow 导出的 .zip 或读取本机目录后，此处将自动呈现「三维预演深度/白模参考」与「当前镜头出片结果」并排同步对比。
+                  当前项目尚未回写三维预演包。上传预演导出包 (.zip) 或读取本机目录后，此处将自动呈现「三维预演深度/白模参考」与「当前镜头出片结果」并排同步对比。
                 </div>
               )}
             </div>

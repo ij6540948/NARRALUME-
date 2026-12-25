@@ -141,6 +141,7 @@ export const SettingsComputePage: React.FC = () => {
   const [qualTogglingId, setQualTogglingId] = useState<string | null>(null);
   const [loadFailures, setLoadFailures] = useState<string[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
+  const autoRetryDoneRef = React.useRef(false);
   const [lanUrls, setLanUrls] = useState<string[]>([]);
   const [lanEnabled, setLanEnabled] = useState<boolean>(false);
   const [lanBindHost, setLanBindHost] = useState<string>('127.0.0.1');
@@ -425,13 +426,15 @@ export const SettingsComputePage: React.FC = () => {
   useEffect(() => {
     if (!backendOnline) return;
     setLoadFailures([]);
+    const ok = (label: string) => () =>
+      setLoadFailures((prev) => prev.filter((item) => item !== label));
     const fail = (label: string) => () =>
       setLoadFailures((prev) => (prev.includes(label) ? prev : [...prev, label]));
-    narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(fail('算力池'));
-    narralumeApi.getCluster().then((r) => setLiveWorkers((r.workers as Array<Record<string, unknown>>) || [])).catch(fail('在线算力节点'));
+    narralumeApi.getClusterPools().then((r) => { setPools((r.pools as Array<Record<string, unknown>>) || []); ok('算力池')(); }).catch(fail('算力池'));
+    narralumeApi.getCluster().then((r) => { setLiveWorkers((r.workers as Array<Record<string, unknown>>) || []); ok('在线算力节点')(); }).catch(fail('在线算力节点'));
     narralumeApi
       .listGpuQualifications()
-      .then((r) => setGpuQualifications(r.items || []))
+      .then((r) => { setGpuQualifications(r.items || []); ok('显卡准入认证')(); })
       .catch(fail('显卡准入认证'));
     narralumeApi.getHealth().then((h) => {
       const lanObj = h?.lan_access as {
@@ -446,8 +449,9 @@ export const SettingsComputePage: React.FC = () => {
       if (typeof resolvedEnabled === 'boolean') setLanEnabled(resolvedEnabled);
       const resolvedHost = lanObj?.bind_host ?? lanObj?.bound_host;
       if (typeof resolvedHost === 'string') setLanBindHost(resolvedHost);
+      ok('主控健康与局域网地址')();
     }).catch(fail('主控健康与局域网地址'));
-    narralumeApi.listModels().then((r) => setModels(r.items || [])).catch(fail('模型目录'));
+    narralumeApi.listModels().then((r) => { setModels(r.items || []); ok('模型目录')(); }).catch(fail('模型目录'));
     narralumeApi
       .getTrendBudget()
       .then((b) => {
@@ -455,6 +459,7 @@ export const SettingsComputePage: React.FC = () => {
         if (typeof b.monthly_budget_usd === 'number' && b.monthly_budget_usd > 0) setRadarCapUsd(b.monthly_budget_usd);
         if (Array.isArray(b.providers) && b.providers.length > 0) setRadarProvider(String(b.providers[0]));
         else setRadarProvider('oss_only');
+        ok('热点雷达预算')();
       })
       .catch(fail('热点雷达预算'));
     narralumeApi
@@ -484,6 +489,7 @@ export const SettingsComputePage: React.FC = () => {
         if (!merged.some((o) => o.value === providerInput) && merged[0]) {
           setProviderInput(merged[0].value);
         }
+        ok('AI 订阅账号')();
       })
       .catch(fail('AI 订阅账号'));
     narralumeApi
@@ -491,9 +497,23 @@ export const SettingsComputePage: React.FC = () => {
       .then((r) => {
         setActiveProvider((r.active_provider_or_null as Record<string, unknown>) || null);
         setProbedCognition((r.probed as Record<string, unknown>) || null);
+        ok('AI 大脑连接状态')();
       })
       .catch(fail('AI 大脑连接状态'));
   }, [backendOnline, reloadTick]);
+
+  useEffect(() => {
+    if (!backendOnline || loadFailures.length === 0) {
+      if (loadFailures.length === 0) autoRetryDoneRef.current = false;
+      return;
+    }
+    if (autoRetryDoneRef.current) return;
+    autoRetryDoneRef.current = true;
+    const timer = window.setTimeout(() => {
+      setReloadTick((t) => t + 1);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [backendOnline, loadFailures.length]);
 
   const handleGeneratePairingCode = async () => {
     if (!backendOnline) {
@@ -706,14 +726,17 @@ export const SettingsComputePage: React.FC = () => {
           <div
             role="alert"
             data-testid="settings-load-failure"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2.5 text-[12.5px] text-[var(--text)]"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] px-4 py-2.5 text-[12.5px] text-[var(--text)]"
           >
             <span>
-              以下设置项从主控端加载失败：<strong>{loadFailures.join('、')}</strong>。页面中对应区域可能不是最新状态，请勿据此判断“未配置”或“离线”。
+              部分设置项暂未同步（主控可能正在重启或网络抖动）：<strong>{loadFailures.join('、')}</strong>。系统将自动重试，或点击右侧手动刷新。
             </span>
             <button
               type="button"
-              onClick={() => setReloadTick((t) => t + 1)}
+              onClick={() => {
+                autoRetryDoneRef.current = false;
+                setReloadTick((t) => t + 1);
+              }}
               className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] font-medium hover:border-[var(--accent)]"
             >
               重新加载
@@ -792,17 +815,20 @@ export const SettingsComputePage: React.FC = () => {
                       : 'border-[var(--border-subtle)] bg-[var(--bg)]/50 hover:border-[var(--border)]'
                   }`}
                 >
-                  {/* Mini Live Studio Preview: Warm Gallery Alabaster */}
+                  {/* Mini Live Studio Preview: Warm Gallery Alabaster (Unified Light Studio) */}
                   <div className="flex h-24 w-full overflow-hidden rounded-xl border border-[#DDDAD2] bg-[#F8F7F4] p-2 shadow-inner">
-                    <div className="mr-2 flex w-6 flex-col items-center gap-1.5 rounded-lg bg-white/90 py-2">
+                    <div className="mr-2 flex w-6 flex-col items-center gap-1.5 rounded-lg border border-[#E5E2DA] bg-white py-2">
                       <span className="h-2 w-2 rounded-full bg-[#141413]" />
                       <span className="h-1.5 w-3 rounded-full bg-[#DDDAD2]" />
                       <span className="h-1.5 w-3 rounded-full bg-[#DDDAD2]" />
                     </div>
                     <div className="flex flex-1 flex-col gap-1.5">
-                      <div className="h-11 w-full overflow-hidden rounded-lg bg-[#141413] p-2">
-                        <div className="h-1.5 w-14 rounded-full bg-white/75" />
-                        <div className="mt-1.5 h-3.5 w-full rounded bg-white/15" />
+                      <div className="h-11 w-full overflow-hidden rounded-lg border border-[#E5E2DA] bg-white p-2 shadow-xs">
+                        <div className="flex items-center justify-between">
+                          <div className="h-1.5 w-14 rounded-full bg-[#141413]/80" />
+                          <div className="h-2.5 w-8 rounded-full bg-[#141413]" />
+                        </div>
+                        <div className="mt-1.5 h-3 w-full rounded bg-[#F1EFEA]" />
                       </div>
                       <div className="grid flex-1 grid-cols-3 gap-1.5">
                         <div className="rounded-md border border-[#E5E2DA] bg-white" />

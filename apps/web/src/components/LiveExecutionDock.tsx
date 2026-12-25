@@ -91,7 +91,10 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
     }
   }, [isRunning, isPaused, isWaitingApproval, hasFailed]);
 
-  if (!visible) return null;
+  // Only render the floating execution dock when a run is genuinely active, paused, waiting approval, or failed
+  // Never obstruct Assisted/Auto canvases with an idle floating pill!
+  const isActivelyRelevant = isRunning || isPaused || isWaitingApproval || hasFailed;
+  if (!visible || !isActivelyRelevant) return null;
 
   if (minimized) {
     return (
@@ -99,7 +102,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
         type="button"
         data-testid="live-execution-dock"
         onClick={() => setMinimized(false)}
-        className="fixed bottom-[70px] left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/16 bg-[#141413]/92 px-3.5 py-1.5 text-[11.5px] font-medium text-white shadow-[var(--shadow-float)] backdrop-blur-2xl transition hover:border-white/35 md:bottom-3.5"
+        className="fixed bottom-[70px] right-4 z-40 flex items-center gap-2 rounded-full border border-white/16 bg-[#141413]/92 px-3.5 py-1.5 text-[11.5px] font-medium text-white shadow-[var(--shadow-float)] backdrop-blur-2xl transition hover:border-white/35 md:bottom-4"
       >
         <span className="relative flex h-2 w-2">
           {isRunning && !isPaused && (
@@ -127,7 +130,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
   return (
     <div
       data-testid="live-execution-dock"
-      className="fixed bottom-[66px] left-1/2 z-40 w-[min(920px,calc(100vw-24px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-white/15 bg-[#121211]/92 text-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.82)] backdrop-blur-2xl transition-all md:bottom-4 md:w-[min(920px,calc(100vw-48px))]"
+      className="fixed bottom-[70px] right-4 z-40 w-[min(560px,calc(100vw-24px))] overflow-hidden rounded-2xl border border-white/15 bg-[#121211]/92 text-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.82)] backdrop-blur-2xl transition-all md:bottom-4 md:right-4"
     >
       {/* Razor-thin honest cinema illumination progress rail (indeterminate pulse when exact % unknown) */}
       <div className="relative h-[2.5px] w-full overflow-hidden bg-white/10">

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   AlertCircle,
@@ -230,6 +230,16 @@ function buildFallbackSrt(project: ProjectRecord): string {
   return buildFallbackSubtitles(project, 'srt');
 }
 
+function sanitizeCompatibilityText(raw: string): string {
+  return String(raw || '')
+    .replace(/GuanYixuan\/pyJianYingDraft|pyJianYingDraft/gi, '剪映专业版标准草稿引擎')
+    .replace(/ComfyUI\s*实时生成节点参数/gi, 'AI 实时生成流程参数')
+    .replace(/ComfyUI/gi, 'AI 生成引擎')
+    .replace(/OpenReel\s*\/\s*MLT\s*自定义复杂滤镜链/gi, '高级自定义画面滤镜链')
+    .replace(/OpenReel\s*\/\s*MLT|OpenReel|MLT/gi, '叙光专业剪辑引擎')
+    .trim();
+}
+
 export const ExportModal: React.FC<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -249,6 +259,7 @@ export const ExportModal: React.FC<{
   const [showProParams, setShowProParams] = useState(PRO_FORMAT_ID_SET.has(defaultFormat));
   const [busy, setBusy] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
   const [lastResult, setLastResult] = useState<{
     filename?: string;
     content?: string;
@@ -281,6 +292,14 @@ export const ExportModal: React.FC<{
       setInlineError(null);
     }
   }, [open, resolvedDefaultFormat]);
+
+  useEffect(() => {
+    if (!lastResult) return;
+    const raf = requestAnimationFrame(() => {
+      resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [lastResult]);
 
   const totalShots = project.shots?.length ?? 0;
   const generatedVideoShots = useMemo(
@@ -539,7 +558,17 @@ export const ExportModal: React.FC<{
           {/* Scrollable Middle Pane */}
           <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
             {/* Pre-Delivery Self-Check Notice */}
-            {!hasAnyVideoVisual ? (
+            {timelineVideoClips > 0 ? (
+              <div
+                data-testid="export-precheck-notice"
+                className="flex items-start gap-2.5 rounded-xl border border-[var(--success)]/35 bg-[var(--success)]/8 px-3.5 py-2 text-[11.5px] leading-relaxed text-[var(--text)]"
+              >
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
+                <span>
+                  交付前自检：时间线已就绪 <strong className="text-[var(--text)]">{timelineVideoClips}</strong> 段视频片段，可直接导出。
+                </span>
+              </div>
+            ) : !hasAnyVideoVisual ? (
               <div
                 data-testid="export-precheck-notice"
                 className="flex items-start gap-2.5 rounded-xl border border-[var(--cinema-mark)]/40 bg-[var(--cinema-mark)]/8 px-3.5 py-2.5 text-[12px] leading-relaxed text-[var(--text)]"
@@ -747,7 +776,10 @@ export const ExportModal: React.FC<{
 
             {/* Export Result Banner */}
             {lastResult && (
-              <div className="space-y-2 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/10 px-3.5 py-2.5 text-[12px] text-[var(--text)]">
+              <div
+                ref={resultRef}
+                className="space-y-2 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/10 px-3.5 py-2.5 text-[12px] text-[var(--text)]"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
@@ -811,10 +843,10 @@ export const ExportModal: React.FC<{
                     ? report.tested_jianying_versions.filter(Boolean)
                     : [];
                   const supportedItems = Array.isArray(report.supported_items)
-                    ? report.supported_items.filter(Boolean)
+                    ? report.supported_items.map((item) => sanitizeCompatibilityText(String(item || ''))).filter(Boolean)
                     : [];
                   const unsupportedList = Array.isArray(report.unsupported_effects_list)
-                    ? report.unsupported_effects_list.filter(Boolean)
+                    ? report.unsupported_effects_list.map((item) => sanitizeCompatibilityText(String(item || ''))).filter(Boolean)
                     : [];
                   return (
                     <div
@@ -824,8 +856,7 @@ export const ExportModal: React.FC<{
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-[var(--text)]">剪映专业版草稿兼容清单</span>
                         <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
-                          {report.library || 'pyJianYingDraft'}
-                          {report.library_version ? ` v${report.library_version}` : ''}
+                          剪映专业版标准草稿引擎
                         </span>
                       </div>
                       {testedVersions.length > 0 && (

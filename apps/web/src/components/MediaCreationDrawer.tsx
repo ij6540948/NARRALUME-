@@ -355,7 +355,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     const sub = studioDrawerContext?.subMode || initialSubMode;
     const ctxAid = studioDrawerContext?.assetId;
     if (sub || ctxAid) {
-      if (sub === 'image_layers' || sub === 'layers' || sub === 'decompose_layers') {
+      if (sub === 'image_layers' || sub === 'layers' || sub === 'decompose_layers' || sub === 'layer_decompose') {
         setStudioTab('image');
         setImageMode('layers');
       } else if (sub === 'image_edit') {
@@ -394,7 +394,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       if (ctxAid) {
         const matched = projectAssets.find((a) => String(a.id) === ctxAid);
         const mime = String(matched?.mime || '');
-        if (sub?.startsWith('image') || sub === 'layers' || sub === 'decompose_layers' || initialTab === 'image') {
+        if (sub?.startsWith('image') || sub === 'layers' || sub === 'decompose_layers' || sub === 'layer_decompose' || initialTab === 'image') {
           setSourceImageAssetId(ctxAid);
         } else if (
           sub === 'video_edit' ||

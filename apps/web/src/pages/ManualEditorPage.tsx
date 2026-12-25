@@ -11,6 +11,7 @@ import {
   FileText,
   Film,
   Hand,
+  Image as ImageIcon,
   Lock,
   Magnet,
   Maximize2,
@@ -40,7 +41,6 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { BrandMotionPanel } from '@/components/BrandMotionPanel';
-import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { ExportModal, type ExportFormatId } from '@/components/ExportModal';
 import { MediaPreview } from '@/components/MediaPreview';
 import { ReinforceEditingPanels, type ReinforceSectionId } from '@/components/nle/ReinforceEditingPanels';
@@ -70,7 +70,34 @@ interface BinItem {
   dur: string;
   frames: number;
   thumb?: string;
+  kind: 'video' | 'image' | 'audio';
+  mime?: string;
   targetTrack: 'V1' | 'A1' | 'A2';
+}
+
+const NON_MEDIA_EXT_RE = /\.(json|zip|otio|mlt|srt|vtt|txt|csv|md|xml|ya?ml|log|pdf|tar|gz|7z|rar|cube|bin|py|js|ts)(\?|#|$)/i;
+const VIDEO_EXT_RE = /\.(mp4|mov|webm|mkv|avi|m4v|ts|mpe?g)(\?|#|$)/i;
+const AUDIO_EXT_RE = /\.(mp3|wav|m4a|aac|flac|ogg|opus|wma)(\?|#|$)/i;
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|avif|tiff?)(\?|#|$)/i;
+
+function classifyEditableMediaAsset(mimeRaw: unknown, filenameRaw: unknown): 'video' | 'image' | 'audio' | null {
+  const mime = String(mimeRaw || '').trim().toLowerCase();
+  const name = String(filenameRaw || '').trim().toLowerCase();
+
+  if (NON_MEDIA_EXT_RE.test(name)) return null;
+  if (
+    mime.includes('json') ||
+    mime.includes('zip') ||
+    mime.startsWith('text/') ||
+    (mime.startsWith('application/') && !VIDEO_EXT_RE.test(name) && !AUDIO_EXT_RE.test(name) && !IMAGE_EXT_RE.test(name))
+  ) {
+    return null;
+  }
+
+  if (mime.startsWith('video/') || VIDEO_EXT_RE.test(name)) return 'video';
+  if (mime.startsWith('audio/') || AUDIO_EXT_RE.test(name)) return 'audio';
+  if (mime.startsWith('image/') || IMAGE_EXT_RE.test(name)) return 'image';
+  return null;
 }
 
 function extractAssetIdFromPreviewUrl(url?: string | null): string | null {
@@ -111,8 +138,10 @@ const DraggableBinClip: React.FC<{
       <div className="relative flex h-12 w-18 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#151515]">
         {clip.thumb ? (
           <MediaPreview compact src={clip.thumb} alt={clip.label} className="h-full w-full object-cover" />
-        ) : clip.targetTrack === 'V1' ? (
+        ) : clip.kind === 'video' ? (
           <Film className="h-4.5 w-4.5 text-[var(--accent)]" />
+        ) : clip.kind === 'image' ? (
+          <ImageIcon className="h-4.5 w-4.5 text-[var(--accent)]" />
         ) : (
           <Music className="h-4.5 w-4.5 text-[var(--accent)]" />
         )}
@@ -537,20 +566,32 @@ export const ManualEditorPage: React.FC = () => {
     if (!backendOnline || !targetProjectId) return;
     try {
       const res = await narralumeApi.listAssets(targetProjectId);
-      const mapped: BinItem[] = (res.items || []).map((a) => {
-        const mime = String(a.mime || a.media_type || 'media');
-        const id = String(a.id);
-        return {
+      const mapped: BinItem[] = [];
+      for (const a of res.items || []) {
+        const mime = String(a.mime || a.media_type || '').trim();
+        const id = String(a.id || '');
+        const rawName = String(a.original_name || a.filename || id);
+        const kind = classifyEditableMediaAsset(mime, rawName);
+        if (!id || !kind) continue;
+
+        const metaObj = (a.meta && typeof a.meta === 'object' ? (a.meta as Record<string, unknown>) : undefined);
+        const durSec = Number(a.duration_s ?? metaObj?.duration_s ?? 0);
+        const frames = Number.isFinite(durSec) && durSec > 0 ? Math.max(24, Math.round(durSec * 24)) : kind === 'image' ? 120 : 144;
+        const kindLabel = kind === 'video' ? '视频素材' : kind === 'audio' ? '音频素材' : '图片素材';
+
+        mapped.push({
           id,
-          label: String(a.original_name || a.filename || id),
-          meta: `${mime} · 已入库`,
-          tc: '00:00:06:00',
-          dur: '00:06',
-          frames: 144,
+          label: rawName,
+          meta: `${kindLabel} · 已入库`,
+          tc: formatTimecode(frames),
+          dur: formatShortDuration(frames),
+          frames,
           thumb: `/api/v1/assets/${id}/content`,
-          targetTrack: mime.startsWith('audio') ? 'A2' : 'V1',
-        };
-      });
+          kind,
+          mime: mime || undefined,
+          targetTrack: kind === 'audio' ? 'A2' : 'V1',
+        });
+      }
       setUploadedAssets(mapped);
     } catch {
       // keep existing assets list
@@ -609,9 +650,28 @@ export const ManualEditorPage: React.FC = () => {
 
   const tl = project?.timeline_data;
   const safeTracks: TimelineTrack[] = Array.isArray(tl?.tracks) ? tl.tracks : [];
-  const totalFrames = tl
-    ? Math.max(960, ...safeTracks.flatMap((t) => (t.clips ?? []).map((c) => c.timeline_start_frame + c.timeline_duration_frames)))
-    : 960;
+  const tlFps = tl?.fps && tl.fps.num > 0 ? tl.fps.num / Math.max(1, tl.fps.den || 1) : 24;
+  const tlFpsInt = Math.max(1, Math.round(tlFps));
+  const contentEndFrames = Math.max(
+    0,
+    ...safeTracks.flatMap((t) =>
+      (t.clips ?? []).map((c) => Math.max(0, Number(c.timeline_start_frame || 0) + Number(c.timeline_duration_frames || 0))),
+    ),
+    ...(tl?.markers ?? []).map((m) => Math.max(0, Number(m.frame || 0))),
+  );
+  const plannedShotsFrames = (project?.shots ?? []).reduce(
+    (sum, s) => sum + Math.max(0, Number(s.duration_frames || 0)),
+    0,
+  );
+  const fallbackEmptyFrames =
+    plannedShotsFrames > 0
+      ? plannedShotsFrames
+      : Math.max(tlFpsInt * 5, Math.round(Number(project?.settings?.duration_seconds || 10) * tlFpsInt));
+  const totalFrames = contentEndFrames > 0 ? contentEndFrames : fallbackEmptyFrames;
+
+  useEffect(() => {
+    setPlayheadFrame((f) => (f > totalFrames ? totalFrames : f));
+  }, [totalFrames]);
 
   useEffect(() => {
     setSharedPlayheadFrame(playheadFrame);
@@ -624,13 +684,14 @@ export const ManualEditorPage: React.FC = () => {
     }
   }, [project?.id, safeTracks, selectedClipId]);
 
-  // Real 24fps NLE timeline playback stepping via requestAnimationFrame
+  // Real timeline playback stepping via requestAnimationFrame
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
     let last = performance.now();
+    const frameIntervalMs = 1000 / tlFps;
     const tick = (now: number) => {
-      if (now - last >= 1000 / 24) {
+      if (now - last >= frameIntervalMs) {
         last = now;
         setPlayheadFrame((f) => (f + 1 >= totalFrames ? 0 : f + 1));
       }
@@ -638,7 +699,7 @@ export const ManualEditorPage: React.FC = () => {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, totalFrames]);
+  }, [playing, totalFrames, tlFps]);
 
   // Professional NLE keyboard shortcuts (Space, Ctrl/Cmd+Z/Y, C/S split, J/K/L shuttle, Left/Right frame step)
   useEffect(() => {
@@ -798,7 +859,7 @@ export const ManualEditorPage: React.FC = () => {
     saturation: 0,
     ...(tl?.color_config ?? {}),
   };
-  const pxPerFrame = zoomPps / 24;
+  const pxPerFrame = zoomPps / tlFps;
   const playheadLeftPx = Math.round(playheadFrame * pxPerFrame);
 
   const activeOverlayClip = !v2Track?.muted
@@ -863,7 +924,6 @@ export const ManualEditorPage: React.FC = () => {
   const baseFrameH = baseFrameW / projectAspectRatio;
   const displayFrameW = Math.round(baseFrameW);
   const displayFrameH = Math.round(baseFrameH);
-  const tlFps = tl?.fps ? tl.fps.num / Math.max(1, tl.fps.den) : 24;
   const activeClipSeekSec = activeVideoClip
     ? Math.max(0, (playheadFrame - activeVideoClip.timeline_start_frame) / tlFps)
     : 0;
@@ -903,14 +963,20 @@ export const ManualEditorPage: React.FC = () => {
   const combinedContrast = Math.max(0.35, 1 + color.contrast * 0.4 + (color.highlights - color.shadows) * 0.12);
   const previewFilter = `brightness(${combinedBrightness.toFixed(2)}) contrast(${combinedContrast.toFixed(2)}) saturate(${Math.max(0, 1 + color.saturation * 0.5).toFixed(2)}) ${lutCssFilter} ${fxCssFilter}`.trim();
 
-  // Distinct real content per Media Bin tab (online = ONLY real project vault assets; offline static preview = demo starter items)
+  // Distinct real content per Media Bin tab (strictly media-only: video / image / audio)
   const shotBinItems: BinItem[] = (project.shots ?? []).map((s, idx) => {
     const realAssetId = s.asset_id || extractAssetIdFromPreviewUrl(s.preview_url);
+    const rawTitle = String(s.title || '').trim();
+    const formattedTitle = rawTitle
+      ? /^(?:镜|第)/.test(rawTitle)
+        ? rawTitle
+        : `镜 ${String(idx + 1).padStart(2, '0')} · ${rawTitle}`
+      : `镜 ${String(idx + 1).padStart(2, '0')}`;
     return {
       id: s.id,
       asset_id: realAssetId,
       shot_id: s.id,
-      label: s.title.startsWith('镜 ') ? s.title : `镜 ${String(idx + 1).padStart(2, '0')} · ${s.title}`,
+      label: formattedTitle,
       meta: realAssetId
         ? s.locked
           ? '已锁定满意镜 · 24fps'
@@ -918,16 +984,18 @@ export const ManualEditorPage: React.FC = () => {
         : s.locked
           ? '已锁定（待生成画面）· 24fps'
           : '待生成画面 · 24fps',
-      tc: formatTimecode(idx * 144),
-      dur: formatShortDuration(s.duration_frames),
+      tc: formatTimecode(idx * 144, tlFpsInt),
+      dur: formatShortDuration(s.duration_frames, tlFpsInt),
       frames: s.duration_frames || 144,
       thumb: s.preview_url || undefined,
+      kind: 'video',
+      mime: 'video/mp4',
       targetTrack: 'V1',
     };
   });
 
-  const realAudioAssets = uploadedAssets.filter((a) => a.targetTrack === 'A1' || a.targetTrack === 'A2');
-  const realVisualAssets = uploadedAssets.filter((a) => a.targetTrack === 'V1');
+  const realAudioAssets = uploadedAssets.filter((a) => a.kind === 'audio');
+  const realVisualAssets = uploadedAssets.filter((a) => a.kind === 'video' || a.kind === 'image');
   const currentBinItems: BinItem[] =
     binTab === 'shots'
       ? shotBinItems
@@ -936,29 +1004,40 @@ export const ManualEditorPage: React.FC = () => {
         : realVisualAssets;
 
   const filteredBinItems = currentBinItems.filter(
-    (c) => !binSearch || c.label.toLowerCase().includes(binSearch.toLowerCase()) || c.meta.toLowerCase().includes(binSearch.toLowerCase()),
+    (c) =>
+      (c.kind === 'video' || c.kind === 'image' || c.kind === 'audio') &&
+      (!binSearch || c.label.toLowerCase().includes(binSearch.toLowerCase()) || c.meta.toLowerCase().includes(binSearch.toLowerCase())),
   );
 
   const handleUploadLocalFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const mediaKind = classifyEditableMediaAsset(file.type, file.name);
+    if (!mediaKind) {
+      setToast('仅支持导入视频、图片或音频媒体文件，工程包与文档不会进入剪辑素材库', 'warning');
+      e.target.value = '';
+      return;
+    }
     setUploading(true);
     try {
-      const mbProbe = file.type.startsWith('video/') || file.type.startsWith('audio/') ? await probeMediaWithMediabunny(file) : null;
-      const probedFrames = mbProbe?.duration_s ? Math.max(24, Math.round(mbProbe.duration_s * 24)) : 144;
+      const mbProbe = mediaKind === 'video' || mediaKind === 'audio' ? await probeMediaWithMediabunny(file) : null;
+      const probedFrames = mbProbe?.duration_s ? Math.max(24, Math.round(mbProbe.duration_s * tlFpsInt)) : mediaKind === 'image' ? 120 : 144;
       const probedDim = mbProbe?.width && mbProbe?.height ? `${mbProbe.width}×${mbProbe.height} · ` : '';
-      const localObjUrl = file.type.startsWith('image/') || file.type.startsWith('video/') ? URL.createObjectURL(file) : undefined;
+      const kindLabel = mediaKind === 'video' ? '视频素材' : mediaKind === 'audio' ? '音频素材' : '图片素材';
+      const localObjUrl = mediaKind === 'image' || mediaKind === 'video' ? URL.createObjectURL(file) : undefined;
       if (backendOnline) {
         const res = await narralumeApi.uploadAssetFile(file, project.id);
         const item: BinItem = {
           id: String(res.id || file.name),
           label: file.name,
-          meta: `${probedDim}${file.type || '本地素材'} · 已校验入库`,
-          tc: formatTimecode(probedFrames),
-          dur: formatShortDuration(probedFrames),
+          meta: `${probedDim}${kindLabel} · 已入库`,
+          tc: formatTimecode(probedFrames, tlFpsInt),
+          dur: formatShortDuration(probedFrames, tlFpsInt),
           frames: probedFrames,
           thumb: `/api/v1/assets/${String(res.id)}/content`,
-          targetTrack: file.type.startsWith('audio/') ? 'A2' : 'V1',
+          kind: mediaKind,
+          mime: file.type || undefined,
+          targetTrack: mediaKind === 'audio' ? 'A2' : 'V1',
         };
         setUploadedAssets((prev) => [item, ...prev]);
         setToast(`已上传素材「${file.name}」至主控内容库并可拖入轨道`);
@@ -966,12 +1045,14 @@ export const ManualEditorPage: React.FC = () => {
         const item: BinItem = {
           id: `local-${Date.now()}`,
           label: file.name,
-          meta: `${probedDim}本地媒体（Mediabunny 实测）`,
-          tc: formatTimecode(probedFrames),
-          dur: formatShortDuration(probedFrames),
+          meta: `${probedDim}本地${kindLabel}`,
+          tc: formatTimecode(probedFrames, tlFpsInt),
+          dur: formatShortDuration(probedFrames, tlFpsInt),
           frames: probedFrames,
           thumb: localObjUrl,
-          targetTrack: file.type.startsWith('audio/') ? 'A2' : 'V1',
+          kind: mediaKind,
+          mime: file.type || undefined,
+          targetTrack: mediaKind === 'audio' ? 'A2' : 'V1',
         };
         setUploadedAssets((prev) => [item, ...prev]);
         setToast(`已载入本地素材「${file.name}」，可双击或拖拽插入轨道`);
@@ -1435,11 +1516,10 @@ export const ManualEditorPage: React.FC = () => {
           filter: invert(1) brightness(1.65) !important;
         }
       `}</style>
-      <div className="flex min-h-[calc(100vh-98px)] flex-col gap-1.5 px-3 py-1.5 lg:h-[calc(100vh-98px)] lg:overflow-hidden lg:px-3.5">
-        {/* Commercial NLE Workspace Layout Presets Bar (Audit §3.4: DaVinci / Premiere adaptable workspace) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11.5px]">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[var(--muted)]">工作区布局：</span>
+      <div className="flex min-h-[calc(100vh-52px)] flex-col gap-1.5 px-3 py-1 lg:h-[calc(100vh-52px)] lg:overflow-hidden lg:px-3.5">
+        {/* Single 36px Minimal Commercial NLE Toolbar (Layout Presets + Smart Tools) */}
+        <div className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-x-auto px-0.5 text-[11px] [scrollbar-width:none]">
+          <div className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/85 p-0.5">
             {(
               [
                 ['standard', '标准精剪'],
@@ -1453,10 +1533,10 @@ export const ManualEditorPage: React.FC = () => {
                 type="button"
                 data-testid={`manual-layout-${id}`}
                 onClick={() => applyLayoutPreset(id)}
-                className={`rounded-full px-2.5 py-0.5 font-medium transition ${
+                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition-colors ${
                   !nativeOpenReelMode && layoutPreset === id
                     ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                    : 'border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                    : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                 }`}
               >
                 {label}
@@ -1467,58 +1547,47 @@ export const ManualEditorPage: React.FC = () => {
                 type="button"
                 data-testid="manual-openreel-native-toggle"
                 onClick={() => setNativeOpenReelMode((v) => !v)}
-                className={`ml-1 rounded-full px-3 py-0.5 font-medium transition ${
+                className={`ml-0.5 shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition-colors ${
                   nativeOpenReelMode
-                    ? 'bg-[var(--accent)] text-[var(--on-accent)] ring-1 ring-[var(--accent)]'
-                    : 'border border-[var(--accent)]/60 bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]'
+                    ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                    : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                 }`}
               >
-                {nativeOpenReelMode ? '← 返回叙光整合剪辑' : '原生 OpenReel 专业工作台'}
+                {nativeOpenReelMode ? '← 返回叙光剪辑' : '独立专业工作台'}
               </button>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              data-testid="manual-reinforce-strip"
-              className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-1.5 py-0.5"
-            >
-              <span className="hidden pl-1.5 pr-0.5 text-[11px] font-medium text-[var(--muted)] md:inline">
-                智能剪辑与预演
-              </span>
-              {(
-                [
-                  { id: 'transcript', label: '文字剪辑', icon: FileText, testId: 'manual-tool-transcript' },
-                  { id: 'rough_cut', label: '智能粗剪', icon: Sparkles, testId: 'manual-tool-rough-cut' },
-                  { id: 'previs', label: '三维预演', icon: Box, testId: 'manual-tool-previs' },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const active = !nativeOpenReelMode && reinforceTool === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={item.testId}
-                    onClick={() => toggleReinforceTool(item.id)}
-                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition ${
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                        : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    <Icon className="h-3 w-3" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <span className="hidden text-[11px] text-[var(--muted-dim)] 2xl:inline">
-              {nativeOpenReelMode
-                ? '当前运行上游原版 OpenReel Video 引擎'
-                : layoutPreset === 'color'
-                  ? '调色 · 音画专属工作区'
-                  : `时间线 ${timelineHeightPx}px · 支持滚轮缩放`}
-            </span>
+
+          <div
+            data-testid="manual-reinforce-strip"
+            className="flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/85 p-0.5"
+          >
+            {(
+              [
+                { id: 'transcript', label: '文字剪辑', icon: FileText, testId: 'manual-tool-transcript' },
+                { id: 'rough_cut', label: '智能粗剪', icon: Sparkles, testId: 'manual-tool-rough-cut' },
+                { id: 'previs', label: '三维预演', icon: Box, testId: 'manual-tool-previs' },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = !nativeOpenReelMode && reinforceTool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={item.testId}
+                  onClick={() => toggleReinforceTool(item.id)}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition-colors ${
+                    active
+                      ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                      : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Icon className="h-3 w-3" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -2064,7 +2133,7 @@ export const ManualEditorPage: React.FC = () => {
                     {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                   </button>
                   <span className="timecode whitespace-nowrap text-white/85">
-                    {formatTimecode(playheadFrame)} / {formatTimecode(totalFrames)}
+                    {formatTimecode(playheadFrame, tlFpsInt)} / {formatTimecode(totalFrames, tlFpsInt)}
                   </span>
                   <input
                     type="range"
@@ -2102,7 +2171,8 @@ export const ManualEditorPage: React.FC = () => {
                     {String(project.settings.aspect || '16:9')}
                   </span>
                   <span data-testid="manual-playhead-tc" className="timecode whitespace-nowrap text-[var(--text)]">
-                    {formatTimecode(playheadFrame)} <span className="text-[var(--muted-dim)]">/ {formatTimecode(totalFrames)}</span>
+                    {formatTimecode(playheadFrame, tlFpsInt)}{' '}
+                    <span className="text-[var(--muted-dim)]">/ {formatTimecode(totalFrames, tlFpsInt)}</span>
                   </span>
                 </div>
 
@@ -2167,45 +2237,14 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </section>
 
-          {/* Right Inspector Panel (画面 / 声音 / 字幕 / 品牌 — all 4 real, live & agent-assisted!) */}
+          {/* Right Inspector Panel (画面 / 声音 / 字幕 / 品牌 — clean commercial layout) */}
           <aside
             data-testid="manual-inspector-aside"
             className={`surface-card flex min-h-0 flex-col overflow-y-auto p-3 ${
               layoutPreset === 'color' ? 'ring-1 ring-[var(--accent)]/35' : ''
             }`}
           >
-            {layoutPreset === 'color' && (
-              <div
-                data-testid="manual-color-layout-banner"
-                className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px]"
-              >
-                <span className="inline-flex items-center gap-1 font-semibold text-[var(--accent)]">
-                  <Palette className="h-3.5 w-3.5" />
-                  <span>调色 · 音画精调视图</span>
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setInspectorTab('video')}
-                    className={`rounded-full px-2 py-0.5 text-[10.5px] ${
-                      inspectorTab === 'video' ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    色彩/圣经
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInspectorTab('audio')}
-                    className={`rounded-full px-2 py-0.5 text-[10.5px] ${
-                      inspectorTab === 'audio' ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    声音/响度
-                  </button>
-                </div>
-              </div>
-            )}
-            <div role="tablist" aria-label="属性面板分类" className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
+            <div role="tablist" aria-label="属性面板分类" className="mb-3 flex shrink-0 items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'video', label: '画面' },
                 { id: 'audio', label: '声音' },
@@ -2219,70 +2258,17 @@ export const ManualEditorPage: React.FC = () => {
                   aria-selected={inspectorTab === tab.id}
                   data-testid={`manual-inspector-tab-${tab.id}`}
                   onClick={() => setInspectorTab(tab.id as 'video' | 'audio' | 'subtitle' | 'brand')}
-                  className={`flex-1 rounded-md py-1 font-medium ${
-                    inspectorTab === tab.id ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)]'
+                  className={`flex-1 rounded-md py-1 font-medium transition-colors ${
+                    inspectorTab === tab.id ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
-            {activeVideoClip && inspectorTab === 'video' && (
-              <div className="mb-2.5 border-b border-[var(--border-subtle)] pb-2">
-                <ContextualActionBar
-                  compact
-                  objectType="video"
-                  projectId={project.id}
-                  assetId={activeVideoClip.asset_id}
-                  previewUrl={activeVideoClip.preview_url || undefined}
-                  shotId={activeVideoClip.shot_id}
-                  label={activeVideoClip.label}
-                />
-              </div>
-            )}
 
             {inspectorTab === 'video' ? (
               <div className="flex flex-col gap-4 text-[12px]">
-                <WorkstationAgentStrip
-                  compact
-                  station="manual_video"
-                  projectId={project.id}
-                  agents={[
-                    { role: 'nle_editing_director', label: '剪辑节奏导演', actionLabel: '剪辑节奏建议', hint: '分析当前时间线剪辑点、转场与倍速节奏' },
-                    { role: 'art_director', label: '美术与影调指导', actionLabel: '影调/风格圣经', hint: '结合当前作品提炼影调色彩圣经与布光建议，支持一键填入风格圣经' },
-                  ]}
-                  buildPrompt={(role) =>
-                    `工程：《${project.title}》（${String(project.settings.aspect || '16:9')} · 当前选中片段：${selectedClip?.label || '未选'}）\n现有调色：曝光 ${color.exposure}、对比 ${color.contrast}、饱和 ${color.saturation}、LUT ${activeLut}、色彩空间 ${activeColorSpace}\n现有风格圣经：影调「${styleVisualTone || '未设'}」，布光「${styleLightingRules || '未设'}」，镜头语言「${styleLensLanguage || '未设'}」\n请以【${role}】身份给出可立即执行的精剪转场或色彩影调建议。`
-                  }
-                  buildContext={() => ({
-                    layout_preset: layoutPreset,
-                    active_lut: activeLut,
-                    color_space: activeColorSpace,
-                    selected_clip_id: selectedClip?.id,
-                  })}
-                  onApplyResult={(role, data) => {
-                    const sd = data.structured_data || {};
-                    if (role === 'art_director') {
-                      const tone = String(sd.style_summary || sd.visual_tone || data.summary || '').trim();
-                      const lighting = String(sd.lighting_rules || data.suggestions[0] || '').trim();
-                      const lens = String(sd.lens_language || data.suggestions[1] || '').trim();
-                      const pal = Array.isArray(sd.color_palette)
-                        ? (sd.color_palette as unknown[]).map((x) => String(x || '').trim()).filter(Boolean).join(', ')
-                        : '';
-                      if (tone) setStyleVisualTone(tone.slice(0, 120));
-                      if (lighting) setStyleLightingRules(lighting.slice(0, 120));
-                      if (lens) setStyleLensLanguage(lens.slice(0, 120));
-                      if (pal) setStyleColorPalette(pal);
-                    } else if (role === 'nle_editing_director') {
-                      const note = (data.suggestions[0] || data.summary || '剪辑节奏建议').slice(0, 36);
-                      addTimelineMarker(project.id, playheadFrame, `AI剪辑:${note}`);
-                      if (selectedClip && /溶解|dissolve/i.test(`${data.summary} ${data.suggestions.join(' ')}`)) {
-                        updateClip(project.id, selectedClip.id, { transitions: ['dissolve'] });
-                      }
-                    }
-                  }}
-                  applyLabel="一键采纳到面板"
-                />
 
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 font-medium text-[var(--text)]">
@@ -2812,57 +2798,52 @@ export const ManualEditorPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                <div className="border-t border-[var(--border-subtle)] pt-3">
+                  <WorkstationAgentStrip
+                    compact
+                    station="manual_video"
+                    projectId={project.id}
+                    agents={[
+                      { role: 'nle_editing_director', label: '剪辑节奏导演', actionLabel: '剪辑节奏建议', hint: '分析当前时间线剪辑点、转场与倍速节奏' },
+                      { role: 'art_director', label: '美术与影调指导', actionLabel: '影调/风格圣经', hint: '结合当前作品提炼影调色彩圣经与布光建议，支持一键填入风格圣经' },
+                    ]}
+                    buildPrompt={(role) =>
+                      `工程：《${project.title}》（${String(project.settings.aspect || '16:9')} · 当前选中片段：${selectedClip?.label || '未选'}）\n现有调色：曝光 ${color.exposure}、对比 ${color.contrast}、饱和 ${color.saturation}、LUT ${activeLut}、色彩空间 ${activeColorSpace}\n现有风格圣经：影调「${styleVisualTone || '未设'}」，布光「${styleLightingRules || '未设'}」，镜头语言「${styleLensLanguage || '未设'}」\n请以【${role}】身份给出可立即执行的精剪转场或色彩影调建议。`
+                    }
+                    buildContext={() => ({
+                      layout_preset: layoutPreset,
+                      active_lut: activeLut,
+                      color_space: activeColorSpace,
+                      selected_clip_id: selectedClip?.id,
+                    })}
+                    onApplyResult={(role, data) => {
+                      const sd = data.structured_data || {};
+                      if (role === 'art_director') {
+                        const tone = String(sd.style_summary || sd.visual_tone || data.summary || '').trim();
+                        const lighting = String(sd.lighting_rules || data.suggestions[0] || '').trim();
+                        const lens = String(sd.lens_language || data.suggestions[1] || '').trim();
+                        const pal = Array.isArray(sd.color_palette)
+                          ? (sd.color_palette as unknown[]).map((x) => String(x || '').trim()).filter(Boolean).join(', ')
+                          : '';
+                        if (tone) setStyleVisualTone(tone.slice(0, 120));
+                        if (lighting) setStyleLightingRules(lighting.slice(0, 120));
+                        if (lens) setStyleLensLanguage(lens.slice(0, 120));
+                        if (pal) setStyleColorPalette(pal);
+                      } else if (role === 'nle_editing_director') {
+                        const note = (data.suggestions[0] || data.summary || '剪辑节奏建议').slice(0, 36);
+                        addTimelineMarker(project.id, playheadFrame, `AI剪辑:${note}`);
+                        if (selectedClip && /溶解|dissolve/i.test(`${data.summary} ${data.suggestions.join(' ')}`)) {
+                          updateClip(project.id, selectedClip.id, { transitions: ['dissolve'] });
+                        }
+                      }
+                    }}
+                    applyLabel="一键采纳到面板"
+                  />
+                </div>
               </div>
             ) : inspectorTab === 'audio' ? (
               <div className="space-y-3 text-[12px]">
-                <WorkstationAgentStrip
-                  compact
-                  station="manual_audio"
-                  projectId={project.id}
-                  agents={[
-                    { role: 'voice_casting_director', label: '配音选角导演', actionLabel: '配音情感建议', hint: '匹配角色声线、语速与情绪台词提示，支持一键填入配音台词' },
-                    { role: 'music_sfx_supervisor', label: '配乐音效指导', actionLabel: '配乐/音效提示词', hint: '设计场景配乐乐器与画面同步音效，支持一键填入配乐/SFX 描述' },
-                  ]}
-                  buildPrompt={(role) =>
-                    `工程：《${project.title}》，当前镜头：${activeVideoClip?.label || '主序列'}，当前字幕：${activeSubtitle?.text || '暂无'}\n语种：${audioLang}，情绪：${audioEmotion}，目标响度：${loudnessTarget} LUFS\n现有配乐描述：${audioMusicPrompt}\n现有音效描述：${audioSfxPrompt}\n请以【${role}】身份给出可直接填入生成的配音/配乐/音效方案。`
-                  }
-                  buildContext={() => ({
-                    language: audioLang,
-                    emotion: audioEmotion,
-                    loudness_lufs: Number(loudnessTarget),
-                    active_subtitle: activeSubtitle?.text || '',
-                  })}
-                  onApplyResult={(role, data) => {
-                    const sd = data.structured_data || {};
-                    if (role === 'voice_casting_director') {
-                      const assigns = Array.isArray(sd.voice_assignments) ? (sd.voice_assignments as Array<Record<string, unknown>>) : [];
-                      const firstLine =
-                        (typeof assigns[0]?.line === 'string' && assigns[0].line.trim()) ||
-                        (typeof assigns[0]?.sample_line === 'string' && assigns[0].sample_line.trim()) ||
-                        data.suggestions[0] ||
-                        data.summary;
-                      if (firstLine) setAudioDialogueText(String(firstLine).slice(0, 140));
-                    } else if (role === 'music_sfx_supervisor') {
-                      const bgms = Array.isArray(sd.bgm_cues) ? (sd.bgm_cues as Array<Record<string, unknown> | string>) : [];
-                      const sfxs = Array.isArray(sd.sfx_cues) ? (sd.sfx_cues as Array<Record<string, unknown> | string>) : [];
-                      const bgmTxt =
-                        bgms[0]
-                          ? typeof bgms[0] === 'string'
-                            ? bgms[0]
-                            : String(bgms[0].prompt || bgms[0].description || bgms[0].style || '')
-                          : data.suggestions[0] || '';
-                      const sfxTxt =
-                        sfxs[0]
-                          ? typeof sfxs[0] === 'string'
-                            ? sfxs[0]
-                            : String(sfxs[0].prompt || sfxs[0].description || sfxs[0].sound || '')
-                          : data.suggestions[1] || '';
-                      if (bgmTxt) setAudioMusicPrompt(bgmTxt.slice(0, 120));
-                      if (sfxTxt) setAudioSfxPrompt(sfxTxt.slice(0, 120));
-                    }
-                  }}
-                  applyLabel="一键填入音画参数"
-                />
                 <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-[11px] text-[var(--muted)]">
                   {activeAudioClip ? (
                     <span className="truncate">当前音轨片段：<strong className="text-[var(--text)]">{activeAudioClip.label}</strong></span>
@@ -3097,59 +3078,60 @@ export const ManualEditorPage: React.FC = () => {
                     应用降噪 / 人声伴奏分离
                   </button>
                 </div>
+
+                <div className="border-t border-[var(--border-subtle)] pt-2.5">
+                  <WorkstationAgentStrip
+                    compact
+                    station="manual_audio"
+                    projectId={project.id}
+                    agents={[
+                      { role: 'voice_casting_director', label: '配音选角导演', actionLabel: '配音情感建议', hint: '匹配角色声线、语速与情绪台词提示，支持一键填入配音台词' },
+                      { role: 'music_sfx_supervisor', label: '配乐音效指导', actionLabel: '配乐/音效提示词', hint: '设计场景配乐乐器与画面同步音效，支持一键填入配乐/SFX 描述' },
+                    ]}
+                    buildPrompt={(role) =>
+                      `工程：《${project.title}》，当前镜头：${activeVideoClip?.label || '主序列'}，当前字幕：${activeSubtitle?.text || '暂无'}\n语种：${audioLang}，情绪：${audioEmotion}，目标响度：${loudnessTarget} LUFS\n现有配乐描述：${audioMusicPrompt}\n现有音效描述：${audioSfxPrompt}\n请以【${role}】身份给出可直接填入生成的配音/配乐/音效方案。`
+                    }
+                    buildContext={() => ({
+                      language: audioLang,
+                      emotion: audioEmotion,
+                      loudness_lufs: Number(loudnessTarget),
+                      active_subtitle: activeSubtitle?.text || '',
+                    })}
+                    onApplyResult={(role, data) => {
+                      const sd = data.structured_data || {};
+                      if (role === 'voice_casting_director') {
+                        const assigns = Array.isArray(sd.voice_assignments) ? (sd.voice_assignments as Array<Record<string, unknown>>) : [];
+                        const firstLine =
+                          (typeof assigns[0]?.line === 'string' && assigns[0].line.trim()) ||
+                          (typeof assigns[0]?.sample_line === 'string' && assigns[0].sample_line.trim()) ||
+                          data.suggestions[0] ||
+                          data.summary;
+                        if (firstLine) setAudioDialogueText(String(firstLine).slice(0, 140));
+                      } else if (role === 'music_sfx_supervisor') {
+                        const bgms = Array.isArray(sd.bgm_cues) ? (sd.bgm_cues as Array<Record<string, unknown> | string>) : [];
+                        const sfxs = Array.isArray(sd.sfx_cues) ? (sd.sfx_cues as Array<Record<string, unknown> | string>) : [];
+                        const bgmTxt =
+                          bgms[0]
+                            ? typeof bgms[0] === 'string'
+                              ? bgms[0]
+                              : String(bgms[0].prompt || bgms[0].description || bgms[0].style || '')
+                            : data.suggestions[0] || '';
+                        const sfxTxt =
+                          sfxs[0]
+                            ? typeof sfxs[0] === 'string'
+                              ? sfxs[0]
+                              : String(sfxs[0].prompt || sfxs[0].description || sfxs[0].sound || '')
+                            : data.suggestions[1] || '';
+                        if (bgmTxt) setAudioMusicPrompt(bgmTxt.slice(0, 120));
+                        if (sfxTxt) setAudioSfxPrompt(sfxTxt.slice(0, 120));
+                      }
+                    }}
+                    applyLabel="一键填入音画参数"
+                  />
+                </div>
               </div>
             ) : inspectorTab === 'subtitle' ? (
               <div className="space-y-3 text-[12px]">
-                <WorkstationAgentStrip
-                  compact
-                  station="manual_subtitle"
-                  projectId={project.id}
-                  agents={[
-                    {
-                      role: 'subtitle_localization_editor',
-                      label: '字幕断行与双语校对',
-                      actionLabel: 'AI 字幕断行/校对',
-                      hint: '按阅读语速优化字幕断行、错别字与双语地道表达，支持一键写回 T1 字幕轨',
-                    },
-                  ]}
-                  buildPrompt={() => {
-                    const subLines = (subtitleTrack?.clips ?? [])
-                      .map((c, idx) => `${idx + 1}. [${formatTimecode(c.timeline_start_frame)}] ${c.text ?? c.label}`)
-                      .join('\n');
-                    return `工程：《${project.title}》，画幅 ${String(project.settings.aspect || '16:9')}，当前字幕字号 ${subtitleFontSize}px。\n当前 T1 字幕轨内容：\n${subLines || '当前暂无字幕条目，请根据项目创意生成 2 条精炼开场字幕'}\n请优化断行节奏与精炼字幕文案。`;
-                  }}
-                  buildContext={() => ({
-                    subtitle_count: (subtitleTrack?.clips ?? []).length,
-                    font_size: subtitleFontSize,
-                    aspect: project.settings.aspect || '16:9',
-                  })}
-                  onApplyResult={(_role, data) => {
-                    const sd = data.structured_data || {};
-                    const cues = Array.isArray(sd.cues) ? (sd.cues as Array<Record<string, unknown> | string>) : [];
-                    const existingClips = subtitleTrack?.clips ?? [];
-                    const cueTexts = cues
-                      .map((item) => (typeof item === 'string' ? item.trim() : String(item.text || item.line || item.subtitle || '').trim()))
-                      .filter(Boolean);
-                    const linesToApply =
-                      cueTexts.length > 0
-                        ? cueTexts
-                        : (data.suggestions || []).map((s) => s.replace(/^[\d.\-、\s]+/, '').trim()).filter(Boolean);
-                    if (linesToApply.length === 0) return;
-                    if (existingClips.length > 0) {
-                      linesToApply.slice(0, existingClips.length).forEach((txt, idx) => {
-                        updateSubtitleClip(project.id, existingClips[idx].id, txt);
-                      });
-                    } else {
-                      appendClipToTrack(project.id, 'T1', {
-                        asset_id: `sub-${Date.now()}`,
-                        label: linesToApply[0],
-                        text: linesToApply[0],
-                        duration_frames: 120,
-                      });
-                    }
-                  }}
-                  applyLabel="一键更新字幕轨"
-                />
                 <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
                   <label className="flex items-center justify-between gap-2">
                     <span className="text-[var(--muted)]">字号</span>
@@ -3283,6 +3265,59 @@ export const ManualEditorPage: React.FC = () => {
                   <FileText className="h-3.5 w-3.5" />
                   <span>导出双语 .srt 字幕</span>
                 </button>
+
+                <div className="border-t border-[var(--border-subtle)] pt-2.5">
+                  <WorkstationAgentStrip
+                    compact
+                    station="manual_subtitle"
+                    projectId={project.id}
+                    agents={[
+                      {
+                        role: 'subtitle_localization_editor',
+                        label: '字幕断行与双语校对',
+                        actionLabel: 'AI 字幕断行/校对',
+                        hint: '按阅读语速优化字幕断行、错别字与双语地道表达，支持一键写回 T1 字幕轨',
+                      },
+                    ]}
+                    buildPrompt={() => {
+                      const subLines = (subtitleTrack?.clips ?? [])
+                        .map((c, idx) => `${idx + 1}. [${formatTimecode(c.timeline_start_frame, tlFpsInt)}] ${c.text ?? c.label}`)
+                        .join('\n');
+                      return `工程：《${project.title}》，画幅 ${String(project.settings.aspect || '16:9')}，当前字幕字号 ${subtitleFontSize}px。\n当前 T1 字幕轨内容：\n${subLines || '当前暂无字幕条目，请根据项目创意生成 2 条精炼开场字幕'}\n请优化断行节奏与精炼字幕文案。`;
+                    }}
+                    buildContext={() => ({
+                      subtitle_count: (subtitleTrack?.clips ?? []).length,
+                      font_size: subtitleFontSize,
+                      aspect: project.settings.aspect || '16:9',
+                    })}
+                    onApplyResult={(_role, data) => {
+                      const sd = data.structured_data || {};
+                      const cues = Array.isArray(sd.cues) ? (sd.cues as Array<Record<string, unknown> | string>) : [];
+                      const existingClips = subtitleTrack?.clips ?? [];
+                      const cueTexts = cues
+                        .map((item) => (typeof item === 'string' ? item.trim() : String(item.text || item.line || item.subtitle || '').trim()))
+                        .filter(Boolean);
+                      const linesToApply =
+                        cueTexts.length > 0
+                          ? cueTexts
+                          : (data.suggestions || []).map((s) => s.replace(/^[\d.\-、\s]+/, '').trim()).filter(Boolean);
+                      if (linesToApply.length === 0) return;
+                      if (existingClips.length > 0) {
+                        linesToApply.slice(0, existingClips.length).forEach((txt, idx) => {
+                          updateSubtitleClip(project.id, existingClips[idx].id, txt);
+                        });
+                      } else {
+                        appendClipToTrack(project.id, 'T1', {
+                          asset_id: `sub-${Date.now()}`,
+                          label: linesToApply[0],
+                          text: linesToApply[0],
+                          duration_frames: 120,
+                        });
+                      }
+                    }}
+                    applyLabel="一键更新字幕轨"
+                  />
+                </div>
               </div>
             ) : (
               <BrandMotionPanel
@@ -3300,7 +3335,7 @@ export const ManualEditorPage: React.FC = () => {
         {reinforceTool && (
           <div
             data-testid="manual-reinforce-drawer"
-            className="fixed inset-x-3 bottom-3 top-[96px] z-40 flex flex-col lg:absolute lg:inset-y-0 lg:left-auto lg:right-0 lg:top-0 lg:bottom-0 lg:z-30 lg:w-[min(580px,calc(100vw-48px))]"
+            className="fixed inset-x-3 bottom-3 top-[56px] z-40 flex flex-col lg:absolute lg:inset-y-0 lg:left-auto lg:right-0 lg:top-0 lg:bottom-0 lg:z-30 lg:w-[min(580px,calc(100vw-48px))]"
           >
             <ReinforceEditingPanels
               project={project}
@@ -3495,48 +3530,57 @@ export const ManualEditorPage: React.FC = () => {
           >
             <div className="sticky top-0 z-20 flex h-7 items-center border-b border-[var(--border-subtle)] bg-[var(--surface)]">
               <div className="timecode w-[142px] shrink-0 border-r border-[var(--border-subtle)] px-3 text-[12px] font-semibold text-[var(--accent)]">
-                {formatTimecode(playheadFrame)}
+                {formatTimecode(playheadFrame, tlFpsInt)}
               </div>
-              <div
-                className="relative flex h-full flex-1 cursor-pointer items-center"
-                style={{ minWidth: `${Math.max(600, Math.ceil((totalFrames / 24 + 6) * zoomPps))}px` }}
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const x = Math.max(0, e.clientX - rect.left);
-                  setPlayheadFrame(snapFrameIfEnabled(x / pxPerFrame));
-                }}
-              >
-                {Array.from({ length: Math.max(10, Math.ceil(totalFrames / 24 / 5) + 1) }).map((_, i) => {
-                  const sec = i * 5;
-                  return (
-                    <span
-                      key={i}
-                      style={{ left: i === 0 ? '8px' : `${sec * zoomPps}px` }}
-                      className="timecode pointer-events-none absolute bottom-0.5 text-[10px] text-[var(--muted-dim)]"
-                    >
-                      {formatTimecode(sec * 24)}
-                    </span>
-                  );
-                })}
-                {timelineMarkers.map((mk, idx) => (
-                  <button
-                    key={`${mk.label}-${idx}`}
-                    type="button"
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      setPlayheadFrame(mk.frame);
+              {(() => {
+                const totalSec = totalFrames / tlFps;
+                const rawStep = 76 / Math.max(10, zoomPps);
+                const tickStepSec = [1, 2, 5, 10, 15, 30, 60].find((s) => s >= rawStep) ?? 60;
+                const tickCount = Math.max(2, Math.ceil(totalSec / tickStepSec) + 1);
+                const rulerMinWidth = Math.max(480, Math.ceil((totalSec + tickStepSec) * zoomPps));
+                return (
+                  <div
+                    className="relative flex h-full flex-1 cursor-pointer items-center"
+                    style={{ minWidth: `${rulerMinWidth}px` }}
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const x = Math.max(0, e.clientX - rect.left);
+                      setPlayheadFrame(snapFrameIfEnabled(x / pxPerFrame));
                     }}
-                    style={{ left: `${Math.round(mk.frame * pxPerFrame)}px` }}
-                    title={mk.label}
-                    className="absolute top-0 z-20 rounded-b bg-[var(--warning)] px-1 text-[9px] font-semibold text-black"
                   >
-                    {mk.label.split('@')[0]}
-                  </button>
-                ))}
-                <div style={{ left: `${playheadLeftPx}px` }} className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-[var(--accent)]">
-                  <span className="absolute -left-1.5 top-0 h-2.5 w-3 rounded-b-sm bg-[var(--accent)]" />
-                </div>
-              </div>
+                    {Array.from({ length: tickCount }).map((_, i) => {
+                      const sec = i * tickStepSec;
+                      return (
+                        <span
+                          key={i}
+                          style={{ left: i === 0 ? '8px' : `${Math.round(sec * zoomPps)}px` }}
+                          className="timecode pointer-events-none absolute bottom-0.5 text-[10px] text-[var(--muted-dim)]"
+                        >
+                          {formatTimecode(Math.round(sec * tlFpsInt), tlFpsInt)}
+                        </span>
+                      );
+                    })}
+                    {timelineMarkers.map((mk, idx) => (
+                      <button
+                        key={`${mk.label}-${idx}`}
+                        type="button"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setPlayheadFrame(mk.frame);
+                        }}
+                        style={{ left: `${Math.round(mk.frame * pxPerFrame)}px` }}
+                        title={mk.label}
+                        className="absolute top-0 z-20 rounded-b bg-[var(--cinema-mark)] px-1 text-[9px] font-semibold text-white"
+                      >
+                        {mk.label.split('@')[0]}
+                      </button>
+                    ))}
+                    <div style={{ left: `${playheadLeftPx}px` }} className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-[var(--accent)]">
+                      <span className="absolute -left-1.5 top-0 h-2.5 w-3 rounded-b-sm bg-[var(--accent)]" />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="relative divide-y divide-[var(--border-subtle)]">
