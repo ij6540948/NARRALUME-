@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from adapters.cognition_router import invoke_cognition_json, probe_provider_capabilities
 from adapters.director_graph import build_handoff_envelope
-from adapters.route_admission import load_route_policy
+from adapters.route_admission import allowed_amd_aux_tasks, allowed_pools_for_task, load_route_policy
 
 from ..db import get_db
 from ..helpers import check_idempotency, emit_event, save_idempotency, validate_domain_def
@@ -33,17 +33,32 @@ def get_cluster_pools(db: Session = Depends(get_db)):
     policy = load_route_policy()
     workers = db.scalars(select(WorkerModel)).all()
     quals = db.scalars(select(QualificationModel).where(QualificationModel.enabled.is_(True))).all()
+    amd_caps = sorted(allowed_amd_aux_tasks())
+    amd_denied = ["video.*", "image.*", "audio.*", "asr.*"]
+    raw_pools = list(policy.get("device_pools", []))
+    if not any(p.get("id") == "aux_amd" for p in raw_pools):
+        raw_pools.append(
+            {
+                "id": "aux_amd",
+                "devices": ["AMD Radeon RX 6700 10GB", "AMD Radeon RX 6600 8GB"],
+                "allow": amd_caps,
+                "deny": amd_denied,
+                "condition": "Windows AMF 硬件成片导出/转码与安全辅助任务（严禁视频生成/生图/音频/ASR）",
+            }
+        )
     pools_out = []
-    for p in policy.get("device_pools", []):
+    for p in raw_pools:
         pid = p["id"]
         pool_workers = [w for w in workers if w.pool == pid]
+        caps = amd_caps if pid == "aux_amd" else p.get("allow", [])
+        denied = amd_denied if pid == "aux_amd" else p.get("deny", [])
         pools_out.append(
             {
                 "pool_id": pid,
                 "devices_spec": p.get("devices", []),
                 "device_role": p.get("condition") or p.get("exception") or policy.get("principle"),
-                "capabilities": p.get("allow", []),
-                "denied": p.get("deny", []),
+                "capabilities": caps,
+                "denied": denied,
                 "online_devices": [
                     {
                         "worker_id": w.id,
@@ -84,12 +99,16 @@ class QualificationReq(BaseModel):
 
 @router.post("/cluster/qualifications")
 def register_qualification(req: QualificationReq, db: Session = Depends(get_db)):
-    policy = load_route_policy()
-    allowed = policy.get("concrete_task_routes", {}).get(req.task_type, [])
+    allowed = allowed_pools_for_task(req.task_type)
     if req.pool not in allowed:
         raise HTTPException(
             status_code=422,
             detail={"code": "unsupported_capability", "message": f"硬件隔离红线拦截：{req.pool} 禁止承接 {req.task_type}"},
+        )
+    if req.pool == "aux_amd" and req.task_type == "enhance.video" and ("seedvr2" in req.model_lock.lower() or "comfy" in req.model_lock.lower()):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "unsupported_capability", "message": "硬件隔离红线拦截：aux_amd 禁止承接 SeedVR2/ComfyUI 重型视频超分"},
         )
     expiry = datetime.now(timezone.utc) + timedelta(days=90)
     q = QualificationModel(

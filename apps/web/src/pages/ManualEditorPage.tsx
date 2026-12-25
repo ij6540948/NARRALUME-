@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {
   Box,
+  ChevronsLeft,
   Download,
   Eye,
   EyeOff,
@@ -44,8 +45,14 @@ import { StudioPrevisTools } from '@/components/StudioPrevisTools';
 import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
 import { WaveformTrack } from '@/components/WaveformTrack';
 import { formatApiError, narralumeApi } from '@/lib/api';
-import { computeTimelineZoom, formatShortDuration, formatTimecode, probeMediaWithMediabunny } from '@/lib/nleCore';
-import { useStudioStore } from '@/store/useStudioStore';
+import {
+  computeTimelineZoom,
+  formatShortDuration,
+  formatTimecode,
+  probeMediaWithMediabunny,
+  removeTrackGapsWithOpenReel,
+} from '@/lib/nleCore';
+import { isBackendProjectId, useStudioStore } from '@/store/useStudioStore';
 import type { TimelineTrack } from '@/lib/types';
 
 interface BinItem {
@@ -227,7 +234,7 @@ const DropTrackLane: React.FC<{
                 track.kind === 'video'
                   ? 'bg-[#1E2422] text-[#F1F4F2]'
                   : track.kind === 'graphic'
-                    ? 'bg-[#2E2920] text-[#FDE68A]'
+                    ? 'bg-[#1F2430] text-[#E2E8F0]'
                     : 'bg-[#15302D] text-[#CCFBF1]'
               } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
             >
@@ -330,7 +337,7 @@ export const ManualEditorPage: React.FC = () => {
   const [audioMusicPrompt, setAudioMusicPrompt] = useState('电影感暖色调弦乐与钢琴氛围配乐');
   const [audioSfxPrompt, setAudioSfxPrompt] = useState('自然环境风声与轻缓脚步同步音效');
 
-  // Real Subtitle Inspector controls (persisted per project!)
+  // Real Subtitle Inspector controls (persisted in timeline_data + localStorage per project!)
   const [subtitleFontSize, setSubtitleFontSize] = useState<number>(() => {
     try {
       const saved = Number(window.localStorage.getItem(`narralume_sub_size_${pid}`));
@@ -339,7 +346,40 @@ export const ManualEditorPage: React.FC = () => {
       return 15;
     }
   });
+  const subtitleSizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showSafeArea, setShowSafeArea] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (subtitleSizeTimerRef.current) clearTimeout(subtitleSizeTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const tracks = project?.timeline_data?.tracks;
+    const subTrk = Array.isArray(tracks) ? tracks.find((t) => t.kind === 'subtitle' || t.id === 'T1') : undefined;
+    const trkRaw = subTrk as (TimelineTrack & { ui_font_size?: number; font_size?: number }) | undefined;
+    const firstSub = subTrk?.clips?.[0] as (Record<string, unknown> | undefined);
+    const persistedUi =
+      Number(firstSub?.ui_font_size || trkRaw?.ui_font_size || 0) ||
+      (Number(firstSub?.font_size || trkRaw?.font_size || 0) >= 29
+        ? Math.round(Number(firstSub?.font_size || trkRaw?.font_size) / 2.8)
+        : Number(firstSub?.font_size || trkRaw?.font_size || 0));
+    if (persistedUi >= 12 && persistedUi <= 28) {
+      setSubtitleFontSize(persistedUi);
+      return;
+    }
+    try {
+      const saved = Number(window.localStorage.getItem(`narralume_sub_size_${pid}`));
+      if (saved >= 12 && saved <= 28) {
+        setSubtitleFontSize(saved);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setSubtitleFontSize(15);
+  }, [pid, project?.timeline_data?.revision_id]);
 
   // Shared Commercial ExportModal
   const [exportOpen, setExportOpen] = useState(false);
@@ -796,6 +836,125 @@ export const ManualEditorPage: React.FC = () => {
     }
   };
 
+  const handleSubtitleFontSizeChange = (nextUiSize: number) => {
+    const clamped = Math.max(12, Math.min(28, Math.round(nextUiSize)));
+    setSubtitleFontSize(clamped);
+    try {
+      window.localStorage.setItem(`narralume_sub_size_${project.id}`, String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+    const mltSize = Math.round(clamped * 2.8);
+    const curTl = project.timeline_data;
+    if (!curTl) return;
+    const nextTracks: TimelineTrack[] = (curTl.tracks ?? []).map((t) => {
+      if (t.kind !== 'subtitle' && t.id !== 'T1' && t.id !== 'T2') return t;
+      return {
+        ...t,
+        font_size: mltSize,
+        ui_font_size: clamped,
+        clips: (t.clips ?? []).map((c) => ({
+          ...c,
+          font_size: mltSize,
+          ui_font_size: clamped,
+        })),
+      } as TimelineTrack;
+    });
+    useStudioStore.setState((s) => ({
+      projects: s.projects.map((p) =>
+        p.id === project.id && p.timeline_data
+          ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } }
+          : p,
+      ),
+    }));
+    if (backendOnline && isBackendProjectId(project.id)) {
+      if (subtitleSizeTimerRef.current) clearTimeout(subtitleSizeTimerRef.current);
+      const targetProjectId = project.id;
+      subtitleSizeTimerRef.current = setTimeout(() => {
+        const latestProj = useStudioStore.getState().projects.find((p) => p.id === targetProjectId);
+        const latestTracks = latestProj?.timeline_data?.tracks ?? nextTracks;
+        void narralumeApi
+          .applyTimelineCommand(
+            targetProjectId,
+            'replace_tracks',
+            { tracks: latestTracks, subtitle_font_size: mltSize },
+            latestProj?.current_revision,
+          )
+          .then((res) => {
+            useStudioStore.setState((s) => ({
+              projects: s.projects.map((p) =>
+                p.id === targetProjectId
+                  ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline }
+                  : p,
+              ),
+            }));
+          })
+          .catch((err) => {
+            setToast(`保存字幕字号至工程失败：${formatApiError(err)}`);
+          });
+      }, 240);
+    }
+  };
+
+  const handleRemoveTrackGaps = async () => {
+    const curTl = project.timeline_data;
+    if (!curTl) return;
+    const targetTrackId = selectedEntry?.track.id || 'V1';
+    const targetTrack = safeTracks.find((t) => t.id === targetTrackId);
+    if (!targetTrack || (targetTrack.clips ?? []).length === 0) {
+      setToast(`当前 ${targetTrackId} 轨道暂无可收拢的片段`);
+      return;
+    }
+    if (targetTrack.locked) {
+      setToast(`轨道「${targetTrack.name || targetTrackId}」已锁定，请先解锁后再去间隙`);
+      return;
+    }
+    const nextTracks = removeTrackGapsWithOpenReel(safeTracks, targetTrackId, tlFps);
+    const beforeStarts = (targetTrack.clips ?? []).map((c) => `${c.id}:${c.timeline_start_frame}`).join(',');
+    const afterTrack = nextTracks.find((t) => t.id === targetTrackId);
+    const afterStarts = (afterTrack?.clips ?? []).map((c) => `${c.id}:${c.timeline_start_frame}`).join(',');
+    if (beforeStarts === afterStarts) {
+      setToast(`当前 ${targetTrackId} 轨道已紧密衔接，无多余间隙`);
+      return;
+    }
+    const nextTl = { ...curTl, tracks: nextTracks };
+    useStudioStore.setState((s) => ({
+      timelineUndoStack: [...s.timelineUndoStack.slice(-24), curTl],
+      timelineRedoStack: [],
+      projects: s.projects.map((p) => (p.id === project.id ? { ...p, timeline_data: nextTl } : p)),
+    }));
+    setToast(`已收拢 ${targetTrackId} 轨道空白间隙（Ctrl+Z 可撤销）`);
+    if (backendOnline && isBackendProjectId(project.id)) {
+      try {
+        let res = await narralumeApi.applyTimelineCommand(
+          project.id,
+          'remove_gaps',
+          { track_id: targetTrackId },
+          project.current_revision,
+        );
+        const srvTrack = (res.timeline?.tracks ?? []).find((t) => t.id === targetTrackId);
+        const srvStarts = (srvTrack?.clips ?? []).map((c) => `${c.id}:${c.timeline_start_frame}`).join(',');
+        if (srvStarts !== afterStarts) {
+          res = await narralumeApi.applyTimelineCommand(
+            project.id,
+            'replace_tracks',
+            { tracks: nextTracks },
+            res.revision.id,
+          );
+        }
+        useStudioStore.setState((s) => ({
+          projects: s.projects.map((p) =>
+            p.id === project.id
+              ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline }
+              : p,
+          ),
+        }));
+      } catch (err) {
+        setToast(`同步去间隙结果失败：${formatApiError(err)}`);
+      }
+    }
+  };
+
   const handleDispatchAudioJob = async (capability: string, label: string) => {
     const resolvedDialogue = audioDialogueText.trim() || activeSubtitle?.text || activeVideoClip?.label || project.prompt || '叙光对白配音';
     const resolvedPrompt =
@@ -804,6 +963,56 @@ export const ManualEditorPage: React.FC = () => {
         : capability === 'audio.sfx'
           ? audioSfxPrompt.trim() || '画面同步环境氛围音效'
           : resolvedDialogue;
+
+    const isRealAssetId = (id?: string | null): id is string =>
+      Boolean(id && id.trim() && !id.startsWith('sub-') && !id.startsWith('local-') && id !== 'clip');
+    const videoAssetId =
+      (isRealAssetId(activeVideoClip?.asset_id) ? activeVideoClip?.asset_id : undefined) ||
+      v1Track?.clips.find((c) => isRealAssetId(c.asset_id))?.asset_id ||
+      uploadedAssets.find((a) => a.targetTrack === 'V1' && isRealAssetId(a.id))?.id;
+    const audioAssetId =
+      (isRealAssetId(activeAudioClip?.asset_id) ? activeAudioClip?.asset_id : undefined) ||
+      safeTracks
+        .filter((t) => t.kind === 'audio')
+        .flatMap((t) => t.clips)
+        .find((c) => isRealAssetId(c.asset_id))?.asset_id ||
+      uploadedAssets.find((a) => (a.targetTrack === 'A1' || a.targetTrack === 'A2') && isRealAssetId(a.id))?.id;
+
+    let assetIds: string[] = [];
+    let resolvedSourceId: string | undefined = audioAssetId || videoAssetId;
+    const extraParams: Record<string, unknown> = {};
+
+    if (capability === 'audio.lip') {
+      if (!videoAssetId || !audioAssetId) {
+        setToast('人物口型同步需要同时具备视频素材（V1 轨）与驱动配音（A1/A2 轨），请先在轨道放置视频与音频片段');
+        return;
+      }
+      assetIds = [videoAssetId, audioAssetId];
+      resolvedSourceId = videoAssetId;
+      extraParams.video_asset_id = videoAssetId;
+      extraParams.audio_asset_id = audioAssetId;
+    } else if (capability === 'asr.transcribe') {
+      const asrTarget = audioAssetId || videoAssetId;
+      if (!asrTarget) {
+        setToast('语音转字幕需要时间线中的音频或视频素材，请先导入或放入片段');
+        return;
+      }
+      assetIds = [asrTarget];
+      resolvedSourceId = asrTarget;
+    } else if (capability === 'audio.sfx') {
+      assetIds = videoAssetId ? [videoAssetId] : [];
+      resolvedSourceId = videoAssetId;
+    } else if (capability === 'audio.mix') {
+      const mixTarget = audioAssetId || videoAssetId;
+      if (!mixTarget) {
+        setToast('请先在时间线放入音频或视频片段后再执行降噪或人声伴奏分离');
+        return;
+      }
+      assetIds = [mixTarget];
+      resolvedSourceId = mixTarget;
+      extraParams.mode = stemSplitEnabled ? 'roformer' : denoiseEnabled ? 'denoise' : 'loudnorm';
+    }
+
     const params: Record<string, unknown> = {
       gain: audioGain,
       fade_in_sec: fadeInSec,
@@ -817,12 +1026,21 @@ export const ManualEditorPage: React.FC = () => {
       timeline_start_frame: playheadFrame,
       text: resolvedDialogue,
       prompt: resolvedPrompt,
-      source_asset_id: activeAudioClip?.asset_id || activeVideoClip?.asset_id,
+      source_asset_id: resolvedSourceId,
+      ...extraParams,
     };
     if (backendOnline) {
       try {
-        await narralumeApi.createJob(project.id, capability, params);
-        setToast(`已将「${label}」提交至音频辅助算力队列（48kHz · ${loudnessTarget} LUFS）`);
+        await narralumeApi.createJob(project.id, capability, params, assetIds);
+        const modeDesc =
+          capability === 'audio.mix'
+            ? stemSplitEnabled
+              ? '人声与伴奏分轨'
+              : denoiseEnabled
+                ? '智能语音降噪'
+                : '广播级响度均衡'
+            : label;
+        setToast(`已将「${modeDesc}」提交至音频辅助算力队列（48kHz · ${loudnessTarget} LUFS）`);
         return;
       } catch (err) {
         setToast(`提交「${label}」失败：${formatApiError(err)}`);
@@ -1933,7 +2151,7 @@ export const ManualEditorPage: React.FC = () => {
                         [
                           ['cinema_teal_orange', '电影青橙', 'from-[#0f766e] via-[#1e293b] to-[#ea580c]'],
                           ['cold_noir', '冷调悬疑', 'from-[#0f172a] via-[#1d4ed8] to-[#94a3b8]'],
-                          ['warm_film', '暖调胶片', 'from-[#78350f] via-[#b45309] to-[#fde68a]'],
+                          ['warm_film', '暖调胶片', 'from-[#4A2518] via-[#9A3412] to-[#FDBA74]'],
                         ] as const
                       ).map(([pidLut, lbl, grad]) => (
                         <button
@@ -2277,20 +2495,12 @@ export const ManualEditorPage: React.FC = () => {
                 <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
                   <label className="flex items-center justify-between gap-2">
                     <span className="text-[var(--muted)]">字号</span>
-                      <input
+                    <input
                       type="range"
                       min={12}
                       max={28}
                       value={subtitleFontSize}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setSubtitleFontSize(v);
-                        try {
-                          window.localStorage.setItem(`narralume_sub_size_${project.id}`, String(v));
-                        } catch {
-                          // ignore storage errors
-                        }
-                      }}
+                      onChange={(e) => handleSubtitleFontSizeChange(Number(e.target.value))}
                       className="flex-1 accent-[var(--accent)]"
                     />
                     <span className="timecode w-9 text-right">{subtitleFontSize}px</span>
@@ -2310,14 +2520,72 @@ export const ManualEditorPage: React.FC = () => {
                   <span className="font-medium text-[var(--text)]">T1 字幕轨文案（实时预览）</span>
                   <button
                     type="button"
-                    onClick={() =>
-                      appendClipToTrack(project.id, 'T1', {
-                        asset_id: `sub-${Date.now()}`,
-                        label: '新字幕对白内容',
-                        text: '新字幕对白内容',
-                        duration_frames: 120,
-                      })
-                    }
+                    onClick={() => {
+                      const curTl = project.timeline_data;
+                      if (!curTl) {
+                        appendClipToTrack(project.id, 'T1', {
+                          asset_id: `sub-${Date.now()}`,
+                          label: '新字幕对白内容',
+                          text: '新字幕对白内容',
+                          duration_frames: 120,
+                        });
+                        return;
+                      }
+                      const mltSize = Math.round(subtitleFontSize * 2.8);
+                      const nextTracks = (curTl.tracks ?? []).map((t) => {
+                        if (t.id !== 'T1' || t.locked) return t;
+                        const tail = t.clips.reduce(
+                          (mx, c) => Math.max(mx, c.timeline_start_frame + c.timeline_duration_frames),
+                          0,
+                        );
+                        return {
+                          ...t,
+                          font_size: mltSize,
+                          ui_font_size: subtitleFontSize,
+                          clips: [
+                            ...t.clips,
+                            {
+                              id: `clip-T1-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                              asset_id: `sub-${Date.now()}`,
+                              label: '新字幕对白内容',
+                              text: '新字幕对白内容',
+                              font_size: mltSize,
+                              ui_font_size: subtitleFontSize,
+                              timeline_start_frame: tail,
+                              timeline_duration_frames: 120,
+                              source_pts: 0,
+                              effects: [],
+                              transitions: [],
+                              keyframes: [],
+                            },
+                          ],
+                        } as TimelineTrack;
+                      });
+                      useStudioStore.setState((s) => ({
+                        timelineUndoStack: [...s.timelineUndoStack.slice(-24), curTl],
+                        timelineRedoStack: [],
+                        projects: s.projects.map((p) =>
+                          p.id === project.id && p.timeline_data
+                            ? { ...p, timeline_data: { ...p.timeline_data, tracks: nextTracks } }
+                            : p,
+                        ),
+                      }));
+                      setToast('已新增字幕并同步当前字号设置');
+                      if (backendOnline && isBackendProjectId(project.id)) {
+                        void narralumeApi
+                          .applyTimelineCommand(project.id, 'replace_tracks', { tracks: nextTracks }, project.current_revision)
+                          .then((res) => {
+                            useStudioStore.setState((s) => ({
+                              projects: s.projects.map((p) =>
+                                p.id === project.id
+                                  ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline }
+                                  : p,
+                              ),
+                            }));
+                          })
+                          .catch((err) => setToast(`同步新增字幕失败：${formatApiError(err)}`));
+                      }
+                    }}
                     className="flex items-center gap-1 text-[11.5px] text-[var(--accent)] hover:underline"
                   >
                     <Plus className="h-3 w-3" />
@@ -2429,6 +2697,16 @@ export const ManualEditorPage: React.FC = () => {
               <button type="button" onClick={() => deleteClip(project.id, selectedClipId, true)} className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
                 <Sliders className="h-3.5 w-3.5" />
                 <span>波纹删除</span>
+              </button>
+              <button
+                type="button"
+                data-testid="manual-remove-gaps-btn"
+                title="自动收拢当前轨道空白间隙（Ctrl+Z 可撤销）"
+                onClick={() => void handleRemoveTrackGaps()}
+                className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+              >
+                <ChevronsLeft className="h-3.5 w-3.5" />
+                <span>一键去间隙</span>
               </button>
               <span className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
               <button

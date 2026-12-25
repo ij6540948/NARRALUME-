@@ -10,6 +10,7 @@ import json
 import os
 import platform
 import subprocess
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -83,8 +84,9 @@ def set_autostart_status(req: AutostartReq, db: Session = Depends(get_db)):
 
             key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE)
             if req.enabled:
-                exe = str(Path(os.sys.executable).resolve())
-                winreg.SetValueEx(key, "NarralumeController", 0, winreg.REG_SZ, f'"{exe}" -m narralume_controller.desktop_entry --no-browser')
+                exe = str(Path(sys.executable).resolve())
+                cmd = f'"{exe}" --no-browser' if getattr(sys, "frozen", False) else f'"{exe}" -m narralume_controller.desktop_entry --no-browser'
+                winreg.SetValueEx(key, "NarralumeController", 0, winreg.REG_SZ, cmd)
                 reg_note = "windows_hkcu_run_registered"
             else:
                 try:
@@ -542,9 +544,11 @@ def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session =
     takes = db.scalars(select(TakeModel).where(TakeModel.shot_id == shot_id)).all()
     vault = _vault()
 
-    # Load project character reference descriptors once for real face/costume/body consistency scoring
+    # Load project + series character reference descriptors once for real face/costume/body consistency scoring
+    proj_for_chars = db.get(ProjectModel, project_id)
+    char_cond = (CharacterBibleModel.project_id == project_id) | (CharacterBibleModel.series_id == proj_for_chars.series_id) if (proj_for_chars and proj_for_chars.series_id) else (CharacterBibleModel.project_id == project_id)
     ref_descs: list[dict[str, Any]] = []
-    for ch in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all():
+    for ch in db.scalars(select(CharacterBibleModel).where(char_cond)).all():
         for rid in ch.ref_asset_ids or []:
             ra = db.get(AssetModel, rid)
             if ra and (rp := vault.object_path(ra.sha256)).is_file():
@@ -728,11 +732,16 @@ def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session =
 def auto_remediate_qc_and_consistency(project_id: str, threshold: float = 0.55, db: Session = Depends(get_db)):
     """Run consistency check + automatically retune generation parameters and queue retakes for drifted non-locked shots (A20-15, A20-19)."""
     from adapters.character_consistency import run_cross_shot_consistency_check
+    from ..models import CharacterBibleModel
 
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     cc_res = run_cross_shot_consistency_check(db, proj, threshold=threshold, auto_fix=False)
+    char_cond = (CharacterBibleModel.project_id == proj.id) | (CharacterBibleModel.series_id == proj.series_id) if proj.series_id else (CharacterBibleModel.project_id == proj.id)
+    proj_chars = db.scalars(select(CharacterBibleModel).where(char_cond)).all()
+    char_refs_by_name = {c.name: [str(a) for a in (c.ref_asset_ids or []) if a] for c in proj_chars}
+    all_char_refs = list(dict.fromkeys(str(a) for c in proj_chars for a in (c.ref_asset_ids or []) if a))[:4]
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all()
     by_id = {s.id: s for s in shots}
     retuned_jobs: list[dict[str, Any]] = []
@@ -761,11 +770,13 @@ def auto_remediate_qc_and_consistency(project_id: str, threshold: float = 0.55, 
             "engine_spec": remed_res["engine_spec"],
         }
         online_v = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all())
+        matched_refs = char_refs_by_name.get(str(item.get("matched_character") or ""), []) or all_char_refs
+        remed_inputs = list(dict.fromkeys([*(sh.ref_asset_ids or []), *matched_refs]))[:6]
         j = JobModel(
             project_id=project_id,
             kind="video.generate",
-            input_digest=canonical_sha256(retuned_params),
-            input_assets=list(sh.ref_asset_ids or []),
+            input_digest=canonical_sha256({**retuned_params, "input_assets": remed_inputs}),
+            input_assets=remed_inputs,
             model_ids=remed_res["model_ids"],
             seed=new_seed,
             params=retuned_params,
@@ -822,9 +833,13 @@ def batch_produce_series_episodes(series_id: str, db: Session = Depends(get_db))
     eps = db.scalars(select(ProjectModel).where(ProjectModel.series_id == series_id).order_by(ProjectModel.episode_number.asc(), ProjectModel.created_at.asc())).all()
     pol = get_automation_policies()
     from adapters.series_continuity import get_entity_locks, is_shot_protected
+    from ..models import CharacterBibleModel
+
     dispatched: list[dict[str, Any]] = []
     for ep in eps:
         proj_locks = get_entity_locks(db, ep)
+        ep_char_cond = (CharacterBibleModel.project_id == ep.id) | (CharacterBibleModel.series_id == series_id)
+        ep_char_refs = list(dict.fromkeys(str(a) for c in db.scalars(select(CharacterBibleModel).where(ep_char_cond)).all() for a in (c.ref_asset_ids or []) if a))[:4]
         shots = db.scalars(select(ShotModel).where(ShotModel.project_id == ep.id).order_by(ShotModel.order_index)).all()
         for sh in shots:
             if is_shot_protected(sh, proj_locks):
@@ -842,10 +857,12 @@ def batch_produce_series_episodes(series_id: str, db: Session = Depends(get_db))
                 project_settings=ep.settings,
             )
             online_v = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == str(ep_vid_res["engine_spec"].get("pool") or "video"), WorkerModel.health == "online")).all())
+            shot_inputs = list(dict.fromkeys([*(sh.ref_asset_ids or []), *ep_char_refs]))[:6]
             j = JobModel(
                 project_id=ep.id,
                 kind="video.generate",
-                input_digest=canonical_sha256({"ep": ep.id, "shot": sh.id, "strategy": pol["model_selection_strategy"], "model": ep_vid_res["model_id"]}),
+                input_digest=canonical_sha256({"ep": ep.id, "shot": sh.id, "strategy": pol["model_selection_strategy"], "model": ep_vid_res["model_id"], "refs": shot_inputs}),
+                input_assets=shot_inputs,
                 model_ids=ep_vid_res["model_ids"],
                 seed=int(uuid.uuid4().int % 2_000_000_000),
                 params={

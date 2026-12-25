@@ -1,19 +1,12 @@
 """Lossless multi-episode script ingestion (python-docx/pypdf/screenplain/FDX/EPUB) & strict AI progressive series planner."""
 from __future__ import annotations
 
-import importlib.util
-import io
-import json
-import os
-import re
-import subprocess
-import tempfile
-import xml.etree.ElementTree as ET
-import zipfile
+import importlib.util, io, json, os, posixpath, re, subprocess, tempfile, xml.etree.ElementTree as ET, zipfile
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import screenplain.parsers.fountain as fountain_parser
 from docx import Document
@@ -31,14 +24,7 @@ _EP_RE = re.compile(r"^(?:#+\s*)?(?:第\s*([0-9零一二两三四五六七八九
 _SC_RE = re.compile(r"^(?:#+\s*)?(?:\.[内外]|(?:第\s*[0-9零一二两三四五六七八九十百]+\s*场)|(?:INT\.|EXT\.|INT/EXT\.|INT\./EXT\.|I/E\b|场景|场次|内景|外景)\s*[:：\-—]?\s*)(.*)$", re.IGNORECASE)
 _DLG_RE = re.compile(r"^([^\s：:（）()，。！？,.]{1,20}(?:\s+[^\s：:（）()，。！？,.]{1,16})?)(?:\s*[（(]([^）)]{1,24})[）)])?\s*[：:]\s*(.+)$")
 _STAGE_ALIASES = {"story_bible": "series_bible", "sample_scripts": "episode_script"}
-_STAGE_CONTRACTS: dict[str, dict[str, Any]] = {
-    "concepts": {"role": "creative_ideator", "required": ["concepts"], "schema": '{"concepts":[{"id":"c1","title":"...","premise":"...","controlling_idea":"...","hook":"...","core_conflict":"...","ending_direction":"...","target_audience":"..."}]}'},
-    "series_bible": {"role": "scriptwriter", "required": ["worldview", "characters"], "schema": '{"worldview":"...","core_theme":"...","series_engine":"...","style_bible":{"visual_tone":"...","lighting_rules":"...","lens_language":"..."},"characters":[{"name":"...","role":"...","appearance":"...","costume":"...","voice":"...","arc":"..."}],"foreshadowing_hooks":["..."]}'},
-    "series_outline": {"role": "scriptwriter", "required": ["episode_outlines"], "schema": '{"story_arc":"...","episode_outlines":[{"episode_number":1,"title":"...","summary":"...","cliffhanger":"...","plot_debts":["..."]}]}'},
-    "episode_script": {"role": "scriptwriter", "required": ["episodes"], "schema": '{"episodes":[{"episode_number":1,"title":"...","logline":"...","scenes":[{"scene_id":"scene-01","title":"...","location":"...","summary":"...","dialogues":[{"speaker":"...","line":"...","emotion":"..."}]}]}]}'},
-    "continuity_audit": {"role": "consistency_auditor", "required": ["issues"], "schema": '{"passed":true,"summary":"...","issues":[{"severity":"high|medium|low","episode_number":1,"category":"character|timeline|prop|plot_debt","detail":"...","fix_suggestion":"..."}]}'},
-    "format_adapt": {"role": "adaptation", "required": ["adapted_script"], "schema": '{"target_format":"fountain|cn_scene","adapted_script":"...","notes":["..."]}'},
-}
+_FALLBACK_STAGES: dict[str, dict[str, Any]] = {k: {"role": r, "required": [req], "schema": f'{{"{req}":[]}}'} for k, r, req in (("concepts", "creative_ideator", "concepts"), ("series_bible", "scriptwriter", "worldview"), ("series_outline", "scriptwriter", "episode_outlines"), ("episode_script", "scriptwriter", "episodes"), ("continuity_audit", "consistency_auditor", "issues"), ("format_adapt", "adaptation", "adapted_script"))}
 
 
 class _HTMLTextExtractor(HTMLParser):
@@ -113,11 +99,16 @@ def _extract_epub(raw_bytes: bytes) -> str:
     chunks: list[str] = []
     with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
         names, ordered = zf.namelist(), []
+        name_set = set(names)
         if (opf := next((n for n in names if n.lower().endswith(".opf")), None)):
             try:
-                base, oroot = (opf.rsplit("/", 1)[0] + "/" if "/" in opf else ""), ET.fromstring(zf.read(opf))
-                mf = {el.attrib["id"]: base + el.attrib["href"] for el in oroot.iter() if el.tag.split("}")[-1] == "item" and "id" in el.attrib and "href" in el.attrib}
-                ordered = [mf[el.attrib["idref"]] for el in oroot.iter() if el.tag.split("}")[-1] == "itemref" and el.attrib.get("idref") in mf and mf[el.attrib["idref"]] in names]
+                base, oroot = (opf.rsplit("/", 1)[0] if "/" in opf else ""), ET.fromstring(zf.read(opf))
+                def _norm_href(href: str) -> str:
+                    rel = unquote(href.split("#", 1)[0])
+                    cand = posixpath.normpath(f"{base}/{rel}" if base else rel).lstrip("./")
+                    return cand if cand in name_set else posixpath.normpath(f"{base}/{href.split('#', 1)[0]}" if base else href.split("#", 1)[0]).lstrip("./")
+                mf = {el.attrib["id"]: _norm_href(el.attrib["href"]) for el in oroot.iter() if el.tag.split("}")[-1] == "item" and "id" in el.attrib and "href" in el.attrib}
+                ordered = [mf[el.attrib["idref"]] for el in oroot.iter() if el.tag.split("}")[-1] == "itemref" and el.attrib.get("idref") in mf and mf[el.attrib["idref"]] in name_set]
             except Exception:
                 ordered = []
         for name in ordered or sorted(n for n in names if n.lower().endswith((".xhtml", ".html", ".htm"))):
@@ -126,6 +117,23 @@ def _extract_epub(raw_bytes: bytes) -> str:
             if (plain := re.sub(r"\n{3,}", "\n\n", "".join(hp.parts)).strip()):
                 chunks.append(plain)
     return "\n\n".join(chunks).strip()
+
+
+def _extract_docx(raw_bytes: bytes) -> str:
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    doc, blocks = Document(io.BytesIO(raw_bytes)), []
+    for child in doc.element.body.iterchildren():
+        tag = child.tag.split("}")[-1]
+        if tag == "p":
+            if (txt := Paragraph(child, doc).text.strip()):
+                blocks.append(txt)
+        elif tag == "tbl":
+            for r in Table(child, doc).rows:
+                if (cells := [c.text.strip() for c in r.cells if c.text and c.text.strip()]):
+                    blocks.append(" | ".join(cells))
+    return "\n\n".join(blocks)
 
 
 def _try_ocr_scanned_pdf(reader: PdfReader) -> tuple[str, str | None]:
@@ -156,8 +164,7 @@ def extract_document_payload(filename: str, raw_bytes: bytes) -> dict[str, Any]:
     ext = (filename or "").rsplit(".", 1)[-1].lower() if "." in (filename or "") else "txt"
     meta: dict[str, Any] = {"filename": filename, "format": ext, "text": "", "page_count": None, "scanned_pdf_ocr_required": False, "ocr_engine": None, "warnings": []}
     if ext == "docx":
-        doc = Document(io.BytesIO(raw_bytes))
-        meta["text"] = "\n\n".join([p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()] + [" | ".join(c.text.strip() for c in r.cells if c.text and c.text.strip()) for t in doc.tables for r in t.rows if any(c.text and c.text.strip() for c in r.cells)])
+        meta["text"] = _extract_docx(raw_bytes)
     elif ext == "pdf":
         reader = PdfReader(io.BytesIO(raw_bytes))
         meta["page_count"] = len(reader.pages)
@@ -236,17 +243,22 @@ def parse_multi_episode_document(text: str, *, default_title: str = "系列剧�
                 return {"title": str(obj.get("title") or default_title), "preserve_original_verbatim": preserve_original_verbatim, "episodes": eps_out, "episode_count": len(eps_out), "scene_count": sum(len(e["scenes"]) for e in eps_out), "dialogue_count": sum(e["dialogue_count"] for e in eps_out), "characters": cast, "total_chars": len(raw)}
         except Exception:
             pass
-    episodes_raw, cur_no, cur_title, cur_lines = [], 0, "", []
+    episodes_raw, preamble_lines, cur_no, cur_title, cur_lines, seen_ep = [], [], 0, "", [], False
     for ln in raw.splitlines():
         if (m := _EP_RE.match(ln.strip())):
-            if cur_lines or cur_title:
+            if seen_ep:
                 episodes_raw.append((cur_no or (len(episodes_raw) + 1), cur_title or f"{default_title} · 第{len(episodes_raw) + 1}集", cur_lines))
+            elif cur_lines:
+                preamble_lines.extend(cur_lines)
+            seen_ep = True
             cur_no, suffix = _zh_or_int(m.group(1) or m.group(2) or "") or (len(episodes_raw) + 1), (m.group(3) or "").strip()
             cur_title, cur_lines = f"第{cur_no}集" + (f" · {suffix}" if suffix else ""), []
         else:
             cur_lines.append(ln)
-    if cur_lines or cur_title:
+    if seen_ep:
         episodes_raw.append((cur_no or (len(episodes_raw) + 1), cur_title or default_title, cur_lines))
+    elif cur_lines:
+        episodes_raw.append((1, default_title, cur_lines))
     if len(episodes_raw) == 1 and target_episodes and int(target_episodes) > 1 and raw and len(paras := [p for p in re.split(r"\n\s*\n", raw) if p.strip()]) >= (n_eps := int(target_episodes)):
         base, extra, episodes_raw, pos = *divmod(len(paras), n_eps), [], 0
         for i in range(n_eps):
@@ -259,7 +271,7 @@ def parse_multi_episode_document(text: str, *, default_title: str = "系列剧�
         scenes, spks = _parse_scenes_verbatim(body, ep_title)
         all_chars.update(spks)
         episodes_out.append({"episode_number": ep_no or idx, "title": ep_title, "raw_text": body, "summary": scenes[0]["summary"] if scenes else body, "scenes": scenes, "characters": sorted(spks), "dialogue_count": sum(len(s.get("dialogues") or []) for s in scenes)})
-    return {"title": default_title, "preserve_original_verbatim": preserve_original_verbatim, "episodes": episodes_out, "episode_count": len(episodes_out), "scene_count": sum(len(e["scenes"]) for e in episodes_out), "dialogue_count": sum(e["dialogue_count"] for e in episodes_out), "characters": sorted(all_chars), "total_chars": len(raw)}
+    return {"title": default_title, "preamble": "\n".join(preamble_lines).strip(), "preserve_original_verbatim": preserve_original_verbatim, "episodes": episodes_out, "episode_count": len(episodes_out), "scene_count": sum(len(e["scenes"]) for e in episodes_out), "dialogue_count": sum(e["dialogue_count"] for e in episodes_out), "characters": sorted(all_chars), "total_chars": len(raw)}
 
 
 def _is_locked(locks: dict[str, Any], key: str) -> bool:
@@ -277,14 +289,15 @@ def _save_bible(series: SeriesModel, bible: dict[str, Any]) -> None:
 def run_progressive_series_stage(db: Session, series: SeriesModel, stage: str, *, market: str = "CN", source_text: str = "", target_episodes: int = 10, user_feedback: str = "") -> dict[str, Any]:
     """Run one stage-targeted progressive series planning step; strictly returns WAITING_AI_BRAIN if no live AI brain."""
     norm = _STAGE_ALIASES.get((stage or "").strip().lower(), (stage or "").strip().lower())
-    if not (contract := dict(load_studio_settings().get("progressive_stage_specs") or {}).get(norm) or _STAGE_CONTRACTS.get(norm)):
+    if not (contract := dict(load_studio_settings().get("progressive_stage_specs") or {}).get(norm) or _FALLBACK_STAGES.get(norm)):
         raise ValueError(f"不支持的渐进式创作阶段：{stage}")
     bible, locks = dict(series.story_bible or {}), dict((series.story_bible or {}).get("locks") or {})
     if _is_locked(locks, norm):
         return {"status": "LOCKED", "locked": True, "handoff_required": False, "series_id": series.id, "stage": norm, "message": f"阶段 `{norm}` 已锁定，禁止覆盖。", "data": ((bible.get("progressive_stages") or {}).get(norm) or {}).get("data")}
     playbooks = load_stage_playbooks(norm, market=market)
     playbooks_used = [p["name"] for p in playbooks]
-    sys_p = f"你是 NARRALUME 专业影视编剧总策划（阶段：{norm}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：\n\n" + "\n\n".join(f"### [{p['name']}]\n{p['excerpt']}" for p in playbooks)
+    prefix_tpl = str(contract.get("system_prompt_prefix") or "你是 NARRALUME 专业影视编剧总策划（阶段：{stage}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：")
+    sys_p = prefix_tpl.format(stage=norm, market=market) + "\n\n" + "\n\n".join(f"### [{p['name']}]\n{p['excerpt']}" for p in playbooks)
     usr_p = f"剧名：{series.title}｜题材：{series.genre or 'short_drama'}｜目标集数：{int(target_episodes or 10)}\n一句话设定：{series.logline or ''}\n已有剧集圣经：{json.dumps({k: bible.get(k) for k in ('worldview', 'core_theme', 'style_bible', 'story_arc', 'foreshadowing_hooks') if bible.get(k)}, ensure_ascii=False)}\n" + (f"原始素材：\n{source_text}\n" if source_text else "") + (f"创作者修改意见：{user_feedback}\n" if user_feedback else "") + f"严格按此 JSON Schema 输出：{contract['schema']}"
     handoff_prompt, active_provider = f"{sys_p}\n\n---\n\n{usr_p}", None
     if db is not None:

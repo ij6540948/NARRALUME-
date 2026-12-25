@@ -307,7 +307,7 @@ async def probe_orchestrator_health() -> dict[str, Any]:
     orch_cfg = dict(load_studio_settings().get("orchestrator") or {})
     backend = str(orch_cfg.get("backend") or "temporal").lower()
     temporal_addr = os.getenv("TEMPORAL_ADDRESS") or str(orch_cfg.get("temporal_address") or "127.0.0.1:7233")
-    namespace = os.getenv("TEMPORAL_NAMESPACE", "default")
+    namespace = os.getenv("TEMPORAL_NAMESPACE") or str(orch_cfg.get("temporal_namespace") or "default")
     try:
         client = await asyncio.wait_for(TemporalClient.connect(temporal_addr, namespace=namespace), timeout=1.0)
         return {"active_engine": "temporal", "configured_backend": backend, "temporal_sdk": temporalio.__version__, "endpoint": temporal_addr, "namespace": namespace, "connected": True, "external_cluster_connected": True, "local_embedded_available": True, "service_client": bool(client.service_client), "task_queues": list(_ALL_QUEUES)}

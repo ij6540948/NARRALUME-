@@ -54,6 +54,10 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   const [knownCollections, setKnownCollections] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchText, setSearchText] = useState('');
+  const [semanticMode, setSemanticMode] = useState(false);
+  const [semanticBusy, setSemanticBusy] = useState(false);
+  const [semanticHitScores, setSemanticHitScores] = useState<Record<string, number> | null>(null);
+  const [semanticNotice, setSemanticNotice] = useState<string | null>(null);
   const [mimeFilter, setMimeFilter] = useState<'all' | 'image/' | 'video/' | 'audio/'>('all');
   const [collectionFilter, setCollectionFilter] = useState<string>('all');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -70,7 +74,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(24);
 
-  const loadAssets = async () => {
+  const loadAssets = async (skipQueryFilter = false) => {
     if (!backendOnline) {
       setAssets([]);
       onAssetsLoaded?.([]);
@@ -78,7 +82,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     }
     try {
       const res = await narralumeApi.listAssets(undefined, {
-        query: searchText.trim() || undefined,
+        query: skipQueryFilter ? undefined : searchText.trim() || undefined,
         mime_prefix: mimeFilter === 'all' ? undefined : mimeFilter,
         collection: collectionFilter === 'all' ? undefined : collectionFilter,
         favorite: onlyFavorites ? true : undefined,
@@ -97,8 +101,55 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     }
   };
 
+  const runSemanticSearch = async (rawQuery: string) => {
+    const q = rawQuery.trim();
+    if (!q) {
+      setSemanticHitScores(null);
+      setSemanticNotice(null);
+      if (backendOnline) await loadAssets(true);
+      return;
+    }
+    if (!backendOnline) {
+      setSemanticHitScores(null);
+      setSemanticNotice('主控未连接，已自动回退为文件名与标签检索');
+      return;
+    }
+    setSemanticBusy(true);
+    setSemanticNotice(null);
+    try {
+      const [semRes] = await Promise.all([
+        narralumeApi.searchAssetsSemantic(q, projectId, { kind: 'asset', top_k: 40 }),
+        loadAssets(true),
+      ]);
+      const scoreMap: Record<string, number> = {};
+      for (const row of semRes.results || []) {
+        const aid =
+          row.metadata?.asset_id ||
+          row.meta?.asset_id ||
+          row.asset_id ||
+          (typeof row.id === 'string' && row.id.startsWith('asset:') ? row.id.slice(6) : '');
+        if (aid) {
+          scoreMap[String(aid)] = typeof row.score === 'number' ? row.score : 1;
+        }
+      }
+      const hitCount = Object.keys(scoreMap).length;
+      if (hitCount > 0) {
+        setSemanticHitScores(scoreMap);
+        setSemanticNotice(`语义智能检索命中 ${hitCount} 项相关素材（按相关度降序排列）`);
+      } else {
+        setSemanticHitScores(null);
+        setSemanticNotice('语义检索暂无高相关结果，已自动回退为文件名与标签匹配');
+      }
+    } catch {
+      setSemanticHitScores(null);
+      setSemanticNotice('语义检索服务暂不可用，已自动回退为文件名与标签匹配');
+    } finally {
+      setSemanticBusy(false);
+    }
+  };
+
   useEffect(() => {
-    loadAssets();
+    loadAssets(semanticMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendOnline, mimeFilter, collectionFilter, onlyFavorites]);
 
@@ -108,20 +159,30 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     return () => window.removeEventListener('click', closeMenu);
   }, []);
 
-  const visibleAssets = assets.filter((a) => {
-    const q = searchText.trim().toLowerCase();
-    const friendly = formatFriendlyAssetName(a).toLowerCase();
-    const matchText =
-      !q ||
-      friendly.includes(q) ||
-      (a.original_name || '').toLowerCase().includes(q) ||
-      (a.tags || []).some((t) => t.toLowerCase().includes(q)) ||
-      (a.collection || '').toLowerCase().includes(q);
-    const matchMime = mimeFilter === 'all' || (a.mime || '').startsWith(mimeFilter);
-    const matchCol = collectionFilter === 'all' || (a.collection || '未分类素材') === collectionFilter;
-    const matchFav = !onlyFavorites || Boolean(a.favorite);
-    return matchText && matchMime && matchCol && matchFav;
-  });
+  const visibleAssets = (() => {
+    const filtered = assets.filter((a) => {
+      const matchMime = mimeFilter === 'all' || (a.mime || '').startsWith(mimeFilter);
+      const matchCol = collectionFilter === 'all' || (a.collection || '未分类素材') === collectionFilter;
+      const matchFav = !onlyFavorites || Boolean(a.favorite);
+      if (!matchMime || !matchCol || !matchFav) return false;
+      if (semanticMode && semanticHitScores !== null) {
+        return Object.prototype.hasOwnProperty.call(semanticHitScores, a.id);
+      }
+      const q = searchText.trim().toLowerCase();
+      if (!q) return true;
+      const friendly = formatFriendlyAssetName(a).toLowerCase();
+      return (
+        friendly.includes(q) ||
+        (a.original_name || '').toLowerCase().includes(q) ||
+        (a.tags || []).some((t) => t.toLowerCase().includes(q)) ||
+        (a.collection || '').toLowerCase().includes(q)
+      );
+    });
+    if (semanticMode && semanticHitScores !== null) {
+      return [...filtered].sort((a, b) => (semanticHitScores[b.id] ?? 0) - (semanticHitScores[a.id] ?? 0));
+    }
+    return filtered;
+  })();
 
   const collections = Array.from(
     new Set([...knownCollections, ...assets.map((a) => a.collection || '未分类素材')]),
@@ -266,12 +327,73 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
               type="text"
               data-testid="asset-search-input"
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && loadAssets()}
-              placeholder="搜索文件名、标签或集合..."
-              className="w-[210px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] py-1.5 pl-8 pr-3 text-[12.5px]"
+              onChange={(e) => {
+                const next = e.target.value;
+                setSearchText(next);
+                if (!next.trim()) {
+                  setSemanticHitScores(null);
+                  setSemanticNotice(null);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  if (semanticMode) {
+                    void runSemanticSearch(searchText);
+                  } else {
+                    void loadAssets();
+                  }
+                }
+              }}
+              placeholder={semanticMode ? '描述画面、氛围或标签进行语义检索...' : '搜索文件名、标签或集合...'}
+              className="w-[220px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] py-1.5 pl-8 pr-3 text-[12.5px]"
             />
           </div>
+
+          <button
+            type="button"
+            data-testid="asset-semantic-search-toggle"
+            disabled={semanticBusy}
+            onClick={() => {
+              if (!semanticMode) {
+                setSemanticMode(true);
+                if (searchText.trim()) {
+                  void runSemanticSearch(searchText);
+                }
+              } else if (searchText.trim() && semanticHitScores === null) {
+                void runSemanticSearch(searchText);
+              } else {
+                setSemanticMode(false);
+                setSemanticHitScores(null);
+                setSemanticNotice(null);
+                void loadAssets(false);
+              }
+            }}
+            title={
+              semanticMode
+                ? '已开启语义智能检索（输入描述后回车即可按语义匹配，再次点击切回文件名检索）'
+                : '开启语义智能检索（跨项目按画面语义、标签与描述匹配素材）'
+            }
+            className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-[12px] transition disabled:opacity-50 ${
+              semanticMode
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{semanticBusy ? '检索中…' : '语义智能检索'}</span>
+          </button>
+
+          {semanticMode && searchText.trim() && (
+            <button
+              type="button"
+              data-testid="asset-semantic-search-run"
+              disabled={semanticBusy}
+              onClick={() => void runSemanticSearch(searchText)}
+              className="rounded-full border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-50"
+            >
+              立即检索
+            </button>
+          )}
 
           <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] p-0.5 text-[11.5px]">
             {(
@@ -406,6 +528,30 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
               清理无引用缓存
             </button>
           </div>
+        </div>
+      )}
+
+      {semanticNotice && (
+        <div
+          data-testid="asset-semantic-notice"
+          className="surface-card flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12px]"
+        >
+          <span className="flex items-center gap-1.5 text-[var(--text)]">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>{semanticNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSemanticMode(false);
+              setSemanticHitScores(null);
+              setSemanticNotice(null);
+              void loadAssets(false);
+            }}
+            className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
+          >
+            切回全部素材
+          </button>
         </div>
       )}
 
@@ -588,6 +734,11 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-1 text-[10.5px] text-[var(--muted)]">
                     <span className="rounded-full bg-[var(--bg)] px-2 py-0.5">{a.collection || '未分类素材'}</span>
+                    {semanticHitScores && semanticHitScores[a.id] != null && (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+                        相关度 {Math.round(Math.min(1, Math.max(0, semanticHitScores[a.id])) * 100)}%
+                      </span>
+                    )}
                     {(a.tags || []).slice(0, 3).map((tg) => (
                       <span key={tg} className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
                         {tg}

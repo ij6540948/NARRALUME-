@@ -39,11 +39,28 @@ def match_worker_affinity_profile(worker: WorkerModel, cfg: dict[str, Any] | Non
     return next((p for p in profiles if str(p.get("pool") or "").lower() == pool), None)
 
 
-def worker_tier_score(worker: WorkerModel) -> float:
-    """Compute hardware tier weight (RTX 5080 > 5070 Ti > 5060 Ti > AMD RX > 3050 > CPU) incorporating measured throughput."""
+def _norm_model_key(raw: str) -> str:
+    return "".join(ch for ch in (raw or "").lower() if ch.isalnum())
+
+
+def _warm_model_matches(worker: WorkerModel, j_model: str) -> bool:
+    """Match job's canonical model ID against worker's warm `last_model_id` or normalized `last_model_used`."""
+    jm = (j_model or "").strip().lower()
+    if not jm or jm == "default":
+        return False
     m = worker.metrics or {}
-    if isinstance(m.get("measured_fps"), (int, float)) and float(m["measured_fps"]) > 0:
-        return round(float(m["measured_fps"]), 3)
+    last_id = str(m.get("last_model_id") or "").strip().lower()
+    if last_id and last_id != "default":
+        return last_id == jm
+    last_used = str(m.get("last_model_used") or "").strip().lower()
+    if not last_used:
+        return False
+    nj, nu = _norm_model_key(jm), _norm_model_key(last_used)
+    return bool(nj and nu and (nj == nu or (len(nj) >= 3 and nj in nu) or (len(nu) >= 3 and nu in nj)))
+
+
+def worker_tier_score(worker: WorkerModel) -> float:
+    """Compute unit-consistent hardware tier weight (RTX 5080 > 5070 Ti > 5060 Ti > AMD RX > 3050 > CPU)."""
     prof = match_worker_affinity_profile(worker)
     if prof and isinstance(prof.get("tier_weight"), (int, float)):
         return float(prof["tier_weight"])
@@ -60,7 +77,7 @@ def worker_tier_score(worker: WorkerModel) -> float:
         return 0.65
     if "3050" in low:
         return 0.45
-    return 1.0 if worker.pool == "video" else (0.5 if worker.pool == "aux_cuda" else 0.15)
+    return 1.0 if worker.pool == "video" else (0.65 if worker.pool == "aux_amd" else (0.5 if worker.pool == "aux_cuda" else 0.15))
 
 
 def job_heaviness_score(job: JobModel) -> float:
@@ -92,6 +109,7 @@ def reap_stale_workers_and_leases(db: Session, lease_timeout_s: int = 240) -> di
             stalled = db.scalars(
                 select(JobModel).where(JobModel.worker_id == w.id, JobModel.state.in_(["leased", "running"]))
             ).all()
+            worker_reclaimed: list[str] = []
             for j in stalled:
                 reclaims = int((j.params or {}).get("_reclaim_count", 0))
                 max_r = int((j.budget or {}).get("retries", 3))
@@ -106,10 +124,59 @@ def reap_stale_workers_and_leases(db: Session, lease_timeout_s: int = 240) -> di
                 else:
                     j.state = "failed"
                     j.wait_reason = f"节点 {w.id} 多次失联且超过最大重试次数 ({max_r})"
+                worker_reclaimed.append(j.id)
                 reclaimed_jobs.append(j.id)
-            emit_event(db, "worker.offline_reaped", {"worker_id": w.id, "reclaimed_jobs": reclaimed_jobs})
+            emit_event(db, "worker.offline_reaped", {"worker_id": w.id, "reclaimed_jobs": worker_reclaimed})
 
     return {"reaped_workers": reaped_workers, "reclaimed_jobs": reclaimed_jobs}
+
+
+def should_defer_yielded_job(db: Session, worker: WorkerModel, job: JobModel) -> bool:
+    """Defer a yielded task during the grace window when an online idle preferred-pool peer can take it."""
+    aff = load_hardware_affinity_config()
+    if not aff.get("enabled", True) or not aff.get("peer_yield_enabled", True):
+        return False
+    prof = match_worker_affinity_profile(worker, aff) or {}
+    yield_map = prof.get("yield_tasks_when_pool_online") or {}
+    if not isinstance(yield_map, dict) or not yield_map:
+        return False
+    kind = str(job.kind or "")
+    my_pool = str(worker.pool or "").lower()
+    allowed_pools: set[str] = set()
+    try:
+        from adapters.route_admission import allowed_pools_for_task
+
+        allowed_pools = {str(p).lower() for p in allowed_pools_for_task(kind)}
+    except Exception:
+        pass
+    target_pools: set[str] = set()
+    for other_pool, tlist in yield_map.items():
+        op = str(other_pool).lower()
+        if op == my_pool or kind not in {str(t) for t in (tlist or [])}:
+            continue
+        if allowed_pools and op not in allowed_pools:
+            continue
+        target_pools.add(op)
+    if not target_pools:
+        return False
+    grace_s = float(aff.get("yield_grace_seconds", 10.0))
+    if grace_s <= 0:
+        return False
+    created = job.created_at
+    if created is not None:
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc) - created).total_seconds() >= grace_s:
+            return False
+    idle_peer = db.scalar(
+        select(WorkerModel).where(
+            WorkerModel.pool.in_(list(target_pools)),
+            WorkerModel.health == "online",
+            WorkerModel.active_attempt.is_(None),
+            WorkerModel.id != worker.id,
+        )
+    )
+    return idle_peer is not None
 
 
 def rank_candidates_for_worker(db: Session, worker: WorkerModel, candidates: list[JobModel]) -> list[JobModel]:
@@ -125,7 +192,13 @@ def rank_candidates_for_worker(db: Session, worker: WorkerModel, candidates: lis
     video_peers = [p for p in online_workers if p.pool == "video"]
     my_tier = worker_tier_score(worker)
     avg_video_tier = (sum(worker_tier_score(p) for p in video_peers) / len(video_peers)) if video_peers else my_tier
-    prefer_heavy = bool(prof.get("prefer_heavy_video", my_tier >= avg_video_tier)) if worker.pool == "video" else False
+    peer_fps = [float((p.metrics or {}).get("measured_fps") or 0.0) for p in video_peers]
+    my_fps = float((worker.metrics or {}).get("measured_fps") or 0.0)
+    if worker.pool == "video" and my_fps > 0 and peer_fps and all(f > 0 for f in peer_fps):
+        default_prefer_heavy = (my_fps / (sum(peer_fps) / len(peer_fps))) >= 1.0
+    else:
+        default_prefer_heavy = my_tier >= avg_video_tier
+    prefer_heavy = bool(prof.get("prefer_heavy_video", default_prefer_heavy)) if worker.pool == "video" else False
 
     preferred = set(prof.get("preferred_tasks") or [])
     secondary = set(prof.get("secondary_tasks") or [])
@@ -136,7 +209,6 @@ def rank_candidates_for_worker(db: Session, worker: WorkerModel, candidates: lis
             if str(other_pool).lower() in online_pools:
                 yielded_tasks.update(str(t) for t in (tlist or []))
 
-    last_model = str((worker.metrics or {}).get("last_model_id") or "").strip().lower()
     model_bonus = float(aff.get("model_affinity_bonus", 40))
 
     def _score(j: JobModel) -> tuple[float, float, float]:
@@ -145,7 +217,7 @@ def rank_candidates_for_worker(db: Session, worker: WorkerModel, candidates: lis
         if kind in yielded_tasks:
             affinity_pts -= 120.0
         j_model = str((j.model_ids[0] if j.model_ids else "") or (j.params or {}).get("engine") or "").strip().lower()
-        if last_model and j_model and last_model == j_model:
+        if _warm_model_matches(worker, j_model):
             affinity_pts += model_bonus
         heaviness = job_heaviness_score(j) if worker.pool == "video" else 0.0
         heavy_key = heaviness if prefer_heavy else -heaviness

@@ -31,13 +31,24 @@ def _submit_coro(coro: Any, timeout_s: float = 15.0) -> Any:
     return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=timeout_s)
 
 
-def start_series_temporal_workflow(series_id: str, project_ids: list[str], strategy: dict[str, Any] | None = None, budget_cap: dict[str, Any] | None = None, queue_item_id: str | None = None) -> dict[str, Any]:
+def start_series_temporal_workflow(series_id: str, project_ids: list[str], strategy: dict[str, Any] | None = None, budget_cap: dict[str, Any] | None = None, queue_item_id: str | None = None, episode_numbers: dict[str, int] | None = None) -> dict[str, Any]:
     loop, client, mode, endpoint = _TEMPORAL_RUNTIME.ensure_started()
     wf_id = f"narralume-series-{series_id[:16]}-{uuid.uuid4().hex[:6]}"
+    run_nonce = uuid.uuid4().hex[:6]
     resolved = resolve_strategy_inputs(strategy)
+    ep_nums: dict[str, int] = {str(k): int(v) for k, v in (episode_numbers or {}).items()}
+    if not ep_nums and project_ids:
+        try:
+            from narralume_controller.db import SessionLocal
+
+            with SessionLocal() as db:
+                rows = db.scalars(select(ProjectModel).where(ProjectModel.id.in_(list(project_ids)))).all()
+                ep_nums = {r.id: int(r.episode_number or 1) for r in rows}
+        except Exception:
+            ep_nums = {}
 
     async def _start() -> str:
-        h = await client.start_workflow(NarralumeSeriesWorkflow.run, SeriesWorkflowInput(series_id=series_id, project_ids=list(project_ids), strategy=resolved, budget_cap=dict(budget_cap or {}), queue_item_id=queue_item_id), id=wf_id, task_queue=TASK_QUEUE_CPU)
+        h = await client.start_workflow(NarralumeSeriesWorkflow.run, SeriesWorkflowInput(series_id=series_id, project_ids=list(project_ids), episode_numbers=ep_nums, strategy=resolved, budget_cap=dict(budget_cap or {}), queue_item_id=queue_item_id, run_nonce=run_nonce), id=wf_id, task_queue=TASK_QUEUE_CPU)
         return str(h.first_execution_run_id or "")
 
     run_id = asyncio.run_coroutine_threadsafe(_start(), loop).result(timeout=20.0)
@@ -58,15 +69,20 @@ def start_episode_temporal_workflow(series_id: str | None, project_id: str, epis
 
 
 def start_studio_queue_temporal_workflow(queue_scope: str = "default") -> dict[str, Any]:
+    from temporalio.exceptions import WorkflowAlreadyStartedError
+
     loop, client, mode, endpoint = _TEMPORAL_RUNTIME.ensure_started()
-    wf_id = f"narralume-studio-queue-{queue_scope}-{uuid.uuid4().hex[:6]}"
+    wf_id = "narralume-studio-queue-relay" if queue_scope in {"", "default"} else f"narralume-studio-queue-relay-{queue_scope}"
 
-    async def _start() -> str:
-        h = await client.start_workflow(NarralumeStudioQueueWorkflow.run, StudioQueueWorkflowInput(queue_scope=queue_scope), id=wf_id, task_queue=TASK_QUEUE_CPU)
-        return str(h.first_execution_run_id or "")
+    async def _start() -> tuple[str, bool]:
+        try:
+            h = await client.start_workflow(NarralumeStudioQueueWorkflow.run, StudioQueueWorkflowInput(queue_scope=queue_scope), id=wf_id, task_queue=TASK_QUEUE_CPU)
+            return str(h.first_execution_run_id or ""), False
+        except WorkflowAlreadyStartedError as exc:
+            return str(getattr(exc, "run_id", "") or ""), True
 
-    run_id = asyncio.run_coroutine_threadsafe(_start(), loop).result(timeout=20.0)
-    return {"temporal_workflow_id": wf_id, "temporal_run_id": run_id, "mode": mode, "endpoint": endpoint}
+    run_id, already_running = asyncio.run_coroutine_threadsafe(_start(), loop).result(timeout=20.0)
+    return {"temporal_workflow_id": wf_id, "temporal_run_id": run_id, "already_running": already_running, "mode": mode, "endpoint": endpoint}
 
 
 def start_dag_temporal_workflow(workflow_run_id: str, workflow_id: str, project_id: str) -> dict[str, Any]:
@@ -173,15 +189,21 @@ def audit_startup_production_consistency(db: Session, *, reconcile_missed: bool 
     """Read-only consistency audit + optional missed-terminal-signal reconciliation (migrated from studio_queue_reconciler)."""
     from narralume_controller.models import ProductionRunModel
 
-    vault = AssetVault(settings.resolved_data_dir() / "vault")
+    vault: AssetVault | None = None
+    vault_error: str | None = None
+    try:
+        vault = AssetVault(settings.resolved_data_dir() / "vault")
+    except RuntimeError as exc:
+        vault_error = str(exc)
     active_runs = db.scalars(select(WorkflowRunModel).where(WorkflowRunModel.state.in_(["RUNNING", "WAITING_DEVICE", "WAITING_GATE", "WAITING_AI_QUOTA"]))).all()
     missing_artifacts: list[dict[str, Any]] = []
     stale_running_jobs: list[str] = []
     reconciled_wf = reconciled_pr = 0
-    for j in db.scalars(select(JobModel).where(JobModel.state == "succeeded")).all():
-        for aid in j.outputs or []:
-            if (a := db.get(AssetModel, aid)) and not vault.object_path(a.sha256).is_file():
-                missing_artifacts.append({"job_id": j.id, "asset_id": aid, "sha256": a.sha256})
+    if vault is not None:
+        for j in db.scalars(select(JobModel).where(JobModel.state == "succeeded")).all():
+            for aid in j.outputs or []:
+                if (a := db.get(AssetModel, aid)) and not vault.object_path(a.sha256).is_file():
+                    missing_artifacts.append({"job_id": j.id, "asset_id": aid, "sha256": a.sha256})
     for j in db.scalars(select(JobModel).where(JobModel.state.in_(["leased", "running"]))).all():
         w = db.get(WorkerModel, j.worker_id) if j.worker_id else None
         if not w or w.health != "online":
@@ -201,4 +223,4 @@ def audit_startup_production_consistency(db: Session, *, reconcile_missed: bool 
             if pjobs and all(j.state in {"succeeded", "failed", "cancelled"} for j in pjobs):
                 advance_runs_on_job_complete(db, pjobs[-1])
                 reconciled_pr += 1
-    return {"checked_at": datetime.now(timezone.utc).isoformat(), "active_workflow_runs": len(active_runs), "missing_artifact_records": missing_artifacts[:50], "orphaned_leased_jobs": stale_running_jobs[:50], "reconciled_workflow_runs": reconciled_wf, "reconciled_production_runs": reconciled_pr}
+    return {"checked_at": datetime.now(timezone.utc).isoformat(), "active_workflow_runs": len(active_runs), "missing_artifact_records": missing_artifacts[:50], "orphaned_leased_jobs": stale_running_jobs[:50], "reconciled_workflow_runs": reconciled_wf, "reconciled_production_runs": reconciled_pr, **({"vault_error": vault_error} if vault_error else {})}

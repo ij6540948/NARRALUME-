@@ -54,7 +54,8 @@ const DEFAULT_ACTIONS: Record<ContextObjectType, ContextActionItem[]> = {
     { id: 'vid-edit', label: '视频局部精修 / 去物', desc: '修改局部画面、去物换字或动作迁移', target: 'drawer:video_edit', availability_key: 'video_generation', priority: 'primary' },
     { id: 'vid-extend', label: '末帧续写延长', desc: '衔接尾帧自然延长当前镜头', target: 'action:extend_shot', availability_key: 'video_generation', priority: 'primary' },
     { id: 'vid-audio-lip', label: '配音与口型同步', desc: '生成对白并同步人物嘴型', target: 'drawer:audio', availability_key: 'audio_studio', priority: 'primary' },
-    { id: 'vid-enhance', label: '4K 超分 / 60fps 补帧', desc: '提升成片清晰度与运动流畅度', target: 'action:enhance_video', availability_key: 'video_enhance', priority: 'secondary' },
+    { id: 'vid-enhance', label: '4K 超分放大', desc: '提升成片细节清晰度至 4K 超清', target: 'action:enhance_video', availability_key: 'video_enhance', priority: 'secondary' },
+    { id: 'vid-interpolate', label: '60fps 丝滑补帧', desc: '智能插帧提升运动流畅度至 60fps', target: 'action:interpolate_video', availability_key: 'video_enhance', priority: 'more' },
     { id: 'vid-asr', label: '智能识别字幕', desc: '本机离线语音识别生成精准时间码字幕', target: 'action:auto_asr', availability_key: 'asr_local', priority: 'secondary' },
     { id: 'vid-to-timeline', label: '送入专业多轨精剪', desc: '进入时间线调色、转场、混音', target: 'action:send_to_timeline', availability_key: 'always_ready', priority: 'secondary' },
     { id: 'vid-extract-frame', label: '提取关键帧', desc: '截取高清静帧用作下镜首帧', target: 'drawer:extract_frame', availability_key: 'always_ready', priority: 'more' },
@@ -214,18 +215,47 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
         navigate(`/media?tab=breakdown${assetId ? `&assetId=${encodeURIComponent(assetId)}` : ''}`);
         return;
       }
-      if (t === 'action:enhance_video') {
+      if (t === 'action:enhance_video' || t === 'action:interpolate_video') {
         if (!backendOnline) {
           setToast('连接主控端后即可提交 4K 超分 / 60fps 补帧任务');
           return;
         }
-        await narralumeApi.createJob(pid, 'enhance.video', {
-          shot_id: shotId,
-          upscale_factor: 2,
-          interpolate_fps: 60,
-          source_asset_id: assetId,
-        });
-        setToast('已提交 4K 超分 / 60fps 画质增强任务至主力算力队列');
+        if (!assetId) {
+          setToast('请先选中已入库的视频素材后再提交画质增强任务');
+          return;
+        }
+        const isInterpolate =
+          t === 'action:interpolate_video' ||
+          item.id.toLowerCase().includes('interp') ||
+          item.id.toLowerCase().includes('fps');
+        if (isInterpolate) {
+          await narralumeApi.createJob(
+            pid,
+            'enhance.video',
+            {
+              mode: 'interpolate',
+              target_fps: 60,
+              multiplier: 2,
+              shot_id: shotId,
+              source_asset_id: assetId,
+            },
+            [assetId],
+          );
+          setToast('已提交 60fps 丝滑补帧任务至算力队列');
+        } else {
+          await narralumeApi.createJob(
+            pid,
+            'enhance.video',
+            {
+              mode: 'upscale',
+              scale_factor: 2,
+              shot_id: shotId,
+              source_asset_id: assetId,
+            },
+            [assetId],
+          );
+          setToast('已提交 4K 超分放大任务至主力算力队列');
+        }
         return;
       }
       if (t === 'action:auto_asr') {
@@ -233,11 +263,20 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
           setToast('连接主控端后即可使用本机离线语音识别自动生成字幕');
           return;
         }
-        await narralumeApi.createJob(pid, 'asr.transcribe', {
-          shot_id: shotId,
-          language: 'zh',
-          source_asset_id: assetId,
-        });
+        if (!assetId) {
+          setToast('请先选中已入库的视频或音频素材后再执行语音转字幕');
+          return;
+        }
+        await narralumeApi.createJob(
+          pid,
+          'asr.transcribe',
+          {
+            shot_id: shotId,
+            language: 'zh',
+            source_asset_id: assetId,
+          },
+          [assetId],
+        );
         setToast('已提交本机语音自动转字幕任务（完成后自动回流字幕轨）');
         return;
       }

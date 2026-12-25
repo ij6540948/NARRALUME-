@@ -130,7 +130,8 @@ def _discover_local_openai_server() -> dict[str, Any] | None:
             r = httpx.get(f"{base}/models", timeout=0.6)
             if r.status_code == 200:
                 models = [m.get("id") for m in (r.json().get("data") or []) if isinstance(m, dict) and m.get("id")]
-                found = {"api_base": base, "provider": label, "model": explicit_model or (f"openai/{models[0]}" if models else "openai/local-model"), "models": models[:12]}
+                sel_model = (explicit_model if (explicit_base and label == "configured_base") else "") or (f"openai/{models[0]}" if models else "openai/local-model")
+                found = {"api_base": base, "provider": label, "model": sel_model, "models": models[:12]}
                 break
         except Exception:
             continue
@@ -188,7 +189,8 @@ def _run_official_cli(exe: str, flags: list[str], system_prompt: str, user_promp
     elif "claude" in exe_low:
         cmd, stdin_payload = [exe, *flags, *extra_flags], combined
     else:
-        cmd, stdin_payload = ([exe, *flags, *extra_flags, "请严格按标准输入中的完整指令执行并返回合法 JSON。"], combined) if len(combined) > 3000 else ([exe, *flags, *extra_flags, combined], None)
+        use_stdin = os.name == "nt" or len(combined) > 3000
+        cmd, stdin_payload = ([exe, *flags, *extra_flags, "请严格按标准输入中的完整指令执行并返回合法 JSON。"], combined) if use_stdin else ([exe, *flags, *extra_flags, combined], None)
     res = subprocess.run(cmd, input=stdin_payload, capture_output=True, text=True, timeout=timeout_s, check=False, encoding="utf-8", errors="replace", env=env)
     if res.returncode != 0:
         raise RuntimeError(f"CLI exited {res.returncode}: {(res.stderr or res.stdout)[-300:]}")
@@ -249,7 +251,8 @@ def _invoke_candidate(cand: dict[str, Any], sys_p: str, usr_p: str, active_provi
     api_key = cand.get("api_key") or (None if cli_only else next((os.getenv(k) for k in ("NARRALUME_SUBSCRIPTION_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY") if os.getenv(k)), None))
     route_tag = f"litellm:{model}" + (f":{cand['label']}" if cand.get("label") else "") if model else "litellm"
     if not api_key and not cli_only and (local := _discover_local_openai_server()):
-        api_base, model, api_key, route_tag = local["api_base"], model or local["model"], "local-narralume-llm", f"local_llm:{local['provider']}:{model or local['model']}"
+        local_model = local["model"]
+        api_base, model, api_key, route_tag = local["api_base"], local_model, "local-narralume-llm", f"local_llm:{local['provider']}:{local_model}"
     if model and api_key:
         msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_p}, *[{"role": "assistant" if t.get("role") in {"director", "assistant"} else "user", "content": txt} for t in (history or [])[-8:] if (txt := str(t.get("text") or t.get("content") or "").strip())]]
         msgs.append({"role": "user", "content": [{"type": "text", "text": usr_p}, *[{"type": "image_url", "image_url": {"url": u}} for ip in image_paths[:4] if (u := _encode_image_data_url(ip))]]} if image_paths else {"role": "user", "content": usr_p})

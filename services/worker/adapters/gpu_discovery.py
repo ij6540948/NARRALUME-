@@ -13,6 +13,14 @@ AUX_CUDA_KEYWORDS = ("3050", "3060", "4060", "2060", "1660")
 AUX_AMD_KEYWORDS = ("rx 6700", "rx6700", "rx 6600", "rx6600", "rx 6800", "rx 6900", "rx 7", "rx 9", "radeon rx", "radeon pro")
 
 
+def _is_integrated_amd_gpu(desc: str) -> bool:
+    """Return True for Ryzen integrated graphics (no discrete RX/Pro model number)."""
+    low = (desc or "").strip().lower()
+    if any(k in low for k in AUX_AMD_KEYWORDS) or " rx " in low or " pro " in low:
+        return False
+    return "radeon(tm) graphics" in low or "radeon graphics" in low or "graphics" in low
+
+
 def gpu_benchmark_weight(gpu_name: str, pool: str) -> float:
     """Estimate relative throughput weight for tier-aware multi-GPU scheduling."""
     low = (gpu_name or "").lower()
@@ -48,6 +56,7 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
                 "video.extend",
                 "video.retake",
                 "image.generate",
+                "image.edit",
                 "image.keyframe",
                 "enhance.video",
                 "lora.train",
@@ -86,11 +95,11 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
                 "embedding.light",
                 "quality.technical",
             ],
-            "deny_tasks": ["video.generate", "video.extend", "video.retake"],
+            "deny_tasks": ["video.generate", "video.extend", "video.retake", "video.condition"],
             "acceleration": {"arch": "cuda_aux_8gb", "engines": ["qwen3-tts", "moss-tts", "ace-step-1.5", "faster-whisper", "paddleocr", "pyscenedetect", "adefossez-demucs", "python-audio-separator", "deepfilternet"]},
             "engines": ["aux_audio", "aux_asr_ocr", "ffmpeg"],
         }
-    if any(k in low for k in AUX_AMD_KEYWORDS) or ("amd" in low and "radeon" in low and vram_gb >= 4.0):
+    if any(k in low for k in AUX_AMD_KEYWORDS) or ("amd" in low and "radeon" in low and not _is_integrated_amd_gpu(gpu_name) and vram_gb >= 4.0):
         return {
             "pool": "aux_amd",
             "role": "AMD RX 6700/6600 Aux Pool (AMF Hardware Encode & Vulkan RIFE/Upscayl)",
@@ -101,16 +110,15 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
                 "media.proxy",
                 "enhance.video",
                 "color.grade",
-                "scene.detect",
                 "media.ingest",
                 "quality.technical",
                 "ocr.extract",
                 "llm.light",
                 "embedding.light",
             ],
-            "deny_tasks": ["video.generate", "video.extend", "video.retake"],
+            "deny_tasks": ["video.generate", "video.extend", "video.retake", "video.condition"],
             "acceleration": {"arch": "amd_vulkan_amf", "encoders": ["h264_amf", "hevc_amf"], "vulkan_tools": ["upscayl-bin", "rife-ncnn-vulkan"]},
-            "engines": ["ffmpeg_amf", "vulkan_enhance", "pyscenedetect"],
+            "engines": ["ffmpeg_amf", "vulkan_enhance"],
         }
     return {
         "pool": "cpu",
@@ -118,7 +126,7 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
         "task_queue": "narralume-cpu-control",
         "benchmark_weight": 0.15,
         "allow_tasks": ["trend.collect", "trend.normalize", "trend.rank", "media.ingest", "media.proxy", "scene.detect", "render.final", "quality.technical"],
-        "deny_tasks": ["video.generate", "video.extend", "video.retake"],
+        "deny_tasks": ["video.generate", "video.extend", "video.retake", "video.condition"],
         "acceleration": {"arch": "cpu_only"},
         "engines": ["ffmpeg", "pyscenedetect"],
     }
@@ -247,7 +255,7 @@ def _probe_windows_amd_gpu() -> dict[str, Any] | None:
                     with winreg.OpenKey(root, sub_name) as sk:
                         desc, _ = winreg.QueryValueEx(sk, "DriverDesc")
                         low = str(desc or "").lower()
-                        if not ("amd" in low or "radeon" in low):
+                        if not ("amd" in low or "radeon" in low) or _is_integrated_amd_gpu(str(desc or "")):
                             continue
                         vram = 0
                         for val_name in ("HardwareInformation.qwMemorySize", "HardwareInformation.MemorySize"):

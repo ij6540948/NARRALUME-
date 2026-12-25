@@ -16,7 +16,10 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import control_run_child_jobs
+from adapters.auto_quality_post import maybe_rework_production_slot
 from adapters.media_engine import detect_shot_boundaries, technical_qc
+from adapters.originality_audit import check_multimodal_originality
+from adapters.route_admission import allowed_pools_for_task
 from adapters.trend_collector import collect_live_trends, fetch_authorized_media_ytdlp
 from adapters.trend_filter import get_trend_collector_options, is_noise_entry
 from adapters.viral_breakdown import (
@@ -767,20 +770,22 @@ def _run_reference_analysis(db: Session, ref: ReferenceModel, req: ReferenceAnal
             db.flush()
             shots[sh_idx]["keyframe_asset_ids"].append(kf_asset.id)
 
-    # Dispatch real 3050 aux jobs for ASR & OCR when real video asset exists
+    # Dispatch real aux jobs for ASR & OCR when real video asset exists (supports both aux_cuda & aux_amd)
     aux_jobs: dict[str, str] = {}
-    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
+    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(["aux_cuda", "aux_amd"]), WorkerModel.health == "online")).all()
     if ref.source_asset_id and src_path:
         for track_key, cap in (("asr", "asr.transcribe"), ("ocr", "ocr.extract")):
             if track_key in req.requested_tracks or "audio" in req.requested_tracks or resolved_profile == "pure_dubbing_localize":
+                cap_pools = set(allowed_pools_for_task(cap) or ["aux_cuda"])
+                cap_ready = any(w.pool in cap_pools for w in aux_workers)
                 aj = JobModel(
                     project_id=ref.project_id,
                     kind=cap,
                     input_digest=canonical_sha256({"ref_id": ref.id, "cap": cap, "sha": ref.immutable_source_hash}),
                     input_assets=[ref.source_asset_id],
                     params={"reference_id": ref.id},
-                    state="queued" if aux_workers else "WAITING_DEVICE",
-                    wait_reason=None if aux_workers else "等待 RTX 3050 辅助机执行语音/字幕提取",
+                    state="queued" if cap_ready else "WAITING_DEVICE",
+                    wait_reason=None if cap_ready else "等待 aux_cuda/aux_amd 辅助机执行语音/字幕提取",
                     idempotency_key=f"ref-{ref.id}-{cap}-{uuid.uuid4().hex[:6]}",
                 )
                 db.add(aj)
@@ -837,6 +842,7 @@ def _run_reference_analysis(db: Session, ref: ReferenceModel, req: ReferenceAnal
                 visual_clue_index = ps.get("visual_clue_index")
 
     vlm_shot_ids = [s["shot_id"] for s in shots if isinstance(s.get("semantics"), dict) and s.get("semantics")]
+    analysis["probe"] = decomposed.get("probe")
     analysis["evidence_shot_bindings"] = evidence_shot_bindings
     analysis["media_observed"] = media_obs
     analysis["rea_video_executed"] = bool(decomposed.get("rea_video_executed"))
@@ -1445,7 +1451,48 @@ def get_adaptation(adaptation_id: str, db: Session = Depends(get_db)):
         "script": adapt.script,
         "approved_revision": adapt.approved_revision,
         "status": adapt.status,
+        "QA_state": adapt.qa_state,
     }
+
+
+def _recompute_adaptation_originality(db: Session, adapt: AdaptationModel) -> dict[str, Any]:
+    rec = db.get(RecipeModel, adapt.recipe_id) if adapt.recipe_id else None
+    src_texts: list[str] = []
+    src_dhashes: list[str] = []
+    src_audio: dict[str, Any] | None = None
+    for ref_id in ((rec.analysis_revision_ids or []) if rec else []):
+        r_obj = db.get(ReferenceModel, ref_id)
+        if r_obj and isinstance(r_obj.analysis_data, dict):
+            src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []) if isinstance(e, dict) and e.get("kind") != "unknown")
+            for sh_item in (r_obj.analysis_data.get("shots") or []):
+                if isinstance(sh_item, dict):
+                    src_texts.extend(str(ln.get("text") if isinstance(ln, dict) else ln) for ln in (sh_item.get("asr_lines") or []) if ln)
+                    src_texts.extend(str(ln.get("text") if isinstance(ln, dict) else ln) for ln in (sh_item.get("ocr_lines") or []) if ln)
+            src_dhashes.extend(r_obj.analysis_data.get("keyframe_dhashes") or [])
+            if not src_audio and r_obj.analysis_data.get("audio_features"):
+                src_audio = r_obj.analysis_data["audio_features"]
+    script = adapt.script if isinstance(adapt.script, dict) else {}
+    scenes = [s for s in (script.get("scenes") or []) if isinstance(s, dict)]
+    logline = str(script.get("logline") or "")
+    adapted_lines = [str(line) for sc in scenes for line in (sc.get("dialogue") or []) if line] + ([logline] if logline else [])
+    sim = check_multimodal_originality(
+        src_texts,
+        adapted_lines,
+        source_beats=[str(t.get("trait", "")) for t in ((rec.traits or []) if rec else []) if isinstance(t, dict)],
+        adapted_beats=[str(s.get("purpose", "")) for s in scenes],
+        source_dhashes=src_dhashes,
+        source_audio=src_audio,
+        required_dimensions=("text_tfidf", "plot_structure"),
+    )
+    if sim["status"] == "WARN_HIGH_OVERLAP":
+        adapt.qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE"
+    elif sim["status"] == "INCOMPLETE_AUDIT":
+        adapt.qa_state = "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE"
+    else:
+        adapt.qa_state = "ORIGINALITY_VERIFIED_PENDING_HUMAN"
+    adapt.brief = {**(adapt.brief or {}), "originality_similarity": sim}
+    flag_modified(adapt, "brief")
+    return sim
 
 
 # 77. POST /api/v3/adaptations/{adaptation_id}/commands
@@ -1461,11 +1508,20 @@ def adaptation_commands(adaptation_id: str, req: AdaptCmdReq, db: Session = Depe
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "改编方案不存在"})
     if req.expected_revision != adapt.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "改编版本冲突"})
+    sim: dict[str, Any] | None = None
     if req.script:
         adapt.script = req.script
+        flag_modified(adapt, "script")
+        sim = _recompute_adaptation_originality(db, adapt)
     adapt.revision += 1
     db.commit()
-    return {"adaptation_id": adapt.id, "revision": adapt.revision, "invalidated_nodes": ["production_preview", "video_gen"]}
+    return {
+        "adaptation_id": adapt.id,
+        "revision": adapt.revision,
+        "QA_state": adapt.qa_state,
+        "originality_similarity": sim if sim is not None else (adapt.brief or {}).get("originality_similarity"),
+        "invalidated_nodes": ["production_preview", "video_gen"],
+    }
 
 
 # 78. POST /api/v3/adaptations/{adaptation_id}/approve
@@ -1492,10 +1548,27 @@ def approve_adaptation(adaptation_id: str, req: AdaptApproveReq, db: Session = D
     adapt.approved_revision = req.revision
     adapt.status = "approved"
     adapt.workflow_draft_id = f"wfd-{adapt.id[:8]}"
+    exclusions = [str(x).strip() for x in (req.exclusions or []) if str(x).strip()]
+    brief_upd = {
+        **(adapt.brief or {}),
+        "approval_scope": req.approval_scope,
+        "exclusions": exclusions,
+        "excluded_assets": list(dict.fromkeys([*((adapt.brief or {}).get("excluded_assets") or []), *exclusions])),
+        "budget": dict(req.budget or {}),
+        "approved_budget": dict(req.budget or {}),
+    }
     if req.override_originality_warning:
-        adapt.brief = {**(adapt.brief or {}), "originality_override_logged_at": datetime.now(timezone.utc).isoformat()}
+        brief_upd["originality_override_logged_at"] = datetime.now(timezone.utc).isoformat()
+    adapt.brief = brief_upd
+    flag_modified(adapt, "brief")
     db.commit()
-    return {"approved_revision": adapt.approved_revision, "workflow_draft_id": adapt.workflow_draft_id}
+    return {
+        "approved_revision": adapt.approved_revision,
+        "workflow_draft_id": adapt.workflow_draft_id,
+        "approval_scope": req.approval_scope,
+        "exclusions": exclusions,
+        "budget": dict(req.budget or {}),
+    }
 
 
 # 79. POST /api/v3/production/preview
@@ -1510,15 +1583,38 @@ class ProductionPreviewReq(BaseModel):
 @router.post("/production/preview")
 def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db)):
     adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == req.workflow_draft_id))
+    adapt_brief = (adapt.brief or {}) if adapt else {}
+    exclusions = [str(x).strip() for x in (adapt_brief.get("exclusions") or []) if str(x).strip()]
+    excl_set = set(exclusions)
     scenes = (adapt.script or {}).get("scenes") if adapt else None
-    src_lang = str((adapt.brief or {}).get("target_language") or "en-US") if adapt else "zh-CN"
-    aspect = str((adapt.brief or {}).get("aspect") or "9:16") if adapt else "9:16"
-    res_mode = str((req.budget or {}).get("generation_resolution_mode") or "fast_draft_then_upscale")
+    if scenes and excl_set:
+        filtered_scenes = []
+        for sc in scenes:
+            if not isinstance(sc, dict) or str(sc.get("scene_id") or "") in excl_set:
+                continue
+            sc_copy = dict(sc)
+            if sc_copy.get("bound_ref_asset_ids"):
+                sc_copy["bound_ref_asset_ids"] = [a for a in sc_copy["bound_ref_asset_ids"] if str(a) not in excl_set]
+            if sc_copy.get("bound_ref_pack_ids"):
+                sc_copy["bound_ref_pack_ids"] = [p for p in sc_copy["bound_ref_pack_ids"] if str(p) not in excl_set]
+            filtered_scenes.append(sc_copy)
+        if not filtered_scenes:
+            raise HTTPException(status_code=422, detail={"code": "all_scenes_excluded", "message": "批准排除项已排除所有场次，无法生成生产预览"})
+        scenes = filtered_scenes
+    eff_factors: dict[str, list[Any]] = {}
+    for fk, fvals in (req.variant_factors or {}).items():
+        kept = [v for v in fvals if str(v) not in excl_set and f"{fk}={v}" not in excl_set]
+        if kept:
+            eff_factors[fk] = kept
+    eff_budget = {**(adapt_brief.get("approved_budget") or adapt_brief.get("budget") or {}), **(req.budget or {})}
+    src_lang = str(adapt_brief.get("target_language") or "en-US") if adapt else "zh-CN"
+    aspect = str(adapt_brief.get("aspect") or "9:16") if adapt else "9:16"
+    res_mode = str(eff_budget.get("generation_resolution_mode") or "fast_draft_then_upscale")
     active_dict = resolve_active_cognition_provider(db, role="adaptation")
 
     variants, reuse_ratio = expand_svml_variants(
         req.workflow_draft_id,
-        req.variant_factors,
+        eff_factors,
         req.quantity,
         scenes=scenes,
         source_language=src_lang,
@@ -1529,12 +1625,14 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
     cost_est = estimate_plan_gpu_cost(db, variants, aspect=aspect, resolution_mode=res_mode)
     online_v = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     cost_est["pool"] = f"video ({len(online_v)} online)" if online_v else "video (0 online · waiting worker)"
+    if exclusions:
+        cost_est["applied_exclusions"] = exclusions
     plan = ProductionPlanModel(
         workflow_draft_id=req.workflow_draft_id,
         project_id=req.project_id,
-        variant_factors=req.variant_factors,
+        variant_factors=eff_factors,
         variants=variants,
-        budget=req.budget,
+        budget=eff_budget,
         cost_estimate=cost_est,
     )
     db.add(plan)
@@ -1543,6 +1641,7 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
         "plan_id": plan.id,
         "cost_estimate": plan.cost_estimate,
         "variants": variants,
+        "applied_exclusions": exclusions,
         "reuse": {"shared_character_bible": True, "reuse_ratio": reuse_ratio, "svml_engine": "vendor/hypit"},
         "queue_forecast": "narralume-video-50xx",
         "required_approvals": ["creator_batch_approval"],
@@ -1584,9 +1683,63 @@ def start_production_run(req: ProductionRunReq, db: Session = Depends(get_db)):
     return {"run_id": run.id, "state": run.state, "job_ids": job_ids, "measured_reuse": dispatched["measured_reuse"], "event_cursor": ev.id}
 
 
+def _rework_failed_production_slots(
+    db: Session,
+    run: ProductionRunModel,
+    *,
+    target_shot_ids: set[str] | None = None,
+    force_fail_reason: str | None = None,
+) -> list[str]:
+    """Invoke `maybe_rework_production_slot` for failed/QC-failed unlocked slots and sync manifest job IDs."""
+    locked_set = set(run.locked_shots or [])
+    vault = _vault()
+    reworked_new_ids: list[str] = []
+    replaced_map: dict[str, str] = {}
+    for jid in list(run.job_ids or []):
+        job = db.get(JobModel, jid)
+        if not job:
+            continue
+        jp = job.params or {}
+        slot_refs = {str(jp.get(k) or "") for k in ("scene_id", "shot_id", "slot_key", "variant_id") if jp.get(k)}
+        if locked_set and (slot_refs & locked_set):
+            continue
+        if target_shot_ids is not None and not (slot_refs & target_shot_ids):
+            continue
+        before_ids = list(run.job_ids or [])
+        did_rework = maybe_rework_production_slot(db, run, job, vault)
+        if not did_rework and force_fail_reason and job.state == "succeeded":
+            prev_state, prev_wait = job.state, job.wait_reason
+            job.state = "failed"
+            job.wait_reason = force_fail_reason
+            did_rework = maybe_rework_production_slot(db, run, job, vault)
+            if not did_rework:
+                job.state, job.wait_reason = prev_state, prev_wait
+        if did_rework:
+            after_ids = list(run.job_ids or [])
+            new_id = next((x for x in after_ids if x not in before_ids), None)
+            if new_id:
+                reworked_new_ids.append(new_id)
+                replaced_map[jid] = new_id
+    if replaced_map:
+        plan = db.get(ProductionPlanModel, run.plan_id)
+        if plan and isinstance(plan.cost_estimate, dict) and plan.cost_estimate.get("variant_manifest"):
+            manifest = [dict(vm) for vm in (plan.cost_estimate.get("variant_manifest") or [])]
+            for vm in manifest:
+                slots = [dict(s) for s in (vm.get("slots") or [])]
+                for sl in slots:
+                    if sl.get("video_job_id") in replaced_map:
+                        sl["video_job_id"] = replaced_map[sl["video_job_id"]]
+                    if sl.get("lipsync_job_id") in replaced_map:
+                        sl["lipsync_job_id"] = replaced_map[sl["lipsync_job_id"]]
+                vm["slots"] = slots
+            plan.cost_estimate = {**plan.cost_estimate, "variant_manifest": manifest}
+            flag_modified(plan, "cost_estimate")
+    return reworked_new_ids
+
+
 # 81. POST /api/v3/production/runs/{run_id}/commands
 class ProdRunCmdReq(BaseModel):
-    command: str  # pause | resume | cancel | retry | lock-shot
+    command: str  # pause | resume | cancel | retry | rework | lock-shot
     expected_revision: int | None = None
     shot_id: str | None = None
 
@@ -1599,6 +1752,7 @@ def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session = Depen
     if req.expected_revision is not None and req.expected_revision != run.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "批次版本冲突"})
     touched_jobs = 0
+    reworked_job_ids: list[str] = []
     if req.command == "pause":
         run.state = "WAITING_MANUAL"
         touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "pause", locked_shots=list(run.locked_shots or []))
@@ -1609,17 +1763,24 @@ def production_run_commands(run_id: str, req: ProdRunCmdReq, db: Session = Depen
         workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
         run.state = "RUNNING" if workers else "WAITING_DEVICE"
         touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "resume", locked_shots=list(run.locked_shots or []))
-    elif req.command == "retry":
+    elif req.command in {"retry", "rework", "rework-failed"}:
         workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
         run.state = "RUNNING" if workers else "WAITING_DEVICE"
-        touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "retry", locked_shots=list(run.locked_shots or []))
+        if req.command == "retry":
+            touched_jobs = control_run_child_jobs(db, list(run.job_ids or []), "retry", locked_shots=list(run.locked_shots or []))
+        failed_shots = {str(f.get("shot_id")) for f in (run.quality_findings or []) if str(f.get("status") or "").upper() == "FAIL" and f.get("shot_id")}
+        if req.shot_id:
+            failed_shots.add(req.shot_id)
+        if failed_shots or req.command in {"rework", "rework-failed"}:
+            reworked_job_ids = _rework_failed_production_slots(db, run, target_shot_ids=failed_shots or None)
+            touched_jobs += len(reworked_job_ids)
     elif req.command == "lock-shot" and req.shot_id:
         run.locked_shots = sorted(set([*(run.locked_shots or []), req.shot_id]))
     else:
         raise HTTPException(status_code=422, detail={"code": "invalid_command", "message": f"不支持指令: {req.command}"})
     run.revision += 1
     db.commit()
-    return {"run_id": run.id, "state": run.state, "revision": run.revision, "locked_shots": run.locked_shots, "affected_jobs": touched_jobs}
+    return {"run_id": run.id, "state": run.state, "revision": run.revision, "locked_shots": run.locked_shots, "affected_jobs": touched_jobs, "reworked_job_ids": reworked_job_ids}
 
 
 # 81b. POST /api/v3/production/runs/{run_id}/variants/{variant_id}/open-in-nle (X06-05 Unified NLE Bridge)
@@ -1638,12 +1799,14 @@ def open_variant_in_unified_nle(run_id: str, variant_id: str, db: Session = Depe
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"未找到变体 {variant_id}"})
     v1_clips, t1_clips, a1_clips = [], [], []
     for idx, sl in enumerate(vm.get("slots") or [], start=1):
-        vj = db.get(JobModel, sl["video_job_id"]) if sl.get("video_job_id") else None
+        lip_j = db.get(JobModel, sl["lipsync_job_id"]) if sl.get("lipsync_job_id") else None
+        use_lip = bool(lip_j and lip_j.state == "succeeded" and lip_j.outputs)
+        vj = lip_j if use_lip else (db.get(JobModel, sl["video_job_id"]) if sl.get("video_job_id") else None)
         v_aid = vj.outputs[0] if (vj and vj.outputs) else f"pending-{sl['scene_id']}"
-        v1_clips.append({"id": f"v1-{variant_id}-{idx}", "asset_id": v_aid, "label": f"{sl['scene_id']} · {str(sl.get('purpose') or '')[:24]}", "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
+        v1_clips.append({"id": f"v1-{variant_id}-{idx}", "asset_id": v_aid, "label": f"{sl['scene_id']} · {str(sl.get('purpose') or '')[:24]}", "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0, "effects": [], "transitions": [], "keyframes": [], **({"lipsync_applied": True, "has_embedded_audio": True} if use_lip else {})})
         if sl.get("subtitle_text"):
             t1_clips.append({"id": f"t1-{variant_id}-{idx}", "asset_id": f"sub-{idx}", "label": str(sl["subtitle_text"]), "text": str(sl["subtitle_text"]), "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
-        if sl.get("tts_job_id") and (tj := db.get(JobModel, sl["tts_job_id"])) and tj.outputs:
+        if (not use_lip) and sl.get("tts_job_id") and (tj := db.get(JobModel, sl["tts_job_id"])) and tj.outputs:
             a1_clips.append({"id": f"a1-{variant_id}-{idx}", "kind": "audio.tts", "asset_id": tj.outputs[0], "label": f"配音 {sl['scene_id']}", "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0})
     existing = dict(proj.timeline_data or {})
     tracks = [
@@ -1696,6 +1859,7 @@ class ProdReviewReq(BaseModel):
     finding: dict[str, Any]
     approval_scope: str = "artifact"
     reviewer: str = "creator"
+    auto_rework: bool = True
 
 
 @router.post("/production/runs/{run_id}/review")
@@ -1707,8 +1871,129 @@ def post_production_review(run_id: str, req: ProdReviewReq, db: Session = Depend
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
     run.quality_findings = [*(run.quality_findings or []), {**req.finding, "reviewer": req.reviewer, "approval_scope": req.approval_scope}]
+    flag_modified(run, "quality_findings")
+    reworked_job_ids: list[str] = []
+    if req.auto_rework and str(req.finding.get("status") or "").upper() == "FAIL":
+        sid = str(req.finding.get("shot_id") or "").strip()
+        target_ids = {sid} if sid else None
+        reworked_job_ids = _rework_failed_production_slots(
+            db, run, target_shot_ids=target_ids, force_fail_reason=str(req.finding.get("detail") or "质检审片未通过自动返工"),
+        )
     db.commit()
-    return {"run_id": run.id, "recorded": True, "finding_count": len(run.quality_findings)}
+    return {
+        "run_id": run.id,
+        "recorded": True,
+        "finding_count": len(run.quality_findings),
+        "rework_dispatched": bool(reworked_job_ids),
+        "reworked_job_ids": reworked_job_ids,
+    }
+
+
+def _update_recipe_feedback_learning(
+    rec_model: RecipeModel,
+    assigns: dict[str, Any],
+    *,
+    obs_views: float | None = None,
+    obs_comp: float | None = None,
+) -> None:
+    prov = dict(rec_model.provenance or {})
+    fl = dict(prov.get("feedback_learning") or {"observations": 0, "factor_scores": {}})
+    fl["observations"] = int(fl.get("observations") or 0) + 1
+    fscores = dict(fl.get("factor_scores") or {})
+    effective_assigns = assigns or {"overall": "observed"}
+    for fk, fv in effective_assigns.items():
+        if fv in (None, ""):
+            continue
+        fkey = f"{fk}={fv}"
+        cur = dict(fscores.get(fkey) or {"count": 0, "total_views": 0.0, "avg_views": 0.0})
+        cur["count"] = int(cur.get("count") or 0) + 1
+        if isinstance(obs_views, (int, float)):
+            cur["views_count"] = int(cur.get("views_count") or (cur["count"] - 1)) + 1
+            cur["total_views"] = round(float(cur.get("total_views") or 0.0) + float(obs_views), 2)
+            cur["avg_views"] = round(cur["total_views"] / max(1, cur["views_count"]), 2)
+        if isinstance(obs_comp, (int, float)):
+            cur["completion_count"] = int(cur.get("completion_count") or 0) + 1
+            cur["total_completion_rate_pct"] = round(float(cur.get("total_completion_rate_pct") or 0.0) + float(obs_comp), 2)
+            cur["avg_completion_rate_pct"] = round(cur["total_completion_rate_pct"] / max(1, cur["completion_count"]), 2)
+        fscores[fkey] = cur
+    fl["factor_scores"] = fscores
+    fl["last_feedback_at"] = datetime.now(timezone.utc).isoformat()
+    fl["top_performing_factors"] = sorted(
+        [
+            {
+                "factor": k,
+                "avg_views": v.get("avg_views", 0.0),
+                **({"avg_completion_rate_pct": v["avg_completion_rate_pct"]} if "avg_completion_rate_pct" in v else {}),
+                "count": v["count"],
+            }
+            for k, v in fscores.items()
+        ],
+        key=lambda x: (float(x.get("avg_views") or 0.0), float(x.get("avg_completion_rate_pct") or 0.0)),
+        reverse=True,
+    )[:5]
+    prov["feedback_learning"] = fl
+    rec_model.provenance = prov
+    flag_modified(rec_model, "provenance")
+    rec_model.revision = int(rec_model.revision or 1) + 1
+
+
+def sync_publish_snapshot_feedback(db: Session, mon: Any, snap: dict[str, Any]) -> dict[str, Any]:
+    """Automatically roll fresh PublishMonitor views/completion_rate into ProductionRun.feedback_records & Recipe.provenance."""
+    obs_views = _safe_int(snap.get("views"))
+    obs_comp = _safe_float(snap.get("completion_rate_pct") if snap.get("completion_rate_pct") is not None else snap.get("completion_rate"))
+    if obs_views is None and obs_comp is None:
+        return {"synced": False}
+    metrics = {
+        k: v
+        for k, v in (
+            ("views", obs_views),
+            ("likes", _safe_int(snap.get("likes"))),
+            ("comments", _safe_int(snap.get("comments"))),
+            ("shares", _safe_int(snap.get("shares"))),
+            ("retention_3s_pct", _safe_float(snap.get("retention_3s_pct"))),
+            ("completion_rate_pct", obs_comp),
+        )
+        if v is not None
+    }
+    prun = db.get(ProductionRunModel, mon.run_id) if getattr(mon, "run_id", None) else None
+    plan = db.get(ProductionPlanModel, prun.plan_id) if prun else None
+    run_updated = False
+    if prun is not None:
+        rec_entry = {
+            "feedback_id": f"pmfb-{uuid.uuid4().hex[:10]}",
+            "monitor_id": mon.id,
+            "publication_id": str(mon.video_id or mon.id),
+            "artifact_sha256": hashlib.sha256(f"{mon.id}:{mon.variant_id or ''}".encode("utf-8")).hexdigest(),
+            "variant_id": str(mon.variant_id or "v001"),
+            "source_receipt": f"publish_monitor:{snap.get('source') or 'snapshot'}",
+            "observed_at": str(snap.get("observed_at") or datetime.now(timezone.utc).isoformat()),
+            "exposure_hours": 0.0,
+            "paid_promotion": None,
+            "metrics": metrics,
+            "data_class": "actual",
+        }
+        prun.feedback_records = [*(prun.feedback_records or []), rec_entry]
+        flag_modified(prun, "feedback_records")
+        run_updated = True
+    rec_model = db.get(RecipeModel, mon.recipe_id) if getattr(mon, "recipe_id", None) else None
+    if rec_model is None and plan is not None:
+        adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+        rec_model = db.get(RecipeModel, adapt.recipe_id) if adapt else None
+    recipe_updated = False
+    if rec_model is not None:
+        assigns: dict[str, Any] = {}
+        if plan and mon.variant_id:
+            matched_var = next((v for v in (plan.variants or []) if v.get("variant_id") == mon.variant_id), None)
+            assigns.update((matched_var or {}).get("assignments") or {})
+        if mon.hook_label and "hook" not in assigns:
+            assigns["hook"] = mon.hook_label
+        if mon.market and "market" not in assigns:
+            assigns["market"] = mon.market
+        if mon.platform and "platform" not in assigns:
+            assigns["platform"] = mon.platform
+        _update_recipe_feedback_learning(rec_model, assigns, obs_views=obs_views, obs_comp=obs_comp)
+        recipe_updated = True
+    return {"synced": run_updated or recipe_updated, "run_updated": run_updated, "recipe_updated": recipe_updated}
 
 
 # 85. POST /api/v3/production/runs/{run_id}/feedback
@@ -1773,30 +2058,14 @@ def post_production_feedback(run_id: str, req: ProdFeedbackReq, db: Session = De
         rec_model = db.get(RecipeModel, adapt.recipe_id) if adapt else None
         if rec_model:
             matched_var = next((v for v in (plan.variants or []) if v.get("variant_id") == req.variant_id), None)
-            assigns = (matched_var or {}).get("assignments") or {}
-            prov = dict(rec_model.provenance or {})
-            fl = dict(prov.get("feedback_learning") or {"observations": 0, "factor_scores": {}})
-            fl["observations"] = int(fl.get("observations") or 0) + 1
-            fscores = dict(fl.get("factor_scores") or {})
-            obs_views = req.actual_metric_snapshot.get("views")
-            if isinstance(obs_views, (int, float)):
-                for fk, fv in assigns.items():
-                    fkey = f"{fk}={fv}"
-                    cur = dict(fscores.get(fkey) or {"count": 0, "total_views": 0.0, "avg_views": 0.0})
-                    cur["count"] = int(cur["count"]) + 1
-                    cur["total_views"] = round(float(cur["total_views"]) + float(obs_views), 2)
-                    cur["avg_views"] = round(cur["total_views"] / cur["count"], 2)
-                    fscores[fkey] = cur
-            fl["factor_scores"] = fscores
-            fl["last_feedback_at"] = datetime.now(timezone.utc).isoformat()
-            fl["top_performing_factors"] = sorted(
-                [{"factor": k, "avg_views": v["avg_views"], "count": v["count"]} for k, v in fscores.items()],
-                key=lambda x: x["avg_views"],
-                reverse=True,
-            )[:5]
-            prov["feedback_learning"] = fl
-            rec_model.provenance = prov
-            rec_model.revision = int(rec_model.revision or 1) + 1
+            assigns = dict((matched_var or {}).get("assignments") or {})
+            obs_views = _safe_float(req.actual_metric_snapshot.get("views"))
+            obs_comp = _safe_float(
+                req.actual_metric_snapshot.get("completion_rate_pct")
+                if req.actual_metric_snapshot.get("completion_rate_pct") is not None
+                else req.actual_metric_snapshot.get("completion_rate")
+            )
+            _update_recipe_feedback_learning(rec_model, assigns, obs_views=obs_views, obs_comp=obs_comp)
             recipe_updated = True
             updated_recipe_id = rec_model.id
 
@@ -2074,17 +2343,32 @@ def import_publish_monitors_csv_api(req: PublishMonitorImportReq, db: Session = 
     from ..models import PublishMonitorModel
 
     imported = 0
+    skipped = 0
     touched: list[PublishMonitorModel] = []
     now_dt = datetime.now(timezone.utc)
     for row in req.rows[:1000]:
-        url = str(row.get("url") or row.get("link") or row.get("publish_id") or "").strip()
+        raw_url = str(row.get("url") or row.get("link") or "").strip()
+        publish_id = str(row.get("publish_id") or row.get("video_id") or "").strip()
         title = str(row.get("title") or "").strip()
-        if not url and not title:
-            continue
-        ok_url, _ = validate_public_publish_url(url)
-        if not ok_url:
-            continue
-        platform, vid = detect_platform_and_id(url, str(row.get("platform") or "") or None)
+        if raw_url:
+            if not raw_url.lower().startswith(("http://", "https://")):
+                skipped += 1
+                continue
+            ok_url, _ = validate_public_publish_url(raw_url)
+            if not ok_url:
+                skipped += 1
+                continue
+            platform, vid = detect_platform_and_id(raw_url, str(row.get("platform") or "") or None)
+            if publish_id:
+                vid = publish_id
+            stored_url = raw_url
+        else:
+            if not (publish_id and title):
+                skipped += 1
+                continue
+            platform = str(row.get("platform") or "其他平台").strip() or "其他平台"
+            vid = publish_id
+            stored_url = ""
         snap = {
             "observed_at": str(row.get("observed_at") or now_dt.isoformat()),
             "platform": platform,
@@ -2095,15 +2379,18 @@ def import_publish_monitors_csv_api(req: PublishMonitorImportReq, db: Session = 
             "likes": _safe_int(row.get("likes")),
             "comments": _safe_int(row.get("comments")),
             "shares": _safe_int(row.get("shares")),
-            "retention_3s_pct": _safe_float(row.get("retention_3s_pct")),
-            "completion_rate_pct": _safe_float(row.get("completion_rate_pct")),
+            "retention_3s_pct": _safe_float(row.get("retention_3s_pct") if row.get("retention_3s_pct") is not None else row.get("retention_3s")),
+            "completion_rate_pct": _safe_float(row.get("completion_rate_pct") if row.get("completion_rate_pct") is not None else row.get("completion_rate")),
             "note": "创作者中心 CSV/JSON 报表批量导入",
         }
-        mon = db.scalar(select(PublishMonitorModel).where(PublishMonitorModel.url == url)) if url else None
+        if stored_url:
+            mon = db.scalar(select(PublishMonitorModel).where(PublishMonitorModel.url == stored_url))
+        else:
+            mon = db.scalar(select(PublishMonitorModel).where(PublishMonitorModel.video_id == vid, PublishMonitorModel.platform == platform))
         if mon is None:
             mon = PublishMonitorModel(
                 id=f"mon-{uuid.uuid4().hex[:10]}",
-                url=url,
+                url=stored_url,
                 platform=platform,
                 video_id=vid,
                 market=str(row.get("market") or "US").upper(),
@@ -2115,7 +2402,7 @@ def import_publish_monitors_csv_api(req: PublishMonitorImportReq, db: Session = 
                 variant_id=row.get("variant_id"),
                 recipe_id=row.get("recipe_id"),
                 hook_label=row.get("hook_label"),
-                auto_poll=bool(url.startswith(("http://", "https://"))),
+                auto_poll=bool(stored_url.startswith(("http://", "https://"))),
                 poll_interval_minutes=60,
                 auth_state="CREATOR_REPORTED",
                 created_at=now_dt,
@@ -2131,7 +2418,7 @@ def import_publish_monitors_csv_api(req: PublishMonitorImportReq, db: Session = 
     all_serialized = [serialize_monitor_db(db, m) for m in all_mons[:200]]
     summary = _rollup_monitors(all_serialized)
     summary["total_monitored"] = len(all_mons)
-    return {"imported_count": imported, "items": [serialize_monitor_db(db, m) for m in touched[:200]], "summary": summary}
+    return {"imported_count": imported, "skipped_count": skipped, "items": [serialize_monitor_db(db, m) for m in touched[:200]], "summary": summary}
 
 
 @router.delete("/publish-monitors/{monitor_id}")

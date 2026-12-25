@@ -96,8 +96,19 @@ def affine_geometry_str(clip: dict[str, Any], width: int, height: int, fps: floa
     return ";".join(parts)
 
 
+_FFMPEG_POSITIONAL_PARAMS: dict[str, tuple[str, ...]] = {
+    "colorchannelmixer": ("rr", "rg", "rb", "ra", "gr", "gg", "gb", "ga", "br", "bg", "bb", "ba", "ar", "ag", "ab", "aa"),
+    "unsharp": ("luma_msize_x", "luma_msize_y", "luma_amount", "chroma_msize_x", "chroma_msize_y", "chroma_amount", "alpha_msize_x", "alpha_msize_y", "alpha_amount"),
+    "vignette": ("angle", "x0", "y0", "mode", "eval", "dither", "aspect"),
+    "hqdn3d": ("luma_spatial", "chroma_spatial", "luma_tmp", "chroma_tmp"),
+    "gblur": ("sigma", "steps", "planes", "sigmaV"),
+    "eq": ("contrast", "brightness", "saturation", "gamma", "gamma_r", "gamma_g", "gamma_b", "gamma_weight", "eval"),
+    "hue": ("h", "s", "H", "b"),
+}
+
+
 def _parse_ffmpeg_filter_chain(expr: str) -> list[tuple[str, dict[str, str]]]:
-    """Parse an FFmpeg filter expression like `hue=s=0,eq=contrast=1.18` into real (filter_name, params) pairs."""
+    """Parse an FFmpeg filter expression like `hue=s=0,eq=contrast=1.18` or positional `unsharp=5:5:1.0` into (filter, params)."""
     chain: list[tuple[str, dict[str, str]]] = []
     for seg in str(expr or "").split(","):
         s = seg.strip()
@@ -107,14 +118,19 @@ def _parse_ffmpeg_filter_chain(expr: str) -> list[tuple[str, dict[str, str]]]:
             chain.append((s, {}))
             continue
         name, rest = s.split("=", 1)
+        fname = name.strip()
+        pos_names = _FFMPEG_POSITIONAL_PARAMS.get(fname, ())
         params: dict[str, str] = {}
-        for idx, tok in enumerate(rest.split(":")):
+        pos_idx = 0
+        for tok in rest.split(":"):
             if "=" in tok:
                 k, v = tok.split("=", 1)
                 params[k.strip()] = v.strip()
             elif tok.strip():
-                params[f"pos_{idx}"] = tok.strip()
-        chain.append((name.strip(), params))
+                key = pos_names[pos_idx] if pos_idx < len(pos_names) else f"pos_{pos_idx}"
+                params[key] = tok.strip()
+                pos_idx += 1
+        chain.append((fname, params))
     return chain
 
 

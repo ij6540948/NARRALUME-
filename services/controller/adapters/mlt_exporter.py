@@ -8,13 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-from adapters.mlt_filters import (
-    affine_geometry_str,
-    attach_color_filters,
-    attach_dialogue_eq_and_ducking,
-    attach_real_mlt_effects,
-    mlt_consumer_codec_args,
-)
+from adapters.mlt_filters import affine_geometry_str, attach_color_filters, attach_dialogue_eq_and_ducking, attach_real_mlt_effects, mlt_consumer_codec_args
 from adapters.studio_config import load_studio_settings
 
 
@@ -137,19 +131,10 @@ def _mlt_track_sort_key(trk: dict[str, Any]) -> tuple[int, int]:
 
 
 def export_mlt_xml(
-    render_plan: dict[str, Any],
-    asset_resolver: dict[str, Path],
-    out_mlt: Path,
-    width: int = 1920,
-    height: int = 1080,
-    fps: float = 24.0,
-    *,
-    title: str | None = None,
-    burn_subtitles: bool = True,
-    loudness_lufs: float | None = None,
-    allow_missing_assets: bool = False,
+    render_plan: dict[str, Any], asset_resolver: dict[str, Path], out_mlt: Path, width: int = 1920, height: int = 1080, fps: float = 24.0,
+    *, title: str | None = None, burn_subtitles: bool = True, loudness_lufs: float | None = None, allow_missing_assets: bool = False,
 ) -> Path:
-    """Serialize multi-track RenderPlan into strict Shotcut MLT XML (`V1=0 < V2/Alpha < T1 < Audio`)."""
+    """Serialize multi-track RenderPlan into strict Shotcut MLT XML (`V1=0 < V2/Alpha < T1/T2 < Audio`)."""
     if not allow_missing_assets:
         missing_assets = find_missing_timeline_assets(render_plan, asset_resolver)
         if missing_assets:
@@ -158,7 +143,8 @@ def export_mlt_xml(
     full_cfg = load_studio_settings()
     effect_map = (full_cfg.get("nle_presets") or {}).get("effect_filter_map") or {}
     tl_cfg = full_cfg.get("timeline_defaults") or {}
-    sub_font, sub_size = str(tl_cfg.get("subtitle_font_name") or "Microsoft YaHei"), int(tl_cfg.get("subtitle_font_size") or 42)
+    sub_font = str(render_plan.get("subtitle_font_name") or tl_cfg.get("subtitle_font_name") or "Microsoft YaHei")
+    sub_size = int(render_plan.get("subtitle_font_size") or tl_cfg.get("subtitle_font_size") or 42)
     root = ET.Element("mlt", LC_NUMERIC="C", version="7.0.0", title=str(title or render_plan.get("id", "narralume")))
     ET.SubElement(root, "profile", width=str(width), height=str(height), frame_rate_num=str(int(round(fps))), frame_rate_den="1", sample_aspect_num="1", sample_aspect_den="1", progressive="1", colorspace="709")
 
@@ -172,7 +158,7 @@ def export_mlt_xml(
                 dialogue_windows.append((st, st + max(1, int(c.get("timeline_duration_frames", 48)))))
 
     producers, playlists, track_entries, luma_windows = [], [], [], []
-    p_idx, max_end_frame = 0, 0
+    p_idx, max_end_frame, sub_trk_idx = 0, 0, 0
     for trk in sorted(render_plan.get("tracks", []), key=_mlt_track_sort_key):
         if trk.get("muted"):
             continue
@@ -238,7 +224,8 @@ def export_mlt_xml(
                 ET.SubElement(prod, "property", name="mlt_service").text = "color"
                 ET.SubElement(prod, "property", name="resource").text = "0x00000000"
                 f_txt = ET.SubElement(prod, "filter", id=f"sub_{p_idx}")
-                for k, v in (("mlt_service", "dynamictext"), ("family", str(clip.get("font_family") or sub_font)), ("size", str(int(clip.get("font_size") or sub_size))), ("fgcolour", "#ffffffff"), ("olcolour", "#cc000000"), ("outline", "2"), ("argument", str(clip.get("text") or clip.get("label") or "")), ("geometry", f"0/{int(height * 0.82)}:{width}x{int(height * 0.14)}:100")):
+                sub_y = max(int(height * 0.06), int(height * (0.82 - sub_trk_idx * 0.14)))
+                for k, v in (("mlt_service", "dynamictext"), ("family", str(clip.get("font_family") or sub_font)), ("size", str(int(clip.get("font_size") or sub_size))), ("fgcolour", "#ffffffff"), ("olcolour", "#cc000000"), ("outline", "2"), ("argument", str(clip.get("text") or clip.get("label") or "")), ("geometry", f"0/{sub_y}:{width}x{int(height * 0.14)}:100")):
                     ET.SubElement(f_txt, "property", name=k).text = v
                 producers.append(prod)
                 ET.SubElement(pl, "entry", producer=pid, **{"in": "0", "out": str(dur_f - 1)})
@@ -262,6 +249,8 @@ def export_mlt_xml(
             entry_count, cursor_f = entry_count + 1, start_f + dur_f
             max_end_frame = max(max_end_frame, cursor_f)
         if entry_count > 0:
+            if tkind == "subtitle":
+                sub_trk_idx += 1
             attach_dialogue_eq_and_ducking(pl, tid, tkind, str(trk.get("name") or ""), dialogue_windows)
             playlists.append(pl)
             track_entries.append((len(track_entries), tid, tkind))

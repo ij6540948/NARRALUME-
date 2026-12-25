@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from adapters.ai_qc_triage import external_ai_batch_contact_sheet_qc, external_ai_multimodal_qc, project_character_ref_paths
 from adapters.asset_vault import AssetVault
+from adapters.auto_quality_post import export_master_for_run, maybe_rework_production_slot, run_auto_consistency_audit, should_auto_export_master
 from adapters.capability_registry import resolve_capability_engine
 from adapters.media_engine import render_timeline_headless, technical_qc
 from adapters.route_admission import allowed_pools_for_task
@@ -245,6 +246,8 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                             batch_items.append({"job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id, "path": p, "prompt": str((j.params or {}).get("prompt") or "")})
             for b0 in range(0, len(batch_items), 9):
                 qc_findings.extend(external_ai_batch_contact_sheet_qc(db, batch_items[b0 : b0 + 9]))
+            if proj and not all(j.state == "cancelled" for j in jobs):
+                qc_findings.extend(run_auto_consistency_audit(db, proj))
             if (run.outputs or {}).get("audio_pipeline_status") == "MISSING_AUX_WORKER_DIALOGUE_UNSYNTHESIZED":
                 qc_findings.append({"job_id": None, "shot_id": None, "check": "audio.dialogue_completeness", "status": "WARN", "detail": "分镜包含对白台词但 3050 辅助机离线未完成配音合成", "engine_lock": "narralume-audio-audit"})
             missing_lip = sorted(set((run.outputs or {}).get("lipsync_shot_ids") or []) - {str((j.params or {}).get("shot_id") or "") for j in jobs if j.kind == "audio.lip" and j.state == "succeeded"})
@@ -254,36 +257,20 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
             has_hard_fail = bool(fail_jobs) or any(f.get("status") == "FAIL" for f in qc_findings)
             has_warn = any(f.get("status") == "WARN" for f in qc_findings)
             all_cancelled = bool(jobs) and all(j.state == "cancelled" for j in jobs)
-            export_state, master_asset_id, preview_asset_id, master_qc, export_degraded = "BLOCKED_BY_QC", None, None, [], False
-            if not has_hard_fail and not all_cancelled and proj:
-                resolver = {a.id: vault.object_path(a.sha256) for a in db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()}
-                out_mp4 = vault.exports_dir / f"auto_{run.id[:8]}.mp4"
-                export_q = str((proj.settings or {}).get("export_quality") or "1080p")
-                res = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver, preset=f"{(proj.settings or {}).get('aspect', '16:9').replace(':', 'x')}_{export_q}")
-                export_degraded = (res.get("status") == "DEGRADED_PREVIEW") or bool(res.get("degraded"))
-                if res.get("status") in {"SUCCEEDED", "DEGRADED_PREVIEW"} and out_mp4.is_file():
-                    _, fsize, fsha = vault.store_bytes(out_mp4.read_bytes())
-                    tl_v1 = next((t.get("clips") or [] for t in ((proj.timeline_data or {}).get("tracks") or []) if t.get("id") == "V1"), [])
-                    tl_fps_obj = (proj.timeline_data or {}).get("fps") or {"num": 24, "den": 1}
-                    tl_fps = float(tl_fps_obj.get("num", 24)) / max(1.0, float(tl_fps_obj.get("den", 1))) if isinstance(tl_fps_obj, dict) else 24.0
-                    exp_s = sum(int(c.get("timeline_duration_frames") or 0) for c in tl_v1 if str(c.get("asset_id", "")) in resolver) / max(1.0, tl_fps)
-                    master_qc = technical_qc(out_mp4, expected_duration_s=exp_s if exp_s > 0.2 else None, strict_frame_tolerance=True)
-                    m_asset = AssetModel(project_id=proj.id, sha256=fsha, size=fsize, mime="video/mp4", original_name=out_mp4.name, media_info=res.get("probe") or {}, source={"origin": "auto_film_degraded_preview" if export_degraded else "auto_film_master", "workflow_run_id": run.id, "engine": res.get("engine"), "degraded": export_degraded})
-                    db.add(m_asset)
-                    db.flush()
-                    if export_degraded:
-                        preview_asset_id, export_state = m_asset.id, "DEGRADED_PREVIEW"
-                    else:
-                        master_asset_id, export_state = m_asset.id, "SUCCEEDED"
-                else:
-                    export_state = "WAITING_MEDIA"
+            want_export = should_auto_export_master(proj, run)
+            export_state, master_asset_id, preview_asset_id, master_qc, export_degraded = ("SKIPPED" if not want_export else "BLOCKED_BY_QC"), None, None, [], False
+            if not has_hard_fail and not all_cancelled and proj and want_export:
+                exp = export_master_for_run(db, proj, run, vault, render_timeline_headless)
+                if exp.get("deferred_rife"):
+                    return
+                export_state, master_asset_id, preview_asset_id, master_qc, export_degraded = exp["export_state"], exp["master_asset_id"], exp["preview_asset_id"], exp["master_qc"], exp["export_degraded"]
 
             final_fail = has_hard_fail or any(f.get("status") == "FAIL" for f in master_qc)
             final_warn = has_warn or any(f.get("status") == "WARN" for f in master_qc)
-            run.outputs = {**(run.outputs or {}), "qc_findings": qc_findings, "master_qc_findings": master_qc, "qc_passed": not final_fail and not final_warn and not export_degraded, "degraded_export": export_degraded, "master_asset_id": master_asset_id, "preview_asset_id": preview_asset_id or master_asset_id, "download_url": f"/api/v1/assets/{master_asset_id}/content" if master_asset_id else None, "preview_url": f"/api/v1/assets/{preview_asset_id or master_asset_id}/content" if (preview_asset_id or master_asset_id) else None}
-            run.state = "CANCELLED" if all_cancelled else ("FAILED" if final_fail else ("DEGRADED_PREVIEW" if export_degraded else ("PARTIAL_COMPLETED" if not master_asset_id else ("NEEDS_REVIEW" if final_warn else "SUCCEEDED"))))
+            run.outputs = {**(run.outputs or {}), "qc_findings": qc_findings, "master_qc_findings": master_qc, "qc_passed": not final_fail and not final_warn and not export_degraded, "degraded_export": export_degraded, "auto_export_master": want_export, "master_asset_id": master_asset_id, "preview_asset_id": preview_asset_id or master_asset_id, "download_url": f"/api/v1/assets/{master_asset_id}/content" if master_asset_id else None, "preview_url": f"/api/v1/assets/{preview_asset_id or master_asset_id}/content" if (preview_asset_id or master_asset_id) else None}
+            run.state = "CANCELLED" if all_cancelled else ("FAILED" if final_fail else ("DEGRADED_PREVIEW" if export_degraded else ("PARTIAL_COMPLETED" if (want_export and not master_asset_id) else ("NEEDS_REVIEW" if final_warn else "SUCCEEDED"))))
             qc_step = "FAILED" if final_fail else ("WARNING" if final_warn else "SUCCEEDED")
-            run.steps = [{**st, "state": "FAILED" if fail_jobs else ("CANCELLED" if all_cancelled else "SUCCEEDED"), "subtitle": f"{done_cnt}/{max(1, len(jobs))} 作业完成"} if st.get("step_id") == "video_gen" else ({**st, "state": "SUCCEEDED" if (run.outputs or {}).get("audio_jobs") else st.get("state", "SKIPPED")} if st.get("step_id") == "audio_post" else ({**st, "state": qc_step, "subtitle": f"{sum(1 for x in qc_findings if x.get('status')=='PASS')}/{len(qc_findings)} 项通过"} if st.get("step_id") == "qc" else ({**st, "state": export_state, "subtitle": "母版 MP4 已生成" if master_asset_id else ("MLT 降级预览（不可作正式母版）" if export_degraded else ("质检未过已阻断导出" if has_hard_fail else "等待媒体"))} if st.get("step_id") == "export" else st))) for st in (run.steps or [])]
+            run.steps = [{**st, "state": "FAILED" if fail_jobs else ("CANCELLED" if all_cancelled else "SUCCEEDED"), "subtitle": f"{done_cnt}/{max(1, len(jobs))} 作业完成"} if st.get("step_id") == "video_gen" else ({**st, "state": "SUCCEEDED" if (run.outputs or {}).get("audio_jobs") else st.get("state", "SKIPPED")} if st.get("step_id") == "audio_post" else ({**st, "state": qc_step, "subtitle": f"{sum(1 for x in qc_findings if x.get('status')=='PASS')}/{len(qc_findings)} 项通过"} if st.get("step_id") == "qc" else ({**st, "state": export_state, "subtitle": "已按配置跳过自动母版导出" if not want_export else ("母版 MP4 已生成" if master_asset_id else ("MLT 降级预览（不可作正式母版）" if export_degraded else ("质检未过已阻断导出" if has_hard_fail else "等待媒体")))} if st.get("step_id") == "export" else st))) for st in (run.steps or [])]
             run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "error" if final_fail else ("warn" if (final_warn or export_degraded) else "info"), "step": "export", "message": f"自动制片闭环结束（state={run.state}）：镜头QC {len(qc_findings)} 项，母版QC {len(master_qc)} 项，母版资产={master_asset_id}"}]
             emit_event(db, "workflow.run.completed", {"run_id": run.id, "state": run.state, "master_asset_id": master_asset_id, "qc_passed": run.outputs["qc_passed"]}, project_id=run.project_id)
 
@@ -298,6 +285,8 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                 if (p := vault.object_path(asset.sha256)).is_file():
                     findings.extend({"finding_id": f"qc-{uuid.uuid4().hex[:8]}", "revision_id": str(prun.revision), "artifact_sha256": asset.sha256, "shot_id": scene_k, "check": qc["check"], "status": qc["status"], "detail": qc["detail"], "evidence_ids": [asset.id], "reviewer_kind": "technical", "engine_lock": qc.get("engine_lock")} for qc in technical_qc(p, expected_duration_s=float(exp_dur) if exp_dur and not job.kind.startswith("audio.") else None))
         prun.artifacts, prun.quality_findings = arts, findings
+        if maybe_rework_production_slot(db, prun, job, vault):
+            return
         from adapters.viral_factory_exec import maybe_chain_production_lipsync
         if maybe_chain_production_lipsync(db, prun, job):
             return

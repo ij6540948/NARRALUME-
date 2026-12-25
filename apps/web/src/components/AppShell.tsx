@@ -134,9 +134,12 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [lanPopoverOpen, setLanPopoverOpen] = useState(false);
   const [lanUrls, setLanUrls] = useState<string[]>([]);
   const [lanEnabled, setLanEnabled] = useState<boolean>(false);
+  const [lanSessionRequired, setLanSessionRequired] = useState<boolean>(true);
   const [lanBoundHost, setLanBoundHost] = useState<string>('127.0.0.1');
   const [lanSessions, setLanSessions] = useState<Array<{ id: string; label: string; role: string; expires_at: string }>>([]);
   const [lanBusy, setLanBusy] = useState(false);
+  const [lanAuthNeeded, setLanAuthNeeded] = useState(false);
+  const [lanTokenInput, setLanTokenInput] = useState('');
   const [cmdQuery, setCmdQuery] = useState('');
   const [liveJobs, setLiveJobs] = useState<Array<Record<string, unknown>>>([]);
   const [serverRevisions, setServerRevisions] = useState<Array<{ id: string; command: string; created_at: string }>>([]);
@@ -164,13 +167,18 @@ export const AppShell: React.FC<AppShellProps> = ({
       const detail = (ev as CustomEvent<{ query?: string }>).detail;
       openCopilot(detail?.query || '');
     };
+    const onLanAuthRequired = () => {
+      setLanAuthNeeded(true);
+    };
     window.addEventListener('narralume:open-studio', onOpenStudio);
     window.addEventListener('narralume:open-atlas', onOpenAtlas);
     window.addEventListener('narralume:open-copilot', onOpenCopilot);
+    window.addEventListener('narralume:lan-auth-required', onLanAuthRequired);
     return () => {
       window.removeEventListener('narralume:open-studio', onOpenStudio);
       window.removeEventListener('narralume:open-atlas', onOpenAtlas);
       window.removeEventListener('narralume:open-copilot', onOpenCopilot);
+      window.removeEventListener('narralume:lan-auth-required', onLanAuthRequired);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -192,6 +200,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         sp.delete('lan_token');
         const nextUrl = `${window.location.pathname}${sp.toString() ? `?${sp.toString()}` : ''}${window.location.hash}`;
         window.history.replaceState({}, '', nextUrl);
+        setLanAuthNeeded(false);
         setToast(`局域网设备已授权连接（权限：${res.role === 'owner' ? '所有者控制' : '只读监看'}）`);
         bootstrap();
       })
@@ -231,6 +240,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       .getSystemSecurity()
       .then((sec) => {
         if (typeof sec.lan_enabled === 'boolean') setLanEnabled(sec.lan_enabled);
+        if (typeof sec.lan_session_required === 'boolean') setLanSessionRequired(sec.lan_session_required);
       })
       .catch(() => {});
   }, [lanPopoverOpen, backendOnline]);
@@ -271,6 +281,25 @@ export const AppShell: React.FC<AppShellProps> = ({
       );
     } catch (err) {
       setToast(`更新局域网策略失败：${formatApiError(err)}`);
+    } finally {
+      setLanBusy(false);
+    }
+  };
+
+  const handleToggleLanSessionRequired = async () => {
+    if (!backendOnline || lanBusy) return;
+    setLanBusy(true);
+    try {
+      const next = !lanSessionRequired;
+      await narralumeApi.updateSystemSecurity({ lan_session_required: next });
+      setLanSessionRequired(next);
+      setToast(
+        next
+          ? '已开启局域网令牌保护：远端设备需凭一次性授权链接访问'
+          : '已切换为私有局域网免令牌直连：同网段电脑 / iPad / 手机打开地址即可直接使用',
+      );
+    } catch (err) {
+      setToast(`切换局域网授权模式失败：${formatApiError(err)}`);
     } finally {
       setLanBusy(false);
     }
@@ -1058,6 +1087,29 @@ export const AppShell: React.FC<AppShellProps> = ({
                 {lanEnabled ? '已启用' : '启用局域网'}
               </button>
             </div>
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2 text-[11.5px]">
+              <div>
+                <div className="font-medium text-[var(--text)]">
+                  访问方式：{lanSessionRequired ? '需一次性授权链接（默认安全）' : '私有内网免令牌直连'}
+                </div>
+                <div className="text-[10.5px] text-[var(--muted)]">
+                  {lanSessionRequired ? '适合多人/公共网络，防止局域网陌生人误操作' : '适合工作室封闭内网，所有电脑/iPad 打开网址即用'}
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="lan-session-required-toggle"
+                disabled={lanBusy}
+                onClick={handleToggleLanSessionRequired}
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                  !lanSessionRequired
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                }`}
+              >
+                {lanSessionRequired ? '切为免密直连' : '切回令牌保护'}
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -1147,6 +1199,66 @@ export const AppShell: React.FC<AppShellProps> = ({
           className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
         >
           {location.pathname !== '/' && <AmbientCinemaBackdrop variant="subtle" />}
+          {lanAuthNeeded && (
+            <div
+              data-testid="lan-auth-required-banner"
+              className="mx-auto my-3 flex max-w-[1160px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent)]/50 bg-[var(--surface)] px-4 py-3 text-[12.5px] shadow-sm"
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="font-semibold text-[var(--text)]">当前局域网设备尚未完成主控授权（已拦下数据接口）</div>
+                <div className="text-[11.5px] text-[var(--muted)]">
+                  请在主控电脑浏览器右上角点击「局域网多端遥控」→「复制所有者遥控链接」并在此浏览器打开，或直接把完整链接/授权码粘贴到右侧立即解锁。
+                </div>
+              </div>
+              <form
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const raw = lanTokenInput.trim();
+                  if (!raw || lanBusy) return;
+                  let tok = raw;
+                  try {
+                    if (raw.includes('lan_token=')) {
+                      const u = new URL(raw.startsWith('http') ? raw : `http://local/?${raw.split('?')[1] || raw}`);
+                      tok = u.searchParams.get('lan_token') || raw;
+                    }
+                  } catch {
+                    // use raw token
+                  }
+                  setLanBusy(true);
+                  try {
+                    const res = await narralumeApi.exchangeLanSession(tok);
+                    setLanAuthNeeded(false);
+                    setLanTokenInput('');
+                    setToast(`局域网设备已授权连接（权限：${res.role === 'owner' ? '所有者控制' : '只读监看'}）`);
+                    bootstrap();
+                    window.location.reload();
+                  } catch (err) {
+                    setToast(`授权失败：${formatApiError(err)}`);
+                  } finally {
+                    setLanBusy(false);
+                  }
+                }}
+              >
+                <input
+                  type="text"
+                  data-testid="lan-token-paste-input"
+                  value={lanTokenInput}
+                  onChange={(e) => setLanTokenInput(e.target.value)}
+                  placeholder="粘贴主控授权链接或令牌…"
+                  className="w-60 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                />
+                <button
+                  type="submit"
+                  data-testid="lan-token-unlock-btn"
+                  disabled={lanBusy || !lanTokenInput.trim()}
+                  className="btn-iris rounded-full px-3.5 py-1.5 text-[12px] font-medium disabled:opacity-50"
+                >
+                  {lanBusy ? '授权中…' : '立即解锁'}
+                </button>
+              </form>
+            </div>
+          )}
           {isStudioRoute && currentProject && (
             <div
               data-testid="studio-journey-rail"

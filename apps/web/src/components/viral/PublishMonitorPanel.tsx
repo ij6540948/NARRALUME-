@@ -187,7 +187,7 @@ export const PublishMonitorPanel: React.FC = () => {
       await loadList();
       setToast('已刷新该作品最新公开播放与互动数据');
     } catch (err) {
-      setToast(`巡检提示：${String(err)}`);
+      setToast(`巡检提示：${formatApiError(err)}`);
     } finally {
       setPollingId(null);
     }
@@ -202,7 +202,7 @@ export const PublishMonitorPanel: React.FC = () => {
       if (res.summary) setSummary(res.summary);
       setToast(`已完成全量巡检（更新 ${res.polled_count} 条在监视频）`);
     } catch (err) {
-      setToast(`全量巡检提示：${String(err)}`);
+      setToast(`全量巡检提示：${formatApiError(err)}`);
     } finally {
       setBusyPollAll(false);
     }
@@ -225,7 +225,7 @@ export const PublishMonitorPanel: React.FC = () => {
       await loadList();
       setToast('已写入创作者后台播放/留存/完播快照并更新趋势曲线');
     } catch (err) {
-      setToast(`保存快照失败：${String(err)}`);
+      setToast(`保存快照失败：${formatApiError(err)}`);
     }
   };
 
@@ -266,7 +266,7 @@ export const PublishMonitorPanel: React.FC = () => {
       if (res.summary) setSummary(res.summary);
       setToast(`已导入 ${res.imported_count} 条创作者后台表现报表`);
     } catch (err) {
-      setToast(`导入报表失败：${String(err)}`);
+      setToast(`导入报表失败：${formatApiError(err)}`);
     }
   };
 
@@ -650,7 +650,7 @@ export const PublishMonitorPanel: React.FC = () => {
                           targetMarket: item.market || 'US',
                         });
                         setToast(`已将《${item.title.slice(0, 16)}》带入跨市场量产页准备多语复制出海`);
-                        navigate('/media?tab=adapt');
+                        navigate('/viral?view=adapt');
                       }}
                       className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[var(--text)] hover:border-[var(--accent)]"
                     >
@@ -676,7 +676,7 @@ export const PublishMonitorPanel: React.FC = () => {
                       onClick={() => {
                         setToast('请在跨市场量产右侧回流面板确认变体胜率因子，系统已同步关联工程');
                         setViralCampaign({ projectId: item.project_id || projects[0]?.id || '' });
-                        navigate('/media?tab=adapt');
+                        navigate('/viral?view=adapt');
                       }}
                       className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                     >

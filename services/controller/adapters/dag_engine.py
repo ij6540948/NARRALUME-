@@ -8,14 +8,10 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -25,6 +21,8 @@ from adapters.capability_registry import resolve_capability_engine
 from adapters.dag_graph import compute_downstream_nodes, lookup_path, safe_eval_condition, validate_and_toposort_dag
 from adapters.media_engine import render_timeline_headless, technical_qc
 from adapters.orchestrator_bridge import execute_step_via_temporal
+from adapters.series_continuity import authorized_asset_ids_for_project
+from adapters.temporal_dag_helpers import exec_plugin_node, fanout_enhance_node_jobs
 from narralume_controller.config import settings
 from narralume_controller.helpers import canonical_sha256, emit_event
 from narralume_controller.models import AssetModel, JobModel, ProjectModel, ShotModel, WorkerModel, WorkflowDefModel, WorkflowRunModel
@@ -47,35 +45,6 @@ def _sync_run_steps_from_dag(run: WorkflowRunModel, order: list[dict[str, Any]],
     ]
 
 
-def _exec_plugin_node(node: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
-    reg_path = settings.resolved_data_dir() / "plugins" / "registry.json"
-    plugins = json.loads(reg_path.read_text(encoding="utf-8")) if reg_path.is_file() else []
-    pid = str((node.get("config") or {}).get("plugin_id") or node.get("plugin_id") or "")
-    matched = next((p for p in plugins if p.get("id") == pid), None)
-    if not matched:
-        raise RuntimeError(f"插件节点 `{node['id']}` 引用的插件 `{pid}` 未在插件注册表中登记")
-    payload = {"plugin_id": pid, "node_id": node["id"], "config": node.get("config") or {}, "context": ctx}
-    entrypoint, webhook_url = matched.get("entrypoint"), matched.get("webhook_url")
-    if entrypoint:
-        ep_path = Path(str(entrypoint))
-        if not ep_path.is_absolute():
-            ep_path = settings.resolved_data_dir() / "plugins" / ep_path
-        if not ep_path.is_file():
-            raise RuntimeError(f"插件 `{pid}` 声明的执行入口不存在：{ep_path}")
-        cmd = [sys.executable, str(ep_path)] if ep_path.suffix.lower() == ".py" else [str(ep_path)]
-        res = subprocess.run(cmd, input=json.dumps(payload, ensure_ascii=False), capture_output=True, text=True, timeout=60, check=False)
-        if res.returncode != 0:
-            raise RuntimeError(f"插件 `{pid}` 子进程执行失败 (exit={res.returncode}): {(res.stderr or res.stdout)[-300:]}")
-        parsed = json.loads(res.stdout.strip()) if res.stdout.strip().startswith("{") else {"raw_output": res.stdout.strip()}
-        return {"plugin_id": pid, "plugin_name": matched.get("name"), "version": matched.get("version"), "execution_mode": "subprocess", "result": parsed, "summary": f"插件 {matched.get('name')} 子进程执行完成"}
-    if webhook_url:
-        r = httpx.post(str(webhook_url), json=payload, timeout=30.0)
-        r.raise_for_status()
-        parsed = r.json() if "json" in (r.headers.get("content-type") or "") else {"raw_output": r.text[:500]}
-        return {"plugin_id": pid, "plugin_name": matched.get("name"), "version": matched.get("version"), "execution_mode": "webhook", "result": parsed, "summary": f"插件 {matched.get('name')} Webhook 执行完成"}
-    raise RuntimeError(f"插件 `{pid}` 缺少真实可执行入口 `entrypoint` 或 `webhook_url`")
-
-
 def _dispatch_capability_job(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, run: WorkflowRunModel, nid: str, cap: str, cfg: dict[str, Any], extra_params: dict[str, Any] | None = None, idx: int = 0, input_assets: list[str] | None = None) -> tuple[JobModel, bool]:
     cap_res = resolve_capability_engine(cap, override_id=cfg.get("engine_id") or cfg.get("model_id"), project_settings=proj.settings, run_inputs=run.inputs)
     pool_needed = str(cap_res["engine_spec"].get("pool") or ("video" if cap.startswith(("video.", "image.", "enhance.")) else "aux_cuda"))
@@ -95,7 +64,13 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
         matched = safe_eval_condition(expr, ctx)
         return "SUCCEEDED", {"matched": matched, "branch": "true" if matched else "false", "expr": expr, "summary": f"条件={matched}"}
     if kind == "approval":
-        return ("SUCCEEDED", {"approved": True, "summary": "已自动审批"}) if (run.inputs or {}).get("auto_approve") else ("WAITING_APPROVAL", {"approved": False, "summary": "等待人工审批"})
+        opt_flag = str(node.get("optional_flag") or cfg.get("optional_flag") or "")
+        confirm_needed = bool((proj.settings or {}).get("confirm_storyboard_before_generate", True)) if opt_flag == "confirm_before" else True
+        if (run.inputs or {}).get("auto_approve") or not confirm_needed:
+            return "SUCCEEDED", {"approved": True, "skipped_optional": not confirm_needed, "summary": "已自动审批"}
+        return "WAITING_APPROVAL", {"approved": False, "summary": "等待人工审批"}
+    if str(node.get("optional_flag") or cfg.get("optional_flag") or "") == "confirm_before" and not bool((proj.settings or {}).get("confirm_storyboard_before_generate", True)):
+        return "SUCCEEDED", {"skipped_optional": True, "summary": "按项目设置跳过前置确认节点"}
     if kind in {"idea", "script", "storyboard"}:
         if (run.outputs or {}).get("_preprod_rev") != proj.current_revision or not (proj.script_data or {}).get("scenes"):
             execute_auto_preproduction(db, proj, run)
@@ -106,7 +81,7 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
         out_val = {k: (lookup_path(ctx, v[1:]) if isinstance(v, str) and v.startswith("$") else v) for k, v in cfg.items()}
         return "SUCCEEDED", {**out_val, "summary": f"转换输出 {len(out_val)} 字段"}
     if kind == "plugin":
-        return "SUCCEEDED", _exec_plugin_node(node, ctx)
+        return "SUCCEEDED", exec_plugin_node(node, ctx)
     if kind == "loop":
         over_key = str(cfg.get("over") or "inputs.items")
         items = lookup_path(ctx, over_key) if isinstance(cfg.get("over"), str) else (cfg.get("items") or [])
@@ -123,15 +98,18 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
         node_job_ids[nid] = jids
         return ("RUNNING" if any_online else ("SUCCEEDED" if not jids else "WAITING_DEVICE")), {"item_count": len(items), "job_ids": jids, "summary": f"循环扇出 {len(jids)} 个 {cap} 作业"}
     if kind == "video_gen":
-        disp = dispatch_auto_generation_jobs(db, proj, run)
+        has_dag_audio = any(isinstance(n, dict) and str(n.get("kind") or "") in {"audio_tts", "audio_music"} for n in ((wf_def.schema_data or {}).get("nodes") or []))
+        disp = dispatch_auto_generation_jobs(db, proj, run, skip_auto_audio=has_dag_audio)
         for jid in disp["job_ids"]:
             if (jm := db.get(JobModel, jid)) is not None:
                 jm.params = {**(jm.params or {}), "dag_node_id": nid}
         node_job_ids[nid] = disp["job_ids"]
-        return disp["state"], {"job_ids": disp["job_ids"], "summary": f"已派发 {len(disp['job_ids'])} 个作业"}
+        return disp["state"], {"job_ids": disp["job_ids"], "skip_auto_audio": has_dag_audio, "summary": f"已派发 {len(disp['job_ids'])} 个作业"}
     if kind in {"audio_tts", "audio_music", "enhance", "job"}:
         cap = str(cfg.get("capability") or ("enhance.video" if kind == "enhance" else kind.replace("_", ".")))
         up_assets = list(dict.fromkeys([str(a) for a in (cfg.get("input_assets") or []) if a] + [str(a) for ov in node_outputs.values() if isinstance(ov, dict) for a in (ov.get("output_asset_ids") or []) if a] + [str(a) for jl in node_job_ids.values() for jid in jl if (jm0 := db.get(JobModel, jid)) for a in (jm0.outputs or []) if a]))
+        if kind == "enhance":
+            return fanout_enhance_node_jobs(db, proj, wf_def, run, nid, cap, cfg, node_job_ids, up_assets, _dispatch_capability_job)
         extra: dict[str, Any] = {}
         if kind == "audio_tts" and not cfg.get("text"):
             shs = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
@@ -139,11 +117,9 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
             extra.update({"text": " ".join(lines)[:800] or (proj.script_data or {}).get("logline") or proj.prompt or proj.title, "language": str(cfg.get("language") or (proj.settings or {}).get("locale") or "zh-CN")})
         elif kind == "audio_music" and not cfg.get("prompt"):
             extra.update({"prompt": f"{(proj.settings or {}).get('style_mood', '电影质感')} cinematic underscore for {proj.title}", "duration_seconds": float(cfg.get("duration_seconds") or min(60.0, float((proj.settings or {}).get("duration_seconds") or 30)))})
-        elif kind == "enhance":
-            extra.setdefault("mode", str(cfg.get("mode") or "upscale"))
         elif not cfg.get("prompt"):
             extra["prompt"] = proj.prompt or proj.title
-        jm, onl = _dispatch_capability_job(db, proj, wf_def, run, nid, cap, cfg, extra_params=extra, input_assets=up_assets[:4] if kind in {"enhance", "job"} else None)
+        jm, onl = _dispatch_capability_job(db, proj, wf_def, run, nid, cap, cfg, extra_params=extra, input_assets=up_assets if kind == "job" else None)
         node_job_ids[nid] = [jm.id]
         return ("RUNNING" if onl else "WAITING_DEVICE"), {"job_ids": [jm.id], "input_assets": jm.input_assets, "summary": f"已派发 {cap}"}
     if kind == "qc":
@@ -158,7 +134,8 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
                 if (jm := db.get(JobModel, jid)) is not None:
                     target_ids.extend(str(a) for a in (jm.outputs or []) if a)
         uniq_ids = list(dict.fromkeys(target_ids))
-        assets = [a for aid in uniq_ids if (a := db.get(AssetModel, aid)) is not None] if uniq_ids else db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()
+        auth_ids = authorized_asset_ids_for_project(db, proj)
+        assets = [a for aid in uniq_ids if (a := db.get(AssetModel, aid)) is not None] if uniq_ids else (db.scalars(select(AssetModel).where(AssetModel.id.in_(list(auth_ids)))).all() if auth_ids else [])
         audited_ids, qcf = [], []
         for a in assets:
             if (p := vault.object_path(a.sha256)).is_file() and a.mime.startswith(("video/", "audio/")):
@@ -169,7 +146,8 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
         passed = bool(qcf) and all(f.get("status") != "FAIL" for f in qcf) if not cfg.get("allow_empty_qc") else all(f.get("status") != "FAIL" for f in qcf)
         return ("SUCCEEDED" if passed else "FAILED"), {"audited_asset_ids": audited_ids, "findings": qcf, "passed": passed, "summary": f"全量 QC {len(audited_ids)} 资产 / {len(qcf)} 项"}
     if kind == "export":
-        assets = db.scalars(select(AssetModel).where(AssetModel.project_id == proj.id)).all()
+        auth_ids = authorized_asset_ids_for_project(db, proj)
+        assets = db.scalars(select(AssetModel).where(AssetModel.id.in_(list(auth_ids)))).all() if auth_ids else []
         resolver = {a.id: vault.object_path(a.sha256) for a in assets}
         out_mp4 = vault.exports_dir / f"dag_{run.id[:8]}.mp4"
         res = render_timeline_headless(proj.timeline_data or {}, out_mp4, resolver, preset=str(cfg.get("preset", "720p_h264")))

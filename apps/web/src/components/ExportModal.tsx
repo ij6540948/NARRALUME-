@@ -20,7 +20,7 @@ const EXPORT_FORMATS: Array<{
   {
     id: 'mp4_1080p',
     title: 'MP4 1080p 商业母版',
-    desc: '横屏 16:9 · 24fps 标准成片，服务端自动合流多轨与音画同步',
+    desc: '横屏 16:9 · 按工程帧率输出标准成片，服务端自动合流多轨与音画同步',
     badge: '常用',
     icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
   },
@@ -83,7 +83,7 @@ const EXPORT_FORMATS: Array<{
   {
     id: 'srt',
     title: '双语字幕文件 (.srt)',
-    desc: '按当前时间线 T1 字幕轨精确时间码生成标准外挂字幕文件',
+    desc: '按当前时间线 T1 / T2 字幕轨精确时间码生成标准外挂字幕文件',
     badge: '即刻下载',
     icon: <FileText className="h-4 w-4 text-[var(--success)]" />,
   },
@@ -108,26 +108,81 @@ function triggerBrowserDownload(filename: string, content: string, mime = 'text/
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function buildFallbackSrt(project: ProjectRecord): string {
-  const subTrack = project.timeline_data?.tracks.find((t) => t.kind === 'subtitle');
-  const clips = subTrack?.clips ?? [];
+function buildFallbackSubtitles(project: ProjectRecord, fmt: 'srt' | 'vtt' = 'srt'): string {
+  const fpsObj = project.timeline_data?.fps;
+  const fps =
+    fpsObj && typeof fpsObj.num === 'number' && fpsObj.num > 0
+      ? fpsObj.num / Math.max(1, Number(fpsObj.den || 1))
+      : 24;
+  const tracks = project.timeline_data?.tracks ?? [];
+  const subTracks = tracks.filter(
+    (t) => !t.muted && (t.kind === 'subtitle' || t.id === 'T1' || t.id === 'T2'),
+  );
+  const primaryTrack = subTracks.find((t) => t.id === 'T1') || subTracks[0];
+  const secondaryTracks = subTracks.filter((t) => t !== primaryTrack);
+  const t2Clips = secondaryTracks.flatMap((t) => t.clips ?? []);
+
+  type CueItem = { start: number; end: number; lines: string[] };
+  const consumedT2 = new Set<string>();
+  const cues: CueItem[] = [];
+
+  for (const c of primaryTrack?.clips ?? []) {
+    const primaryText = String(c.text || c.label || '').trim();
+    const start = Math.max(0, Number(c.timeline_start_frame || 0));
+    const end = start + Math.max(1, Number(c.timeline_duration_frames || Math.round(fps * 3)));
+    const lines = primaryText ? [primaryText] : [];
+
+    for (const sec of t2Clips) {
+      if (consumedT2.has(sec.id)) continue;
+      const sStart = Math.max(0, Number(sec.timeline_start_frame || 0));
+      const sEnd = sStart + Math.max(1, Number(sec.timeline_duration_frames || Math.round(fps * 3)));
+      const overlaps = sStart < end && sEnd > start;
+      if (overlaps) {
+        const secText = String(sec.text || sec.label || '').trim();
+        if (secText && !lines.includes(secText)) lines.push(secText);
+        consumedT2.add(sec.id);
+      }
+    }
+    if (lines.length > 0) cues.push({ start, end, lines });
+  }
+
+  for (const sec of t2Clips) {
+    if (consumedT2.has(sec.id)) continue;
+    const secText = String(sec.text || sec.label || '').trim();
+    if (!secText) continue;
+    const sStart = Math.max(0, Number(sec.timeline_start_frame || 0));
+    const sEnd = sStart + Math.max(1, Number(sec.timeline_duration_frames || Math.round(fps * 3)));
+    cues.push({ start: sStart, end: sEnd, lines: [secText] });
+  }
+
+  cues.sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const sep = fmt === 'vtt' ? '.' : ',';
   const toTs = (f: number) => {
-    const ms = Math.round((f / 24) * 1000);
+    const ms = Math.max(0, Math.round((f / fps) * 1000));
     const h = String(Math.floor(ms / 3600000)).padStart(2, '0');
     const m = String(Math.floor((ms % 3600000) / 60000)).padStart(2, '0');
     const s = String(Math.floor((ms % 60000) / 1000)).padStart(2, '0');
     const rem = String(ms % 1000).padStart(3, '0');
-    return `${h}:${m}:${s},${rem}`;
+    return `${h}:${m}:${s}${sep}${rem}`;
   };
-  if (clips.length === 0) {
-    return `1\n00:00:00,000 --> 00:00:05,000\n${project.title}\n`;
+  if (cues.length === 0) {
+    return fmt === 'vtt'
+      ? `WEBVTT\n\n00:00:00.000 --> 00:00:05.000\n${project.title}\n`
+      : `1\n00:00:00,000 --> 00:00:05,000\n${project.title}\n`;
   }
-  return clips
-    .map(
-      (c, i) =>
-        `${i + 1}\n${toTs(c.timeline_start_frame)} --> ${toTs(c.timeline_start_frame + c.timeline_duration_frames)}\n${c.text || c.label}\n`,
+  const body = cues
+    .map((c, i) =>
+      fmt === 'vtt'
+        ? `${toTs(c.start)} --> ${toTs(c.end)}\n${c.lines.join('\n')}\n`
+        : `${i + 1}\n${toTs(c.start)} --> ${toTs(c.end)}\n${c.lines.join('\n')}\n`,
     )
     .join('\n');
+  return fmt === 'vtt' ? `WEBVTT\n\n${body}` : body;
+}
+
+function buildFallbackSrt(project: ProjectRecord): string {
+  return buildFallbackSubtitles(project, 'srt');
 }
 
 export const ExportModal: React.FC<{
@@ -271,9 +326,9 @@ export const ExportModal: React.FC<{
 
       // Offline / static preview graceful real file generation for .otio and .srt
       const safeTitleOff = (project.title || project.id).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 48);
-      if (format === 'srt') {
-        const content = buildFallbackSrt(project);
-        const filename = `${safeTitleOff}.srt`;
+      if (format === 'srt' || format === 'vtt') {
+        const content = format === 'vtt' ? buildFallbackSubtitles(project, 'vtt') : buildFallbackSrt(project);
+        const filename = `${safeTitleOff}.${format}`;
         triggerBrowserDownload(filename, content, 'text/plain;charset=utf-8');
         setLastResult({ filename, content, mime: 'text/plain;charset=utf-8', summary: `已生成并下载双语字幕 ${filename}` });
         setToast(`已导出字幕文件 ${filename}`);

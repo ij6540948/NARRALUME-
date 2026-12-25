@@ -490,27 +490,46 @@ class DirectorBatchCreateReq(BaseModel):
 
 @router.post("/projects/{project_id}/agent/batch-create")
 def director_batch_create(project_id: str, req: DirectorBatchCreateReq, db: Session = Depends(get_db)):
+    from ..models import CharacterBibleModel, ReferencePackModel
+
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     state = "queued" if workers else "WAITING_DEVICE"
+    pack_refs: list[str] = []
+    pack_weights: dict[str, float] = {}
+    for pack_id in req.reference_pack_ids or []:
+        pack = db.get(ReferencePackModel, pack_id)
+        if pack:
+            for aid in pack.ref_asset_ids or []:
+                if aid and str(aid) not in pack_refs:
+                    pack_refs.append(str(aid))
+            for k, v in (pack.ref_weights or {}).items():
+                pack_weights[str(k)] = float(v)
+    char_cond = (CharacterBibleModel.project_id == proj.id) | (CharacterBibleModel.series_id == proj.series_id) if proj.series_id else (CharacterBibleModel.project_id == proj.id)
+    proj_chars = db.scalars(select(CharacterBibleModel).where(char_cond)).all()
     created_jobs: list[dict[str, Any]] = []
     for idx, pr in enumerate([p.strip() for p in req.prompts if p.strip()][:12], start=1):
         cap = req.kind if req.kind in {"image.generate", "video.generate"} else "image.generate"
         cap_res = resolve_capability_engine_or_422(cap, project_settings=proj.settings)
+        char_refs = [str(aid) for ch in proj_chars if (not pack_refs or (ch.name and ch.name in pr)) for aid in (ch.ref_asset_ids or []) if aid]
+        job_inputs = list(dict.fromkeys([*pack_refs, *char_refs]))[:6]
         params = {
             **(cap_res["engine_spec"].get("default_params") or {}),
             "prompt": pr,
             "aspect": req.aspect,
             "reference_pack_ids": req.reference_pack_ids,
+            **({"ref_weights": pack_weights} if pack_weights else {}),
+            "character_ref": bool(job_inputs),
             "batch_index": idx,
             "engine_spec": cap_res["engine_spec"],
         }
         j = JobModel(
             project_id=project_id,
             kind=cap,
-            input_digest=canonical_sha256(params),
+            input_digest=canonical_sha256({**params, "input_assets": job_inputs}),
+            input_assets=job_inputs,
             model_ids=cap_res["model_ids"],
             seed=int(uuid.uuid4().int % 2_000_000_000),
             params=params,
@@ -520,7 +539,7 @@ def director_batch_create(project_id: str, req: DirectorBatchCreateReq, db: Sess
         )
         db.add(j)
         db.flush()
-        created_jobs.append({"job_id": j.id, "prompt": pr, "state": j.state})
+        created_jobs.append({"job_id": j.id, "prompt": pr, "state": j.state, "input_assets": job_inputs})
     emit_event(db, "agent.batch_created", {"count": len(created_jobs), "kind": req.kind}, project_id=project_id)
     db.commit()
     return {"project_id": project_id, "queued_count": len(created_jobs), "jobs": created_jobs}

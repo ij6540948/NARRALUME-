@@ -25,6 +25,7 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  Thermometer,
   Upload,
   Wrench,
 } from 'lucide-react';
@@ -34,10 +35,64 @@ import { CloudAccountsPanel } from '@/components/CloudAccountsPanel';
 import { ModelsQueueOpsPanel } from '@/components/ModelsQueueOpsPanel';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioSettingsTemplatesPanel } from '@/components/StudioSettingsTemplatesPanel';
-import { formatApiError, narralumeApi, type TemporalOpsActionResult, type TemporalOpsStatus } from '@/lib/api';
+import {
+  formatApiError,
+  narralumeApi,
+  type StorageHardwareRoutingResponse,
+  type TemporalOpsActionResult,
+  type TemporalOpsStatus,
+} from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const BUDGET_STORAGE_KEY = 'narralume.radar.budget';
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  'video.generate': '视频生成',
+  'video.extend': '视频延长',
+  'video.retake': '局部重拍',
+  'video.condition': '条件运镜',
+  'image.keyframe': '关键帧生图',
+  'image.generate': '静帧生图',
+  'lora.train': '角色特征微调',
+  'enhance.video': '高清超分补帧',
+  'audio.tts': '角色配音',
+  'audio.lip': '口型同步',
+  'audio.music': '配乐生成',
+  'audio.sfx': '音效合成',
+  'audio.mix': '多轨混音',
+  'asr.transcribe': '语音转字幕',
+  'asr.diarize': '说话人分离',
+  'ocr.extract': '画面字幕识别',
+  'ocr.light': '轻量字幕识别',
+  'quality.semantic': '语义质检',
+  'quality.technical': '技术质检',
+  'render.final': '成片母版渲染',
+  'media.proxy': '代理转码',
+  'media.ingest': '素材入库整理',
+  'color.grade': '调色渲染',
+  'scene.detect': '镜头切分',
+  'trend.collect': '热点采集',
+  'trend.normalize': '热点清洗',
+  'trend.rank': '爆款排序',
+  'llm.light': '轻量文本推理',
+  'embedding.light': '向量检索',
+};
+
+const TEMPORAL_ACTION_LABELS: Record<string, string> = {
+  backup_business_sqlite: '备份业务库 narralume.db',
+  backup_now: '备份 Temporal PostgreSQL',
+  health_check: '检测编排服务健康',
+  restart_stack: '重启 Temporal 编排栈',
+  bootstrap_install: '一键部署 WSL2 Temporal',
+  restore_backup: '恢复 Temporal PostgreSQL 备份',
+};
+
+const WORKER_POOL_LABELS: Record<string, string> = {
+  video: '主力视频卡',
+  aux_cuda: '辅助音频卡',
+  aux_amd: 'AMD 辅助卡 · AMF/Vulkan',
+  cpu: '主控CPU',
+};
 
 type SettingsSectionTab = 'general' | 'ai' | 'models' | 'cluster' | 'system';
 
@@ -118,27 +173,54 @@ export const SettingsComputePage: React.FC = () => {
   const [temporalOps, setTemporalOps] = useState<TemporalOpsStatus | null>(null);
   const [temporalOpsLoading, setTemporalOpsLoading] = useState(false);
   const [temporalActionBusy, setTemporalActionBusy] = useState<string | null>(null);
+  const [restoringBackupName, setRestoringBackupName] = useState<string | null>(null);
   const [temporalActionResult, setTemporalActionResult] = useState<TemporalOpsActionResult | null>(null);
 
   // External File Server Vault & Tiered Multi-GPU / AMD RX 6700·6600 Affinity Routing
-  const [storageRouting, setStorageRouting] = useState<Awaited<ReturnType<typeof narralumeApi.getStorageHardwareRouting>> | null>(null);
+  const [storageRouting, setStorageRouting] = useState<StorageHardwareRoutingResponse | null>(null);
   const [vaultDirInput, setVaultDirInput] = useState('');
   const [keepThumbsLocal, setKeepThumbsLocal] = useState(true);
   const [affinityEnabled, setAffinityEnabled] = useState(true);
   const [peerYieldEnabled, setPeerYieldEnabled] = useState(true);
   const [storageSaving, setStorageSaving] = useState(false);
+  const [vaultMigrating, setVaultMigrating] = useState(false);
+  const [vaultMigrationMsg, setVaultMigrationMsg] = useState<string | null>(null);
+
+  // Cluster Thermal Throttle & Pool Pause Policy (enforced in worker lease!)
+  const [clusterMaxTempC, setClusterMaxTempC] = useState<number>(82);
+  const [pausedPools, setPausedPools] = useState<string[]>([]);
+  const [clusterPolicyRevision, setClusterPolicyRevision] = useState<number>(1);
+  const [clusterPolicyBusy, setClusterPolicyBusy] = useState<boolean>(false);
+  const [clusterPolicyStatus, setClusterPolicyStatus] = useState<string>('');
+
+  // Windows Silent Autostart on Boot (System Tab)
+  const [autostartEnabled, setAutostartEnabled] = useState<boolean>(false);
+  const [autostartSupportsReg, setAutostartSupportsReg] = useState<boolean>(true);
+  const [autostartNote, setAutostartNote] = useState<string>('');
+  const [autostartBusy, setAutostartBusy] = useState<boolean>(false);
+
+  const markLoadFailure = (label: string) =>
+    setLoadFailures((prev) => (prev.includes(label) ? prev : [...prev, label]));
+  const clearLoadFailure = (label: string) =>
+    setLoadFailures((prev) => prev.filter((item) => item !== label));
+
+  const applyStorageRoutingResponse = (data: StorageHardwareRoutingResponse) => {
+    setStorageRouting(data);
+    setVaultDirInput(data.storage?.configured_vault_dir || '');
+    setKeepThumbsLocal(Boolean(data.storage?.keep_thumbs_local));
+    setAffinityEnabled(Boolean(data.hardware_affinity?.enabled));
+    setPeerYieldEnabled(Boolean(data.hardware_affinity?.peer_yield_enabled));
+  };
 
   const loadStorageRouting = async () => {
     if (!backendOnline) return;
     try {
       const data = await narralumeApi.getStorageHardwareRouting();
-      setStorageRouting(data);
-      setVaultDirInput(data.storage.configured_vault_dir || '');
-      setKeepThumbsLocal(Boolean(data.storage.keep_thumbs_local));
-      setAffinityEnabled(Boolean(data.hardware_affinity.enabled));
-      setPeerYieldEnabled(Boolean(data.hardware_affinity.peer_yield_enabled));
-    } catch {
-      // ignore offline
+      applyStorageRoutingResponse(data);
+      clearLoadFailure('存储与多卡分工');
+    } catch (err) {
+      markLoadFailure('存储与多卡分工');
+      setToast(`读取存储与多卡分工配置失败：${formatApiError(err)}`);
     }
   };
 
@@ -159,12 +241,24 @@ export const SettingsComputePage: React.FC = () => {
       setToast('主控端未连接，无法保存存储与硬件分工配置');
       return;
     }
+    const prevVaultDir = storageRouting?.storage?.configured_vault_dir ?? vaultDirInput;
+    const prevKeepThumbs = storageRouting?.storage?.keep_thumbs_local ?? keepThumbsLocal;
+    const prevAffinity = storageRouting?.hardware_affinity?.enabled ?? affinityEnabled;
+    const prevPeerYield = storageRouting?.hardware_affinity?.peer_yield_enabled ?? peerYieldEnabled;
+    if (patch.affinity_enabled !== undefined) setAffinityEnabled(patch.affinity_enabled);
+    if (patch.peer_yield_enabled !== undefined) setPeerYieldEnabled(patch.peer_yield_enabled);
+    if (patch.keep_thumbs_local !== undefined) setKeepThumbsLocal(patch.keep_thumbs_local);
     setStorageSaving(true);
     try {
-      await narralumeApi.updateStorageHardwareRouting(patch);
-      await loadStorageRouting();
+      const updated = await narralumeApi.updateStorageHardwareRouting(patch);
+      applyStorageRoutingResponse(updated);
+      clearLoadFailure('存储与多卡分工');
       setToast('已保存存储路径与多卡优先分工策略（实时生效）');
     } catch (err) {
+      if (patch.vault_dir !== undefined) setVaultDirInput(prevVaultDir);
+      if (patch.keep_thumbs_local !== undefined) setKeepThumbsLocal(prevKeepThumbs);
+      if (patch.affinity_enabled !== undefined) setAffinityEnabled(prevAffinity);
+      if (patch.peer_yield_enabled !== undefined) setPeerYieldEnabled(prevPeerYield);
       setToast(`保存失败：${formatApiError(err)}`);
     } finally {
       setStorageSaving(false);
@@ -177,8 +271,10 @@ export const SettingsComputePage: React.FC = () => {
     try {
       const data = await narralumeApi.getTemporalOps();
       setTemporalOps(data);
-    } catch {
-      // keep previous state or empty
+      clearLoadFailure('耐久编排与备份诊断');
+    } catch (err) {
+      markLoadFailure('耐久编排与备份诊断');
+      setToast(`读取编排与备份状态失败：${formatApiError(err)}`);
     } finally {
       setTemporalOpsLoading(false);
     }
@@ -187,26 +283,108 @@ export const SettingsComputePage: React.FC = () => {
   useEffect(() => {
     if (backendOnline && activeTab === 'system') {
       void loadTemporalOps();
+      narralumeApi
+        .getSystemAutostart()
+        .then((res) => {
+          setAutostartEnabled(Boolean(res.enabled));
+          setAutostartSupportsReg(res.supports_windows_registry !== false);
+          setAutostartNote(String(res.registry_note || ''));
+          clearLoadFailure('开机自启动配置');
+        })
+        .catch(() => {
+          markLoadFailure('开机自启动配置');
+        });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendOnline, activeTab, reloadTick]);
 
+  const handleToggleAutostart = async (next: boolean) => {
+    if (!backendOnline) {
+      setToast('主控端未连接，无法修改开机静默自启动配置');
+      return;
+    }
+    setAutostartBusy(true);
+    try {
+      const res = await narralumeApi.setSystemAutostart(next, true, autostartSupportsReg);
+      setAutostartEnabled(Boolean(res.enabled));
+      const note = String(res.registry_note || '');
+      setAutostartNote(note);
+      setToast(
+        next
+          ? '已开启 Windows 开机自动静默启动主控（卸载时保留配置）'
+          : '已关闭开机自动静默启动主控',
+      );
+    } catch (err) {
+      setToast(`保存开机自启动配置失败：${formatApiError(err)}`);
+    } finally {
+      setAutostartBusy(false);
+    }
+  };
+
+  const handleMigrateLocalVault = async () => {
+    if (!backendOnline) {
+      setToast('主控端未连接，无法迁移本地旧资产');
+      return;
+    }
+    if (!storageRouting?.storage.is_external_vault) {
+      setToast('请先填写并保存独立文件服务器共享路径，再执行本地旧资产校验迁移');
+      return;
+    }
+    const count = storageRouting.storage.local_existing_objects_count ?? 0;
+    const confirmed = window.confirm(
+      `确认将主控本地默认素材库中的旧资产${count > 0 ? `（共 ${count} 个对象）` : ''}校验迁移至当前独立文件服务器？\n\n` +
+        `目标仓库：${storageRouting.storage.vault_dir}\n` +
+        '迁移过程会逐文件复制并执行 SHA-256 哈希校验，确保内容完整不丢失。是否继续？',
+    );
+    if (!confirmed) return;
+    setVaultMigrating(true);
+    setVaultMigrationMsg(null);
+    try {
+      const res = await narralumeApi.migrateLocalVault();
+      const summary =
+        typeof res.message === 'string' && res.message.trim()
+          ? res.message.trim()
+          : `迁移校验完成：新迁移 ${Number(res.migrated_count ?? 0)} 项 · 跳过已存在 ${Number(res.skipped_count ?? 0)} 项${
+              Number(res.failed_count ?? 0) > 0 ? ` · 失败 ${Number(res.failed_count)} 项` : ''
+            }`;
+      setVaultMigrationMsg(summary);
+      setToast(summary);
+      await loadStorageRouting();
+    } catch (err) {
+      const msg = `本地旧资产迁移失败：${formatApiError(err)}`;
+      setVaultMigrationMsg(msg);
+      setToast(msg);
+    } finally {
+      setVaultMigrating(false);
+    }
+  };
+
   const handleRunTemporalAction = async (
-    action: 'health_check' | 'backup_now' | 'restart_stack' | 'backup_business_sqlite',
+    action:
+      | 'health_check'
+      | 'backup_now'
+      | 'restart_stack'
+      | 'backup_business_sqlite'
+      | 'bootstrap_install'
+      | 'restore_backup',
+    backupFile?: string,
   ) => {
     if (!backendOnline) {
       setToast('主控端未连接，启动主控服务后可执行备份与运维操作');
       return;
     }
     setTemporalActionBusy(action);
+    if (action === 'restore_backup' && backupFile) setRestoringBackupName(backupFile);
     try {
-      const res = await narralumeApi.runTemporalOpsAction(action);
+      const res = await narralumeApi.runTemporalOpsAction(action, backupFile);
       setTemporalActionResult(res);
       const labelMap: Record<typeof action, string> = {
         backup_business_sqlite: '业务库 narralume.db 备份完成',
         backup_now: 'Temporal PostgreSQL 备份执行完成',
         health_check: 'Temporal 服务健康检测完成',
         restart_stack: 'Temporal 服务栈重启命令执行完成',
+        bootstrap_install: 'WSL2 Temporal 一键部署命令执行完成',
+        restore_backup: `Temporal PostgreSQL 备份恢复完成${backupFile ? `（${backupFile}）` : ''}`,
       };
       setToast(res.ok ? labelMap[action] : `${labelMap[action]}（返回异常，请查看诊断输出）`);
       await loadTemporalOps();
@@ -214,6 +392,7 @@ export const SettingsComputePage: React.FC = () => {
       setToast(`运维操作失败：${formatApiError(err)}`);
     } finally {
       setTemporalActionBusy(null);
+      setRestoringBackupName(null);
     }
   };
 
@@ -319,7 +498,7 @@ export const SettingsComputePage: React.FC = () => {
       setPairingResult(`已签发一次性安全配对码（有效期 ${Math.round(issued.ttl_seconds / 60)} 分钟）`);
       setToast(`已签发一次性算力机配对码：${issued.pairing_code}`);
     } catch (err) {
-      setToast(`签发配对码失败：${String(err)}`);
+      setToast(`签发配对码失败：${formatApiError(err)}`);
     }
   };
 
@@ -333,7 +512,7 @@ export const SettingsComputePage: React.FC = () => {
       setPairingResult(`配对通道自检正常 · 安全凭证已签发（指纹 ${res.controller_fingerprint.slice(0, 8)}）`);
       setToast('算力机配对通道验证通过');
     } catch (err) {
-      setPairingResult(`配对自检提示：${String(err)}`);
+      setPairingResult(`配对自检提示：${formatApiError(err)}`);
     }
   };
 
@@ -348,7 +527,7 @@ export const SettingsComputePage: React.FC = () => {
       setActiveProvider({ connection_id: res.connection_id, provider_id: providerInput, state: res.pending_or_ready });
       setToast('已激活 AI 智能大脑连接');
     } catch (err) {
-      setToast(`连接提示：${String(err)}`);
+      setToast(`连接提示：${formatApiError(err)}`);
     }
   };
 
@@ -393,7 +572,7 @@ export const SettingsComputePage: React.FC = () => {
       setHandoffImportStatus('格式校验通过（连接主控端后可写入工程）');
       setToast('格式校验通过');
     } catch (err) {
-      setHandoffImportStatus(`格式未通过校验：${String(err)}`);
+      setHandoffImportStatus(`格式未通过校验：${formatApiError(err)}`);
     }
   };
 
@@ -402,8 +581,55 @@ export const SettingsComputePage: React.FC = () => {
       setPolicyCheckMsg('算力隔离保护正常：主力显卡专职生图与视频生成，辅助电脑专职配音与字幕处理，互不抢占显存。');
       return;
     }
-    const res = (await narralumeApi.previewClusterPolicy({ allow_video_on_3050: true, allow_asr_on_50xx: true })) as { violations: string[] };
-    setPolicyCheckMsg(`算力安全隔离生效中：已自动拦截 ${res.violations.length} 项越池分配风险，保障主力显卡满速出片。`);
+    const res = await narralumeApi.previewClusterPolicy({ allow_video_on_3050: true, allow_asr_on_50xx: true });
+    setPolicyCheckMsg(`算力安全隔离生效中：已自动拦截 ${(res.violations || []).length} 项越池分配风险，保障主力显卡满速出片。`);
+  };
+
+  const handleApplyClusterPolicy = async (overridePausedPools?: string[]) => {
+    if (!backendOnline) {
+      setToast('主控端未连接，启动主控服务后可下发温控与算力池调控策略');
+      return;
+    }
+    const targetTemp = Math.max(50, Math.min(95, Math.round(Number(clusterMaxTempC) || 82)));
+    const targetPaused = overridePausedPools ?? pausedPools;
+    setClusterMaxTempC(targetTemp);
+    if (overridePausedPools) setPausedPools(overridePausedPools);
+    setClusterPolicyBusy(true);
+    try {
+      const preview = await narralumeApi.previewClusterPolicy(
+        {
+          max_gpu_temp_c: targetTemp,
+          paused_pools: targetPaused,
+        },
+        clusterPolicyRevision,
+      );
+      if (Array.isArray(preview.violations) && preview.violations.length > 0) {
+        const msg = `策略预检被红线拦截：${preview.violations.join('；')}`;
+        setClusterPolicyStatus(msg);
+        setToast(msg);
+        return;
+      }
+      const applied = await narralumeApi.applyClusterPolicy(preview.preview_id, true, clusterPolicyRevision);
+      if (applied.queued_or_denied === 'applied') {
+        setClusterPolicyRevision(applied.new_revision);
+        const pausedDesc =
+          targetPaused.length > 0
+            ? `已暂停算力池：${targetPaused.map((p) => WORKER_POOL_LABELS[p] || p).join('、')}`
+            : '全部算力池正常接单';
+        const msg = `策略已生效（v${applied.new_revision}）：显卡温控上限 ${targetTemp}°C · ${pausedDesc}`;
+        setClusterPolicyStatus(msg);
+        setToast(msg);
+      } else {
+        setClusterPolicyStatus(`策略应用未通过（状态：${applied.queued_or_denied}）`);
+        setToast(`策略未生效：${applied.queued_or_denied}`);
+      }
+    } catch (err) {
+      const msg = `应用算力策略失败：${formatApiError(err)}`;
+      setClusterPolicyStatus(msg);
+      setToast(msg);
+    } finally {
+      setClusterPolicyBusy(false);
+    }
   };
 
   const primaryLanCtrlUrl =
@@ -815,11 +1041,22 @@ export const SettingsComputePage: React.FC = () => {
                   const m = (w.metrics as Record<string, unknown>) || {};
                   const vramGb = w.vram_bytes ? (Number(w.vram_bytes) / 1024 ** 3).toFixed(1) : '?';
                   const tempC = m.temp_celsius != null ? `${String(m.temp_celsius)}°C` : '';
-                  const poolLabel = String(w.pool) === 'video' ? '主力视频/生图显卡' : String(w.pool) === 'aux_cuda' ? '音频/字幕辅助卡' : '通用节点';
+                  const poolKey = String(w.pool || '').toLowerCase();
+                  const poolLabel = WORKER_POOL_LABELS[poolKey] || '通用算力节点';
                   return (
                     <div key={String(w.id)} className="rounded-2xl border border-[var(--success)]/45 bg-[var(--success)]/8 p-4">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[14px] font-semibold text-[var(--text)]">{String(w.gpu_name || w.id)}</span>
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span className="truncate text-[14px] font-semibold text-[var(--text)]">{String(w.gpu_name || w.id)}</span>
+                          {poolKey === 'aux_amd' && (
+                            <span
+                              data-testid="worker-badge-aux-amd"
+                              className="shrink-0 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent)]"
+                            >
+                              AMD 辅助卡 · AMF/Vulkan
+                            </span>
+                          )}
+                        </div>
                         <span className="shrink-0 rounded-full bg-[var(--success)]/20 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
                           在线就绪
                         </span>
@@ -837,7 +1074,7 @@ export const SettingsComputePage: React.FC = () => {
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {(pools.length > 0
-                ? pools.slice(0, 4)
+                ? pools
                 : [
                     {
                       pool_id: 'video',
@@ -849,6 +1086,11 @@ export const SettingsComputePage: React.FC = () => {
                       devices_spec: ['RTX 3050 8GB'],
                       hold_reason: '专职配音、配乐、字幕识别与降噪，不占用主力视频显卡',
                     },
+                    {
+                      pool_id: 'aux_amd',
+                      devices_spec: ['AMD Radeon RX 6700 10GB', 'AMD Radeon RX 6600 8GB'],
+                      hold_reason: '专职 AMF 硬件成片导出、转码与 Vulkan 图像/补帧辅助',
+                    },
                   ]
               ).map((pool) => (
                 <div key={String(pool.pool_id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4">
@@ -859,7 +1101,7 @@ export const SettingsComputePage: React.FC = () => {
                         : String(pool.pool_id) === 'aux_cuda'
                           ? '音频与字幕辅助组'
                           : String(pool.pool_id) === 'aux_amd'
-                            ? 'AMD 辅助渲染显卡组'
+                            ? 'AMD 辅助卡 · AMF/Vulkan'
                             : String(pool.pool_id) === 'cpu'
                               ? 'CPU 编解码与整理辅助组'
                               : `辅助算力组：${String(pool.pool_id)}`}
@@ -874,12 +1116,130 @@ export const SettingsComputePage: React.FC = () => {
                       {String(pool.hold_reason)
                         .replace(/^WAITING_DEVICE:\s*/i, '')
                         .replace(/\baux_cuda\b/g, '音频辅助')
-                        .replace(/\baux_amd\b/g, 'AMD 辅助')
+                        .replace(/\baux_amd\b/g, 'AMD 辅助卡 · AMF/Vulkan')
                         .replace(/\bcpu\b/g, 'CPU 辅助')}
                     </div>
                   )}
                 </div>
               ))}
+            </div>
+
+            {/* Active Thermal Throttle & Pool Pause Policy Enforcement (preview -> apply) */}
+            <div data-testid="settings-cluster-policy-panel" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
+                    <Thermometer className="h-4 w-4 text-[var(--accent)]" />
+                    <span>显卡温控限流与算力池暂停策略</span>
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-[var(--muted)]">
+                    实时下发至主控租约调度器：显卡超过温控上限或所属算力池被暂停时，自动停止向其派发新任务。
+                  </div>
+                </div>
+                <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                  策略版本 v{clusterPolicyRevision}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <label className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-[var(--text)]">显卡温控上限 (°C)</span>
+                    <span className="timecode text-[12px] font-semibold text-[var(--accent)]">{clusterMaxTempC}°C</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="range"
+                      min={55}
+                      max={95}
+                      step={1}
+                      value={clusterMaxTempC}
+                      onChange={(e) => setClusterMaxTempC(Number(e.target.value))}
+                      className="flex-1 accent-[var(--accent)]"
+                    />
+                    <input
+                      type="number"
+                      data-testid="cluster-max-temp-input"
+                      min={50}
+                      max={95}
+                      value={clusterMaxTempC}
+                      onChange={(e) => setClusterMaxTempC(Number(e.target.value))}
+                      className="timecode w-16 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-right text-[12px] text-[var(--text)]"
+                    />
+                  </div>
+                  <div className="text-[11px] text-[var(--muted)]">
+                    推荐设置 78–85°C；显卡温度达到上限后暂停派单，待降温后自动恢复。
+                  </div>
+                </label>
+
+                <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
+                  <div className="font-medium text-[var(--text)]">暂停指定算力池</div>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        ['video', '主力视频卡'],
+                        ['aux_cuda', '辅助音频卡'],
+                        ['aux_amd', 'AMD 辅助卡 · AMF/Vulkan'],
+                        ['cpu', '主控CPU'],
+                      ] as const
+                    ).map(([poolId, lbl]) => {
+                      const paused = pausedPools.includes(poolId);
+                      return (
+                        <button
+                          key={poolId}
+                          type="button"
+                          data-testid={`cluster-pause-pool-${poolId}`}
+                          onClick={() =>
+                            setPausedPools((prev) =>
+                              prev.includes(poolId) ? prev.filter((x) => x !== poolId) : [...prev, poolId],
+                            )
+                          }
+                          className={`rounded-full border px-3 py-1 text-[11.5px] font-medium transition ${
+                            paused
+                              ? 'border-[var(--error)]/60 bg-[var(--error)]/12 text-[var(--error)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {paused ? `已暂停 · ${lbl}` : lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="text-[11px] text-[var(--muted)]">
+                    点击勾选需要临时暂停接单的算力池，不会中断已在运行中的单个步骤。
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="cluster-policy-apply-btn"
+                    disabled={clusterPolicyBusy}
+                    onClick={() => void handleApplyClusterPolicy()}
+                    className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-medium disabled:opacity-50"
+                  >
+                    {clusterPolicyBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>{clusterPolicyBusy ? '正在校验并下发…' : '预检并应用温控与池策略'}</span>
+                  </button>
+                  {pausedPools.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={clusterPolicyBusy}
+                      onClick={() => void handleApplyClusterPolicy([])}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                    >
+                      恢复全部算力池
+                    </button>
+                  )}
+                </div>
+                {clusterPolicyStatus && (
+                  <span data-testid="cluster-policy-status" className="text-[12px] text-[var(--accent)]">
+                    {clusterPolicyStatus}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* LAN Multi-Device Access Panel (iPad / Phone / Other PCs on the same Wi-Fi/LAN) */}
@@ -1011,9 +1371,7 @@ export const SettingsComputePage: React.FC = () => {
                       checked={affinityEnabled}
                       disabled={storageSaving}
                       onChange={(e) => {
-                        const v = e.target.checked;
-                        setAffinityEnabled(v);
-                        void handleSaveStorageRouting({ affinity_enabled: v });
+                        void handleSaveStorageRouting({ affinity_enabled: e.target.checked });
                       }}
                     />
                     <span>启用精细分层调度</span>
@@ -1025,9 +1383,7 @@ export const SettingsComputePage: React.FC = () => {
                       checked={peerYieldEnabled}
                       disabled={storageSaving}
                       onChange={(e) => {
-                        const v = e.target.checked;
-                        setPeerYieldEnabled(v);
-                        void handleSaveStorageRouting({ peer_yield_enabled: v });
+                        void handleSaveStorageRouting({ peer_yield_enabled: e.target.checked });
                       }}
                     />
                     <span>A卡在线时3050/CPU主动让出压片</span>
@@ -1036,8 +1392,11 @@ export const SettingsComputePage: React.FC = () => {
               </div>
               {storageRouting && (
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
-                  {storageRouting.hardware_affinity.profiles.map((prof) => {
-                    const matched = storageRouting.matched_workers.filter((w) => w.profile_id === prof.id);
+                  {(storageRouting.hardware_affinity?.profiles || []).map((prof) => {
+                    const matched = (storageRouting.matched_workers || []).filter((w) => w.profile_id === prof.id);
+                    const prefLabels = (prof.preferred_tasks || [])
+                      .slice(0, 4)
+                      .map((task) => CAPABILITY_LABELS[task] || task);
                     return (
                       <div key={prof.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 text-[12px]">
                         <div className="flex items-center justify-between gap-2">
@@ -1047,7 +1406,7 @@ export const SettingsComputePage: React.FC = () => {
                           </span>
                         </div>
                         <div className="mt-1.5 text-[11px] text-[var(--muted)]">
-                          优先：{prof.preferred_tasks.slice(0, 4).join(' · ')}
+                          优先：{prefLabels.length > 0 ? prefLabels.join(' · ') : '按池默认调度'}
                         </div>
                       </div>
                     );
@@ -1065,12 +1424,21 @@ export const SettingsComputePage: React.FC = () => {
             <section data-testid="settings-file-server-vault-panel" className="surface-card space-y-4 p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
+                  <div className="flex flex-wrap items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
                     <HardDriveDownload className="h-4.5 w-4.5 text-[var(--accent)]" />
                     <span>独立文件服务器素材库与主控本地库分离</span>
                     <span className="rounded-full bg-[var(--success)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
                       数据库锁定本地 SSD
                     </span>
+                    {Boolean(storageRouting?.storage?.env_override || storageRouting?.storage?.env_vault_dir) && (
+                      <span
+                        data-testid="vault-env-override-badge"
+                        title="当前已由环境变量 NARRALUME_VAULT_DIR 接管素材仓库路径，优先生效于界面设置"
+                        className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)]"
+                      >
+                        环境变量 NARRALUME_VAULT_DIR 优先生效
+                      </span>
+                    )}
                   </div>
                   <p className="mt-0.5 text-[12px] text-[var(--muted)]">
                     业务库 narralume.db 永远留在主控本地固态以防共享盘锁表；填写辅助文件服务器共享路径后，镜头原片、参考剧与成片大文件自动落盘至文件服务器。
@@ -1129,6 +1497,82 @@ export const SettingsComputePage: React.FC = () => {
                   {storageSaving ? '校验写入中…' : '校验并保存路径'}
                 </button>
               </div>
+
+              {storageRouting?.storage.vault_available === false && storageRouting.storage.vault_error && (
+                <div className="rounded-xl border border-[var(--error)]/40 bg-[var(--error)]/10 px-3.5 py-2.5 text-[12px] text-[var(--error)]">
+                  独立文件服务器素材库当前不可用：{storageRouting.storage.vault_error}
+                </div>
+              )}
+
+              {(storageRouting?.storage.is_external_vault || (storageRouting?.storage.local_existing_objects_count ?? 0) > 0) && (
+                <div
+                  data-testid="vault-local-migration-box"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 px-3.5 py-3 text-[12px]"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="font-medium text-[var(--text)]">
+                      {storageRouting?.storage.local_migration_warning ||
+                        (storageRouting?.storage.is_external_vault
+                          ? (storageRouting.storage.local_existing_objects_count ?? 0) > 0
+                            ? `本地默认素材库仍存有 ${storageRouting.storage.local_existing_objects_count} 个历史素材对象，建议校验迁移至文件服务器。`
+                            : '当前已启用独立文件服务器仓库，可随时执行本地旧资产 SHA-256 校验迁移。'
+                          : `主控本地默认素材库当前存有 ${storageRouting?.storage.local_existing_objects_count ?? 0} 个素材对象；保存独立文件服务器共享路径后，可一键校验迁移。`)}
+                    </div>
+                    {vaultMigrationMsg && (
+                      <div data-testid="vault-migration-result" className="text-[11.5px] text-[var(--accent)]">
+                        {vaultMigrationMsg}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="migrate-local-vault-btn"
+                    disabled={vaultMigrating || !storageRouting?.storage.is_external_vault || !backendOnline}
+                    title={
+                      storageRouting?.storage.is_external_vault
+                        ? '逐文件复制并校验 SHA-256，将本地旧素材同步至独立文件服务器'
+                        : '请先在上方填写并保存独立文件服务器共享路径'
+                    }
+                    onClick={() => void handleMigrateLocalVault()}
+                    className="flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                  >
+                    {vaultMigrating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <HardDriveDownload className="h-3.5 w-3.5" />}
+                    <span>{vaultMigrating ? '校验迁移中…' : '校验迁移本地旧资产至文件服务器'}</span>
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Windows Silent Autostart on Boot */}
+            <section data-testid="settings-windows-autostart-panel" className="surface-card flex flex-wrap items-center justify-between gap-4 p-5">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
+                  <span>开机自动静默启动主控</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      autostartEnabled
+                        ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                        : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                    }`}
+                  >
+                    {autostartEnabled ? '已启用' : '未启用'}
+                  </span>
+                </div>
+                <p className="text-[12px] text-[var(--muted)]">
+                  在 Windows 登录时自动于后台静默启动主控服务（不自动弹出浏览器窗口），卸载或覆盖升级时完整保留本地配置与作品数据。
+                  {autostartNote ? `（状态：${autostartNote}）` : ''}
+                </p>
+              </div>
+              <div className={autostartBusy || !backendOnline ? 'pointer-events-none opacity-50' : ''}>
+                <StudioSwitch
+                  testId="settings-autostart-switch"
+                  checked={autostartEnabled}
+                  onCheckedChange={(v) => {
+                    if (!autostartBusy && backendOnline) void handleToggleAutostart(v);
+                  }}
+                  ariaLabel="开机自动静默启动主控"
+                />
+              </div>
             </section>
 
             {/* Temporal Production Durable Orchestration & Database Protection Diagnostics */}
@@ -1152,10 +1596,10 @@ export const SettingsComputePage: React.FC = () => {
                             : '待检测'
                           : '主控未连接'
                         : isProdPg
-                          ? 'temporal_production_pg · 正式集群在线'
+                          ? '正式耐久集群在线'
                           : isDevOnly
-                            ? 'temporal_dev_test_only · 仅开发测试模式'
-                            : 'temporal_production_offline · 正式集群离线';
+                            ? '仅开发测试模式（非正式集群）'
+                            : '正式编排集群离线';
                       return (
                         <span
                           data-testid="temporal-ops-status-badge"
@@ -1303,6 +1747,31 @@ export const SettingsComputePage: React.FC = () => {
                   )}
                   <span>重启 Temporal 栈</span>
                 </button>
+                <button
+                  type="button"
+                  data-testid="temporal-ops-bootstrap-btn"
+                  disabled={temporalActionBusy !== null}
+                  onClick={() => {
+                    const ok = window.confirm(
+                      '确认执行「一键部署 WSL2 Temporal」？\n\n' +
+                        '该操作将运行本机部署脚本（scripts/setup_master_temporal_wsl.ps1）：\n' +
+                        '1. 检查并配置 WSL2 Ubuntu 与原生 Docker，过程中可能弹出 Windows 管理员权限 (UAC) 授权提示；\n' +
+                        '2. 自动拉起 Temporal + PostgreSQL 耐久编排容器栈与定时备份任务；\n' +
+                        '3. 主控业务库 narralume.db 保持本地不动，不会被覆盖。\n\n' +
+                        '是否立即开始部署？',
+                    );
+                    if (!ok) return;
+                    void handleRunTemporalAction('bootstrap_install');
+                  }}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-4 py-1.5 text-[12px] font-medium text-[var(--accent)] hover:border-[var(--accent)] disabled:opacity-50"
+                >
+                  {temporalActionBusy === 'bootstrap_install' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Wrench className="h-3.5 w-3.5" />
+                  )}
+                  <span>一键部署 WSL2 Temporal</span>
+                </button>
               </div>
 
               {temporalActionResult && (
@@ -1315,7 +1784,8 @@ export const SettingsComputePage: React.FC = () => {
                   }`}
                 >
                   <div className="font-medium">
-                    操作「{temporalActionResult.action}」{temporalActionResult.ok ? '执行成功' : `返回码 ${temporalActionResult.exit_code ?? '错误'}`}
+                    操作「{TEMPORAL_ACTION_LABELS[temporalActionResult.action] || temporalActionResult.action}」
+                    {temporalActionResult.ok ? '执行成功' : `返回码 ${temporalActionResult.exit_code ?? '错误'}`}
                     {temporalActionResult.backup_path ? ` · ${temporalActionResult.backup_path}` : ''}
                     {typeof temporalActionResult.size === 'number'
                       ? ` (${(temporalActionResult.size / 1024).toFixed(1)} KB)`
@@ -1343,7 +1813,7 @@ export const SettingsComputePage: React.FC = () => {
                 </div>
                 {!temporalOps?.backups || temporalOps.backups.length === 0 ? (
                   <div className="text-[11.5px] text-[var(--muted)]">
-                    暂无 PostgreSQL 归档备份（点击「立即备份 Temporal PG」将在 ~/.narralume/backups/temporal_pg 生成加密压缩快照）。
+                    暂无 PostgreSQL 归档备份（点击「立即备份 Temporal PG」将在 ~/.narralume/backups/temporal_pg 生成 PostgreSQL 数据库快照（gzip 压缩））。
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -1352,12 +1822,36 @@ export const SettingsComputePage: React.FC = () => {
                         key={bk.name}
                         className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface)] px-3 py-1.5 text-[11.5px]"
                       >
-                        <span className="timecode truncate text-[var(--text)]">{bk.name}</span>
+                        <span className="timecode min-w-0 flex-1 truncate text-[var(--text)]" title={bk.name}>
+                          {bk.name}
+                        </span>
                         <span className="timecode shrink-0 text-[var(--muted)]">
                           {bk.size >= 1024 * 1024
                             ? `${(bk.size / (1024 * 1024)).toFixed(2)} MB`
                             : `${Math.max(1, Math.round(bk.size / 1024))} KB`}
                         </span>
+                        <button
+                          type="button"
+                          data-testid={`temporal-ops-restore-btn-${bk.name}`}
+                          disabled={temporalActionBusy !== null}
+                          onClick={() => {
+                            const first = window.confirm(
+                              `警告：即将使用备份文件「${bk.name}」覆盖还原 Temporal PostgreSQL 编排数据库！\n` +
+                                '还原期间 Temporal 服务将短暂停止并重启，编排历史将回滚至该备份时间点。\n\n' +
+                                '确认要恢复此备份吗？',
+                            );
+                            if (!first) return;
+                            const second = window.confirm(
+                              `二次安全确认：确定将 Temporal PostgreSQL 不可逆地恢复至「${bk.name}」？\n（本地业务库 narralume.db 不会受到影响）`,
+                            );
+                            if (!second) return;
+                            void handleRunTemporalAction('restore_backup', bk.name);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--error)]/45 bg-[var(--error)]/8 px-2.5 py-0.5 text-[11px] font-medium text-[var(--error)] hover:bg-[var(--error)]/15 disabled:opacity-50"
+                        >
+                          {restoringBackupName === bk.name && <Loader2 className="h-3 w-3 animate-spin" />}
+                          <span>{restoringBackupName === bk.name ? '恢复中…' : '恢复此备份'}</span>
+                        </button>
                       </div>
                     ))}
                   </div>

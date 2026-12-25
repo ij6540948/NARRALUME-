@@ -55,31 +55,45 @@ def build_subtitle_text(
     fps_obj = timeline.get("fps") or {"num": 24, "den": 1}
     fps = float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1))) if isinstance(fps_obj, dict) else 24.0
     sub_tracks = [t for t in timeline.get("tracks", []) if t.get("kind") == "subtitle" and not t.get("muted")]
-    clips = [c for c in (sub_tracks[0].get("clips", []) if sub_tracks else []) if str(c.get("text") or c.get("label") or "").strip()]
+    tagged_clips: list[tuple[int, dict[str, Any]]] = [
+        (t_idx, c)
+        for t_idx, trk in enumerate(sub_tracks)
+        for c in (trk.get("clips") or [])
+        if str(c.get("text") or c.get("label") or "").strip()
+    ]
+    tagged_clips.sort(key=lambda pair: (int(pair[1].get("timeline_start_frame", 0)), pair[0]))
     fmt_l = fmt.lower()
-    if not clips and not allow_fallback:
+    if not tagged_clips and not allow_fallback:
         return ("WEBVTT\n" if fmt_l == "vtt" else ""), 0
-    items = clips or [{"timeline_start_frame": 0, "timeline_duration_frames": int(round(fps * 4)), "text": fallback_title}]
+    items = tagged_clips or [(0, {"timeline_start_frame": 0, "timeline_duration_frames": int(round(fps * 4)), "text": fallback_title})]
     if fmt_l == "ass":
         cfg = load_studio_settings()
         tl_cfg, as_cfg = cfg.get("timeline_defaults") or {}, cfg.get("audio_and_subtitles") or {}
-        sub_font = str(tl_cfg.get("subtitle_font_name") or as_cfg.get("subtitle_font") or "Microsoft YaHei")
-        sub_size = int(tl_cfg.get("subtitle_font_size") or as_cfg.get("subtitle_font_size") or 54)
+        sub_font = str(timeline.get("subtitle_font_name") or tl_cfg.get("subtitle_font_name") or as_cfg.get("subtitle_font") or "Microsoft YaHei")
+        raw_tl_size = timeline.get("subtitle_font_size")
+        sub_size = int(raw_tl_size if raw_tl_size is not None else (tl_cfg.get("subtitle_font_size") or as_cfg.get("subtitle_font_size") or 54))
+        max_trk_idx = max(t_idx for t_idx, _ in items)
+        margin_step = max(56, int(round(sub_size * 1.5)))
+        style_lines = [
+            f"Style: {'Default' if i == 0 else f'SubTrack{i + 1}'},{sub_font},{sub_size},&H00FFFFFF,&H000000FF,&H0017181B,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,40,40,{48 + i * margin_step},1"
+            for i in range(max_trk_idx + 1)
+        ]
         lines = [
             "[Script Info]", f"Title: {fallback_title}", "ScriptType: v4.00+", "PlayResX: 1920", "PlayResY: 1080", "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-            f"Style: Default,{sub_font},{sub_size},&H00FFFFFF,&H000000FF,&H0017181B,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,40,40,48,1", "",
+            *style_lines, "",
             "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
         ]
-        for clip in items:
+        for t_idx, clip in items:
             sf, df = int(clip.get("timeline_start_frame", 0)), max(1, int(clip.get("timeline_duration_frames", int(round(fps * 3)))))
             txt = str(clip.get("text") or clip.get("label") or fallback_title).replace("\n", "\\N")
-            lines.append(f"Dialogue: 0,{_frames_to_ass_ts(sf, fps)},{_frames_to_ass_ts(sf + df, fps)},Default,,0,0,0,,{txt}")
+            style_name = "Default" if t_idx == 0 else f"SubTrack{t_idx + 1}"
+            lines.append(f"Dialogue: {t_idx},{_frames_to_ass_ts(sf, fps)},{_frames_to_ass_ts(sf + df, fps)},{style_name},,0,0,0,,{txt}")
         return "\n".join(lines) + "\n", len(items)
     use_vtt = fmt_l == "vtt"
     lines = ["WEBVTT\n"] if use_vtt else []
-    for idx, clip in enumerate(items, start=1):
+    for idx, (_t_idx, clip) in enumerate(items, start=1):
         sf, df = int(clip.get("timeline_start_frame", 0)), max(1, int(clip.get("timeline_duration_frames", int(round(fps * 3)))))
         txt = str(clip.get("text") or clip.get("label") or fallback_title)
         t0, t1 = frames_to_timestamp(sf, fps, vtt=use_vtt), frames_to_timestamp(sf + df, fps, vtt=use_vtt)
@@ -158,6 +172,7 @@ def composite_multitrack_mlt(
     loudness_lufs: float | None = None,
     burn_subtitles: bool = False,
     prefer_nvenc: bool = True,
+    prefer_amf: bool = False,
     melt_bin: str | None = None,
     allow_missing_assets: bool = False,
 ) -> dict[str, Any]:
@@ -174,14 +189,22 @@ def composite_multitrack_mlt(
     export_mlt_xml(render_plan, asset_resolver, mlt_path, width, height, fps, burn_subtitles=burn_subtitles, loudness_lufs=lufs, allow_missing_assets=allow_missing_assets)
     features = _summarize_timeline_features(render_plan, asset_resolver, burn_subtitles, lufs)
 
-    melt = melt_bin or _find_melt_exe()
+    nle_cfg = cfg.get("nle_presets") or {}
+    prefer_mlt = bool(nle_cfg.get("prefer_mlt_melt", True))
+    melt = melt_bin if melt_bin else (_find_melt_exe() if prefer_mlt else None)
     if melt:
         melt_env = dict(os.environ)
         if os.name != "nt" and not melt_env.get("DISPLAY"):
             melt_env.setdefault("QT_QPA_PLATFORM", "offscreen")
-        codec_props, encoder_used = mlt_consumer_codec_args(output_path, preset=preset, prefer_nvenc=prefer_nvenc)
+        ext_l, low_p = output_path.suffix.lower(), (preset or "").lower()
+        use_amf = prefer_amf and ext_l != ".webm" and not (ext_l == ".mov" and ("prores" in low_p or "alpha" in low_p))
+        if use_amf:
+            encoder_used = "hevc_amf" if ("hevc" in low_p or "h265" in low_p) else "h264_amf"
+            codec_props = [f"vcodec={encoder_used}", "pix_fmt=yuv420p", "acodec=aac", "ab=192k", "ar=48000", "channels=2", "movflags=+faststart"]
+        else:
+            codec_props, encoder_used = mlt_consumer_codec_args(output_path, preset=preset, prefer_nvenc=prefer_nvenc)
         res = subprocess.run([melt, str(mlt_path), "-consumer", f"avformat:{output_path}", *codec_props], capture_output=True, text=True, env=melt_env, timeout=240, check=False)
-        if (res.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100) and encoder_used.endswith("_nvenc"):
+        if (res.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100) and (encoder_used.endswith("_nvenc") or encoder_used.endswith("_amf")):
             codec_props, encoder_used = mlt_consumer_codec_args(output_path, preset=preset, prefer_nvenc=False)
             res = subprocess.run([melt, str(mlt_path), "-consumer", f"avformat:{output_path}", *codec_props], capture_output=True, text=True, env=melt_env, timeout=240, check=False)
         if res.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100:
@@ -199,13 +222,21 @@ def composite_multitrack_mlt(
         raise RuntimeError("Shotcut MLT melt.exe unavailable and no source clips present for fallback mux")
     lst = output_path.with_suffix(".concat.txt")
     lst.write_text("\n".join(f"file '{p.as_posix()}'" for p, _, _ in clip_entries), encoding="utf-8")
-    r = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(output_path)], capture_output=True, text=True, check=False)
+    if output_path.suffix.lower() == ".webm":
+        r = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-pix_fmt", "yuv420p", "-c:a", "libopus", str(output_path)], capture_output=True, text=True, check=False)
+    elif prefer_amf:
+        r = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "h264_amf", "-pix_fmt", "yuv420p", "-c:a", "aac", str(output_path)], capture_output=True, text=True, check=False)
+        if r.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 100:
+            r = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(output_path)], capture_output=True, text=True, check=False)
+    else:
+        r = subprocess.run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(output_path)], capture_output=True, text=True, check=False)
     if r.returncode != 0 or not output_path.is_file():
         raise RuntimeError(f"Headless fallback concat failed: {r.stderr[-300:]}")
+    deg_reason = "melt_exe_absent_v1_concat_only" if prefer_mlt else "prefer_mlt_melt_disabled_v1_concat_only"
     degraded_features = {
         **features,
         "degraded_mode": True,
-        "degraded_reason": "melt_exe_absent_v1_concat_only",
+        "degraded_reason": deg_reason,
         "v2_overlays": 0,
         "xfade_transitions": 0,
         "burn_subtitles": False,
@@ -217,7 +248,7 @@ def composite_multitrack_mlt(
         "mlt_path": str(mlt_path),
         "encoder": "ffmpeg-basic-fallback",
         "degraded": True,
-        "degraded_reason": "melt_exe_absent_v1_concat_only",
+        "degraded_reason": deg_reason,
         "features_applied": degraded_features,
     }
 

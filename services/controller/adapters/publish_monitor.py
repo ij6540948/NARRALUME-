@@ -15,11 +15,7 @@ from adapters.studio_config import load_studio_settings
 from narralume_controller.models import PublishMonitorModel, PublishSnapshotModel
 
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-_DEFAULT_DOMAINS = (
-    "youtube.com", "youtu.be", "tiktok.com", "douyin.com", "iesdouyin.com",
-    "bilibili.com", "b23.tv", "vimeo.com", "instagram.com", "kuaishou.com",
-    "xiaohongshu.com", "xhslink.com", "x.com", "twitter.com",
-)
+_DEFAULT_DOMAINS = ("youtube.com", "youtu.be", "tiktok.com", "douyin.com", "iesdouyin.com", "bilibili.com", "b23.tv", "vimeo.com", "instagram.com", "kuaishou.com", "xiaohongshu.com", "xhslink.com", "x.com", "twitter.com")
 
 
 def _now_dt() -> datetime:
@@ -269,16 +265,20 @@ def compute_monitor_analytics(snapshots: list[dict[str, Any]]) -> dict[str, Any]
     }
 
 
-def append_snapshot_db(db: Session, mon: PublishMonitorModel, snap: dict[str, Any]) -> PublishSnapshotModel:
+def append_snapshot_db(db: Session, mon: PublishMonitorModel, snap: dict[str, Any], *, sync_feedback: bool = True) -> PublishSnapshotModel:
     row = PublishSnapshotModel(
         monitor_id=mon.id, observed_at=_parse_iso(snap.get("observed_at")) or _now_dt(), platform=str(snap.get("platform") or mon.platform),
         video_id=str(snap.get("video_id") or mon.video_id), source=str(snap.get("source") or "unavailable"), metric_status=str(snap.get("metric_status") or "PENDING"),
         title=snap.get("title"), thumbnail_url=snap.get("thumbnail_url"), duration_s=_to_int(snap.get("duration_s")), views=_to_int(snap.get("views")),
         likes=_to_int(snap.get("likes")), comments=_to_int(snap.get("comments")), shares=_to_int(snap.get("shares")), favorites=_to_int(snap.get("favorites")),
-        retention_3s_pct=_to_float(snap.get("retention_3s_pct")), completion_rate_pct=_to_float(snap.get("completion_rate_pct")),
+        retention_3s_pct=_to_float(snap.get("retention_3s_pct")), completion_rate_pct=_to_float(snap.get("completion_rate_pct") if snap.get("completion_rate_pct") is not None else snap.get("completion_rate")),
         metric_definitions=dict(snap.get("metric_definitions") or {}), note=str(snap.get("note") or ""),
     )
     db.add(row)
+    if sync_feedback and (mon.run_id or mon.recipe_id) and (row.views is not None or row.completion_rate_pct is not None):
+        from narralume_controller.routers.v3_viral_factory import sync_publish_snapshot_feedback
+
+        sync_publish_snapshot_feedback(db, mon, snap)
     return row
 
 
@@ -313,7 +313,7 @@ def migrate_legacy_json_monitors(db: Session, data_dir: Path) -> int:
         db.add(mon)
         db.flush()
         for sn in it.get("snapshots") or []:
-            append_snapshot_db(db, mon, sn)
+            append_snapshot_db(db, mon, sn, sync_feedback=False)
         imported += 1
     db.flush()
     try:

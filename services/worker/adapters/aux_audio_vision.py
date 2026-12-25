@@ -21,6 +21,73 @@ from pathlib import Path
 from typing import Any
 
 from .pluggable_executor import execute_pluggable_engine
+from .workflow_loader import load_worker_studio_settings
+
+_DEFAULT_TTS_SPEAKERS = ("Vivian", "Serena", "Uncle_Fu", "Dylan", "Eric", "Ryan", "Aiden", "Ono_Anna", "Sohee")
+_RUNNER_FLAG_CACHE: dict[tuple[str, str, str], bool] = {}
+
+
+def _runner_supports_flag(py: str, script: Path, flag: str) -> bool:
+    key = (py, str(script), flag)
+    if key in _RUNNER_FLAG_CACHE:
+        return _RUNNER_FLAG_CACHE[key]
+    supported = False
+    try:
+        if script.is_file() and flag in script.read_text(encoding="utf-8", errors="ignore"):
+            supported = True
+    except Exception:
+        pass
+    if not supported:
+        try:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            r = subprocess.run([py, str(script), "--help"], capture_output=True, text=True, timeout=5, check=False, creationflags=creationflags)
+            supported = flag in ((r.stdout or "") + "\n" + (r.stderr or ""))
+        except Exception:
+            supported = False
+    _RUNNER_FLAG_CACHE[key] = supported
+    return supported
+
+
+def _resolve_tts_speaker(params: dict[str, Any]) -> tuple[str | None, str, str]:
+    raw_allowed = load_worker_studio_settings().get("tts_allowed_speakers")
+    allowed = [str(s).strip() for s in raw_allowed if str(s).strip()] if isinstance(raw_allowed, list) and raw_allowed else list(_DEFAULT_TTS_SPEAKERS)
+    allowed_by_low = {s.lower(): s for s in allowed}
+    vp = params.get("voice_profile")
+    cands: list[str] = []
+    if isinstance(vp, dict):
+        for k in ("speaker", "voice_id", "voice", "timbre", "note"):
+            if (v := str(vp.get(k) or "").strip()):
+                cands.append(v)
+    elif isinstance(vp, str) and vp.strip():
+        cands.append(vp.strip())
+    for k in ("voice_hint", "speaker"):
+        if (v := str(params.get(k) or "").strip()):
+            cands.append(v)
+    chosen: str | None = None
+    for raw in cands:
+        parts = [raw, raw.split(":", 1)[1].strip()] if ":" in raw else [raw]
+        for tok in parts:
+            if tok.lower() in allowed_by_low:
+                chosen = allowed_by_low[tok.lower()]
+                break
+        if chosen:
+            break
+    if not chosen:
+        for raw in cands:
+            low = raw.lower()
+            for spk_low, spk in allowed_by_low.items():
+                if spk_low in low:
+                    chosen = spk
+                    break
+            if chosen:
+                break
+    if not chosen and allowed:
+        seed = next((c for c in cands if c.lower() not in {"narrator", "narrator_default", "auto", "default"}), "")
+        if seed:
+            chosen = allowed[int(hashlib.sha256(seed.encode("utf-8")).hexdigest()[:8], 16) % len(allowed)]
+    emotion = str(params.get("emotion") or (vp.get("emotion") if isinstance(vp, dict) else "") or "").strip()
+    instruct = str(params.get("instruct") or ((vp.get("instruct") or vp.get("style") or vp.get("note")) if isinstance(vp, dict) else "") or "").strip()
+    return chosen, emotion, instruct
 
 
 def _engines_root() -> Path:
@@ -155,9 +222,21 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
         text = str(params.get("text") or params.get("prompt") or "").strip()
         if not text:
             raise RuntimeError("audio.tts 缺少配音文本 text")
+        chosen_spk, emotion, instruct = _resolve_tts_speaker(params)
+        ref_wav = next((p for p in input_files if p.suffix.lower() in {".wav", ".mp3", ".flac", ".ogg", ".m4a"}), None)
         if "moss" in engine_choice and eng["moss_tts_python"]:
             out = work_dir / "moss_tts_output.wav"
-            _run([eng["moss_tts_python"], str(_runner_script("run_moss_tts.py")), "--repo-dir", str(eroot / "moss_tts"), "--text", text, "--out", str(out)])
+            moss_script = _runner_script("run_moss_tts.py")
+            m_cmd = [eng["moss_tts_python"], str(moss_script), "--repo-dir", str(eroot / "moss_tts"), "--text", text, "--out", str(out)]
+            if chosen_spk and _runner_supports_flag(eng["moss_tts_python"], moss_script, "--speaker"):
+                m_cmd.extend(["--speaker", chosen_spk])
+            if emotion and _runner_supports_flag(eng["moss_tts_python"], moss_script, "--emotion"):
+                m_cmd.extend(["--emotion", emotion])
+            if (instruct or emotion) and _runner_supports_flag(eng["moss_tts_python"], moss_script, "--instruct"):
+                m_cmd.extend(["--instruct", instruct or emotion])
+            if ref_wav and _runner_supports_flag(eng["moss_tts_python"], moss_script, "--ref-audio"):
+                m_cmd.extend(["--ref-audio", str(ref_wav)])
+            _run(m_cmd)
             return [_pack(out, "audio/wav")]
         py = eng["tts_python"]
         if not py:
@@ -166,14 +245,16 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
         lang_map = {"zh": "Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "es": "Spanish", "fr": "French", "de": "German", "ru": "Russian", "pt": "Portuguese", "it": "Italian"}
         raw_lang = str(params.get("language_name") or params.get("language") or "zh").strip()
         lang_name = lang_map.get(raw_lang.split("-")[0].lower(), raw_lang if raw_lang.isalpha() else "Chinese")
-        cmd = [py, str(_runner_script("run_qwen3_tts.py")), "--text", text, "--out", str(out), "--language", lang_name]
-        allowed_speakers = {"Vivian", "Serena", "Uncle_Fu", "Dylan", "Eric", "Ryan", "Aiden", "Ono_Anna", "Sohee"}
-        req_spk = str(params.get("speaker") or "").strip()
-        if req_spk in allowed_speakers:
-            cmd.extend(["--speaker", req_spk])
-        ref_wav = next((p for p in input_files if p.suffix.lower() in {".wav", ".mp3", ".flac"}), None)
+        qwen_script = _runner_script("run_qwen3_tts.py")
+        cmd = [py, str(qwen_script), "--text", text, "--out", str(out), "--language", lang_name]
+        if chosen_spk:
+            cmd.extend(["--speaker", chosen_spk])
         if ref_wav:
             cmd.extend(["--ref-audio", str(ref_wav)])
+        if emotion and _runner_supports_flag(py, qwen_script, "--emotion"):
+            cmd.extend(["--emotion", emotion])
+        if (instruct or emotion) and _runner_supports_flag(py, qwen_script, "--instruct"):
+            cmd.extend(["--instruct", instruct or emotion])
         _run(cmd)
         return [_pack(out, "audio/wav")]
 

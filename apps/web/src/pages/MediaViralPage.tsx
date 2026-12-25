@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -249,9 +249,9 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     }
   }, [searchParams]);
 
-  // Ensure library assets & reference packs load immediately
+  // Ensure library assets & reference packs load immediately (skip when redirecting legacy URL)
   useEffect(() => {
-    if (!backendOnline) return;
+    if (isLegacyViralRedirect || !backendOnline) return;
     narralumeApi
       .listAssets()
       .then((res) => {
@@ -272,11 +272,41 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         setReferencePacks(packs);
       })
       .catch(() => {});
-  }, [backendOnline, pid]);
+  }, [isLegacyViralRedirect, backendOnline, pid]);
+
+  // P1-9: Hydrate full reference analysis (shots / media_observed / video_md / revision) from backend
+  const hydrateReferenceAnalysis = useCallback(
+    async (targetRefId: string) => {
+      if (!backendOnline || !targetRefId) return;
+      try {
+        const full = await narralumeApi.getReferenceAnalysis(targetRefId);
+        if (full && typeof full === 'object') {
+          setAnalysisData(full);
+          if (typeof full.video_md === 'string') setVideoMd(full.video_md);
+          if (typeof full.revision === 'number') setRefRevision(full.revision);
+          const shotsArr = Array.isArray(full.shots)
+            ? (full.shots as Array<{ keyframe_asset_ids?: string[] }>)
+            : [];
+          const kfId = shotsArr[0]?.keyframe_asset_ids?.[0];
+          if (kfId) setRefKeyframeUrl(`/api/v1/assets/${kfId}/content`);
+        }
+      } catch {
+        // reference may not have completed analysis yet
+      }
+    },
+    [backendOnline],
+  );
+
+  useEffect(() => {
+    if (isLegacyViralRedirect) return;
+    if (refId && !analysisData && backendOnline) {
+      void hydrateReferenceAnalysis(refId);
+    }
+  }, [isLegacyViralRedirect, refId, analysisData, backendOnline, hydrateReferenceAnalysis]);
 
   // Auto-load existing real trend candidates, cohorts, collector presets & deep cross-platform analytics
   useEffect(() => {
-    if (!backendOnline || tab !== 'radar') return;
+    if (isLegacyViralRedirect || !backendOnline || tab !== 'radar') return;
     Promise.all([
       narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }).catch(() => ({ items: [] })),
       narralumeApi.getTrendCohorts(targetMarket).catch(() => null),
@@ -395,7 +425,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setPreviewSelectedIdx([]);
       setToast(`已精准收录你勾选的 ${picked.length} 条爆款样本到雷达库`);
     } catch (err) {
-      setToast(`收录勾选样本失败：${String(err)}`);
+      setToast(`收录勾选样本失败：${formatApiError(err)}`);
     } finally {
       setRadarBusy(false);
     }
@@ -457,6 +487,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   };
 
   const handleImportTrend = async () => {
+    const parsedTrendViews = trendViews.trim() !== '' && !Number.isNaN(Number(trendViews)) ? Number(trendViews) : undefined;
     const row = {
       platform: 'YouTube/Shorts',
       source_receipt: `authorized_import_${Date.now()}`,
@@ -464,20 +495,23 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       market: targetMarket,
       language: targetLang,
       category: 'short_drama',
-      metrics: { views: Number(trendViews) || 0 },
+      metrics: parsedTrendViews !== undefined ? { views: parsedTrendViews } : {},
     };
     if (backendOnline) {
       try {
         const imp = (await narralumeApi.importTrends({ source_id: 'creator_authorized_csv', market: targetMarket, rows: [row] })) as { import_id: string };
         await narralumeApi.commitTrendImport(imp.import_id);
-        const [list, cohorts] = await Promise.all([narralumeApi.listTrendCandidates(), narralumeApi.getTrendCohorts()]);
+        const [list, cohorts] = await Promise.all([
+          narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }),
+          narralumeApi.getTrendCohorts(targetMarket),
+        ]);
         setCandidates((list.items as Array<Record<string, unknown>>) || []);
         setCohortSummary(cohorts);
         setTrendTitle('');
         setToast('已导入趋势样本并完成同题材组爆款统计');
         return;
       } catch (err) {
-        setToast(`导入趋势样本失败（主控端报错）：${String(err)}`);
+        setToast(`导入趋势样本失败：${formatApiError(err)}`);
         return;
       }
     }
@@ -542,7 +576,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       if (analytics) setTrendAnalytics(analytics);
       setToast(`已批量导入 ${rows.length} 条平台数据并完成同题材组校准`);
     } catch (err) {
-      setToast(`批量导入解析失败：${String(err)}`);
+      setToast(`批量导入解析失败：${formatApiError(err)}`);
     }
   };
 
@@ -565,14 +599,6 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           permission: pickedVideo ? 'owned' : refPermission,
           source_asset_id_or_metadata: meta,
         });
-        if (ref.source_asset_id) {
-          setSelectedRefAssetId(ref.source_asset_id);
-          setRefKeyframeUrl(`/api/v1/assets/${ref.source_asset_id}/content`);
-        }
-        setRefId(ref.reference_id);
-        const nextAnalyzed = Array.from(new Set([...analyzedRefIds, ref.reference_id]));
-        setAnalyzedRefIds(nextAnalyzed);
-        setRefRevision(1);
         const reqTracks =
           breakdownProfile === 'pure_dubbing_localize'
             ? ['audio', 'asr', 'ocr']
@@ -585,6 +611,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           aux_jobs?: Record<string, string>;
           analysis_coverage?: AnalysisCoverageReport;
         };
+        // P1-10 & P1-8: Commit refId / analyzedRefIds / refRevision ONLY after analyzeReference succeeds
+        const nextAnalyzed = Array.from(new Set([...analyzedRefIds, ref.reference_id]));
+        setRefId(ref.reference_id);
+        setAnalyzedRefIds(nextAnalyzed);
+        if (ref.source_asset_id) {
+          setSelectedRefAssetId(ref.source_asset_id);
+        }
         setVideoMd(anl.video_md || '');
         const staged: Record<string, unknown> | null = anl.staged_results
           ? {
@@ -592,6 +625,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
               ...(anl.analysis_coverage ? { analysis_coverage: anl.analysis_coverage } : {}),
             }
           : null;
+        setRefRevision(typeof staged?.revision === 'number' ? staged.revision : 1);
         setAnalysisData(staged);
         const shotsArr = Array.isArray(staged?.shots) ? (staged.shots as Array<{ keyframe_asset_ids?: string[] }>) : [];
         const kfId = shotsArr[0]?.keyframe_asset_ids?.[0];
@@ -614,7 +648,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         );
         return;
       } catch (err) {
-        setToast(`参考拆解提示：${String(err)}`);
+        setToast(`参考拆解提示：${formatApiError(err)}`);
         return;
       } finally {
         setBreakdownBusy(false);
@@ -645,7 +679,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
             : `已更新镜头节拍标签（v${res.revision}）`,
       );
     } catch (err) {
-      setToast(`镜头微调提示：${String(err)}`);
+      setToast(`镜头微调提示：${formatApiError(err)}`);
     }
   };
 
@@ -659,7 +693,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setAdaptMode('multi_ref_fusion');
       setToast(`已融合 ${analyzedRefIds.length} 条参考视频结构并切换至多参考融合模式`);
     } catch (err) {
-      setToast(`多参考融合失败：${String(err)}`);
+      setToast(`多参考融合失败：${formatApiError(err)}`);
     }
   };
 
@@ -711,7 +745,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         label: `L3 全镜深度语义${vlmSummary ? ` · ${vlmSummary}` : ''}`,
         reaExecuted: reaExec,
         vlmSummary,
-        detail: `coverage_level=${covStr || 'L3_full_shot_deep'} · 已实测 ${totalCovShots} 镜`,
+        detail: `全镜深度语义分析已完成 · 已实测 ${totalCovShots} 镜`,
       };
     }
     if (covStr === 'L2_dubbing_audio_only') {
@@ -737,7 +771,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       label: `L1 本地切镜与音画 (${totalCovShots} 镜)`,
       reaExecuted: reaExec,
       vlmSummary,
-      detail: `coverage_level=${covStr || 'L1_structural'}`,
+      detail: `已完成本地结构切镜与音画基础分析（共 ${totalCovShots} 镜）`,
     };
   })();
 
@@ -763,12 +797,15 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           ...updated,
           ...(res.analysis_coverage ? { analysis_coverage: res.analysis_coverage } : {}),
         });
-      } else if (res.analysis_coverage) {
-        setAnalysisData((prev) => ({
-          ...(prev || {}),
-          analysis_coverage: res.analysis_coverage,
-          visual_prescan_executed: Boolean(res.visual_prescan_executed ?? prev?.visual_prescan_executed),
-        }));
+      } else {
+        if (res.analysis_coverage) {
+          setAnalysisData((prev) => ({
+            ...(prev || {}),
+            analysis_coverage: res.analysis_coverage,
+            visual_prescan_executed: Boolean(res.visual_prescan_executed ?? prev?.visual_prescan_executed),
+          }));
+        }
+        await hydrateReferenceAnalysis(refId);
       }
       const newly = Array.isArray(res.newly_analyzed_shot_ids) ? (res.newly_analyzed_shot_ids as string[]) : [];
       const failedB = Array.isArray(res.failed_batches) ? res.failed_batches.length : 0;
@@ -814,8 +851,33 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         goal_profile: breakdownProfile,
       });
       setForeshadowResult(res);
+      // P1-8: Sync refRevision and analysis_coverage from res.deepened for active refId
+      const deepenedArr = Array.isArray(res.deepened)
+        ? (res.deepened as Array<Record<string, unknown>>)
+        : [];
+      const matchedDeep = refId
+        ? deepenedArr.find((d) => String(d.reference_id || '') === refId)
+        : undefined;
+      if (matchedDeep) {
+        if (typeof matchedDeep.revision === 'number') {
+          setRefRevision(matchedDeep.revision);
+        }
+        if (matchedDeep.analysis_coverage) {
+          setAnalysisData((prev) => ({
+            ...(prev || {}),
+            ...(typeof matchedDeep.revision === 'number' ? { revision: matchedDeep.revision } : {}),
+            analysis_coverage: matchedDeep.analysis_coverage,
+            visual_prescan_executed: Boolean(
+              matchedDeep.visual_prescan_executed ?? prev?.visual_prescan_executed,
+            ),
+          }));
+        }
+        if (refId) {
+          await hydrateReferenceAnalysis(refId);
+        }
+      }
       const count = Number(res.matched_count ?? (Array.isArray(res.targets) ? res.targets.length : 0));
-      const deepenedCnt = Array.isArray(res.deepened) ? res.deepened.length : 0;
+      const deepenedCnt = deepenedArr.length;
       const msg = `跨集视觉伏笔回查完成：关键词「${keywords.join(' / ')}」命中 ${count} 个前序镜头（自动深化 ${deepenedCnt} 集）`;
       setViralOpsNotice({ kind: 'ok', text: msg });
       setToast(msg);
@@ -833,6 +895,12 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setToast('当前没有可撤回授权的活动参考素材');
       return;
     }
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm('确认撤回当前参考视频的授权吗？撤回后将阻断后续下载、拆解与翻拍派发（既有历史项目不受影响）。')
+    ) {
+      return;
+    }
     setViralOpsBusy('revoke');
     setViralOpsNotice(null);
     try {
@@ -842,11 +910,22 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       const revokedId = refId;
       setAnalyzedRefIds((prev) => prev.filter((id) => id !== revokedId));
       setRefId(null);
+      setRefRevision(1);
       setAnalysisData(null);
       setVideoMd('');
       setRefKeyframeUrl(null);
       setRecipeId(null);
       setRecipeTraits([]);
+      setRecipeConflicts([]);
+      setAdaptationId(null);
+      setAdpRevision(1);
+      setAdpQaState('');
+      setAdaptedScript(null);
+      setAdaptScenesDraft([]);
+      setAdaptAlternatives([]);
+      setSimilarityReport(null);
+      setSeriesAggregateResult(null);
+      setForeshadowResult(null);
       const msg = `已撤回参考 ${revokedId.slice(0, 8)} 授权（后续下载/拆解/翻拍派发已阻断${res.historical_projects_preserved ? '，既有合法历史项目完整保留' : ''}）`;
       setViralOpsNotice({ kind: 'warn', text: msg });
       setToast(msg);
@@ -920,7 +999,9 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       if (newIds.length > 0) {
         const merged = Array.from(new Set([...analyzedRefIds, ...newIds]));
         setAnalyzedRefIds(merged);
+        const activeRefId = refId || newIds[0];
         if (!refId) setRefId(newIds[0]);
+        await hydrateReferenceAnalysis(activeRefId);
       }
       if (typeof res.recipe_id === 'string' && res.recipe_id) {
         setRecipeId(res.recipe_id);
@@ -1021,7 +1102,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         }
         return;
       } catch (err) {
-        setToast(`生成本土化剧本提示：${String(err)}`);
+        setToast(`生成本土化剧本提示：${formatApiError(err)}`);
         return;
       } finally {
         setAdaptBusy(false);
@@ -1063,7 +1144,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setAdaptedScript(res.script || adaptedScript);
       setToast(`已保存全部逐镜修改（修订 v${res.revision}）并实时完成原创度复检`);
     } catch (err) {
-      setToast(`保存修改失败：${String(err)}`);
+      setToast(`保存修改失败：${formatApiError(err)}`);
     } finally {
       setSavingScript(false);
     }
@@ -1151,7 +1232,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         setToast(`已批准剧本并展开 ${prev.variants.length} 组批量变体生产计划（批次 ${run.run_id.slice(0, 8)}）`);
         return;
       } catch (err) {
-        setToast(`批量变体投产提示：${String(err)}`);
+        setToast(`批量变体投产提示：${formatApiError(err)}`);
         return;
       } finally {
         setBatchBusy(false);
@@ -1177,7 +1258,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setProdRunState(res.state);
       setToast(`批次指令 ${cmd} 已生效（状态：${res.state}，影响 ${res.affected_jobs} 个镜头作业）`);
     } catch (err) {
-      setToast(`批次控制失败：${String(err)}`);
+      setToast(`批次控制失败：${formatApiError(err)}`);
     }
   };
 
@@ -1188,7 +1269,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setToast(`已将变体 ${vid}（${res.clips_loaded} 个镜头）载入统一 NLE 时间线`);
       navigate(res.nle_route);
     } catch (err) {
-      setToast(`载入时间线失败：${String(err)}`);
+      setToast(`载入时间线失败：${formatApiError(err)}`);
     }
   };
 
@@ -1197,25 +1278,30 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setToast('请先在左侧点击「批准剧本并展开批量生产计划」后再执行回流绑定');
       return;
     }
-    const viewsNum = Number(feedbackViews) || 0;
-    const ret3Num = feedbackRetention3s.trim() ? Number(feedbackRetention3s) : undefined;
-    const compNum = feedbackCompletion.trim() ? Number(feedbackCompletion) : undefined;
+    const hasViews = feedbackViews.trim() !== '' && !Number.isNaN(Number(feedbackViews)) && Number(feedbackViews) >= 0;
+    const viewsNum = hasViews ? Number(feedbackViews) : undefined;
+    const ret3Num = feedbackRetention3s.trim() !== '' && !Number.isNaN(Number(feedbackRetention3s)) ? Number(feedbackRetention3s) : undefined;
+    const compNum = feedbackCompletion.trim() !== '' && !Number.isNaN(Number(feedbackCompletion)) ? Number(feedbackCompletion) : undefined;
+    const metricSnapshot: Record<string, unknown> = {
+      ...(viewsNum !== undefined ? { views: viewsNum } : {}),
+      ...(ret3Num !== undefined ? { retention_3s_pct: ret3Num } : {}),
+      ...(compNum !== undefined ? { completion_rate_pct: compNum } : {}),
+    };
+    const receiptParts = [
+      viewsNum !== undefined ? `24h 播放 ${viewsNum.toLocaleString()}` : '播放量待补录',
+      ret3Num !== undefined ? `3s留存 ${ret3Num}%` : null,
+      compNum !== undefined ? `完播 ${compNum}%` : null,
+    ].filter(Boolean);
     if (backendOnline) {
       try {
         const res = await narralumeApi.postFeedback(prodRunId, {
           publication_id: `pub-${feedbackPlatform.toLowerCase()}-${Date.now()}`,
           artifact_id: `art-${prodRunId}-${feedbackVariantId}`,
           variant_id: feedbackVariantId,
-          actual_metric_snapshot: {
-            views: viewsNum,
-            ...(ret3Num !== undefined && !Number.isNaN(ret3Num) ? { retention_3s_pct: ret3Num } : {}),
-            ...(compNum !== undefined && !Number.isNaN(compNum) ? { completion_rate_pct: compNum } : {}),
-          },
+          actual_metric_snapshot: metricSnapshot,
           source: `${feedbackPlatform}_studio_export`,
         });
-        setFeedbackReceipt(
-          `已回流绑定至变体 ${feedbackVariantId} · 24h 播放 ${viewsNum.toLocaleString()}${ret3Num !== undefined ? ` · 3s留存 ${ret3Num}%` : ''}${compNum !== undefined ? ` · 完播 ${compNum}%` : ''}`,
-        );
+        setFeedbackReceipt(`已回流绑定至变体 ${feedbackVariantId} · ${receiptParts.join(' · ')}`);
         const recLookup = String(res.updated_recipe_id || recipeId || '');
         if (recLookup) {
           const recObj = await narralumeApi.getRecipe(recLookup).catch(() => null);
@@ -1231,7 +1317,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         return;
       }
     }
-    setFeedbackReceipt(`离线记录：变体 ${feedbackVariantId} · 24h 播放 ${viewsNum.toLocaleString()}`);
+    setFeedbackReceipt(`离线记录：变体 ${feedbackVariantId} · ${receiptParts.join(' · ')}`);
     setToast('已记录真实发布回流观测快照');
   };
 
@@ -1378,7 +1464,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           }).length;
           const searchCount = candidates.filter((c) => String(c.platform || '') === 'GoogleTrends').length;
           const savedCount = candidates.filter((c) => String(c.disposition || '') === 'saved').length;
-          const marketDisplayName: Record<string, string> = { CN: '国内', US: '北美', EU: '欧洲', JP: '日本', KR: '韩国' };
+          const marketDisplayName: Record<string, string> = { CN: '国内', US: '北美', EU: '欧洲', JP: '日本', KR: '韩国', SEA: '东南亚' };
 
           return (
             <div className="space-y-5">
@@ -2280,7 +2366,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     <div>
                       <div className="text-[13px] font-semibold text-[var(--text)]">多集授权参考剧集批量导入与跨集聚合</div>
                       <div className="text-[11px] text-[var(--muted)]">
-                        仅限自有版权 (owned) 或明确授权 (licensed) 素材，支持整季播放列表或本地多集视频批量接入并按 {GOAL_PROFILE_META[breakdownProfile].shortLabel} 拆解。
+                        仅限自有版权或明确商业授权素材，支持整季播放列表或本地多集视频批量接入并按 {GOAL_PROFILE_META[breakdownProfile].shortLabel} 拆解。
                       </div>
                     </div>
                     <button
@@ -2307,8 +2393,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                       onChange={(e) => setSeriesIngestPermission(e.target.value as 'owned' | 'licensed')}
                       className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
                     >
-                      <option value="owned">自有版权 (owned)</option>
-                      <option value="licensed">明确商业授权 (licensed)</option>
+                      <option value="owned">自有版权</option>
+                      <option value="licensed">明确商业授权</option>
                     </select>
                     <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11.5px]">
                       <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text)]">

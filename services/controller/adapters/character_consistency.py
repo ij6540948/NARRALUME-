@@ -36,7 +36,9 @@ def run_cross_shot_consistency_check(
     qc_cfg = load_studio_settings().get("qc_thresholds") or {}
     thresh = float(threshold if threshold is not None else qc_cfg.get("character_consistency_threshold", 0.55))
     vault = AssetVault(settings.resolved_data_dir() / "vault")
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == proj.id)).all()
+    char_cond = (CharacterBibleModel.project_id == proj.id) | (CharacterBibleModel.series_id == proj.series_id) if proj.series_id else (CharacterBibleModel.project_id == proj.id)
+    chars = db.scalars(select(CharacterBibleModel).where(char_cond)).all()
+    char_refs_by_name = {c.name: [str(a) for a in (c.ref_asset_ids or []) if a] for c in chars}
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
 
     ref_descs: list[tuple[str, dict[str, Any], Any]] = []
@@ -119,8 +121,10 @@ def run_cross_shot_consistency_check(
             fix_cap = "video.retake" if shot_aid else "video.generate"
             fix_res = resolve_capability_engine(fix_cap, project_settings=proj.settings)
             j_state = "queued" if video_workers else "WAITING_DEVICE"
-            params = {**(fix_res["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "prompt": f"{sh.prompt} | 强一致性修复（人脸+服装阈值 {thresh}）", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "consistency_autofix": True, "engine_spec": fix_res["engine_spec"], **({"lora_name": lora_lock} if lora_lock else {})}
-            fj = JobModel(project_id=proj.id, kind=fix_cap, input_digest=canonical_sha256({"fix": sh.id, "score": best_match["score"], "model": fix_res["model_id"]}), input_assets=[shot_aid] if shot_aid else [], model_ids=fix_res["model_ids"], params=params, budget={"retries": 2}, state=j_state, wait_reason=None if video_workers else "角色一致性自动修复等待 50 系显卡上线", idempotency_key=f"ccfix-{sh.id}-{uuid.uuid4().hex[:6]}")
+            matched_char_refs = char_refs_by_name.get(str(best_match["character_name"]), []) or [str(a) for c in chars for a in (c.ref_asset_ids or []) if a][:2]
+            fix_inputs = list(dict.fromkeys([*([shot_aid] if shot_aid else []), *matched_char_refs]))[:6]
+            params = {**(fix_res["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "prompt": f"{sh.prompt} | 强一致性修复（人脸+服装阈值 {thresh}）", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "consistency_autofix": True, "character_ref": bool(matched_char_refs), "character_ref_asset_ids": matched_char_refs, "engine_spec": fix_res["engine_spec"], **({"lora_name": lora_lock} if lora_lock else {})}
+            fj = JobModel(project_id=proj.id, kind=fix_cap, input_digest=canonical_sha256({"fix": sh.id, "score": best_match["score"], "model": fix_res["model_id"], "refs": fix_inputs}), input_assets=fix_inputs, model_ids=fix_res["model_ids"], params=params, budget={"retries": 2}, state=j_state, wait_reason=None if video_workers else "角色一致性自动修复等待 50 系显卡上线", idempotency_key=f"ccfix-{sh.id}-{uuid.uuid4().hex[:6]}")
             db.add(fj)
             db.flush()
             db.add(TakeModel(shot_id=sh.id, job_id=fj.id, input_digest=fj.input_digest, params=params, model_lock_ids=fj.model_ids))

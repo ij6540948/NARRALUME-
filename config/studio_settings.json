@@ -133,19 +133,19 @@
     "effect_filter_map": {
       "blur": "gblur=sigma=4",
       "gaussian_blur": "gblur=sigma=4",
-      "sharpen": "unsharp=5:5:1.0:5:5:0.0",
-      "vignette": "vignette=PI/4",
+      "sharpen": "unsharp=lx=5:ly=5:la=1.0:cx=5:cy=5:ca=0.0",
+      "vignette": "vignette=angle=PI/4",
       "bw": "hue=s=0",
       "grayscale": "hue=s=0",
       "noir": "hue=s=0,eq=contrast=1.18",
-      "sepia": "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+      "sepia": "colorchannelmixer=rr=.393:rg=.769:rb=.189:gr=.349:gg=.686:gb=.168:br=.272:bg=.534:bb=.131",
       "cinematic_warm": "colorbalance=rs=.08:gs=.02:bs=-.06",
       "cinematic_cool": "colorbalance=rs=-.06:gs=.02:bs=.08",
       "film_grain": "noise=alls=8:allf=t+u",
       "flip_h": "hflip",
       "flip_v": "vflip",
       "optical_flare": "eq=brightness=0.06:contrast=1.08:saturation=1.12",
-      "denoise": "hqdn3d=4:3:6:4.5",
+      "denoise": "hqdn3d=luma_spatial=4:chroma_spatial=3:luma_tmp=6:chroma_tmp=4.5",
       "stabilize": "deshake=rx=16:ry=16"
     },
     "valid_xfades": [
@@ -265,6 +265,7 @@
     "enabled": true,
     "model_affinity_bonus": 40,
     "peer_yield_enabled": true,
+    "yield_grace_seconds": 10,
     "profiles": [
       {
         "id": "rtx_5080_hero",
@@ -305,7 +306,7 @@
         "preferred_tasks": ["audio.tts", "audio.lip", "audio.music", "audio.sfx", "asr.transcribe", "asr.diarize", "quality.semantic"],
         "secondary_tasks": ["audio.mix", "ocr.extract", "scene.detect", "media.proxy", "render.final"],
         "yield_tasks_when_pool_online": {
-          "aux_amd": ["render.final", "media.proxy", "enhance.video", "color.grade", "scene.detect"]
+          "aux_amd": ["render.final", "media.proxy", "enhance.video", "color.grade"]
         }
       },
       {
@@ -314,7 +315,7 @@
         "pool": "aux_amd",
         "match_keywords": ["rx 6700", "rx6700", "rx 6600", "rx6600", "rx 6800", "rx 7", "radeon", "amd"],
         "tier_weight": 0.65,
-        "preferred_tasks": ["render.final", "media.proxy", "enhance.video", "color.grade", "scene.detect", "media.ingest"],
+        "preferred_tasks": ["render.final", "media.proxy", "enhance.video", "color.grade", "media.ingest"],
         "secondary_tasks": ["llm.light", "embedding.light", "ocr.extract", "quality.technical"]
       },
       {
@@ -326,9 +327,94 @@
         "preferred_tasks": ["trend.collect", "trend.normalize", "trend.rank", "quality.technical", "media.ingest", "ocr.light"],
         "secondary_tasks": ["scene.detect", "media.proxy", "render.final"],
         "yield_tasks_when_pool_online": {
-          "aux_amd": ["render.final", "media.proxy", "scene.detect"]
+          "aux_amd": ["render.final", "media.proxy"]
         }
       }
     ]
+  },
+  "progressive_stage_specs": {
+    "concepts": {
+      "role": "creative_ideator",
+      "required": ["concepts"],
+      "system_prompt_prefix": "你是 NARRALUME 专业影视编剧总策划（阶段：{stage}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：",
+      "schema": "{\"concepts\":[{\"id\":\"c1\",\"title\":\"...\",\"premise\":\"...\",\"controlling_idea\":\"...\",\"hook\":\"...\",\"core_conflict\":\"...\",\"ending_direction\":\"...\",\"target_audience\":\"...\"}]}"
+    },
+    "series_bible": {
+      "role": "scriptwriter",
+      "required": ["worldview", "characters"],
+      "system_prompt_prefix": "你是 NARRALUME 专业影视编剧总策划（阶段：{stage}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：",
+      "schema": "{\"worldview\":\"...\",\"core_theme\":\"...\",\"series_engine\":\"...\",\"style_bible\":{\"visual_tone\":\"...\",\"lighting_rules\":\"...\",\"lens_language\":\"...\"},\"characters\":[{\"name\":\"...\",\"role\":\"...\",\"appearance\":\"...\",\"costume\":\"...\",\"voice\":\"...\",\"arc\":\"...\"}],\"foreshadowing_hooks\":[\"...\"]}"
+    },
+    "series_outline": {
+      "role": "scriptwriter",
+      "required": ["episode_outlines"],
+      "system_prompt_prefix": "你是 NARRALUME 专业影视编剧总策划（阶段：{stage}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：",
+      "schema": "{\"story_arc\":\"...\",\"episode_outlines\":[{\"episode_number\":1,\"title\":\"...\",\"summary\":\"...\",\"cliffhanger\":\"...\",\"plot_debts\":[\"...\"]}]}"
+    },
+    "episode_script": {
+      "role": "scriptwriter",
+      "required": ["episodes"],
+      "system_prompt_prefix": "你是 NARRALUME 专业影视编剧总策划（阶段：{stage}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：",
+      "schema": "{\"episodes\":[{\"episode_number\":1,\"title\":\"...\",\"logline\":\"...\",\"scenes\":[{\"scene_id\":\"scene-01\",\"title\":\"...\",\"location\":\"...\",\"summary\":\"...\",\"dialogues\":[{\"speaker\":\"...\",\"line\":\"...\",\"emotion\":\"...\"}]}]}]}"
+    },
+    "continuity_audit": {
+      "role": "consistency_auditor",
+      "required": ["issues"],
+      "system_prompt_prefix": "你是 NARRALUME 专业影视编剧总策划（阶段：{stage}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：",
+      "schema": "{\"passed\":true,\"summary\":\"...\",\"issues\":[{\"severity\":\"high|medium|low\",\"episode_number\":1,\"category\":\"character|timeline|prop|plot_debt\",\"detail\":\"...\",\"fix_suggestion\":\"...\"}]}"
+    },
+    "format_adapt": {
+      "role": "adaptation",
+      "required": ["adapted_script"],
+      "system_prompt_prefix": "你是 NARRALUME 专业影视编剧总策划（阶段：{stage}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：",
+      "schema": "{\"target_format\":\"fountain|cn_scene\",\"adapted_script\":\"...\",\"notes\":[\"...\"]}"
+    }
+  },
+  "tts_allowed_speakers": [
+    "Vivian",
+    "Serena",
+    "Uncle_Fu",
+    "Dylan",
+    "Eric",
+    "Ryan",
+    "Aiden",
+    "Ono_Anna",
+    "Sohee"
+  ],
+  "stage_playbook_routing": {
+    "concepts": {
+      "skills": ["sw-premise-theme", "sw-genre-anatomy", "sw-series-engine-bible"],
+      "sections": ["前提", "主控思想", "戏核", "一句话", "引擎", "工作流程"]
+    },
+    "series_bible": {
+      "skills": ["sw-series-engine-bible", "sw-character-conflict", "sw-character-bio"],
+      "sections": ["引擎", "人物网", "文档", "主人公", "对手", "对立统一", "分级", "工作流程"]
+    },
+    "series_outline": {
+      "skills": ["sw-series-structure", "sw-series-engine-bible", "sw-truby-anatomy"],
+      "include_market": true,
+      "sections": ["集为单位", "单集容器", "出幕", "编织", "季形", "文档链", "工作流程"]
+    },
+    "episode_script": {
+      "skills": ["sw-scene-craft", "sw-dialogue", "sw-series-structure"],
+      "sections": ["场景设计", "进出与节奏", "动作优于对白", "场结构", "对白是什么", "角色专属", "节拍", "工作流程"]
+    },
+    "continuity_audit": {
+      "skills": ["sw-writers-room", "sw-series-structure", "sw-character-bio", "sw-character-conflict"],
+      "sections": ["诊断清单", "对账", "核对表", "接 note", "场级检查表", "自检"]
+    },
+    "format_adapt": {
+      "skills": ["sw-format-adaptation", "sw-dialogue"],
+      "include_market": true,
+      "sections": ["格式硬规则", "版面规格", "输出格式", "中文剧本格式", "改编", "工作流程"]
+    }
+  },
+  "genre_skill_map": {
+    "comedy": ["sw-sitcom-comedy", "sw-dialogue", "sw-scene-craft"],
+    "prestige": ["succession-series-writing", "chekhov-dramaturgy", "sw-character-conflict"],
+    "opera": ["sw-chinese-opera-banqiang", "sw-chinese-opera-qupai", "sw-chinese-opera-banqiang-cases", "sw-chinese-opera-qupai-cases"],
+    "short_drama": ["sw-truby-anatomy", "sw-chinese-series-practice", "sw-series-structure", "sw-scene-craft"],
+    "cinema_short": ["chekhov-dramaturgy", "sw-truby-anatomy", "sw-scene-craft"],
+    "sitcom": ["sw-sitcom-comedy", "sw-dialogue"]
   }
 }

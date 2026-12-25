@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -84,15 +84,102 @@ const EP_STATE_LABEL: Record<string, string> = {
   WAITING_AI_QUOTA: '等待 AI 配额',
   WAITING_AI_HANDOFF: '等待人工/AI 交接',
   WAITING_APPROVAL: '待人工审批',
+  WAITING_GATE: '待确认样片放量',
+  WAITING_DISK_HEADROOM: '等待磁盘空间',
+  WAITING_THERMAL_COOLDOWN: '显卡温控冷却',
+  WAITING_RESOURCES: '等待算力资源',
   WAITING_MANUAL: '已暂停',
   PAUSED: '已暂停',
   FAILED: '失败',
   PARTIAL_FAILED: '部分失败',
+  PARTIAL_COMPLETED: '部分完成',
+  DEGRADED_PREVIEW: '降级预览',
   CANCELLED: '已取消',
+  CANCELED: '已取消',
   DRAFT: '待排产',
   IDLE: '待命',
   QUEUED: '排队中',
   COMPLETED: '已完成',
+};
+
+const QUALITY_TIER_FALLBACK_LABEL: Record<string, string> = {
+  efficiency_draft_then_upscale: '效率优先（草稿+超分）',
+  balanced_standard: '均衡商用（标准480p）',
+  cinematic_premium: '精品优先（多候选择优）',
+};
+
+const DELIVERY_MODE_FALLBACK_LABEL: Record<string, string> = {
+  single_master: '单版本母版',
+  multi_language_localize: '多语种本土化包',
+  multi_variant_matrix: '多变体矩阵',
+};
+
+const VERIFICATION_GATE_FALLBACK_LABEL: Record<string, string> = {
+  none_unattended: '已授权无人值守',
+  outline_and_cast: '大纲与定妆试音确认',
+  key_hook_shots: '关键钩子镜头确认',
+  first_episode_pilot: '首集样片确认放量',
+  three_episode_pilot: '前 3 集样片确认',
+  custom_episode_gate: '自定义指定集数卡点确认',
+};
+
+const SCHEDULING_STRATEGY_FALLBACK_LABEL: Record<string, string> = {
+  current_ep_model_affinity: '当前集优先 + 同模型聚批',
+  cross_ep_model_affinity: '跨集同模型聚批',
+  dynamic_multi_series: '多集与多剧动态任务供给',
+};
+
+const JOB_KIND_LABELS: Record<string, string> = {
+  'video.generate': '视频生成',
+  'video.extend': '视频延长',
+  'video.retake': '局部重拍',
+  'video.condition': '条件运镜',
+  'image.keyframe': '关键帧生图',
+  'image.generate': '静帧生图',
+  'enhance.video': '高清超分补帧',
+  'lora.train': '角色特征微调',
+  'audio.tts': '角色配音',
+  'audio.lip': '口型同步',
+  'audio.music': '配乐生成',
+  'audio.sfx': '音效合成',
+  'audio.mix': '多轨混音',
+  'asr.transcribe': '语音转字幕',
+  'asr.diarize': '说话人分离',
+  'ocr.extract': '画面字幕识别',
+  'render.final': '成片母版渲染',
+  'media.proxy': '代理转码',
+  'media.ingest': '素材入库',
+  'color.grade': '调色渲染',
+  'scene.detect': '镜头切分',
+  'quality.technical': '技术质检',
+  'quality.semantic': '语义质检',
+};
+
+const JOB_STATE_LABELS: Record<string, string> = {
+  queued: '排队中',
+  leased: '已派发',
+  running: '生成中',
+  succeeded: '已完成',
+  failed: '失败',
+  canceled: '已取消',
+  cancelled: '已取消',
+  waiting_device: '等待算力机',
+  paused: '已暂停',
+};
+
+const WORKER_POOL_LABELS: Record<string, string> = {
+  video: '主力视频卡',
+  aux_cuda: '辅助音频卡',
+  aux_amd: '辅助A卡',
+  cpu: '主控CPU',
+};
+
+const PLAN_STAGE_STATUS_LABELS: Record<string, string> = {
+  COMPLETED_BY_AI: 'AI 已生成',
+  WAITING_AI_BRAIN: '等待 AI 接入',
+  LOCKED: '已锁定',
+  ERROR: '执行异常',
+  READY: '就绪',
 };
 
 export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = ({
@@ -117,6 +204,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
   const [qualityTier, setQualityTier] = useState<string>('efficiency_draft_then_upscale');
   const [deliveryMode, setDeliveryMode] = useState<string>('single_master');
   const [verificationGate, setVerificationGate] = useState<string>('outline_and_cast');
+  const [customGateEpisode, setCustomGateEpisode] = useState<number>(3);
   const [schedulingStrategy, setSchedulingStrategy] = useState<string>('current_ep_model_affinity');
   const [generationMode, setGenerationMode] = useState<string>('auto_by_model');
   const [epFrom, setEpFrom] = useState<string>('');
@@ -131,6 +219,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
 
   // Script Importer & 4-stage Progressive Planner
   const [scriptFile, setScriptFile] = useState<File | null>(null);
+  const scriptFileInputRef = useRef<HTMLInputElement | null>(null);
   const [scriptRawText, setScriptRawText] = useState('');
   const [scriptTargetEps, setScriptTargetEps] = useState<string>('');
   const [preserveVerbatim, setPreserveVerbatim] = useState(true);
@@ -144,11 +233,13 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
   const [planStageResults, setPlanStageResults] = useState<Record<string, Record<string, unknown>>>({});
   const [activePlanStage, setActivePlanStage] = useState<string>('concepts');
 
-  // Continuity Ledger (CAS) & Impact Scope
+  // Continuity Ledger & Impact Scope
   const [continuityItems, setContinuityItems] = useState<SeriesContinuityEntry[]>([]);
   const [contFilterEp, setContFilterEp] = useState<string>('');
   const [contIncludeDrafts, setContIncludeDrafts] = useState(true);
   const [casConflictMsg, setCasConflictMsg] = useState<string | null>(null);
+  const [casLockedRetryAvailable, setCasLockedRetryAvailable] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<SeriesContinuityEntry | null>(null);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [editingExpectedVersion, setEditingExpectedVersion] = useState<number | null>(null);
   const [contEntityType, setContEntityType] = useState('character_state');
@@ -200,7 +291,6 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     }));
     setSeriesList(list);
     setSelectedSeriesId((prev) => (prev && list.some((x) => x.id === prev) ? prev : list[0]?.id || ''));
-    setQueueTargetId((prev) => prev || list[0]?.id || currentProjectId || projects[0]?.id || '');
     if (catRes) {
       setCatalog(catRes);
       const firstRec = catRes.commercial_recipes?.[0];
@@ -211,32 +301,58 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
       if (defSched) setSchedulingStrategy(defSched);
     }
     setQueueItems(qRes.items || []);
-  }, [backendOnline, currentProjectId, projects]);
+  }, [backendOnline]);
 
   useEffect(() => {
     void loadInitialCatalogAndSeries();
   }, [loadInitialCatalogAndSeries]);
 
+  // P1-4: Keep queueTargetId strictly aligned with queueTargetType (never assign a Project ID when type === 'series')
+  useEffect(() => {
+    if (queueTargetType === 'series') {
+      setQueueTargetId((prev) => (prev && seriesList.some((s) => s.id === prev) ? prev : seriesList[0]?.id || ''));
+    } else {
+      setQueueTargetId((prev) =>
+        prev && projects.some((p) => p.id === prev) ? prev : currentProjectId || projects[0]?.id || '',
+      );
+    }
+  }, [queueTargetType, seriesList, projects, currentProjectId]);
+
+  // P1-5: Reset series-scoped state whenever selectedSeriesId changes
+  useEffect(() => {
+    setImpactPreview(null);
+    setIngestResult(null);
+    setPlanStageResults({});
+    setEditingEntry(null);
+    setEditingEntryId(null);
+    setEditingExpectedVersion(null);
+    setCasConflictMsg(null);
+    setCasLockedRetryAvailable(false);
+  }, [selectedSeriesId]);
+
   const refreshSeriesStatus = useCallback(
     async (sid = selectedSeriesId) => {
       if (!backendOnline || !sid) {
         setSeriesStatus(null);
+        setImpactProjectId('');
         return;
       }
       setStatusLoading(true);
       try {
         const st = await narralumeApi.getSeriesAutomationStatus(sid);
         setSeriesStatus(st);
-        if (!impactProjectId && st.episodes?.[0]?.project_id) {
-          setImpactProjectId(st.episodes[0].project_id);
-        }
+        const eps = st.episodes || [];
+        setImpactProjectId((prev) =>
+          prev && eps.some((ep) => ep.project_id === prev) ? prev : eps[0]?.project_id || '',
+        );
       } catch {
         setSeriesStatus(null);
+        setImpactProjectId('');
       } finally {
         setStatusLoading(false);
       }
     },
-    [backendOnline, selectedSeriesId, impactProjectId],
+    [backendOnline, selectedSeriesId],
   );
 
   const refreshContinuity = useCallback(
@@ -299,6 +415,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     quality_tier: qualityTier,
     delivery_mode: deliveryMode,
     verification_gate: verificationGate,
+    ...(verificationGate === 'custom_episode_gate' ? { custom_gate_episode: Math.max(1, customGateEpisode) } : {}),
     scheduling_strategy: schedulingStrategy,
     generation_mode: generationMode,
   });
@@ -326,7 +443,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
       await loadInitialCatalogAndSeries();
       if (newId) {
         setSelectedSeriesId(newId);
-        setQueueTargetId(newId);
+        if (queueTargetType === 'series') setQueueTargetId(newId);
       }
       setToast(`已创建剧集系列《${String(created.title || newSeriesTitle)}》`);
     } catch (err) {
@@ -351,9 +468,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         authorization_receipt: authReceipt.trim() || 'studio_owner_approved',
         priority: 100,
       });
-      setToast(
-        `已启动 Temporal 整剧连续量产（覆盖 ${res.project_count} 集 · 工作流 ${res.temporal_workflow_id.slice(0, 22)}…）`,
-      );
+      setToast(`已启动整剧连续量产（覆盖 ${res.project_count} 集）`);
       await Promise.all([refreshSeriesStatus(selectedSeriesId), refreshQueue()]);
     } catch (err) {
       setToast(`启动整剧量产失败：${formatApiError(err)}`);
@@ -368,15 +483,19 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     try {
       const res = await narralumeApi.controlSeriesAutomation(selectedSeriesId, action);
       const labels: Record<typeof action, string> = {
-        pause: '已发送暂停信号至 Temporal 整剧工作流',
-        resume: '已发送恢复继续信号至 Temporal 整剧工作流',
+        pause: '已向整剧编排发送暂停指令',
+        resume: '已向整剧编排发送继续执行指令',
         approve_pilot: '已批准样片放量，后续剧集将按调度策略自动推进',
-        cancel: '已发送安全取消信号，已完成剧集与锁定镜头受保护',
+        cancel: '已发送安全取消指令，已完成剧集与锁定镜头受保护',
       };
-      setToast(res.ok ? labels[action] : `控制指令已送达（信号回执：${res.signal}）`);
+      if (res.ok) {
+        setToast(labels[action]);
+      } else {
+        setToast('控制指令未能送达当前整剧编排（工作流可能已结束或编排服务未在线），请刷新状态确认');
+      }
       await Promise.all([refreshSeriesStatus(selectedSeriesId), refreshQueue()]);
     } catch (err) {
-      setToast(`发送整剧控制信号失败：${formatApiError(err)}`);
+      setToast(`发送整剧控制指令失败：${formatApiError(err)}`);
     } finally {
       setActionBusy(null);
     }
@@ -402,7 +521,10 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
       const res = await narralumeApi.ingestSeriesScript(selectedSeriesId, fd);
       setIngestResult(res);
       setToast(`剧本导入完成：识别 ${String(res.episode_count ?? 0)} 集，角色 ${Array.isArray(res.characters) ? res.characters.length : 0} 位`);
-      await refreshSeriesStatus(selectedSeriesId);
+      await Promise.all([
+        refreshSeriesStatus(selectedSeriesId),
+        createEpProjects ? useStudioStore.getState().bootstrap() : Promise.resolve(),
+      ]);
     } catch (err) {
       setToast(`剧本导入提示：${formatApiError(err)}`);
     } finally {
@@ -428,15 +550,20 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         user_feedback: planFeedback.trim(),
       });
       setPlanStageResults((prev) => ({ ...prev, [stage]: res }));
+      const stUpper = String(res.status || '').toUpperCase();
+      const stageLabel = PROGRESSIVE_STAGES.find((s) => s.id === stage)?.label || stage;
+      const isLocked = stUpper === 'LOCKED' || Boolean(res.locked);
       const waitingAi =
-        String(res.status || '').toUpperCase() === 'WAITING_AI_BRAIN' ||
+        stUpper === 'WAITING_AI_BRAIN' ||
         Boolean(res.is_template_draft) ||
         Boolean(res.waiting_ai_brain);
-      setToast(
-        waitingAi
-          ? '当前未连接外接 AI 大脑：已按规范诚实标示 WAITING_AI_BRAIN / 草稿骨架状态'
-          : `阶段「${PROGRESSIVE_STAGES.find((s) => s.id === stage)?.label || stage}」策划完成`,
-      );
+      if (isLocked) {
+        setToast(String(res.message || `阶段「${stageLabel}」已锁定，禁止自动覆盖`));
+      } else if (waitingAi) {
+        setToast('当前未连接外接 AI 大脑：已诚实标示等待 AI 接入状态，可复制提示词给外部 AI');
+      } else {
+        setToast(`阶段「${stageLabel}」策划完成`);
+      }
     } catch (err) {
       const errMsg = formatApiError(err);
       setPlanStageResults((prev) => ({
@@ -449,14 +576,15 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     }
   };
 
-  const handleSaveContinuityEntry = async () => {
+  const handleSaveContinuityEntry = async (forceUnlockOverride = false) => {
     if (!selectedSeriesId || !backendOnline) return;
     if (!contEntityId.trim()) {
-      setToast('请填写实体名称或 ID（如：林夏 / 怀表 / 第1集主场景）');
+      setToast('请填写实体名称（如：林夏 / 怀表 / 第1集主场景）');
       return;
     }
     setActionBusy('save_continuity');
     setCasConflictMsg(null);
+    setCasLockedRetryAvailable(false);
     try {
       await narralumeApi.upsertSeriesContinuity(selectedSeriesId, {
         entry_id: editingEntryId || undefined,
@@ -468,10 +596,19 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         effective_to_ep: contToEp.trim() ? Number(contToEp) : null,
         effective_from_scene_id: contSceneId.trim() || null,
         effective_from_shot_id: contShotId.trim() || null,
+        effective_order_index: editingEntry ? editingEntry.effective_order_index : undefined,
+        draft_state: editingEntry ? editingEntry.draft_state : undefined,
+        status: editingEntry ? editingEntry.status : undefined,
+        source_origin: editingEntry ? editingEntry.source_origin : undefined,
+        asset_version_ref: editingEntry ? editingEntry.asset_version_ref : undefined,
         locked: contLocked,
-        payload: { note: contNote.trim() || `${contEntityId.trim()} 连续性设定` },
-        force_unlock: Boolean(editingEntryId),
+        payload: {
+          ...(editingEntry?.payload || {}),
+          note: contNote.trim() || `${contEntityId.trim()} 连续性设定`,
+        },
+        force_unlock: forceUnlockOverride,
       });
+      setEditingEntry(null);
       setEditingEntryId(null);
       setEditingExpectedVersion(null);
       setContEntityId('');
@@ -479,14 +616,15 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
       setContShotId('');
       setContNote('');
       setContLocked(false);
-      setToast('已原子化写入连续性台账 (CAS)');
+      setToast('已保存连续性台账版本更新');
       await Promise.all([refreshContinuity(selectedSeriesId), refreshSeriesStatus(selectedSeriesId)]);
     } catch (err) {
       const raw = String(err);
       if (raw.includes('HTTP 409') || raw.includes('version_conflict')) {
-        setCasConflictMsg(`乐观锁版本冲突（CAS 拒绝静默覆盖）：${formatApiError(err)}。请先刷新最新台账再提交。`);
+        setCasConflictMsg(`版本冲突（已拒绝静默覆盖）：${formatApiError(err)}。请先刷新最新台账再提交。`);
       } else if (raw.includes('HTTP 423') || raw.includes('entity_locked')) {
-        setCasConflictMsg(`保护锁拦截：${formatApiError(err)}`);
+        setCasConflictMsg(`该条目当前处于保护锁状态：${formatApiError(err)}。如需修改，请先解锁或点击下方确认解锁覆盖。`);
+        setCasLockedRetryAvailable(Boolean(editingEntryId));
       } else {
         setToast(`写入连续性台账失败：${formatApiError(err)}`);
       }
@@ -499,6 +637,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     if (!selectedSeriesId || !backendOnline) return;
     setActionBusy(`lock_${entry.id}`);
     setCasConflictMsg(null);
+    setCasLockedRetryAvailable(false);
     try {
       await narralumeApi.upsertSeriesContinuity(selectedSeriesId, {
         entry_id: entry.id,
@@ -511,6 +650,10 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         effective_from_scene_id: entry.effective_from_scene_id,
         effective_from_shot_id: entry.effective_from_shot_id,
         effective_order_index: entry.effective_order_index,
+        draft_state: entry.draft_state,
+        status: entry.status,
+        source_origin: entry.source_origin,
+        asset_version_ref: entry.asset_version_ref,
         locked: !entry.locked,
         force_unlock: entry.locked,
         payload: entry.payload,
@@ -520,7 +663,9 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     } catch (err) {
       const raw = String(err);
       if (raw.includes('HTTP 409') || raw.includes('version_conflict')) {
-        setCasConflictMsg(`乐观锁版本冲突：${formatApiError(err)}`);
+        setCasConflictMsg(`版本冲突：${formatApiError(err)}。请重新读取最新版后再试。`);
+      } else if (raw.includes('HTTP 423') || raw.includes('entity_locked')) {
+        setCasConflictMsg(`保护锁拦截：${formatApiError(err)}`);
       } else {
         setToast(`切换锁定状态失败：${formatApiError(err)}`);
       }
@@ -557,9 +702,13 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
       setToast('启动主控端服务后可加入多剧目接力排产队列');
       return;
     }
-    const tid = queueTargetId || (queueTargetType === 'series' ? selectedSeriesId : currentProjectId || projects[0]?.id || '');
-    if (!tid) {
-      setToast('请先选择需要排产的剧集或单集工程');
+    const tid = queueTargetId;
+    const validTarget =
+      queueTargetType === 'series'
+        ? Boolean(tid && seriesList.some((s) => s.id === tid))
+        : Boolean(tid && projects.some((p) => p.id === tid));
+    if (!validTarget) {
+      setToast(queueTargetType === 'series' ? '请先创建或选择有效的剧集系列' : '请先选择有效的单集工程');
       return;
     }
     const labelTitle =
@@ -580,8 +729,8 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
       });
       setToast(
         res.relay_started
-          ? `已入队《${labelTitle}》并立即启动多剧目 Temporal 接力编排`
-          : `已将《${labelTitle}》加入多剧目授权排产队列（状态：${res.state}）`,
+          ? `已入队《${labelTitle}》并立即启动多剧目自动接力编排`
+          : `已将《${labelTitle}》加入多剧目授权排产队列（状态：${EP_STATE_LABEL[res.state] || res.state}）`,
       );
       await refreshQueue();
     } catch (err) {
@@ -596,7 +745,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     setActionBusy(`cancel_q_${itemId}`);
     try {
       await narralumeApi.cancelStudioProductionQueueItem(itemId);
-      setToast('已取消该多剧目排产项并向 Temporal 发送安全停止信号');
+      setToast('已取消该多剧目排产项并发送安全停止指令');
       await refreshQueue();
     } catch (err) {
       setToast(`取消排产项失败：${formatApiError(err)}`);
@@ -605,11 +754,33 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     }
   };
 
+  const resolveQualityTierLabel = (id: string) =>
+    catalog?.quality_tiers?.find((o) => o.id === id)?.label || QUALITY_TIER_FALLBACK_LABEL[id] || id;
+  const resolveDeliveryModeLabel = (id: string) =>
+    catalog?.delivery_modes?.find((o) => o.id === id)?.label || DELIVERY_MODE_FALLBACK_LABEL[id] || id;
+  const resolveVerificationGateLabel = (id: string) => {
+    if (id === 'custom_episode_gate') return `第 ${customGateEpisode} 集样片卡点确认`;
+    return catalog?.verification_gates?.find((o) => o.id === id)?.label || VERIFICATION_GATE_FALLBACK_LABEL[id] || id;
+  };
+  const resolveSchedulingStrategyLabel = (id: string) =>
+    catalog?.scheduling_strategies?.find((o) => o.id === id)?.label || SCHEDULING_STRATEGY_FALLBACK_LABEL[id] || id;
+  const resolveJobKindLabel = (kind: string) => JOB_KIND_LABELS[kind] || kind;
+  const resolveJobStateLabel = (state: string) =>
+    JOB_STATE_LABELS[state.toLowerCase()] || EP_STATE_LABEL[state.toUpperCase()] || state;
+
+  const seriesWorkflowState = String(seriesStatus?.state || '').toUpperCase();
+  const canControlSeries = Boolean(
+    selectedSeriesId &&
+      seriesStatus?.temporal_workflow_id &&
+      !['SUCCEEDED', 'COMPLETED', 'CANCELLED', 'CANCELED'].includes(seriesWorkflowState),
+  );
+
   const recipes = catalog?.commercial_recipes || [];
   const activeStageRes = planStageResults[activePlanStage];
+  const activeStageStatusUpper = String(activeStageRes?.status || '').toUpperCase();
   const activeStageWaitingAi = Boolean(
     activeStageRes &&
-      (String(activeStageRes.status || '').toUpperCase() === 'WAITING_AI_BRAIN' ||
+      (activeStageStatusUpper === 'WAITING_AI_BRAIN' ||
         activeStageRes.is_template_draft ||
         activeStageRes.waiting_ai_brain),
   );
@@ -788,8 +959,12 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                       <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--muted)]">{rec.tagline}</p>
                     </div>
                     <div className="flex flex-wrap gap-1 pt-1 text-[10px] text-[var(--muted-dim)]">
-                      <span className="rounded bg-[var(--surface)] px-1.5 py-0.5">{rec.default_quality_tier}</span>
-                      <span className="rounded bg-[var(--surface)] px-1.5 py-0.5">{rec.default_delivery_mode}</span>
+                      <span className="rounded bg-[var(--surface)] px-1.5 py-0.5">
+                        {resolveQualityTierLabel(rec.default_quality_tier)}
+                      </span>
+                      <span className="rounded bg-[var(--surface)] px-1.5 py-0.5">
+                        {resolveDeliveryModeLabel(rec.default_delivery_mode)}
+                      </span>
                     </div>
                   </button>
                 );
@@ -803,7 +978,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-4 text-[12px] md:grid-cols-3"
               >
                 <label className="space-y-1">
-                  <span className="font-medium text-[var(--muted)]">画质与成本档位 (Quality Tier)</span>
+                  <span className="font-medium text-[var(--muted)]">画质与成本档位</span>
                   <select
                     value={qualityTier}
                     onChange={(e) => setQualityTier(e.target.value)}
@@ -820,7 +995,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 </label>
 
                 <label className="space-y-1">
-                  <span className="font-medium text-[var(--muted)]">成片交付模式 (Delivery Mode)</span>
+                  <span className="font-medium text-[var(--muted)]">成片交付模式</span>
                   <select
                     value={deliveryMode}
                     onChange={(e) => setDeliveryMode(e.target.value)}
@@ -837,7 +1012,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 </label>
 
                 <label className="space-y-1">
-                  <span className="font-medium text-[var(--muted)]">人工确认门禁 (Verification Gate)</span>
+                  <span className="font-medium text-[var(--muted)]">人工确认门禁</span>
                   <select
                     value={verificationGate}
                     onChange={(e) => setVerificationGate(e.target.value)}
@@ -848,11 +1023,27 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                       { id: 'outline_and_cast', label: '大纲 + 人物定妆与试音确认' },
                       { id: 'first_episode_pilot', label: '首集样片确认后自动放量' },
                       { id: 'three_episode_pilot', label: '前 3 集样片确认' },
+                      { id: 'custom_episode_gate', label: '自定义指定集数卡点确认' },
                     ]).map((opt) => (
                       <option key={opt.id} value={opt.id}>{opt.label}</option>
                     ))}
                   </select>
                 </label>
+
+                {verificationGate === 'custom_episode_gate' && (
+                  <label className="space-y-1">
+                    <span className="font-medium text-[var(--muted)]">自定义样片确认集数</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={200}
+                      data-testid="series-custom-gate-episode-input"
+                      value={customGateEpisode}
+                      onChange={(e) => setCustomGateEpisode(Math.max(1, Number(e.target.value) || 1))}
+                      className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                    />
+                  </label>
+                )}
 
                 <label className="space-y-1">
                   <span className="font-medium text-[var(--muted)]">6 卡机群调度策略</span>
@@ -872,7 +1063,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 </label>
 
                 <label className="space-y-1">
-                  <span className="font-medium text-[var(--muted)]">画面生成路径 (Generation Mode)</span>
+                  <span className="font-medium text-[var(--muted)]">画面生成路径</span>
                   <select
                     value={generationMode}
                     onChange={(e) => setGenerationMode(e.target.value)}
@@ -949,15 +1140,15 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   {recipes.find((r) => r.id === selectedRecipeId)?.label || selectedRecipeId}
                 </strong>
                 {' · '}
-                门禁 <span className="text-[var(--text)]">{verificationGate}</span> · 调度{' '}
-                <span className="text-[var(--text)]">{schedulingStrategy}</span>
+                门禁 <span className="text-[var(--text)]">{resolveVerificationGateLabel(verificationGate)}</span> · 调度{' '}
+                <span className="text-[var(--text)]">{resolveSchedulingStrategyLabel(schedulingStrategy)}</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setQueueTargetType('series');
-                    setQueueTargetId(selectedSeriesId);
+                    setQueueTargetId(selectedSeriesId || seriesList[0]?.id || '');
                     setActiveTab('queue');
                   }}
                   className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
@@ -969,10 +1160,11 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   data-testid="series-start-automation-btn"
                   disabled={!selectedSeriesId || actionBusy !== null}
                   onClick={() => void handleStartSeriesAutomation()}
+                  title="由耐久编排引擎持续驱动，断电重启自动续跑"
                   className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[12.5px] font-semibold disabled:opacity-50"
                 >
                   {actionBusy === 'start_series' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                  <span>启动整剧连续量产 (Temporal)</span>
+                  <span>启动整剧连续量产</span>
                 </button>
               </div>
             </div>
@@ -1012,8 +1204,11 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                       </span>
                       <span>· 连续性台账 {seriesStatus.continuity_entries_count} 条</span>
                       {seriesStatus.temporal_workflow_id && (
-                        <span className="timecode text-[var(--muted-dim)]">
-                          WF: {seriesStatus.temporal_workflow_id}
+                        <span
+                          className="text-[var(--muted-dim)]"
+                          title={`编排任务标识：${seriesStatus.temporal_workflow_id}`}
+                        >
+                          · 已接入耐久编排
                         </span>
                       )}
                     </>
@@ -1028,7 +1223,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 <button
                   type="button"
                   data-testid="series-ctrl-pause-btn"
-                  disabled={!selectedSeriesId || actionBusy !== null}
+                  disabled={!canControlSeries || actionBusy !== null}
                   onClick={() => void handleControlSeries('pause')}
                   className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                 >
@@ -1038,7 +1233,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 <button
                   type="button"
                   data-testid="series-ctrl-resume-btn"
-                  disabled={!selectedSeriesId || actionBusy !== null}
+                  disabled={!canControlSeries || actionBusy !== null}
                   onClick={() => void handleControlSeries('resume')}
                   className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                 >
@@ -1048,7 +1243,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 <button
                   type="button"
                   data-testid="series-ctrl-approve-pilot-btn"
-                  disabled={!selectedSeriesId || actionBusy !== null}
+                  disabled={!canControlSeries || actionBusy !== null}
                   onClick={() => void handleControlSeries('approve_pilot')}
                   className="btn-iris flex items-center gap-1 rounded-full px-3.5 py-1 text-[11.5px] font-medium disabled:opacity-45"
                 >
@@ -1058,7 +1253,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 <button
                   type="button"
                   data-testid="series-ctrl-cancel-btn"
-                  disabled={!selectedSeriesId || actionBusy !== null}
+                  disabled={!canControlSeries || actionBusy !== null}
                   onClick={() => void handleControlSeries('cancel')}
                   className="flex items-center gap-1 rounded-full border border-[var(--error)]/45 px-3 py-1 text-[11.5px] text-[var(--error)] hover:bg-[var(--error)]/10 disabled:opacity-45"
                 >
@@ -1089,7 +1284,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   >
                     <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
                     <span className="font-medium">{w.gpu_name || w.id}</span>
-                    <span className="text-[var(--muted-dim)]">({w.pool})</span>
+                    <span className="text-[var(--muted-dim)]">({WORKER_POOL_LABELS[String(w.pool || '').toLowerCase()] || w.pool})</span>
                   </span>
                 ))}
               </div>
@@ -1147,11 +1342,11 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                           <div className="space-y-1 rounded-lg bg-[var(--surface)] p-2 text-[11px]">
                             {ep.active_jobs.slice(0, 3).map((jb) => (
                               <div key={jb.job_id} className="flex items-center justify-between gap-2 text-[var(--muted)]">
-                                <span className="truncate text-[var(--text)]">
-                                  {jb.kind} · {jb.worker_id ? `节点 ${jb.worker_id.slice(0, 10)}` : '排队等待 GPU'}
+                                <span className="truncate text-[var(--text)]" title={jb.job_id}>
+                                  {resolveJobKindLabel(jb.kind)} · {jb.worker_id ? `算力节点 ${jb.worker_id.slice(0, 8)}` : '排队等待算力卡'}
                                 </span>
                                 <span className="timecode shrink-0">
-                                  {typeof jb.progress === 'number' ? `${Math.round(jb.progress * 100)}%` : jb.state}
+                                  {typeof jb.progress === 'number' ? `${Math.round(jb.progress * 100)}%` : resolveJobStateLabel(jb.state)}
                                 </span>
                               </div>
                             ))}
@@ -1208,18 +1403,37 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
             </div>
 
             <div className="space-y-3 text-[12px]">
-              <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/55 p-4 text-center transition hover:border-[var(--accent)]">
-                <FileUp className="h-5 w-5 text-[var(--muted)]" />
-                <span className="font-medium text-[var(--text)]">
-                  {scriptFile ? `已选文件：${scriptFile.name}` : '点击选择剧本文档 (.docx / .pdf / .fountain / .fdx / .txt)'}
-                </span>
-                <input
-                  type="file"
-                  accept=".docx,.pdf,.fountain,.fdx,.txt,.md,.epub,.json"
-                  className="hidden"
-                  onChange={(e) => setScriptFile(e.target.files?.[0] || null)}
-                />
-              </label>
+              <div className="space-y-1.5">
+                <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/55 p-4 text-center transition hover:border-[var(--accent)]">
+                  <FileUp className="h-5 w-5 text-[var(--muted)]" />
+                  <span className="font-medium text-[var(--text)]">
+                    {scriptFile ? `已选文件：${scriptFile.name}` : '点击选择剧本文档 (.docx / .pdf / .fountain / .fdx / .txt)'}
+                  </span>
+                  <input
+                    ref={scriptFileInputRef}
+                    type="file"
+                    accept=".docx,.pdf,.fountain,.fdx,.txt,.md,.epub,.json"
+                    className="hidden"
+                    onChange={(e) => setScriptFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+                {scriptFile && (
+                  <div className="flex items-center justify-between rounded-lg bg-[var(--surface-raised)]/70 px-3 py-1.5 text-[11.5px]">
+                    <span className="truncate text-[var(--muted)]">当前将优先解析文件：{scriptFile.name}</span>
+                    <button
+                      type="button"
+                      data-testid="series-clear-script-file-btn"
+                      onClick={() => {
+                        setScriptFile(null);
+                        if (scriptFileInputRef.current) scriptFileInputRef.current.value = '';
+                      }}
+                      className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      清除已选文件
+                    </button>
+                  </div>
+                )}
+              </div>
 
               <textarea
                 rows={5}
@@ -1395,7 +1609,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                     <div className="flex items-center gap-1.5">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
                       <span>
-                        <strong>WAITING_AI_BRAIN</strong>：当前未连接在线 AI 大脑，以下仅展示诚实骨架草稿或待接管提示，绝不伪装为 AI 生成。
+                        <strong>等待 AI 大脑接入</strong>：当前未连接在线 AI 大脑，以下仅展示诚实骨架草稿或待接管提示，绝不伪装为 AI 生成。
                       </span>
                     </div>
                     <button
@@ -1407,11 +1621,33 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                     </button>
                   </div>
                 )}
+                {activeStageStatusUpper === 'ERROR' && typeof activeStageRes.message === 'string' && (
+                  <div
+                    data-testid="series-plan-error-banner"
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--error)]/45 bg-[var(--error)]/10 px-3 py-2 text-[11.5px] text-[var(--error)]"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{activeStageRes.message}</span>
+                  </div>
+                )}
+                {activeStageStatusUpper === 'LOCKED' && typeof activeStageRes.message === 'string' && (
+                  <div
+                    data-testid="series-plan-locked-banner"
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-[11.5px] text-[var(--text)]"
+                  >
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                    <span>{activeStageRes.message}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
                   <span>
                     阶段：{PROGRESSIVE_STAGES.find((s) => s.id === activePlanStage)?.label || activePlanStage}
                   </span>
-                  <span className="timecode">{String(activeStageRes.status || activeStageRes.route_source || 'READY')}</span>
+                  <span className="timecode">
+                    {PLAN_STAGE_STATUS_LABELS[activeStageStatusUpper] ||
+                      EP_STATE_LABEL[activeStageStatusUpper] ||
+                      String(activeStageRes.status || '就绪')}
+                  </span>
                 </div>
                 {typeof activeStageRes.handoff_prompt === 'string' && activeStageRes.handoff_prompt.trim() && (
                   <details className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5 text-[11px]">
@@ -1451,9 +1687,9 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
           <section data-testid="series-continuity-ledger" className="surface-card space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-[15.5px] font-semibold text-[var(--text)]">原子化动态连续性台账 (SQLite CAS)</div>
+                <div className="text-[15.5px] font-semibold text-[var(--text)]">动态连续性台账（防冲突版本保护）</div>
                 <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                  同时追踪跨集（第 X–Y 集）与集内（Scene / Shot）角色外貌、服装、伤痕道具与伏笔状态；每次写入均带版本号防并发静默覆盖。
+                  同时追踪跨集（第 X–Y 集）与集内（场次 / 镜头）角色外貌、服装、伤痕道具与伏笔状态；每次写入均带版本号防并发静默覆盖。
                 </p>
               </div>
               <div className="flex items-center gap-2 text-[11.5px]">
@@ -1490,17 +1726,33 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--error)]/45 bg-[var(--error)]/10 px-3.5 py-2.5 text-[12px] text-[var(--error)]"
               >
                 <span>{casConflictMsg}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCasConflictMsg(null);
-                    setEditingEntryId(null);
-                    void refreshContinuity(selectedSeriesId);
-                  }}
-                  className="rounded-full border border-[var(--error)]/45 bg-[var(--surface)] px-3 py-0.5 text-[11px] font-medium"
-                >
-                  重新读取最新版
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {casLockedRetryAvailable && editingEntryId && (
+                    <button
+                      type="button"
+                      data-testid="continuity-force-unlock-confirm-btn"
+                      disabled={actionBusy !== null}
+                      onClick={() => void handleSaveContinuityEntry(true)}
+                      className="rounded-full bg-[var(--error)] px-3 py-0.5 text-[11px] font-medium text-white disabled:opacity-50"
+                    >
+                      确认解锁并覆盖保存
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCasConflictMsg(null);
+                      setCasLockedRetryAvailable(false);
+                      setEditingEntry(null);
+                      setEditingEntryId(null);
+                      setEditingExpectedVersion(null);
+                      void refreshContinuity(selectedSeriesId);
+                    }}
+                    className="rounded-full border border-[var(--error)]/45 bg-[var(--surface)] px-3 py-0.5 text-[11px] font-medium"
+                  >
+                    重新读取最新版
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1550,6 +1802,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                         <button
                           type="button"
                           onClick={() => {
+                            setEditingEntry(entry);
                             setEditingEntryId(entry.id);
                             setEditingExpectedVersion(entry.version);
                             setContEntityType(entry.entity_type);
@@ -1561,6 +1814,8 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                             setContShotId(entry.effective_from_shot_id || '');
                             setContNote(String(entry.payload?.note || entry.payload?.summary || ''));
                             setContLocked(entry.locked);
+                            setCasConflictMsg(null);
+                            setCasLockedRetryAvailable(false);
                           }}
                           className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
                         >
@@ -1593,14 +1848,16 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
             <section className="surface-card space-y-3 p-5 text-[12px]">
               <div className="flex items-center justify-between">
                 <div className="text-[14.5px] font-semibold text-[var(--text)]">
-                  {editingEntryId ? `编辑条目 (CAS 预期 v${editingExpectedVersion})` : '新增连续性条目'}
+                  {editingEntryId ? `编辑条目（基于第 ${editingExpectedVersion} 版）` : '新增连续性条目'}
                 </div>
                 {editingEntryId && (
                   <button
                     type="button"
                     onClick={() => {
+                      setEditingEntry(null);
                       setEditingEntryId(null);
                       setEditingExpectedVersion(null);
+                      setCasLockedRetryAvailable(false);
                     }}
                     className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
                   >
@@ -1652,14 +1909,14 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   type="text"
                   value={contSceneId}
                   onChange={(e) => setContSceneId(e.target.value)}
-                  placeholder="集内起始场次 scene_id（可选）"
+                  placeholder="集内起始场次编号（可选）"
                   className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
                 />
                 <input
                   type="text"
                   value={contShotId}
                   onChange={(e) => setContShotId(e.target.value)}
-                  placeholder="集内起始镜头 shot_id（可选）"
+                  placeholder="集内起始镜头编号（可选）"
                   className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
                 />
               </div>
@@ -1687,10 +1944,10 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   type="button"
                   data-testid="continuity-save-btn"
                   disabled={!selectedSeriesId || actionBusy !== null}
-                  onClick={() => void handleSaveContinuityEntry()}
+                  onClick={() => void handleSaveContinuityEntry(false)}
                   className="btn-iris rounded-full px-4 py-1.5 font-medium disabled:opacity-50"
                 >
-                  {editingEntryId ? 'CAS 更新条目' : '写入台账'}
+                  {editingEntryId ? '保存版本更新' : '写入台账'}
                 </button>
               </div>
             </section>
@@ -1748,7 +2005,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
             <div>
               <div className="flex items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
                 <ListOrdered className="h-4.5 w-4.5 text-[var(--accent)]" />
-                <span>多剧目授权接力队列 (Temporal Studio Relay)</span>
+                <span>多剧目授权接力队列</span>
               </div>
               <p className="mt-0.5 text-[12px] text-[var(--muted)]">
                 将多个已获授权的剧集或工程按优先级排入接力队列，6 张主力显卡完成当前剧集后自动无缝接力下一部。
@@ -1824,7 +2081,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
             <button
               type="button"
               data-testid="queue-enqueue-launch-btn"
-              disabled={actionBusy !== null}
+              disabled={actionBusy !== null || !queueTargetId}
               onClick={() => void handleEnqueueQueueItem()}
               className="btn-iris flex items-center justify-center gap-1.5 rounded-full px-4 py-1.5 font-semibold disabled:opacity-50"
             >
@@ -1840,7 +2097,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
               onChange={(e) => setQueueLaunchRelay(e.target.checked)}
               className="accent-[var(--accent)]"
             />
-            <span>入队后立即触发 Temporal 多剧目接力工作流（按优先级数值从小到大依次执行）</span>
+            <span>入队后立即启动多剧目自动接力编排（按优先级数值从小到大依次执行）</span>
           </label>
 
           {/* Queue List */}
@@ -1851,9 +2108,11 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
           ) : (
             <div className="space-y-2">
               {queueItems.map((item) => {
-                const cancelled = item.state === 'CANCELLED';
-                const running = item.state === 'RUNNING';
-                const done = item.state === 'COMPLETED' || item.state === 'SUCCEEDED';
+                const stUp = String(item.state || '').toUpperCase();
+                const cancelled = stUp === 'CANCELLED' || stUp === 'CANCELED';
+                const running = stUp === 'RUNNING';
+                const done = stUp === 'COMPLETED' || stUp === 'SUCCEEDED';
+                const failed = stUp === 'FAILED' || stUp === 'PARTIAL_FAILED';
                 return (
                   <div
                     key={item.id}
@@ -1875,24 +2134,28 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                               ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                               : done
                                 ? 'bg-[var(--success)]/15 text-[var(--success)]'
-                                : cancelled
-                                  ? 'bg-[var(--surface-raised)] text-[var(--muted-dim)]'
-                                  : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                                : failed
+                                  ? 'bg-[var(--error)]/15 text-[var(--error)]'
+                                  : cancelled
+                                    ? 'bg-[var(--surface-raised)] text-[var(--muted-dim)]'
+                                    : 'bg-[var(--warning)]/15 text-[var(--warning)]'
                           }`}
                         >
-                          {EP_STATE_LABEL[item.state] || item.state}
+                          {EP_STATE_LABEL[stUp] || item.state}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted)]">
                         <span>授权回执：{item.authorization_receipt}</span>
                         {item.temporal_workflow_id && (
-                          <span className="timecode">Temporal WF: {item.temporal_workflow_id}</span>
+                          <span className="text-[var(--muted-dim)]" title={`编排任务标识：${item.temporal_workflow_id}`}>
+                            已接入耐久编排
+                          </span>
                         )}
                         {item.last_error && <span className="text-[var(--error)]">错误：{item.last_error}</span>}
                       </div>
                     </div>
 
-                    {!cancelled && !done && (
+                    {!cancelled && !done && !failed && (
                       <button
                         type="button"
                         data-testid={`queue-cancel-btn-${item.id}`}

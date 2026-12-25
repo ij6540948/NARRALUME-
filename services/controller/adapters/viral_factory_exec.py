@@ -1,37 +1,24 @@
 """Thin Asset-Reusing Hypit SVML Batch Production dispatcher (zero hardcoded models; delegates master compile)."""
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import _aspect_to_dims, plan_video_generation_frames
 from adapters.capability_registry import resolve_capability_engine
 from adapters.studio_config import load_studio_settings
 from adapters.viral_master_compiler import compile_variant_masters_on_complete
+from narralume_controller.config import settings as ctrl_settings
 from narralume_controller.helpers import canonical_sha256
-from narralume_controller.models import (
-    AdaptationModel,
-    AssetModel,
-    BenchmarkRecordModel,
-    CharacterBibleModel,
-    JobModel,
-    ProductionPlanModel,
-    ProductionRunModel,
-    ProjectModel,
-    WorkerModel,
-)
+from narralume_controller.models import AdaptationModel, AssetModel, BenchmarkRecordModel, CharacterBibleModel, JobModel, ProductionPlanModel, ProductionRunModel, ProjectModel, ReferencePackModel, WorkerModel
 
 
-def estimate_slot_gpu_seconds(
-    db: Session,
-    *,
-    target_frames: int,
-    width: int,
-    height: int,
-    model_id: str | None = None,
-) -> float:
+def estimate_slot_gpu_seconds(db: Session, *, target_frames: int, width: int, height: int, model_id: str | None = None) -> float:
     """Compute slot GPU generation cost from BenchmarkRecordModel history or calibrated pixel/frame baseline."""
     resolved_id = model_id or resolve_capability_engine("video.generate")["model_id"]
     recs = db.scalars(select(BenchmarkRecordModel).where(BenchmarkRecordModel.model_id == resolved_id)).all()
@@ -43,48 +30,33 @@ def estimate_slot_gpu_seconds(
     return round(max(6.0, float(target_frames) * 0.76 * px_scale), 2)
 
 
-def estimate_plan_gpu_cost(
-    db: Session,
-    variants: list[dict[str, Any]],
-    *,
-    aspect: str = "9:16",
-    resolution_mode: str | None = None,
-    model_id: str | None = None,
-) -> dict[str, Any]:
+def estimate_plan_gpu_cost(db: Session, variants: list[dict[str, Any]], *, aspect: str = "9:16", resolution_mode: str | None = None, model_id: str | None = None) -> dict[str, Any]:
     td = load_studio_settings().get("timeline_defaults") or {}
     res_mode = resolution_mode or str(td.get("default_resolution_mode") or "fast_draft_then_upscale")
     w, h = _aspect_to_dims(aspect, res_mode)
     seen_slots: dict[str, float] = {}
     total_slots = 0
     for v in variants or []:
+        v_aspect = str((v.get("assignments") or {}).get("aspect") or v.get("aspect") or aspect)
+        vw, vh = _aspect_to_dims(v_aspect, res_mode)
         for b in v.get("slot_bindings") or []:
             total_slots += 1
-            sk = str(b.get("slot_key") or "")
+            sk = f"{b.get('slot_key') or ''}|{v_aspect}"
             if sk not in seen_slots:
                 dur_s = max(1.0, float(b.get("estimated_seconds") or 4.0))
                 fplan = plan_video_generation_frames(max(24, int(round(dur_s * 24.0))))
-                seen_slots[sk] = estimate_slot_gpu_seconds(db, target_frames=fplan["target_frames"], width=w, height=h, model_id=model_id)
+                seen_slots[sk] = estimate_slot_gpu_seconds(db, target_frames=fplan["target_frames"], width=vw, height=vh, model_id=model_id)
     unique_slots = len(seen_slots)
     reused_slots = max(0, total_slots - unique_slots)
     return {
-        "variant_count": len(variants),
-        "total_scene_slots": total_slots,
-        "unique_video_slots": unique_slots,
-        "reused_scene_slots": reused_slots,
-        "reuse_ratio": round(reused_slots / max(1, total_slots), 4),
-        "estimated_gpu_seconds": round(sum(seen_slots.values()), 2),
-        "generation_resolution_mode": res_mode,
-        "generation_dimensions": [w, h],
-        "cost_basis": "benchmark_calibrated_per_slot_frames_and_resolution",
+        "variant_count": len(variants), "total_scene_slots": total_slots, "unique_video_slots": unique_slots,
+        "reused_scene_slots": reused_slots, "reuse_ratio": round(reused_slots / max(1, total_slots), 4),
+        "estimated_gpu_seconds": round(sum(seen_slots.values()), 2), "generation_resolution_mode": res_mode,
+        "generation_dimensions": [w, h], "cost_basis": "benchmark_calibrated_per_slot_frames_and_resolution",
     }
 
 
-def dispatch_batch_factory_jobs(
-    db: Session,
-    plan: ProductionPlanModel,
-    run: ProductionRunModel,
-    approval_id: str,
-) -> dict[str, Any]:
+def dispatch_batch_factory_jobs(db: Session, plan: ProductionPlanModel, run: ProductionRunModel, approval_id: str) -> dict[str, Any]:
     """Deduplicate shared scenes/characters/plates across Hypit SVML variants with full cache keys & hard budget guard."""
     adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
     base_logline = (adapt.script or {}).get("logline", "") if adapt else ""
@@ -96,13 +68,12 @@ def dispatch_batch_factory_jobs(
     default_res = str(td.get("default_resolution_mode") or "fast_draft_then_upscale")
     res_mode = str((plan.budget or {}).get("generation_resolution_mode") or ((adapt.brief or {}).get("generation_resolution_mode") if adapt else None) or default_res)
     w, h = _aspect_to_dims(base_aspect, res_mode)
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == plan.project_id)).all()
-    char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars)
-    char_refs = [aid for c in chars for aid in (c.ref_asset_ids or [])][:4]
-    char_ref_hashes = sorted(a.sha256 for aid in char_refs if (a := db.get(AssetModel, aid)) is not None and a.sha256)
-
     proj = db.get(ProjectModel, plan.project_id)
     proj_settings = proj.settings if proj else None
+    char_cond = (CharacterBibleModel.project_id == plan.project_id) | (CharacterBibleModel.series_id == proj.series_id) if (proj and proj.series_id) else (CharacterBibleModel.project_id == plan.project_id)
+    chars = db.scalars(select(CharacterBibleModel).where(char_cond)).all()
+    char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars)
+    char_refs = list(dict.fromkeys(aid for c in chars for aid in (c.ref_asset_ids or []) if aid))[:4]
     explicit_vid_ids = list((plan.budget or {}).get("model_ids") or [])
     vid_res = resolve_capability_engine("video.generate", override_id=explicit_vid_ids[0] if explicit_vid_ids else None, project_settings=proj_settings)
     tts_res = resolve_capability_engine("audio.tts", project_settings=proj_settings)
@@ -125,25 +96,11 @@ def dispatch_batch_factory_jobs(
 
     engine_spec_sha = canonical_sha256(vid_res["engine_spec"])
     policy_version = str((plan.budget or {}).get("policy_version") or "v1")
-    import os
-    from pathlib import Path
-    from adapters.asset_vault import AssetVault
-    from narralume_controller.config import settings as ctrl_settings
-
     data_root = Path(os.environ["NARRALUME_DATA_DIR"]) if os.environ.get("NARRALUME_DATA_DIR") else ctrl_settings.resolved_data_dir()
     vault = AssetVault(data_root / "vault")
 
     def _has_decodable_cached_assets(asset_ids: list[str]) -> bool:
-        if not asset_ids:
-            return False
-        for aid in asset_ids:
-            a = db.get(AssetModel, aid)
-            if not a or not a.sha256:
-                return False
-            p = vault.object_path(a.sha256)
-            if not p.is_file() or p.stat().st_size <= 0:
-                return False
-        return True
+        return bool(asset_ids) and all((a := db.get(AssetModel, aid)) and a.sha256 and (p := vault.object_path(a.sha256)).is_file() and p.stat().st_size > 0 for aid in asset_ids)
 
     slot_job_map: dict[str, str] = {}
     all_job_ids, variant_manifest, artifact_reuse_ledger = [], [], []
@@ -152,6 +109,8 @@ def dispatch_batch_factory_jobs(
     for v in plan.variants or []:
         vid, assigns = str(v.get("variant_id")), (v.get("assignments") or {})
         target_lang = str(v.get("target_language") or assigns.get("language") or "zh-CN")
+        v_aspect = str(assigns.get("aspect") or v.get("aspect") or base_aspect)
+        vw, vh = _aspect_to_dims(v_aspect, res_mode)
         v_graph = v.get("hypit_plan_graph") or (v.get("hypit_validation") or {}).get("hypit_plan_graph")
         needs_by_output = {str(n.get("output") or ""): n for n in ((v_graph or {}).get("needs") or []) if isinstance(n, dict)}
         bindings = v.get("slot_bindings") or [{"scene_id": "sc-01", "slot_key": f"override:{vid}:sc-01", "shared": False, "purpose": base_logline or "短剧原创变体", "dialogue": "", "estimated_seconds": 4.0, "language": target_lang}]
@@ -166,10 +125,11 @@ def dispatch_batch_factory_jobs(
             dur_frames = max(24, int(round(dur_s * 24.0)))
             fplan = plan_video_generation_frames(dur_frames)
 
-            slot_seed = int(int(canonical_sha256({"plan": plan.id, "slot": slot_key})[:8], 16) % 2_000_000_000)
+            slot_seed = int(int(canonical_sha256({"plan": plan.id, "slot": slot_key, "aspect": v_aspect})[:8], 16) % 2_000_000_000)
             scene_bound_assets = [str(x) for x in (b.get("bound_ref_asset_ids") or []) if x]
-            merged_ref_assets = list(dict.fromkeys([*scene_bound_assets, *char_refs]))[:6]
-            merged_ref_hashes = sorted(a.sha256 for aid in merged_ref_assets if (a := db.get(AssetModel, aid)) is not None and a.sha256)
+            pack_bound_assets = [str(x) for pid in (b.get("bound_ref_pack_ids") or []) if (pk := db.get(ReferencePackModel, str(pid))) for x in (pk.ref_asset_ids or []) if x]
+            slot_refs = list(dict.fromkeys([*scene_bound_assets, *pack_bound_assets, *char_refs]))[:6]
+            merged_ref_hashes = sorted(a.sha256 for aid in slot_refs if (a := db.get(AssetModel, aid)) is not None and a.sha256)
             is_hook_slot = (not b.get("shared")) and (b == bindings[0] or str(b.get("scene_id") or "") == "sc-01")
             is_end_slot = (not b.get("shared")) and len(bindings) > 1 and (b == bindings[-1])
             if b.get("shared"):
@@ -186,12 +146,13 @@ def dispatch_batch_factory_jobs(
                 + (f" | 角色一致：{char_ctx}" if char_ctx else "")
             )
             slot_wf_sha = canonical_sha256({"engine_spec_sha": engine_spec_sha, "svml_version": "@hypit/markup@1", "hypit_op": hypit_need.get("operation"), "policy_version": policy_version})
-            digest = canonical_sha256({"project_id": plan.project_id, "slot_key": slot_key, "prompt": prompt_text, "purpose": str(b.get("purpose") or ""), "assigns": slot_assigns, "model_ids": model_ids, "workflow_sha": slot_wf_sha, "source_asset_hashes": merged_ref_hashes, "resolution_mode": res_mode, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": fplan["gen_fps"]})
+            digest = canonical_sha256({"project_id": plan.project_id, "slot_key": slot_key, "aspect": v_aspect, "prompt": prompt_text, "purpose": str(b.get("purpose") or ""), "assigns": slot_assigns, "model_ids": model_ids, "workflow_sha": slot_wf_sha, "source_asset_hashes": merged_ref_hashes, "resolution_mode": res_mode, "w": vw, "h": vh, "target_frames": fplan["target_frames"], "gen_fps": fplan["gen_fps"]})
             cached_assets: list[str] = []
             reused_from_job_id: str | None = None
+            slot_cache_key = f"{slot_key}|{v_aspect}"
 
-            if slot_key in slot_job_map:
-                v_job_id, reused_flag, reuse_status, reused_from_job_id = slot_job_map[slot_key], True, "REUSED_IN_BATCH", slot_job_map[slot_key]
+            if slot_cache_key in slot_job_map:
+                v_job_id, reused_flag, reuse_status, reused_from_job_id = slot_job_map[slot_cache_key], True, "REUSED_IN_BATCH", slot_job_map[slot_cache_key]
             else:
                 reused_flag = False
                 prev = db.scalar(select(JobModel).where(JobModel.project_id == plan.project_id, JobModel.input_digest == digest, JobModel.state == "succeeded"))
@@ -200,21 +161,21 @@ def dispatch_batch_factory_jobs(
                     cache_hit_jobs += 1
                 else:
                     reuse_status = "GENERATED"
-                    slot_gpu_s = estimate_slot_gpu_seconds(db, target_frames=fplan["target_frames"], width=w, height=h, model_id=model_ids[0])
+                    slot_gpu_s = estimate_slot_gpu_seconds(db, target_frames=fplan["target_frames"], width=vw, height=vh, model_id=model_ids[0])
                     accumulated_gpu_s = round(accumulated_gpu_s + slot_gpu_s, 2)
                     vj = JobModel(
-                        project_id=plan.project_id, kind="video.generate", input_digest=digest, input_assets=merged_ref_assets, seed=slot_seed,
-                        params={**(vid_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "slot_key": slot_key, "scene_id": b["scene_id"], "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared_across_variants": bool(b.get("shared")), "variant_id": "SHARED" if b.get("shared") else vid, "prompt": prompt_text, "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": res_mode == "fast_draft_then_upscale", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "estimated_gpu_seconds": slot_gpu_s, "character_ref": bool(merged_ref_assets), "workflow_sha": workflow_sha, "approval_id": approval_id, "engine_spec": vid_res["engine_spec"]},
+                        project_id=plan.project_id, kind="video.generate", input_digest=digest, input_assets=slot_refs, seed=slot_seed,
+                        params={**(vid_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "slot_key": slot_key, "scene_id": b["scene_id"], "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared_across_variants": bool(b.get("shared")), "variant_id": "SHARED" if b.get("shared") else vid, "aspect": v_aspect, "prompt": prompt_text, "width": vw, "height": vh, "generation_resolution_mode": res_mode, "post_upscale_recommended": res_mode == "fast_draft_then_upscale", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "estimated_gpu_seconds": slot_gpu_s, "character_ref": bool(slot_refs), "workflow_sha": workflow_sha, "approval_id": approval_id, "engine_spec": vid_res["engine_spec"]},
                         model_ids=model_ids, budget=plan.budget, state="queued" if video_workers else "WAITING_DEVICE",
                         wait_reason=None if video_workers else f"等待 {video_pool} 视频算力机上线执行共享/变体镜头",
-                        idempotency_key=f"prod-{run.id[:8]}-{canonical_sha256(slot_key)[:10]}",
+                        idempotency_key=f"prod-{run.id[:8]}-{canonical_sha256(slot_cache_key)[:10]}",
                     )
                     db.add(vj)
                     db.flush()
                     v_job_id = vj.id
                     all_job_ids.append(v_job_id)
                     unique_video_jobs += 1
-                slot_job_map[slot_key] = v_job_id
+                slot_job_map[slot_cache_key] = v_job_id
 
             artifact_reuse_ledger.append({
                 "variant_id": vid, "scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": hypit_out or None,
@@ -257,7 +218,7 @@ def dispatch_batch_factory_jobs(
             v_slots.append({"scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared": bool(b.get("shared")), "reused_from_dedup": reused_flag, "reuse_status": reuse_status, "video_job_id": v_job_id, "tts_job_id": tts_job_id, "tts_blocked_reason": tts_blocked_reason, "lipsync_required": bool(b.get("lipsync_required", dir_lipsync)), "bilingual_subtitles": dir_bilingual, "timeline_start_frame": cursor_frame, "timeline_duration_frames": dur_frames, "purpose": str(b.get("purpose") or ""), "subtitle_text": safe_subtitle, "localization": loc_meta, "language": lang})
             cursor_frame += dur_frames
 
-        variant_manifest.append({"variant_id": vid, "assignments": assigns, "target_language": target_lang, "aspect": base_aspect, "hypit_plan_graph": v_graph, "slots": v_slots})
+        variant_manifest.append({"variant_id": vid, "assignments": assigns, "target_language": target_lang, "aspect": v_aspect, "hypit_plan_graph": v_graph, "slots": v_slots})
 
     reused_slots = max(0, total_scene_slots - unique_video_jobs)
     metrics = {

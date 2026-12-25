@@ -74,9 +74,47 @@ def load_model_matrix() -> list[dict[str, Any]]:
     return []
 
 
+_SAFE_AMD_AUX_TASKS: frozenset[str] = frozenset(
+    {
+        "render.final",
+        "media.proxy",
+        "color.grade",
+        "enhance.video",
+        "media.ingest",
+        "quality.technical",
+        "ocr.extract",
+        "llm.light",
+        "embedding.light",
+    }
+)
+
+
+def allowed_amd_aux_tasks() -> set[str]:
+    """Read `aux_amd` task allowlist from `config/studio_settings.json`, strictly intersected with safe non-video aux tasks."""
+    try:
+        from adapters.studio_config import load_studio_settings
+
+        profiles = (load_studio_settings().get("hardware_affinity") or {}).get("profiles") or []
+    except Exception:
+        profiles = []
+    configured: set[str] = set()
+    for prof in profiles:
+        if isinstance(prof, dict) and str(prof.get("pool") or "") == "aux_amd":
+            configured.update(str(t) for t in (prof.get("preferred_tasks") or []) if t)
+            configured.update(str(t) for t in (prof.get("secondary_tasks") or []) if t)
+    return configured & _SAFE_AMD_AUX_TASKS
+
+
 def allowed_pools_for_task(task_kind: str) -> list[str]:
     policy = load_route_policy()
-    return list(policy.get("concrete_task_routes", {}).get(task_kind, []))
+    pools = list(policy.get("concrete_task_routes", {}).get(task_kind, []))
+    amd_tasks = allowed_amd_aux_tasks()
+    if task_kind in amd_tasks:
+        if "aux_amd" not in pools:
+            pools.append("aux_amd")
+    else:
+        pools = [p for p in pools if p != "aux_amd"]
+    return pools
 
 
 def is_gpu_only_task(task_kind: str) -> bool:
@@ -95,13 +133,41 @@ def check_admission(
     """Enforce physical GPU isolation via spec/验收基线/review/route_guard.admit."""
     if _GUARD_MOD is None:
         raise RuntimeError("route_guard.py missing; refusing unguarded hardware admission")
+    ts = now or datetime.now(timezone.utc)
+    if worker.get("pool") == "aux_amd":
+        kind = str(job.get("kind") or "")
+        if kind not in allowed_amd_aux_tasks():
+            raise ValueError("unsupported_capability")
+        model_sha = str(job.get("model_sha") or "").lower()
+        if kind == "enhance.video" and ("seedvr2" in model_sha or "comfy" in model_sha):
+            raise ValueError("unsupported_capability: seedvr2 video upscaler forbidden on aux_amd")
+        base_pools = list(load_route_policy().get("concrete_task_routes", {}).get(kind, []))
+        mapped_pool = "aux_cuda" if "aux_cuda" in base_pools else "cpu"
+        mapped_worker = {**worker, "pool": mapped_pool}
+        mapped_qualified: dict[str, set[tuple[str, str, str, str]]] = {
+            gpu_uuid: {
+                (mapped_pool, cap_kind, wf_sha, m_sha)
+                for cap_pool, cap_kind, wf_sha, m_sha in caps
+                if cap_pool == "aux_amd"
+            }
+            for gpu_uuid, caps in qualified.items()
+        }
+        res = _GUARD_MOD.admit(
+            job=job,
+            worker=mapped_worker,
+            qualified=mapped_qualified,
+            active_leases=active_leases,
+            approval=approval,
+            now=ts,
+        )
+        return {**res, "pool": "aux_amd"}
     return _GUARD_MOD.admit(
         job=job,
         worker=worker,
         qualified=qualified,
         active_leases=active_leases,
         approval=approval,
-        now=now or datetime.now(timezone.utc),
+        now=ts,
     )
 
 

@@ -87,20 +87,36 @@ def run_smoke_check() -> int:
     """Verify every bundled runtime asset and core API inside the packaged executable (always isolated from user DB!)."""
     logger = logging.getLogger("narralume.smoke")
     orig_data_dir = os.environ.get("NARRALUME_DATA_DIR")
+    orig_allow_temporal_dev = os.environ.get("NARRALUME_ALLOW_TEMPORAL_DEV")
     smoke_tmpdir: tempfile.TemporaryDirectory[str] | None = None
     if not orig_data_dir:
         smoke_tmpdir = tempfile.TemporaryDirectory(prefix="narralume_smoke_")
         os.environ["NARRALUME_DATA_DIR"] = str(Path(smoke_tmpdir.name) / "data")
         settings.data_dir = Path(os.environ["NARRALUME_DATA_DIR"])
+    try:
+        from adapters.studio_config import load_studio_settings
+
+        _orch_cfg = dict(load_studio_settings().get("orchestrator") or {})
+        prod_fallback_policy: dict[str, object] = {
+            "allow_embedded_dev_fallback": bool(_orch_cfg.get("allow_embedded_dev_fallback", False)),
+            "fail_loud_when_production_offline": not bool(_orch_cfg.get("allow_embedded_dev_fallback", False)),
+            "temporal_address": str(_orch_cfg.get("temporal_address") or "127.0.0.1:7233"),
+            "backend": str(_orch_cfg.get("backend") or "temporal"),
+            "smoke_check_ephemeral_dev_override": True,
+        }
+    except Exception:
+        prod_fallback_policy = {"allow_embedded_dev_fallback": False, "fail_loud_when_production_offline": True}
     report_path = Path(os.getenv("NARRALUME_SMOKE_REPORT") or (Path.home() / ".narralume" / "logs" / "smoke_report.json"))
     report_path.parent.mkdir(parents=True, exist_ok=True)
     failures: list[str] = []
     report: dict[str, object] = {
         "frozen": bool(getattr(sys, "frozen", False)),
+        "production_fallback_policy": prod_fallback_policy,
         "ok": False,
         "failures": failures,
     }
     try:
+        os.environ["NARRALUME_ALLOW_TEMPORAL_DEV"] = "1"
         from fastapi.testclient import TestClient
 
         from narralume_controller.main import create_app
@@ -186,9 +202,23 @@ def run_smoke_check() -> int:
                 failures.append(f"v3 DAG create failed in frozen bundle: {dag_wf.status_code}")
             else:
                 dag_run = client.post(f"/api/v1/workflows/{dag_wf.json()['id']}/runs", json={"project_id": pid, "inputs": {"ok": True}})
-                n1_orch = ((dag_run.json().get("outputs") or {}).get("node_outputs") or {}).get("n1", {}).get("orchestrator") or {} if dag_run.status_code == 200 else {}
-                if dag_run.status_code != 200 or dag_run.json().get("state") != "SUCCEEDED" or not n1_orch.get("temporal_run_id"):
-                    failures.append(f"v3 Native Temporal DAG run failed in frozen bundle: status={dag_run.status_code} orch={n1_orch} body={dag_run.text[:200]}")
+                dag_body = dag_run.json() if dag_run.status_code == 200 else {}
+                dag_run_id = dag_body.get("id")
+                if dag_run.status_code == 200 and dag_run_id and dag_body.get("state") == "RUNNING":
+                    import time as _time
+
+                    for _ in range(40):
+                        _time.sleep(0.25)
+                        polled = client.get(f"/api/v1/runs/{dag_run_id}")
+                        if polled.status_code == 200:
+                            dag_body = polled.json()
+                            if dag_body.get("state") in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+                                break
+                n1_orch = ((dag_body.get("outputs") or {}).get("node_outputs") or {}).get("n1", {}).get("orchestrator") or {}
+                wf_orch = dag_body.get("orchestrator") or dag_body.get("orchestrator_meta") or {}
+                has_temporal_id = bool(n1_orch.get("temporal_run_id") or wf_orch.get("dag_temporal_run_id") or wf_orch.get("temporal_run_id"))
+                if dag_run.status_code != 200 or dag_body.get("state") != "SUCCEEDED" or not has_temporal_id:
+                    failures.append(f"v3 Native Temporal DAG run failed in frozen bundle: status={dag_run.status_code} orch={wf_orch or n1_orch} body={str(dag_body)[:220]}")
             mod_chk = client.post("/api/v1/models/import", json={"registered_source_id": "smoke", "revision": "v3", "sha256": "0" * 64, "files": []})
             if mod_chk.status_code != 200 or mod_chk.json().get("offline_ready") is not False:
                 failures.append(f"v3 Model SHA-256 honesty guard failed in frozen bundle: {mod_chk.text[:200]}")
@@ -202,6 +232,10 @@ def run_smoke_check() -> int:
             shutdown_temporal_runtime()
         except Exception:
             pass
+        if orig_allow_temporal_dev is None:
+            os.environ.pop("NARRALUME_ALLOW_TEMPORAL_DEV", None)
+        else:
+            os.environ["NARRALUME_ALLOW_TEMPORAL_DEV"] = orig_allow_temporal_dev
         if smoke_tmpdir is not None:
             try:
                 from narralume_controller.db import engine as _db_engine

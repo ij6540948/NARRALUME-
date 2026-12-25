@@ -3,6 +3,8 @@
   "whisper_model_size": "base",
   "whisper_compute_type": "int8",
   "whisper_device": "cpu",
+  "openai_whisper_model": "whisper-1",
+  "gemini_audio_model": "gemini/gemini-2.5-flash",
   "default_language": "zh",
   "max_audio_mb": 20,
   "hf_mirror_fallback": "https://hf-mirror.com",

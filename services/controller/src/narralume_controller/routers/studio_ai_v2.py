@@ -72,6 +72,11 @@ def _vault() -> AssetVault:
     return AssetVault(settings.resolved_data_dir() / "vault")
 
 
+def _project_characters(db: Session, proj: ProjectModel) -> list[CharacterBibleModel]:
+    cond = (CharacterBibleModel.project_id == proj.id) | (CharacterBibleModel.series_id == proj.series_id) if proj.series_id else (CharacterBibleModel.project_id == proj.id)
+    return list(db.scalars(select(CharacterBibleModel).where(cond)).all())
+
+
 def _active_provider(db: Session, role: str | None = None) -> dict[str, Any] | None:
     from ..helpers import resolve_active_cognition_provider
 
@@ -115,7 +120,7 @@ def ai_generate_script(project_id: str, req: GenScriptReq, db: Session = Depends
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     if req.prompt:
         proj.prompt = req.prompt
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all()
+    chars = _project_characters(db, proj)
     char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
     res = generate_structured_script(
         proj.title,
@@ -176,7 +181,7 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
     genre = str(s.get("genre") or "short_drama")
     video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     gpu_pacing = resolve_gpu_shot_pacing(video_workers, genre=genre)
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all()
+    chars = _project_characters(db, proj)
     char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
     sb = generate_storyboard_from_script(
         proj.title,
@@ -251,7 +256,7 @@ def ai_optimize_prompt(project_id: str, req: OptimizePromptReq, db: Session = De
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     shot = db.get(ShotModel, req.shot_id) if req.shot_id else None
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all()
+    chars = _project_characters(db, proj)
     return optimize_shot_prompt(
         req.prompt,
         camera=shot.camera if shot else None,
@@ -307,8 +312,9 @@ def generate_all_shots(project_id: str, req: GenerateAllShotsReq, db: Session = 
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all()
+    chars = _project_characters(db, proj)
     char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars)
+    char_refs = list(dict.fromkeys(str(aid) for c in chars for aid in (c.ref_asset_ids or []) if aid))[:4]
     workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     aspect = str((proj.settings or {}).get("aspect", "16:9"))
     w, h = (480, 832) if aspect == "9:16" else ((640, 640) if aspect == "1:1" else (832, 480))
@@ -349,7 +355,7 @@ def generate_all_shots(project_id: str, req: GenerateAllShotsReq, db: Session = 
                 project_id=project_id,
                 kind=req.capability,
                 input_digest=canonical_sha256(params),
-                input_assets=list(sh.ref_asset_ids or []),
+                input_assets=list(dict.fromkeys([*(sh.ref_asset_ids or []), *char_refs]))[:6],
                 model_ids=cap_res["model_ids"],
                 seed=seed,
                 params=params,
@@ -515,7 +521,7 @@ def export_project_backup(project_id: str, db: Session = Depends(get_db)):
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all()
+    chars = _project_characters(db, proj)
     from .core_v1 import _serialize_project
 
     bundle = {

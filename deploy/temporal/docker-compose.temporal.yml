@@ -1,9 +1,10 @@
 # NARRALUME Single-Node Production Temporal Stack (Official Small Self-Hosted Deployment)
 # Strictly isolated from Windows business SQLite `C:\Users\<user>\.narralume\data\narralume.db`!
-# Workflow:
-#   1. First-time schema bootstrap (idempotent): `docker compose --profile bootstrap run --rm temporal-bootstrap`
-#   2. Steady-state production: `docker compose up -d temporal-postgres temporal-server temporal-ui`
-#   3. Controlled schema upgrades: `docker compose --profile admin run --rm temporal-admin-tools`
+# Official Temporal small-deployment pattern:
+#   - `temporalio/auto-setup` waits for healthy PostgreSQL, runs idempotent fail-loud schema setup/migrations
+#     for `temporal` and `temporal_visibility`, creates default namespace, and runs Temporal Server atomically.
+#   - Steady-state production: `docker compose up -d temporal-postgres temporal temporal-ui`
+#   - Admin CLI operations: `docker compose --profile admin run --rm temporal-admin-tools`
 
 services:
   temporal-postgres:
@@ -23,27 +24,9 @@ services:
       timeout: 5s
       retries: 20
 
-  temporal-bootstrap:
-    profiles: ["bootstrap"]
+  temporal:
     image: ${TEMPORAL_AUTOSETUP_IMAGE:-temporalio/auto-setup:1.25.2}
-    container_name: narralume-temporal-bootstrap
-    depends_on:
-      temporal-postgres:
-        condition: service_healthy
-    environment:
-      DB: postgres12
-      DB_PORT: 5432
-      POSTGRES_USER: ${TEMPORAL_PG_USER:-temporal}
-      POSTGRES_PWD: ${TEMPORAL_PG_PASSWORD:-narralume_temporal_local}
-      POSTGRES_SEEDS: temporal-postgres
-      SKIP_DEFAULT_NAMESPACE_CREATION: "false"
-      DEFAULT_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
-      DEFAULT_NAMESPACE_RETENTION: 30d
-    entrypoint: ["/bin/sh", "-c", "/etc/temporal/auto-setup.sh --dry-run || (timeout 45 /etc/temporal/entrypoint.sh autosetup || true)"]
-
-  temporal-server:
-    image: ${TEMPORAL_SERVER_IMAGE:-temporalio/server:1.25.2}
-    container_name: narralume-temporal-server
+    container_name: narralume-temporal
     restart: unless-stopped
     depends_on:
       temporal-postgres:
@@ -54,6 +37,10 @@ services:
       POSTGRES_USER: ${TEMPORAL_PG_USER:-temporal}
       POSTGRES_PWD: ${TEMPORAL_PG_PASSWORD:-narralume_temporal_local}
       POSTGRES_SEEDS: temporal-postgres
+      SKIP_SCHEMA_SETUP: "false"
+      SKIP_DEFAULT_NAMESPACE_CREATION: "false"
+      DEFAULT_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+      DEFAULT_NAMESPACE_RETENTION: 30d
       TEMPORAL_BROADCAST_ADDRESS: 127.0.0.1
     ports:
       - "127.0.0.1:7233:7233"
@@ -61,17 +48,17 @@ services:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 7233"]
       interval: 10s
       timeout: 5s
-      retries: 15
+      retries: 20
 
   temporal-ui:
     image: ${TEMPORAL_UI_IMAGE:-temporalio/ui:2.32.0}
     container_name: narralume-temporal-ui
     restart: unless-stopped
     depends_on:
-      temporal-server:
+      temporal:
         condition: service_healthy
     environment:
-      TEMPORAL_ADDRESS: temporal-server:7233
+      TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_CORS_ORIGINS: http://127.0.0.1:8000,http://localhost:8000
     ports:
       - "127.0.0.1:8233:8080"
@@ -84,7 +71,7 @@ services:
       temporal-postgres:
         condition: service_healthy
     environment:
-      TEMPORAL_ADDRESS: temporal-server:7233
+      TEMPORAL_ADDRESS: temporal:7233
       SQL_PLUGIN: postgres12
       SQL_HOST: temporal-postgres
       SQL_PORT: 5432

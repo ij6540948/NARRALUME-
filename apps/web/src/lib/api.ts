@@ -208,6 +208,51 @@ export interface StudioProductionQueueItem {
   created_at: string | null;
 }
 
+export interface StorageHardwareRoutingResponse {
+  storage: {
+    db_path: string;
+    db_locked_local: boolean;
+    data_dir: string;
+    data_disk: { total_gb: number | null; free_gb: number | null; used_pct: number | null };
+    vault_dir: string;
+    configured_vault_dir: string;
+    is_external_vault: boolean;
+    env_override?: boolean;
+    env_vault_dir?: string | null;
+    vault_available?: boolean;
+    vault_error?: string | null;
+    local_existing_objects_count?: number;
+    local_migration_warning?: string | null;
+    vault_disk: { total_gb: number | null; free_gb: number | null; used_pct: number | null };
+    thumbs_dir: string;
+    keep_thumbs_local: boolean;
+    file_server_note: string;
+  };
+  hardware_affinity: {
+    enabled: boolean;
+    model_affinity_bonus: number;
+    peer_yield_enabled: boolean;
+    profiles: Array<{
+      id: string;
+      label: string;
+      pool: string;
+      tier_weight: number;
+      preferred_tasks: string[];
+      secondary_tasks: string[];
+    }>;
+  };
+  matched_workers: Array<{
+    id: string;
+    gpu_name: string;
+    pool: string;
+    health: string;
+    tier_weight: number;
+    last_model_id?: string | null;
+    profile_id?: string | null;
+    profile_label: string;
+  }>;
+}
+
 const API_BASE = '';
 
 export function formatApiError(err: unknown): string {
@@ -250,6 +295,9 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text();
+    if (res.status === 401 && text.includes('lan_auth_required') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('narralume:lan-auth-required'));
+    }
     throw new Error(`HTTP ${res.status}: ${text}`);
   }
   return (await res.json()) as T;
@@ -313,6 +361,27 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
   return sha256FallbackHex(new Uint8Array(buffer));
 }
 
+async function postTimelineCommand(
+  projectId: string,
+  payload: { expected_revision?: string; command: string; payload: Record<string, unknown> },
+) {
+  try {
+    return await apiFetch<{ revision: { id: string }; timeline: TimelineState }>(`/api/v1/projects/${projectId}/timeline/commands`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    if (payload.expected_revision && String(err).includes('HTTP 409')) {
+      const latest = await apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}`);
+      return await apiFetch<{ revision: { id: string }; timeline: TimelineState }>(`/api/v1/projects/${projectId}/timeline/commands`, {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, expected_revision: latest.current_revision }),
+      });
+    }
+    throw err;
+  }
+}
+
 export const narralumeApi = {
   getHealth: () => apiFetch<Record<string, unknown>>('/api/v1/health'),
   listProjects: (query?: string) =>
@@ -357,26 +426,16 @@ export const narralumeApi = {
       body: JSON.stringify({ changed_inputs: changedInputs }),
     }),
   getTimeline: (projectId: string) => apiFetch<TimelineState>(`/api/v1/projects/${projectId}/timeline`),
-  timelineCommand: async (
+  timelineCommand: (
     projectId: string,
     payload: { expected_revision?: string; command: string; payload: Record<string, unknown> },
-  ) => {
-    try {
-      return await apiFetch<{ revision: { id: string }; timeline: TimelineState }>(`/api/v1/projects/${projectId}/timeline/commands`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    } catch (err) {
-      if (payload.expected_revision && String(err).includes('HTTP 409')) {
-        const latest = await apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}`);
-        return await apiFetch<{ revision: { id: string }; timeline: TimelineState }>(`/api/v1/projects/${projectId}/timeline/commands`, {
-          method: 'POST',
-          body: JSON.stringify({ ...payload, expected_revision: latest.current_revision }),
-        });
-      }
-      throw err;
-    }
-  },
+  ) => postTimelineCommand(projectId, payload),
+  applyTimelineCommand: (
+    projectId: string,
+    command: string,
+    payload: Record<string, unknown> = {},
+    expectedRevision?: string,
+  ) => postTimelineCommand(projectId, { expected_revision: expectedRevision, command, payload }),
   renderProject: (projectId: string, preset = '1080p_h264') =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/renders`, {
       method: 'POST',
@@ -475,11 +534,23 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ take_id: takeId, expected_revision: expectedRevision }),
     }),
-  createJob: (projectId: string, capability: string, params: Record<string, unknown> = {}) =>
-    apiFetch<Record<string, unknown>>('/api/v1/jobs', {
+  createJob: (
+    projectId: string,
+    capability: string,
+    params: Record<string, unknown> = {},
+    assetIds?: string[],
+  ) => {
+    const cleanAssetIds = (assetIds || []).map((id) => String(id || '').trim()).filter(Boolean);
+    return apiFetch<Record<string, unknown>>('/api/v1/jobs', {
       method: 'POST',
-      body: JSON.stringify({ project_id: projectId, capability, params }),
-    }),
+      body: JSON.stringify({
+        project_id: projectId,
+        capability,
+        params,
+        ...(cleanAssetIds.length > 0 ? { asset_ids: cleanAssetIds } : {}),
+      }),
+    });
+  },
   listJobs: (projectId?: string) =>
     apiFetch<{ items: Array<Record<string, unknown>> }>(
       `/api/v1/jobs${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
@@ -654,6 +725,28 @@ export const narralumeApi = {
     apiFetch<{ duplicate_groups: Array<Record<string, unknown>>; total_groups: number }>(
       `/api/v1/assets/duplicates${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
     ),
+  searchAssetsSemantic: (query: string, projectId?: string, opts?: { kind?: string; top_k?: number }) => {
+    const sp = new URLSearchParams();
+    sp.set('query', query);
+    sp.set('kind', opts?.kind ?? 'asset');
+    if (opts?.top_k) sp.set('top_k', String(opts.top_k));
+    if (projectId) sp.set('project_id', projectId);
+    return apiFetch<{
+      query: string;
+      results: Array<{
+        id: string;
+        kind?: string;
+        score?: number;
+        text?: string;
+        engine?: string;
+        asset_id?: string;
+        metadata?: { asset_id?: string; project_id?: string; [key: string]: unknown };
+        meta?: { asset_id?: string; project_id?: string; [key: string]: unknown };
+        [key: string]: unknown;
+      }>;
+      backend?: Record<string, unknown>;
+    }>(`/api/v1/assets/search?${sp.toString()}`);
+  },
   searchAssetMentions: (projectId?: string, q = '') => {
     const sp = new URLSearchParams();
     if (projectId) sp.set('project_id', projectId);
@@ -921,10 +1014,10 @@ export const narralumeApi = {
       body: JSON.stringify(payload),
     }),
   getSystemAutostart: () => apiFetch<Record<string, unknown>>('/api/v1/system/autostart'),
-  setSystemAutostart: (enabled: boolean, preserveConfig = true) =>
+  setSystemAutostart: (enabled: boolean, preserveConfig = true, applyRegistry = false) =>
     apiFetch<Record<string, unknown>>('/api/v1/system/autostart', {
       method: 'POST',
-      body: JSON.stringify({ enabled, preserve_config_on_uninstall: preserveConfig, apply_registry: false }),
+      body: JSON.stringify({ enabled, preserve_config_on_uninstall: preserveConfig, apply_registry: applyRegistry }),
     }),
   getSystemSecurity: () => apiFetch<Record<string, unknown>>('/api/v1/system/security'),
   updateSystemSecurity: (payload: { lan_enabled?: boolean; lan_session_required?: boolean; csrf_guard_enabled?: boolean; test_secret?: string }) =>
@@ -1008,10 +1101,25 @@ export const narralumeApi = {
     apiFetch<Record<string, unknown>>('/api/v1/characters', { method: 'POST', body: JSON.stringify(payload) }),
   getCluster: () => apiFetch<Record<string, unknown>>('/api/v1/cluster'),
   getClusterPools: () => apiFetch<Record<string, unknown>>('/api/v3/cluster/pools'),
-  previewClusterPolicy: (change: Record<string, unknown>) =>
-    apiFetch<Record<string, unknown>>('/api/v3/cluster/policies/preview', {
+  previewClusterPolicy: (change: Record<string, unknown>, policyRevision = 1) =>
+    apiFetch<{
+      preview_id: string;
+      impact: Record<string, unknown>;
+      violations: string[];
+      required_approval: string;
+      [key: string]: unknown;
+    }>('/api/v3/cluster/policies/preview', {
       method: 'POST',
-      body: JSON.stringify({ policy_revision: 1, change }),
+      body: JSON.stringify({ policy_revision: policyRevision, change }),
+    }),
+  applyClusterPolicy: (previewId: string, operatorApproval = true, expectedRevision = 1) =>
+    apiFetch<{ new_revision: number; queued_or_denied: string }>('/api/v3/cluster/policies/apply', {
+      method: 'POST',
+      body: JSON.stringify({
+        preview_id: previewId,
+        operator_approval: operatorApproval,
+        expected_revision: expectedRevision,
+      }),
     }),
   listModels: () => apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/models'),
   getProviders: () => apiFetch<Record<string, unknown>>('/api/v3/providers'),
@@ -1175,6 +1283,17 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ requested_tracks: requestedTracks, ...(extra ?? {}) }),
     }),
+  getReferenceAnalysis: (refId: string) =>
+    apiFetch<
+      Record<string, unknown> & {
+        reference_id?: string;
+        revision?: number;
+        video_md?: string;
+        analysis_coverage?: AnalysisCoverageReport;
+        permission?: string;
+        authorization_revoked?: boolean;
+      }
+    >(`/api/v3/references/${encodeURIComponent(refId)}/analysis`),
   referenceAnalysisCommand: (
     refId: string,
     command: 'split' | 'merge' | 'retime' | 'annotate',
@@ -1224,7 +1343,7 @@ export const narralumeApi = {
       { method: 'POST', body: JSON.stringify({ command, shot_id: shotId }) },
     ),
   openVariantInNle: (runId: string, variantId: string) =>
-    apiFetch<{ project_id: string; variant_id: string; timeline_revision: number; clips_loaded: number; nle_route: string }>(
+    apiFetch<{ project_id: string; variant_id: string; timeline_revision: string | number; clips_loaded: number; nle_route: string }>(
       `/api/v3/production/runs/${runId}/variants/${encodeURIComponent(variantId)}/open-in-nle`,
       { method: 'POST', body: '{}' },
     ),
@@ -1601,10 +1720,22 @@ export const narralumeApi = {
   // v3.0 M3+M4: Series Continuous Automation, Temporal Ops, Continuity Ledger, Production Queue & Multi-Episode Viral Studio
   getAutomationStrategies: () => apiFetch<AutomationStrategiesCatalog>('/api/v1/automation/strategies'),
   getTemporalOps: () => apiFetch<TemporalOpsStatus>('/api/v1/system/temporal-ops'),
-  runTemporalOpsAction: (action: 'health_check' | 'backup_now' | 'restart_stack' | 'backup_business_sqlite') =>
+  runTemporalOpsAction: (
+    action:
+      | 'health_check'
+      | 'backup_now'
+      | 'restart_stack'
+      | 'backup_business_sqlite'
+      | 'bootstrap_install'
+      | 'restore_backup',
+    backupFile?: string,
+  ) =>
     apiFetch<TemporalOpsActionResult>('/api/v1/system/temporal-ops/action', {
       method: 'POST',
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({
+        action,
+        ...(backupFile ? { backup_file: backupFile } : {}),
+      }),
     }),
   listSeriesContinuity: (
     seriesId: string,
@@ -1772,44 +1903,7 @@ export const narralumeApi = {
       body: JSON.stringify(body),
     }),
   getStorageHardwareRouting: () =>
-    apiFetch<{
-      storage: {
-        db_path: string;
-        db_locked_local: boolean;
-        data_dir: string;
-        data_disk: { total_gb: number | null; free_gb: number | null; used_pct: number | null };
-        vault_dir: string;
-        configured_vault_dir: string;
-        is_external_vault: boolean;
-        vault_disk: { total_gb: number | null; free_gb: number | null; used_pct: number | null };
-        thumbs_dir: string;
-        keep_thumbs_local: boolean;
-        file_server_note: string;
-      };
-      hardware_affinity: {
-        enabled: boolean;
-        model_affinity_bonus: number;
-        peer_yield_enabled: boolean;
-        profiles: Array<{
-          id: string;
-          label: string;
-          pool: string;
-          tier_weight: number;
-          preferred_tasks: string[];
-          secondary_tasks: string[];
-        }>;
-      };
-      matched_workers: Array<{
-        id: string;
-        gpu_name: string;
-        pool: string;
-        health: string;
-        tier_weight: number;
-        last_model_id?: string | null;
-        profile_id?: string | null;
-        profile_label: string;
-      }>;
-    }>('/api/v1/system/storage-routing'),
+    apiFetch<StorageHardwareRoutingResponse>('/api/v1/system/storage-routing'),
   updateStorageHardwareRouting: (body: {
     vault_dir?: string;
     keep_thumbs_local?: boolean;
@@ -1817,8 +1911,22 @@ export const narralumeApi = {
     peer_yield_enabled?: boolean;
     model_affinity_bonus?: number;
   }) =>
-    apiFetch<Record<string, unknown>>('/api/v1/system/storage-routing', {
+    apiFetch<StorageHardwareRoutingResponse>('/api/v1/system/storage-routing', {
       method: 'PATCH',
       body: JSON.stringify(body),
+    }),
+  migrateLocalVault: () =>
+    apiFetch<{
+      ok?: boolean;
+      migrated_count?: number;
+      skipped_count?: number;
+      verified_count?: number;
+      failed_count?: number;
+      total_objects?: number;
+      message?: string;
+      [key: string]: unknown;
+    }>('/api/v1/system/storage-routing/migrate-local-vault', {
+      method: 'POST',
+      body: '{}',
     }),
 };

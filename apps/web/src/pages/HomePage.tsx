@@ -160,8 +160,6 @@ export const HomePage: React.FC = () => {
     createProjectFromPrompt,
     cloneStarterRecipe,
     selectProject,
-    updateScriptOutline,
-    updateGuidedStep,
     openStudioDrawer,
     openCopilot,
     uxMap,
@@ -332,7 +330,7 @@ export const HomePage: React.FC = () => {
       assetId = await ensureAttachedAssetId();
       if (!assetId) return;
     }
-    navigate(`/media?tab=breakdown${assetId ? `&assetId=${encodeURIComponent(assetId)}` : ''}`);
+    navigate(`/viral?view=breakdown${assetId ? `&assetId=${encodeURIComponent(assetId)}` : ''}`);
   };
 
   const openFullAtlas = () => {
@@ -400,32 +398,64 @@ export const HomePage: React.FC = () => {
   const handleScriptFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const baseTitle = file.name.replace(/\.[^.]+$/, '') || '导入剧本';
+    const isBinaryDoc = /\.(docx|pdf|fdx|epub)$/i.test(file.name);
+    setBusy(true);
     try {
-      const text = (await file.text()).trim();
-      const blocks = text
-        .split(/\r?\n\s*\r?\n+/)
-        .map((b) => b.trim())
-        .filter(Boolean);
-      const parsedScenes = (blocks.length >= 2 ? blocks : text.split(/\r?\n/).filter((l) => l.trim()))
-        .slice(0, 12)
-        .map((chunk, i) => ({
-          scene_id: `sc-${String(i + 1).padStart(2, '0')}`,
-          title: `第 ${i + 1} 场 · ${chunk.slice(0, 16)}`,
-          summary: chunk.slice(0, 260),
-        }));
-      if (parsedScenes.length > 0 && backendOnline) {
-        const proj = await createProjectFromPrompt(file.name.replace(/\.[^.]+$/, ''), 'guided', { aspect, duration_seconds: durationS });
-        await updateScriptOutline(proj.id, text.slice(0, 220), parsedScenes);
-        await updateGuidedStep(proj.id, 2);
-        setToast(`已将剧本《${file.name}》智能拆分为 ${parsedScenes.length} 个场次，直接进入剧本精修`);
-        navigate(`/projects/${proj.id}/guided`);
+      if (backendOnline) {
+        const createdSeries = await narralumeApi.createSeries({
+          title: baseTitle,
+          logline: `从文档《${file.name}》完整导入`,
+          genre: pacing === 'short_drama' ? 'short_drama' : 'drama',
+        });
+        const seriesId = String(createdSeries.id || '');
+        if (!seriesId) {
+          throw new Error('创建剧集系列失败');
+        }
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('create_episode_projects', 'true');
+        fd.append('preserve_original_verbatim', 'true');
+        const ingested = await narralumeApi.ingestSeriesScript(seriesId, fd);
+        const createdEps = Array.isArray(ingested.episodes_created_or_updated)
+          ? (ingested.episodes_created_or_updated as Array<Record<string, unknown>>)
+          : [];
+        const epCount = Number(ingested.episode_count || createdEps.length || 0);
+        const firstProjectId = createdEps[0]?.project_id ? String(createdEps[0].project_id) : '';
+        await useStudioStore.getState().bootstrap();
+        if (firstProjectId) {
+          await selectProject(firstProjectId);
+          setToast(`已通过文档解析引擎完整导入《${file.name}》（共 ${Math.max(1, epCount)} 集），直接进入剧本工作台`);
+          navigate(`/projects/${firstProjectId}/${epCount > 1 ? 'auto' : 'guided'}`);
+        } else {
+          setToast(`已完整解析《${file.name}》（${epCount} 集）`);
+        }
       } else {
-        setPrompt(text.slice(0, 1200));
-        setToast(`已载入剧本《${file.name}》至创作台`);
+        if (isBinaryDoc) {
+          setToast('主控端离线时无法解析 Word/PDF/FDX/EPUB 文档，请启动主控服务后再导入');
+          return;
+        }
+        const text = (await file.text()).trim();
+        if (!text) {
+          setToast('导入剧本文本为空');
+          return;
+        }
+        const blocks = text
+          .split(/\r?\n\s*\r?\n+/)
+          .map((b) => b.trim())
+          .filter(Boolean);
+        const parsedScenes = (blocks.length >= 2 ? blocks : text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)).map((chunk, i) => ({
+          scene_id: `sc-${String(i + 1).padStart(2, '0')}`,
+          title: `第 ${i + 1} 场 · ${chunk.split(/\r?\n/)[0]}`,
+          summary: chunk,
+        }));
+        setPrompt(text);
+        setToast(`离线预览模式已完整载入剧本《${file.name}》（共 ${parsedScenes.length} 个完整场次）`);
       }
-    } catch {
-      setToast('文档读取失败，请确认使用 UTF-8 文本格式');
+    } catch (err) {
+      setToast(`剧本导入失败：${formatApiError(err)}`);
     } finally {
+      setBusy(false);
       e.target.value = '';
     }
   };
@@ -512,7 +542,7 @@ export const HomePage: React.FC = () => {
         subtitle: '追踪欧美日韩与国内爆款题材热度，一键提炼高完播选题',
         icon: Radar,
         image: '/studio-art/hero-cinema-stage-3.jpg',
-        run: () => navigate('/media?tab=radar'),
+        run: () => navigate('/viral?view=radar'),
       },
       {
         tag: 'BREAKDOWN',
@@ -520,7 +550,7 @@ export const HomePage: React.FC = () => {
         subtitle: '拆解黄金 3 秒钩子、镜头节奏与视听公式，快速复刻爆款结构',
         icon: SplitSquareHorizontal,
         image: '/studio-art/mode-manual.jpg',
-        run: () => navigate('/media?tab=breakdown'),
+        run: () => navigate('/viral?view=breakdown'),
       },
       {
         tag: 'GLOBAL SCALE',
@@ -528,7 +558,7 @@ export const HomePage: React.FC = () => {
         subtitle: '本土化剧本改写与共享镜头母版，低成本多国多语同步分发',
         icon: Globe2,
         image: '/studio-art/mode-auto.jpg',
-        run: () => navigate('/media?tab=adapt'),
+        run: () => navigate('/viral?view=adapt'),
       },
       {
         tag: 'LIVE MONITOR',
@@ -536,7 +566,7 @@ export const HomePage: React.FC = () => {
         subtitle: '监测 YouTube / 抖音 / TikTok 播放增速与完播率，支持独立副屏',
         icon: Activity,
         image: '/studio-art/hero-cinema-stage-2.jpg',
-        run: () => navigate('/media?tab=monitor'),
+        run: () => navigate('/viral?view=monitor'),
       },
     ],
     cluster: [
@@ -626,7 +656,9 @@ export const HomePage: React.FC = () => {
                 className={`h-1.5 w-1.5 rounded-full ${
                   backendOnline && videoWorkersOnline > 0
                     ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
-                    : 'bg-amber-300'
+                    : backendOnline
+                      ? 'bg-sky-300'
+                      : 'bg-white/55'
                 }`}
               />
               <span>
@@ -957,7 +989,7 @@ export const HomePage: React.FC = () => {
                   <input
                     ref={scriptInputRef}
                     type="file"
-                    accept=".txt,.md,.srt,.json"
+                    accept=".txt,.md,.srt,.json,.docx,.pdf,.fountain,.fdx,.epub"
                     onChange={handleScriptFile}
                     className="hidden"
                   />
@@ -1408,7 +1440,7 @@ export const HomePage: React.FC = () => {
                         { id: 'qt-voice-lipsync', title: '配音 / 声音克隆 / 口型', subtitle: '情绪配音、克隆音色、口型与字幕', action_type: 'drawer', drawer_tab: 'audio' as const, availability_key: 'audio_studio' },
                         { id: 'qt-camera-3d', title: '3D 导演运镜与景别', subtitle: '拖拽机位、推拉摇移环绕动态预演', action_type: 'drawer', drawer_tab: 'camera' as const, availability_key: 'always_ready' },
                         { id: 'qt-character-pack', title: '虚拟演员锁脸参考包', subtitle: '跨作品保持人物、服装与场景一致', action_type: 'route', route: '/media?tab=packs', availability_key: 'lora_or_ref_pack' },
-                        { id: 'qt-viral-localize', title: '爆款拆解与多语出海', subtitle: '逐镜拉片、本土化改编、批量变体', action_type: 'route', route: '/media?tab=breakdown', availability_key: 'always_ready' },
+                        { id: 'qt-viral-localize', title: '爆款拆解与多语出海', subtitle: '逐镜拉片、本土化改编、批量变体', action_type: 'route', route: '/viral?view=breakdown', availability_key: 'always_ready' },
                       ]
                     )
                       .slice(0, 6)

@@ -140,6 +140,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [editEndS, setEditEndS] = useState(2.5);
   const [replacementText, setReplacementText] = useState('');
   const [extractTimeS, setExtractTimeS] = useState(0.5);
+  const [enhanceMode, setEnhanceMode] = useState<'upscale' | 'interpolate' | 'both'>('upscale');
   const [cameraConfig, setCameraConfig] = useState<Camera3DConfig>({
     shot_size: 'medium',
     movement: 'push_in',
@@ -315,43 +316,82 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     setBusy(true);
     try {
       if (audioOp === 'tts' || audioOp === 'clone') {
-        const res = await narralumeApi.createJob(projectId, 'audio.tts', {
-          text: prompt.trim() || activeShot?.title || '欢迎体验叙光电影级多角色配音',
-          language: audioLang,
-          emotion: audioEmotion,
-          voice_clone_ref_asset_id: audioOp === 'clone' ? cloneVoiceAssetId || undefined : undefined,
-          source_asset_id: audioOp === 'clone' ? cloneVoiceAssetId || undefined : undefined,
-          shot_id: activeShot?.id,
-        });
+        const cloneAssetIds = audioOp === 'clone' && cloneVoiceAssetId ? [cloneVoiceAssetId] : [];
+        if (audioOp === 'clone' && cloneAssetIds.length === 0) {
+          setToast('请先上传或选择一段 5–15 秒授权人物原声参考后再执行声音克隆');
+          return;
+        }
+        const res = await narralumeApi.createJob(
+          projectId,
+          'audio.tts',
+          {
+            text: prompt.trim() || activeShot?.title || '欢迎体验叙光电影级多角色配音',
+            language: audioLang,
+            emotion: audioEmotion,
+            voice_clone_ref_asset_id: audioOp === 'clone' ? cloneVoiceAssetId || undefined : undefined,
+            source_asset_id: audioOp === 'clone' ? cloneVoiceAssetId || undefined : undefined,
+            shot_id: activeShot?.id,
+          },
+          cloneAssetIds,
+        );
         setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: `${audioOp === 'clone' ? '授权音色克隆配音' : '情绪配音'} (${audioLang})` }, ...prev.slice(0, 5)]);
         setToast(audioOp === 'clone' ? '已提交授权声音克隆配音任务（神经音色由音频辅助卡执行）' : `已提交角色配音任务（${audioLang}）`);
       } else if (audioOp === 'lipsync') {
-        const res = await narralumeApi.createJob(projectId, 'audio.lip', {
-          video_asset_id: sourceVideoAssetId || undefined,
-          source_asset_id: sourceVideoAssetId || undefined,
-          audio_asset_id: lipAudioAssetId || undefined,
-          text: prompt.trim() || undefined,
-          shot_id: activeShot?.id,
-        });
-        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'video', label: '人物口型同步任务 (Lip-Sync)', assetId: sourceVideoAssetId || undefined }, ...prev.slice(0, 5)]);
-        setToast('已提交人物口型同步任务至音频辅助算力队列');
+        const lipAssetIds = [sourceVideoAssetId, lipAudioAssetId].filter((id): id is string => Boolean(id && id.trim()));
+        if (lipAssetIds.length === 0) {
+          setToast('请先选择人物出镜视频与驱动对白音频后再执行口型同步');
+          return;
+        }
+        const res = await narralumeApi.createJob(
+          projectId,
+          'audio.lip',
+          {
+            video_asset_id: sourceVideoAssetId || undefined,
+            source_asset_id: sourceVideoAssetId || undefined,
+            audio_asset_id: lipAudioAssetId || undefined,
+            text: prompt.trim() || undefined,
+            shot_id: activeShot?.id,
+          },
+          lipAssetIds,
+        );
+        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'video', label: '人物口型同步任务', assetId: sourceVideoAssetId || undefined }, ...prev.slice(0, 5)]);
+        setToast(
+          lipAssetIds.length < 2
+            ? '已提交人物口型同步任务（提示：同时选中人物视频与驱动音频可获得完整对口型效果）'
+            : '已提交人物口型同步任务至音频辅助算力队列',
+        );
       } else if (audioOp === 'music_sfx') {
-        const res = await narralumeApi.createJob(projectId, sourceVideoAssetId ? 'audio.sfx' : 'audio.music', {
-          prompt: prompt.trim() || '电影氛围配乐与画面同步环境音效',
-          duration_seconds: durationS,
-          source_asset_id: sourceVideoAssetId || undefined,
-          shot_id: activeShot?.id,
-        });
-        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: sourceVideoAssetId ? '画面同步音效 (Foley)' : '原创场景配乐' }, ...prev.slice(0, 5)]);
+        const sfxAssetIds = sourceVideoAssetId ? [sourceVideoAssetId] : [];
+        const res = await narralumeApi.createJob(
+          projectId,
+          sourceVideoAssetId ? 'audio.sfx' : 'audio.music',
+          {
+            prompt: prompt.trim() || '电影氛围配乐与画面同步环境音效',
+            duration_seconds: durationS,
+            source_asset_id: sourceVideoAssetId || undefined,
+            shot_id: activeShot?.id,
+          },
+          sfxAssetIds,
+        );
+        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: sourceVideoAssetId ? '画面同步音效' : '原创场景配乐' }, ...prev.slice(0, 5)]);
         setToast(sourceVideoAssetId ? '已提交视频画面同步音效任务' : '已提交原创背景配乐任务');
       } else {
         const targetId = sourceVideoAssetId || lipAudioAssetId;
-        const res = await narralumeApi.createJob(projectId, 'asr.transcribe', {
-          language: audioLang.split('-')[0],
-          source_asset_id: targetId || undefined,
-          shot_id: activeShot?.id,
-        });
-        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: '本机 faster-whisper 语音转字幕' }, ...prev.slice(0, 5)]);
+        if (!targetId) {
+          setToast('请先选择一段视频或音频素材后再执行语音转字幕');
+          return;
+        }
+        const res = await narralumeApi.createJob(
+          projectId,
+          'asr.transcribe',
+          {
+            language: audioLang.split('-')[0],
+            source_asset_id: targetId,
+            shot_id: activeShot?.id,
+          },
+          [targetId],
+        );
+        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: '本机离线语音转字幕' }, ...prev.slice(0, 5)]);
         setToast('已提交本机语音自动转字幕任务（支持精准时间码回流至 T1 字幕轨）');
       }
     } catch (err) {
@@ -361,21 +401,87 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     }
   };
 
-  const handleQuickEnhanceVideo = async () => {
+  const handleQuickEnhanceVideo = async (explicitMode?: 'upscale' | 'interpolate' | 'both') => {
     if (!backendOnline) {
       setToast('启动主控端后即可提交 4K 超分与 60fps 补帧');
       return;
     }
+    const targetVideoId = sourceVideoAssetId || String(videoAssets[0]?.id || '');
+    if (!targetVideoId) {
+      setToast('请先上传或选择一段视频素材后再执行画质增强');
+      return;
+    }
+    const modeChoice = explicitMode || enhanceMode;
     setBusy(true);
     try {
-      const res = await narralumeApi.createJob(projectId, 'enhance.video', {
-        upscale_factor: 2,
-        interpolate_fps: 60,
-        source_asset_id: sourceVideoAssetId || undefined,
-        shot_id: activeShot?.id,
-      });
-      setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'video', label: 'SeedVR2 4K 超分 + RIFE 60fps 补帧', assetId: sourceVideoAssetId || undefined }, ...prev.slice(0, 5)]);
-      setToast('已提交 4K 时序超分与 60fps 丝滑补帧任务');
+      if (modeChoice === 'upscale') {
+        const res = await narralumeApi.createJob(
+          projectId,
+          'enhance.video',
+          {
+            mode: 'upscale',
+            scale_factor: 2,
+            source_asset_id: targetVideoId,
+            shot_id: activeShot?.id,
+          },
+          [targetVideoId],
+        );
+        setRecentOutputs((prev) => [
+          { id: String(res.id || Date.now()), kind: 'video', label: '4K 超清画质放大 (2×)', assetId: targetVideoId },
+          ...prev.slice(0, 5),
+        ]);
+        setToast('已提交 4K 超清画质放大任务至主力算力队列');
+      } else if (modeChoice === 'interpolate') {
+        const res = await narralumeApi.createJob(
+          projectId,
+          'enhance.video',
+          {
+            mode: 'interpolate',
+            target_fps: 60,
+            multiplier: 2,
+            source_asset_id: targetVideoId,
+            shot_id: activeShot?.id,
+          },
+          [targetVideoId],
+        );
+        setRecentOutputs((prev) => [
+          { id: String(res.id || Date.now()), kind: 'video', label: '60fps 丝滑运动补帧', assetId: targetVideoId },
+          ...prev.slice(0, 5),
+        ]);
+        setToast('已提交 60fps 丝滑补帧任务至算力队列');
+      } else {
+        const [upRes, interpRes] = await Promise.all([
+          narralumeApi.createJob(
+            projectId,
+            'enhance.video',
+            {
+              mode: 'upscale',
+              scale_factor: 2,
+              source_asset_id: targetVideoId,
+              shot_id: activeShot?.id,
+            },
+            [targetVideoId],
+          ),
+          narralumeApi.createJob(
+            projectId,
+            'enhance.video',
+            {
+              mode: 'interpolate',
+              target_fps: 60,
+              multiplier: 2,
+              source_asset_id: targetVideoId,
+              shot_id: activeShot?.id,
+            },
+            [targetVideoId],
+          ),
+        ]);
+        setRecentOutputs((prev) => [
+          { id: String(interpRes.id || `${Date.now()}-fps`), kind: 'video', label: '60fps 丝滑运动补帧', assetId: targetVideoId },
+          { id: String(upRes.id || Date.now()), kind: 'video', label: '4K 超清画质放大 (2×)', assetId: targetVideoId },
+          ...prev.slice(0, 4),
+        ]);
+        setToast('已分别提交 4K 超清放大与 60fps 丝滑补帧两项画质增强任务');
+      }
     } catch (err) {
       setToast(`画质增强提示：${formatApiError(err)}`);
     } finally {
@@ -1187,7 +1293,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3.5 py-2.5 text-[11.5px]">
                   <span className="text-[var(--text)]">
                     <strong>本机状态：</strong>
-                    {liveAvailability.audio_studio?.label || '本机基础配音与 faster-whisper 语音转字幕就绪'}
+                    {liveAvailability.audio_studio?.label || '本机基础配音与离线语音转字幕就绪'}
                   </span>
                   <span className="text-[var(--muted)]">
                     {liveAvailability.audio_studio?.detail || '神经音色克隆、口型同步与配乐需部署辅助卡权重'}
@@ -1334,15 +1440,26 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     本次产出与快捷延伸（可直接进入下一步，无需返回首页）
                   </span>
                   {studioTab === 'video' && (
-                    <button
-                      type="button"
-                      onClick={() => void handleQuickEnhanceVideo()}
-                      disabled={busy}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
-                    >
-                      <Zap className="h-3 w-3" />
-                      <span>一键 4K 超分 / 60fps 补帧</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleQuickEnhanceVideo('upscale')}
+                        disabled={busy}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                      >
+                        <Zap className="h-3 w-3" />
+                        <span>4K 超清放大</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleQuickEnhanceVideo('interpolate')}
+                        disabled={busy}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                      >
+                        <Zap className="h-3 w-3" />
+                        <span>60fps 补帧</span>
+                      </button>
+                    </div>
                   )}
                 </div>
                 {compareAfterUrl && studioTab === 'video' && (
@@ -1445,15 +1562,28 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             </span>
             <div className="flex items-center gap-2">
               {studioTab === 'video' && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleQuickEnhanceVideo()}
-                  className="hidden items-center gap-1 rounded-full border border-[var(--border)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] sm:flex"
-                >
-                  <Zap className="h-3.5 w-3.5" />
-                  <span>4K 超分 / 60fps</span>
-                </button>
+                <div className="hidden items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] p-0.5 sm:flex">
+                  <select
+                    aria-label="画质增强模式"
+                    value={enhanceMode}
+                    onChange={(e) => setEnhanceMode(e.target.value as 'upscale' | 'interpolate' | 'both')}
+                    className="rounded-full bg-transparent px-2 py-1 text-[11.5px] text-[var(--muted)] focus:outline-none"
+                  >
+                    <option value="upscale">4K 超分 (2×)</option>
+                    <option value="interpolate">60fps 补帧</option>
+                    <option value="both">4K 超分 + 60fps</option>
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="studio-enhance-video-btn"
+                    disabled={busy}
+                    onClick={() => void handleQuickEnhanceVideo()}
+                    className="flex items-center gap-1 rounded-full bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:opacity-50"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>执行增强</span>
+                  </button>
+                </div>
               )}
               <button type="button" onClick={() => onOpenChange(false)} className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12.5px] text-[var(--muted)]">
                 关闭

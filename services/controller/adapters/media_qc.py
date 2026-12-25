@@ -6,21 +6,24 @@ NEVER gates blackdetect/freezedetect/librosa RMS checks on filename extensions!
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
 
-def _parse_fps_str(raw: Any) -> float:
+def _parse_fps_str(raw: Any, default_fps: float = 24.0) -> float:
     try:
-        s = str(raw or "24/1")
+        if raw is None or str(raw).strip() == "":
+            return max(1.0, float(default_fps))
+        s = str(raw)
         if "/" in s:
             n, d = s.split("/", 1)
             return max(1.0, float(n) / max(1.0, float(d)))
         return max(1.0, float(s))
     except Exception:
-        return 24.0
+        return max(1.0, float(default_fps))
 
 
 def _is_still_image(probe: dict[str, Any]) -> bool:
@@ -46,11 +49,19 @@ def technical_qc(
     from adapters.studio_config import load_studio_settings
 
     qc_cfg = (load_studio_settings().get("qc_thresholds") or {})
-    strict_frames_tol = max(1, int(qc_cfg.get("strict_frame_tolerance_frames", 1)))
+    strict_frames_tol = max(0.5, float(qc_cfg.get("strict_frame_tolerance_frames", 1.2)))
+    strict_fps_fallback = max(1.0, float(qc_cfg.get("strict_frame_tolerance_fps", 24.0)))
+    dur_min_fail = float(qc_cfg.get("duration_min_ratio_fail", 0.5))
+    dur_min_warn = float(qc_cfg.get("duration_min_ratio_warn", 0.85))
+    dur_max_warn = float(qc_cfg.get("duration_max_ratio_warn", 1.2))
+    dur_max_fail = float(qc_cfg.get("duration_max_ratio_fail", max(dur_max_warn + 0.3, 1.5)))
     pass_ratio = float(qc_cfg.get("shot_duration_pass_ratio", 0.08))
-    warn_ratio = float(qc_cfg.get("shot_duration_warn_ratio", 0.15))
-    blk_min_s = float(qc_cfg.get("black_frame_min_s", 0.5))
-    blk_pix_th = float(qc_cfg.get("black_frame_pix_th", 0.08))
+    warn_ratio_cfg = qc_cfg.get("shot_duration_warn_ratio")
+    blk_min_s = float(qc_cfg.get("black_frame_min_seconds", qc_cfg.get("black_frame_min_s", 0.4)))
+    blk_pix_th = float(qc_cfg.get("black_pixel_threshold", qc_cfg.get("black_frame_pix_th", 0.1)))
+    frz_noise_db = float(qc_cfg.get("freeze_noise_db", -60.0))
+    frz_min_s = float(qc_cfg.get("freeze_min_seconds", 1.2))
+    silence_warn_db = float(qc_cfg.get("silence_mean_volume_warn_db", -55.0))
 
     probe = probe_media(path)
     findings: list[dict[str, Any]] = []
@@ -67,21 +78,30 @@ def technical_qc(
             findings.append({"check": "video.duration_match", "status": "FAIL", "detail": f"实测时长={dur_s}s，目标={expected_duration_s:.3f}s", "engine_lock": probe["engine"]})
         else:
             delta_s = abs(float(dur_s) - float(expected_duration_s))
-            fps_v = _parse_fps_str((probe.get("video") or {}).get("fps"))
-            frame_tol = (float(strict_frames_tol) / fps_v) + 0.006
+            ratio = float(dur_s) / float(expected_duration_s)
+            fps_v = _parse_fps_str((probe.get("video") or {}).get("fps"), strict_fps_fallback)
+            frame_tol = (strict_frames_tol / fps_v) + 0.006
             if strict_frame_tolerance:
                 st = "PASS" if delta_s <= frame_tol else "FAIL"
-                tol_note = f"严格 ±{strict_frames_tol} 帧容差 ({frame_tol:.3f}s)"
+                tol_note = f"严格 ±{strict_frames_tol:g} 帧容差 ({frame_tol:.3f}s @ {fps_v:g}fps)"
             else:
                 pass_tol = max(0.25, float(expected_duration_s) * pass_ratio)
-                warn_tol = max(0.50, float(expected_duration_s) * warn_ratio)
-                if delta_s <= pass_tol:
-                    st = "PASS"
-                elif delta_s <= warn_tol:
-                    st = "WARN"
-                else:
+                low_warn_span = float(warn_ratio_cfg) if warn_ratio_cfg is not None else max(0.01, 1.0 - dur_min_warn)
+                high_warn_span = float(warn_ratio_cfg) if warn_ratio_cfg is not None else max(0.01, dur_max_warn - 1.0)
+                low_warn_tol = max(0.50, float(expected_duration_s) * low_warn_span)
+                high_warn_tol = max(0.50, float(expected_duration_s) * high_warn_span)
+                if (
+                    ratio < dur_min_fail
+                    or ratio > dur_max_fail
+                    or (float(dur_s) < float(expected_duration_s) and delta_s > low_warn_tol)
+                    or (float(dur_s) > float(expected_duration_s) and delta_s > high_warn_tol)
+                ):
                     st = "FAIL"
-                tol_note = f"偏差 {delta_s:.3f}s（通过≤{pass_tol:.2f}s）"
+                elif delta_s <= pass_tol and dur_min_warn <= ratio <= dur_max_warn:
+                    st = "PASS"
+                else:
+                    st = "WARN"
+                tol_note = f"时长比 {ratio:.2f} / 偏差 {delta_s:.3f}s（告警区间 {dur_min_warn:g}–{dur_max_warn:g}，硬失败<{dur_min_fail:g}）"
             findings.append({
                 "check": "video.duration_match",
                 "status": st,
@@ -117,9 +137,8 @@ def technical_qc(
                 severe_black = any(d >= float(qc_cfg.get("black_frame_fail_s", 1.0)) for d in durs) or (dur_s is not None and sum(durs) >= float(dur_s) * 0.5)
             findings.append({"check": "video.black_frame_scan", "status": "FAIL" if severe_black else ("WARN" if has_black else "PASS"), "detail": "检测到严重黑场片段（触发自动重拍）" if severe_black else ("检测到连续黑场片段" if has_black else "无异常黑场"), "engine_lock": "ffmpeg-blackdetect"})
 
-            if dur_s is not None and float(dur_s) >= 2.0:
-                frz_min_s = float(qc_cfg.get("freeze_min_seconds", 1.5))
-                r_frz = subprocess.run([ffmpeg, "-i", str(path), "-vf", f"freezedetect=n=-60dB:d={frz_min_s}", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
+            if dur_s is not None and float(dur_s) >= max(1.0, frz_min_s):
+                r_frz = subprocess.run([ffmpeg, "-i", str(path), "-vf", f"freezedetect=n={frz_noise_db:g}dB:d={frz_min_s}", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=25, check=False)
                 frz_err = r_frz.stderr or ""
                 has_freeze = "freeze_start:" in frz_err
                 severe_freeze = False
@@ -132,7 +151,7 @@ def technical_qc(
                         if fstarts:
                             fdurs = [max(0.0, float(dur_s) - fstarts[-1])]
                     severe_freeze = any(d >= float(qc_cfg.get("freeze_fail_seconds", 2.5)) for d in fdurs) or (dur_s is not None and sum(fdurs) >= float(dur_s) * 0.6)
-                findings.append({"check": "video.freeze_frame_scan", "status": "FAIL" if severe_freeze else ("WARN" if has_freeze else "PASS"), "detail": "检测到严重画面冻结（触发自动重拍）" if severe_freeze else ("检测到超过 1.5s 画面卡顿/定格" if has_freeze else "无异常画面卡顿"), "engine_lock": "ffmpeg-freezedetect"})
+                findings.append({"check": "video.freeze_frame_scan", "status": "FAIL" if severe_freeze else ("WARN" if has_freeze else "PASS"), "detail": "检测到严重画面冻结（触发自动重拍）" if severe_freeze else (f"检测到超过 {frz_min_s:g}s 画面卡顿/定格（阈值 {frz_noise_db:g}dB）" if has_freeze else "无异常画面卡顿"), "engine_lock": "ffmpeg-freezedetect"})
 
     if probe.get("audio"):
         sr = probe["audio"].get("sample_rate")
@@ -170,10 +189,12 @@ def technical_qc(
 
         if af is not None:
             rms = float(af.get("rms_level") or 0.0)
+            rms_db = round(20.0 * math.log10(max(rms, 1e-12)), 2)
+            aud_status = "FAIL" if rms <= 1e-4 else ("WARN" if rms_db < silence_warn_db else "PASS")
             findings.append({
                 "check": "audio.rms_valid",
-                "status": "PASS" if rms > 1e-4 else "FAIL",
-                "detail": f"rms={rms:.5f}, duration={af.get('duration_s')}s",
+                "status": aud_status,
+                "detail": f"rms={rms:.5f} ({rms_db:.1f}dBFS, warn<{silence_warn_db:g}dBFS), duration={af.get('duration_s')}s",
                 "engine_lock": af.get("engine") or "librosa",
             })
         else:

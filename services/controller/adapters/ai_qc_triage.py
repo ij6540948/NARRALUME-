@@ -10,14 +10,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
-from narralume_controller.models import AssetModel, CharacterBibleModel
+from narralume_controller.models import AssetModel, CharacterBibleModel, ProjectModel
 
 
 def project_character_ref_paths(db: Session, project_id: str, vault: AssetVault) -> list[Path]:
     out: list[Path] = []
-    for ch in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all():
+    proj = db.get(ProjectModel, project_id)
+    char_cond = (CharacterBibleModel.project_id == project_id) | (CharacterBibleModel.series_id == proj.series_id) if (proj and proj.series_id) else (CharacterBibleModel.project_id == project_id)
+    for ch in db.scalars(select(CharacterBibleModel).where(char_cond)).all():
         for aid in ch.ref_asset_ids or []:
-            if (a := db.get(AssetModel, aid)) and (rp := vault.object_path(a.sha256)).is_file():
+            if (a := db.get(AssetModel, aid)) and (rp := vault.object_path(a.sha256)).is_file() and rp not in out:
                 out.append(rp)
                 if len(out) >= 2:
                     return out

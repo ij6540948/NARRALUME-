@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
+import os
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -27,7 +29,7 @@ from adapters.auto_pipeline import (
     plan_video_generation_frames,
     sync_shots_to_timeline,
 )
-from adapters.cluster_ops import rank_candidates_for_worker, reap_stale_workers_and_leases, worker_tier_score
+from adapters.cluster_ops import rank_candidates_for_worker, reap_stale_workers_and_leases, should_defer_yielded_job, worker_tier_score
 from adapters.cognition_router import probe_provider_capabilities
 from adapters.dag_engine import compute_downstream_nodes, execute_dag_frontier, validate_and_toposort_dag
 from adapters.director_graph import list_screenwriting_skills, run_director_turn
@@ -93,6 +95,135 @@ def _vault() -> AssetVault:
 
 def _vector_index() -> SemanticVectorIndex:
     return SemanticVectorIndex(settings.resolved_data_dir() / "vector_index" / "index.json")
+
+
+def _project_characters(db: Session, proj: ProjectModel | None) -> list[CharacterBibleModel]:
+    if not proj:
+        return []
+    cond = (
+        (CharacterBibleModel.project_id == proj.id) | (CharacterBibleModel.series_id == proj.series_id)
+        if proj.series_id
+        else (CharacterBibleModel.project_id == proj.id)
+    )
+    rows = db.scalars(select(CharacterBibleModel).where(cond)).all()
+    by_name: dict[str, CharacterBibleModel] = {}
+    ordered: list[CharacterBibleModel] = []
+    for c in rows:
+        key = (c.name or "").strip().lower()
+        if key and key in by_name:
+            if c.project_id == proj.id:
+                ordered[ordered.index(by_name[key])] = c
+                by_name[key] = c
+        else:
+            if key:
+                by_name[key] = c
+            ordered.append(c)
+    return ordered
+
+
+def _project_authorized_assets(db: Session, proj: ProjectModel) -> list[AssetModel]:
+    from adapters.series_continuity import authorized_asset_ids_for_project
+
+    auth_ids = list(authorized_asset_ids_for_project(db, proj))
+    out: list[AssetModel] = []
+    for i in range(0, len(auth_ids), 500):
+        out.extend(db.scalars(select(AssetModel).where(AssetModel.id.in_(auth_ids[i : i + 500]))).all())
+    return out
+
+
+def _resolve_project_ref_assets(
+    db: Session,
+    proj: ProjectModel,
+    chars: list[CharacterBibleModel],
+    explicit_pack_ids: list[str] | None = None,
+) -> tuple[list[str], list[str], list[str], list[dict[str, Any]], list[str]]:
+    from adapters.series_continuity import authorized_asset_ids_for_project, resolve_effective_reference_packs
+
+    auth_ids = authorized_asset_ids_for_project(db, proj)
+    packs = list(resolve_effective_reference_packs(db, proj))
+    seen_pids = {pk.id for pk in packs}
+    if explicit_pack_ids:
+        for epk in db.scalars(select(ReferencePackModel).where(ReferencePackModel.id.in_(list(explicit_pack_ids)))).all():
+            if epk.id not in seen_pids:
+                packs.append(epk)
+                seen_pids.add(epk.id)
+
+    def _ok(aid: str) -> bool:
+        a = db.get(AssetModel, aid)
+        return a is None or aid in auth_ids
+
+    char_ref_ids: list[str] = []
+    pack_ref_ids: list[str] = []
+    pack_notes: list[str] = []
+    ref_roles: list[dict[str, Any]] = []
+    for c in chars:
+        for raw_aid in c.ref_asset_ids or []:
+            aid = str(raw_aid or "").strip()
+            if aid and aid not in char_ref_ids and _ok(aid):
+                a_row = db.get(AssetModel, aid)
+                if a_row and (a_row.mime or "").lower().startswith("audio/"):
+                    continue
+                char_ref_ids.append(aid)
+                ref_roles.append({"asset_id": aid, "pack_type": "character", "character_id": c.id, "pack_name": c.name, "weight": 1.0})
+    for pk in packs:
+        p_weights = dict(pk.ref_weights or {})
+        for raw_aid in pk.ref_asset_ids or []:
+            aid = str(raw_aid or "").strip()
+            if aid and aid not in pack_ref_ids and _ok(aid):
+                pack_ref_ids.append(aid)
+                if not any(r.get("asset_id") == aid for r in ref_roles):
+                    ref_roles.append({"asset_id": aid, "pack_id": pk.id, "pack_type": pk.pack_type, "pack_name": pk.name, "weight": float(p_weights.get(aid, 1.0))})
+        if pk.description or pk.name:
+            pack_notes.append(f"[{pk.pack_type}:{pk.name}] {pk.description or ''}".strip())
+    return char_ref_ids, pack_ref_ids, pack_notes, ref_roles, [pk.id for pk in packs]
+
+
+def _apply_render_range(tl: dict[str, Any], rng: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(rng, dict) or not rng:
+        return tl
+    r_start_raw = rng.get("start_frame", rng.get("in_frame", rng.get("start")))
+    r_end_raw = rng.get("end_frame", rng.get("out_frame", rng.get("end")))
+    if r_start_raw is None and r_end_raw is None:
+        return tl
+    r_start = max(0, int(r_start_raw or 0))
+    r_end = int(r_end_raw) if r_end_raw is not None else None
+    if r_end is not None and r_end <= r_start:
+        return tl
+    out = json.loads(json.dumps(tl))
+    out["render_range"] = {"start_frame": r_start, **({"end_frame": r_end} if r_end is not None else {})}
+    for trk in out.get("tracks", []):
+        new_clips: list[dict[str, Any]] = []
+        for c in trk.get("clips", []):
+            cs = max(0, int(c.get("timeline_start_frame", 0)))
+            cd = max(1, int(c.get("timeline_duration_frames", 72)))
+            ce = cs + cd
+            if ce <= r_start or (r_end is not None and cs >= r_end):
+                continue
+            clipped_s = max(cs, r_start)
+            clipped_e = min(ce, r_end) if r_end is not None else ce
+            if clipped_e <= clipped_s:
+                continue
+            nc = dict(c)
+            nc["timeline_start_frame"] = clipped_s - r_start
+            nc["timeline_duration_frames"] = clipped_e - clipped_s
+            nc["source_pts"] = max(0, int(c.get("source_pts", 0))) + (clipped_s - cs)
+            new_clips.append(nc)
+        trk["clips"] = new_clips
+    return out
+
+
+def _is_temporal_unavailable_error(exc: BaseException | str) -> bool:
+    msg = str(exc)
+    return any(
+        tok in msg
+        for tok in (
+            "TEMPORAL_UNAVAILABLE",
+            "禁止静默降级",
+            "正式 Temporal Server",
+            "Temporal runtime failed to start",
+            "Timed out waiting for Temporal",
+        )
+    )
 
 
 def _serialize_project(p: ProjectModel, shots: list[ShotModel] | None = None) -> dict[str, Any]:
@@ -271,7 +402,8 @@ async def get_health(db: Session = Depends(get_db)):
     orch = await probe_orchestrator_health()
     workers = db.scalars(select(WorkerModel)).all()
     video_workers = [w for w in workers if w.pool == "video" and w.health == "online"]
-    aux_workers = [w for w in workers if w.pool in {"aux_cuda", "aux_amd"} and w.health == "online"]
+    aux_cuda_workers = [w for w in workers if w.pool == "aux_cuda" and w.health == "online"]
+    aux_amd_workers = [w for w in workers if w.pool == "aux_amd" and w.health == "online"]
     active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
     from ..helpers import _DOMAIN_SCHEMA
     from ..paths import find_static_dir
@@ -312,7 +444,8 @@ async def get_health(db: Session = Depends(get_db)):
         "storage": _vault().storage_info(),
         "hardware_honesty": {
             "video_50xx_online": len(video_workers),
-            "aux_3050_online": len(aux_workers),
+            "aux_3050_online": len(aux_cuda_workers),
+            "aux_amd_online": len(aux_amd_workers),
             "gpu_generation_ready": len(video_workers) > 0,
             "notice": "已就绪" if video_workers else "WAITING_DEVICE：尚未接入 6×16GB RTX 50 系算力机，本地视频生成任务将真实排队等待硬件上线",
         },
@@ -339,12 +472,14 @@ def get_ux_capability_map(db: Session = Depends(get_db)):
     cfg = _load_ux_capability_map_cfg()
     workers = db.scalars(select(WorkerModel)).all()
     video_workers = [w for w in workers if w.pool == "video" and w.health == "online"]
-    aux_workers = [w for w in workers if w.pool in {"aux_cuda", "aux_amd"} and w.health == "online"]
+    aux_cuda_workers = [w for w in workers if w.pool == "aux_cuda" and w.health == "online"]
+    aux_amd_workers = [w for w in workers if w.pool == "aux_amd" and w.health == "online"]
+    aux_workers = [*aux_cuda_workers, *aux_amd_workers]
     dict_cap = get_dictation_capabilities(db)
     active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
     cog = probe_provider_capabilities(active_conn.provider_id if active_conn else None)
     has_video_gpu = len(video_workers) > 0
-    has_aux_gpu = len(aux_workers) > 0
+    has_aux_cuda = len(aux_cuda_workers) > 0
     has_asr = bool(dict_cap.get("faster_whisper_local") or dict_cap.get("server_asr_ready"))
     has_ai_brain = bool(cog.get("live_llm_available"))
 
@@ -366,9 +501,9 @@ def get_ux_capability_map(db: Session = Depends(get_db)):
             "detail": "支持 4K 超分增强与 60fps 流畅补帧（需主力显卡引擎就绪）" if has_video_gpu else "需主力显卡节点在线后执行",
         },
         "audio_studio": {
-            "ready": has_aux_gpu or has_asr,
-            "label": "专业音频辅助节点在线" if has_aux_gpu else "基础配音与离线字幕就绪（高级克隆/口型待接入音频节点）",
-            "detail": "独立音频辅助算力节点在线，支持神经声音克隆、口型同步与 AI 配乐" if has_aux_gpu else "本机已支持语音口述、离线语音转字幕、基础配音与人声降噪；高级情绪克隆、人物口型同步与 AI 配乐需部署音频辅助节点",
+            "ready": has_aux_cuda or has_asr,
+            "label": "专业音频辅助节点在线" if has_aux_cuda else "基础配音与离线字幕就绪（高级克隆/口型待接入音频节点）",
+            "detail": "独立音频辅助算力节点在线，支持神经声音克隆、口型同步与 AI 配乐" if has_aux_cuda else "本机已支持语音口述、离线语音转字幕、基础配音与人声降噪；高级情绪克隆、人物口型同步与 AI 配乐需部署音频辅助节点",
         },
         "asr_local": {
             "ready": has_asr,
@@ -406,7 +541,8 @@ def get_ux_capability_map(db: Session = Depends(get_db)):
         "live_availability": live_availability,
         "summary": {
             "video_50xx_online": len(video_workers),
-            "aux_3050_online": len(aux_workers),
+            "aux_3050_online": len(aux_cuda_workers),
+            "aux_amd_online": len(aux_amd_workers),
             "asr_local_ready": has_asr,
             "ai_brain_ready": has_ai_brain,
         },
@@ -1521,7 +1657,12 @@ def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depe
     if not w:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "算力节点未注册"})
     w.version = req.version
-    w.metrics = req.metrics
+    prev_metrics = dict(w.metrics) if isinstance(w.metrics, dict) else {}
+    merged_metrics = {**prev_metrics, **(req.metrics or {})}
+    for _ctrl_key in ("last_model_id", "last_model_used", "last_task_kind", "measured_fps"):
+        if _ctrl_key in prev_metrics and prev_metrics[_ctrl_key] not in (None, ""):
+            merged_metrics[_ctrl_key] = prev_metrics[_ctrl_key]
+    w.metrics = merged_metrics
     w.health = "online"
     w.last_seen = datetime.now(timezone.utc)
     commands: list[dict[str, Any]] = []
@@ -1557,7 +1698,9 @@ class WorkerLeaseReq(BaseModel):
 
 @router.post("/workers/{worker_id}/lease")
 def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_db)):
-    reap_stale_workers_and_leases(db, lease_timeout_s=settings.lease_seconds * 2)
+    reap_info = reap_stale_workers_and_leases(db, lease_timeout_s=settings.lease_seconds * 2)
+    if reap_info.get("reaped_workers"):
+        db.commit()
     w = db.get(WorkerModel, worker_id)
     if not w:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "算力节点未注册"})
@@ -1583,13 +1726,17 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
     ).all()
     candidates = rank_candidates_for_worker(db, w, list(candidates))
     for job in candidates:
+        if should_defer_yielded_job(db, w, job):
+            continue
         model_sha = job.model_ids[0] if job.model_ids else "default"
         effective_model_sha = model_sha
         q_set = qualified_map.get(w.gpu_uuid, set())
+        eng_spec = (job.params or {}).get("engine_spec")
         if (
             (w.pool, job.kind, job.workflow_sha, model_sha) not in q_set
             and (w.pool, job.kind, job.workflow_sha, "default") in q_set
-            and isinstance((job.params or {}).get("engine_spec"), dict)
+            and isinstance(eng_spec, dict)
+            and (w.pool != "aux_amd" or str(eng_spec.get("pool") or "") == w.pool)
         ):
             effective_model_sha = "default"
         try:
@@ -1660,10 +1807,12 @@ async def create_job(req: JobCreateReq, db: Session = Depends(get_db)):
         wait_reason = None
 
     proj = db.get(ProjectModel, req.project_id)
+    req_engine = req.params.get("engine")
+    req_engine_str = str(req_engine).strip() if req_engine not in {None, ""} else ""
     explicit_override = (
         req.model_selection[0]
         if req.model_selection
-        else (str(req.params.get("engine")) if req.params.get("engine") not in {None, "", "auto"} else None)
+        else (req_engine_str if req_engine_str and req_engine_str != "auto" else None)
     )
     try:
         cap_res = resolve_capability_engine(
@@ -1673,14 +1822,36 @@ async def create_job(req: JobCreateReq, db: Session = Depends(get_db)):
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail={"code": "invalid_or_disabled_model", "message": str(exc)}) from exc
-    merged_params = {**(cap_res["engine_spec"].get("default_params") or {}), **req.params}
+    default_params = dict(cap_res["engine_spec"].get("default_params") or {})
+    merged_params = {**default_params, **req.params}
+    spec_id = str(cap_res["engine_spec"].get("id") or "")
+    if req_engine_str and req_engine_str != "auto":
+        merged_params["requested_model_id"] = req_engine_str
+    elif spec_id:
+        merged_params.setdefault("requested_model_id", spec_id)
+    if default_params.get("engine") and (req_engine_str == spec_id or req_engine_str in {"", "auto"}):
+        merged_params["engine"] = default_params["engine"]
     merged_params.setdefault("engine_spec", cap_res["engine_spec"])
+
+    resolved_asset_ids: list[str] = [str(aid).strip() for aid in (req.asset_ids or []) if str(aid or "").strip()]
+    if not resolved_asset_ids:
+        for _ak in (
+            "video_asset_id",
+            "audio_asset_id",
+            "voice_clone_ref_asset_id",
+            "source_asset_id",
+            "parent_asset_id",
+            "mask_asset_id",
+        ):
+            _av = req.params.get(_ak)
+            if isinstance(_av, str) and _av.strip() and _av.strip() not in resolved_asset_ids:
+                resolved_asset_ids.append(_av.strip())
 
     job = JobModel(
         project_id=req.project_id,
         kind=req.capability,
-        input_digest=canonical_sha256({"params": req.params, "assets": req.asset_ids}),
-        input_assets=req.asset_ids,
+        input_digest=canonical_sha256({"params": req.params, "assets": resolved_asset_ids}),
+        input_assets=resolved_asset_ids,
         model_ids=req.model_selection or cap_res["model_ids"],
         params=merged_params,
         budget=req.budget,
@@ -1855,9 +2026,15 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
     w = db.get(WorkerModel, worker_id)
     if w:
         w.active_attempt = None
-        warm_model = str(req.metrics.get("model_used") or (job.model_ids[0] if job.model_ids else "") or (job.params or {}).get("engine") or "").strip()
-        if warm_model:
-            w.metrics = {**(w.metrics or {}), "last_model_id": warm_model, "last_task_kind": job.kind}
+        last_model_id = str((job.model_ids[0] if job.model_ids else "") or (job.params or {}).get("engine") or req.metrics.get("model_used") or "").strip()
+        last_model_used = str(req.metrics.get("model_used") or "").strip()
+        if last_model_id or last_model_used:
+            w.metrics = {
+                **(w.metrics or {}),
+                "last_model_id": last_model_id,
+                "last_model_used": last_model_used,
+                "last_task_kind": job.kind,
+            }
 
     # Automatically link real generated outputs back to Take, Shot, Audio/Video Timeline, and Advance Runs
     if req.output_asset_ids:
@@ -1962,6 +2139,74 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
                         trk["clips"] = clips
                         updated = True
                         break
+            elif job.kind in {"asr.transcribe", "asr.diarize"} and not (job.params or {}).get("reference_id"):
+                asr_asset = next(
+                    (
+                        a
+                        for aid in req.output_asset_ids
+                        if (a := db.get(AssetModel, aid)) is not None
+                        and ((a.mime or "").lower().startswith("application/json") or (a.original_name or "").lower().endswith(".json"))
+                    ),
+                    first_asset,
+                )
+                asr_file = _vault().object_path(asr_asset.sha256) if asr_asset else None
+                if asr_asset and asr_file and asr_file.is_file():
+                    try:
+                        asr_payload = json.loads(asr_file.read_text(encoding="utf-8"))
+                    except Exception:
+                        asr_payload = {}
+                    segments = asr_payload.get("segments") if isinstance(asr_payload, dict) else None
+                    if isinstance(segments, list) and segments:
+                        base_frame = (job.params or {}).get("timeline_start_frame")
+                        if base_frame is None and shot_id:
+                            for vtrk in tl.get("tracks", []):
+                                if vtrk.get("kind") == "video":
+                                    vclip = next((c for c in vtrk.get("clips", []) if c.get("shot_id") == shot_id), None)
+                                    if vclip:
+                                        base_frame = int(vclip.get("timeline_start_frame", 0))
+                                        break
+                        base_f = max(0, int(base_frame or 0))
+                        t1_trk = next((t for t in tl.get("tracks", []) if t.get("id") == "T1"), None) or next(
+                            (t for t in tl.get("tracks", []) if t.get("kind") == "subtitle"), None
+                        )
+                        if t1_trk is None:
+                            t1_trk = {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "locked": False, "muted": False, "clips": []}
+                            tl.setdefault("tracks", []).append(t1_trk)
+                        t1_clips = [c for c in list(t1_trk.get("clips") or []) if c.get("source_job_id") != job.id]
+                        added_sub = False
+                        for s_idx, seg in enumerate(segments, start=1):
+                            if not isinstance(seg, dict):
+                                continue
+                            seg_text = str(seg.get("text") or "").strip()
+                            if not seg_text:
+                                continue
+                            seg_start_s = max(0.0, float(seg.get("start") or 0.0))
+                            seg_end_s = max(seg_start_s + 0.1, float(seg.get("end") or (seg_start_s + 2.0)))
+                            t1_clips.append(
+                                {
+                                    "id": f"clip-t1-asr-{job.id[:6]}-{s_idx}",
+                                    "shot_id": shot_id,
+                                    "asset_id": asr_asset.id,
+                                    "kind": "subtitle",
+                                    "source_job_id": job.id,
+                                    "speaker": seg.get("speaker"),
+                                    "label": seg_text[:28],
+                                    "text": seg_text,
+                                    "timeline_start_frame": base_f + int(round(seg_start_s * tl_fps)),
+                                    "timeline_duration_frames": max(1, int(round((seg_end_s - seg_start_s) * tl_fps))),
+                                    "source_pts": 0,
+                                    "source_time_base": {"num": 1, "den": int(round(tl_fps))},
+                                    "speed": {"num": 1, "den": 1, "reverse": False},
+                                    "effects": [],
+                                    "transitions": [],
+                                    "keyframes": [],
+                                }
+                            )
+                            added_sub = True
+                        if added_sub:
+                            t1_clips.sort(key=lambda c: int(c.get("timeline_start_frame", 0)))
+                            t1_trk["clips"] = t1_clips
+                            updated = True
             elif not job.kind.startswith(("asr.", "ocr.")):
                 for trk in tl.get("tracks", []):
                     if trk.get("kind") == "video":
@@ -1976,7 +2221,8 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
             if updated:
                 tl["render_hash"] = canonical_sha256(tl)
                 proj.timeline_data = tl
-                if not proj.cover_url and not job.kind.startswith("audio."):
+                flag_modified(proj, "timeline_data")
+                if not proj.cover_url and not job.kind.startswith(("audio.", "asr.", "ocr.")):
                     proj.cover_url = preview_url
 
     # Merge committed ASR / OCR analysis back into ReferenceModel.analysis_data & VIDEO.md
@@ -2092,7 +2338,13 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或镜头不存在"})
     assert_expected_revision(proj, req.expected_revision)
 
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project_id)).all()
+    chars = _project_characters(db, proj)
+    char_ref_ids, pack_ref_ids, pack_notes, ref_roles, pack_ids = _resolve_project_ref_assets(
+        db,
+        proj,
+        chars,
+        explicit_pack_ids=list(req.params.get("reference_pack_ids") or []) or None,
+    )
     char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars)
     lora_locks = [c.lora_lock_id for c in chars if c.lora_lock_id]
     aspect = str((proj.settings or {}).get("aspect", "16:9"))
@@ -2100,16 +2352,40 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
     enriched_prompt = req.params.get("prompt") or shot.prompt
     if char_ctx and char_ctx not in enriched_prompt:
         enriched_prompt = f"{enriched_prompt} | 角色一致：{char_ctx}"
+    if pack_notes:
+        p_note_str = "；".join(pack_notes)
+        if p_note_str not in enriched_prompt:
+            enriched_prompt = f"{enriched_prompt} | 资产参考：{p_note_str}"
     seed = int(req.params.get("seed") or (uuid.uuid4().int % 2_000_000_000))
     fplan = plan_video_generation_frames(shot.duration_frames, explicit_frames=int(req.params["frames"]) if req.params.get("frames") else None)
-    merged_params = {"shot_id": shot_id, "prompt": enriched_prompt, "width": w, "height": h, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": shot.duration_frames, "camera": shot.camera or {}, "seed": seed, **({"lora_name": lora_locks[0]} if lora_locks else {}), **req.params}
+    merged_assets = list(dict.fromkeys([*(req.params.get("asset_ids") or []), *(shot.ref_asset_ids or []), *char_ref_ids, *pack_ref_ids]))
+    merged_params = {
+        "shot_id": shot_id,
+        "prompt": enriched_prompt,
+        "width": w,
+        "height": h,
+        "frames": fplan["frames"],
+        "target_frames": fplan["target_frames"],
+        "extend_segments": fplan["extend_segments"],
+        "fps": fplan["gen_fps"],
+        "target_duration_seconds": fplan["target_duration_seconds"],
+        "target_timeline_frames": shot.duration_frames,
+        "camera": shot.camera or {},
+        "seed": seed,
+        "character_ref": bool(char_ref_ids or pack_ref_ids),
+        "character_ref_asset_ids": char_ref_ids,
+        "reference_pack_ids": pack_ids,
+        "ref_roles": ref_roles,
+        **({"lora_name": lora_locks[0]} if lora_locks else {}),
+        **req.params,
+    }
 
     job_resp = await create_job(
         JobCreateReq(
             project_id=project_id,
             capability=req.capability,
             params=merged_params,
-            asset_ids=list(req.params.get("asset_ids") or shot.ref_asset_ids or []),
+            asset_ids=merged_assets,
             idempotency_key=req.idempotency_key,
         ),
         db=db,
@@ -2199,7 +2475,7 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
         tracks = p["tracks"]
     elif req.command == "update_color" and isinstance(p.get("color_config"), dict):
         tl["color_config"] = {**tl.get("color_config", {}), **p["color_config"]}
-    elif req.command in {"split_clip", "delete_clip"}:
+    elif req.command in {"split_clip", "delete_clip", "retime_clip", "remove_gaps"}:
         from adapters.openreel_bridge import apply_openreel_timeline_command
 
         fps_obj = tl.get("fps") or {"num": 24, "den": 1}
@@ -2280,10 +2556,12 @@ class RenderReq(BaseModel):
     timeline_revision: str | None = None
     preset: str = "1080p_h264"
     container: str = "mp4"
+    color_space: str | None = None
     loudness_lufs: float = -14.0
     burn_subtitles: bool = False
     range: dict[str, int] | None = None
     execution_mode: str = "auto"  # auto | worker | local
+    async_mode: bool = False
     idempotency_key: str | None = None
 
 
@@ -2293,15 +2571,29 @@ async def create_render(project_id: str, req: RenderReq, db: Session = Depends(g
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     vault = _vault()
-    assets = db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all()
+    assets = _project_authorized_assets(db, proj)
     asset_map = {a.id: a for a in assets}
     resolver = {a.id: vault.object_path(a.sha256) for a in assets}
     ext = req.container.lower() if req.container.lower() in {"mp4", "mov", "webm"} else "mp4"
     mime_map = {"mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm"}
 
+    base_tl: dict[str, Any] = dict(proj.timeline_data or {})
+    if req.timeline_revision and req.timeline_revision != proj.current_revision:
+        rev_row = db.get(RevisionModel, req.timeline_revision)
+        if rev_row and rev_row.project_id == project_id and isinstance((rev_row.snapshot or {}).get("timeline_data"), dict):
+            base_tl = dict(rev_row.snapshot["timeline_data"])
+    render_plan = _apply_render_range(base_tl, req.range)
+    if req.timeline_revision:
+        render_plan = {**render_plan, "requested_timeline_revision": req.timeline_revision}
+    if req.color_space:
+        render_plan = {
+            **render_plan,
+            "color_config": {**(render_plan.get("color_config") or {}), "output_space": req.color_space, "color_space": req.color_space},
+        }
+
     # Collect ordered real timeline asset IDs for aux-worker render offload
     tl_asset_ids: list[str] = []
-    for trk in (proj.timeline_data or {}).get("tracks", []):
+    for trk in render_plan.get("tracks", []):
         if trk.get("muted"):
             continue
         for clip in trk.get("clips", []):
@@ -2309,28 +2601,34 @@ async def create_render(project_id: str, req: RenderReq, db: Session = Depends(g
             if aid in asset_map and aid not in tl_asset_ids:
                 tl_asset_ids.append(aid)
 
-    aux_render_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(["aux_cuda", "cpu"]), WorkerModel.health == "online")).all()
-    if req.execution_mode == "worker" and tl_asset_ids:
+    aux_render_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(["aux_cuda", "aux_amd", "cpu"]), WorkerModel.health == "online")).all()
+    aux_gpu_workers = [w for w in aux_render_workers if w.pool in {"aux_amd", "aux_cuda"}]
+    should_offload = bool(tl_asset_ids) and (
+        req.execution_mode == "worker" or (req.execution_mode == "auto" and req.async_mode and bool(aux_gpu_workers))
+    )
+    if should_offload:
         j_state = "queued" if aux_render_workers else "WAITING_DEVICE"
         job = JobModel(
             project_id=project_id,
             kind="render.final",
-            input_digest=canonical_sha256({"tl": (proj.timeline_data or {}).get("render_hash"), "preset": req.preset, "container": ext, "lufs": req.loudness_lufs, "burn": req.burn_subtitles}),
+            input_digest=canonical_sha256({"tl": render_plan.get("render_hash"), "rev": req.timeline_revision, "preset": req.preset, "container": ext, "color_space": req.color_space, "lufs": req.loudness_lufs, "burn": req.burn_subtitles, "range": req.range}),
             input_assets=tl_asset_ids,
             model_ids=["default"],
             params={
                 "preset": req.preset,
                 "container": ext,
+                "color_space": req.color_space,
+                "timeline_revision": req.timeline_revision,
                 "loudness_lufs": req.loudness_lufs,
                 "burn_subtitles": req.burn_subtitles,
                 "range": req.range,
-                "render_plan": proj.timeline_data or {},
+                "render_plan": render_plan,
                 "asset_id_order": tl_asset_ids,
                 "offloaded_to_aux_queue": True,
             },
             budget={"gpu_seconds": 0, "retries": 2},
             state=j_state,
-            wait_reason=None if aux_render_workers else "等待 RTX 3050 / 辅助渲染节点上线承接多轨合成导出",
+            wait_reason=None if aux_render_workers else "等待 RTX 3050 / AMD 辅助渲染节点上线承接多轨合成导出",
             idempotency_key=req.idempotency_key or str(uuid.uuid4()),
             events=[{"seq": 0, "state": j_state, "ts": datetime.now(timezone.utc).isoformat(), "detail": "已卸载至辅助机多轨渲染队列"}],
         )
@@ -2344,7 +2642,7 @@ async def create_render(project_id: str, req: RenderReq, db: Session = Depends(g
     out_file = vault.exports_dir / f"{project_id}_{safe_preset}.{ext}"
     result = await asyncio.to_thread(
         render_timeline_headless,
-        proj.timeline_data or {},
+        render_plan,
         out_file,
         resolver,
         preset=req.preset,
@@ -2375,7 +2673,7 @@ async def create_render(project_id: str, req: RenderReq, db: Session = Depends(g
     job = JobModel(
         project_id=project_id,
         kind="render.final",
-        params={"preset": req.preset, "container": ext, "range": req.range, "engine_result": result, "degraded": is_degraded, "deliverable": not is_degraded and result["status"] == "SUCCEEDED"},
+        params={"preset": req.preset, "container": ext, "color_space": req.color_space, "timeline_revision": req.timeline_revision, "range": req.range, "engine_result": result, "degraded": is_degraded, "deliverable": not is_degraded and result["status"] == "SUCCEEDED"},
         outputs=output_asset_ids,
         state=job_state,
         wait_reason=None if result["status"] == "SUCCEEDED" else (result.get("degraded_reason") if is_degraded else result.get("detail")),
@@ -2404,7 +2702,9 @@ class ExportReq(BaseModel):
     color_space: str = "Rec.709"
     loudness_lufs: float = -14.0
     burn_subtitles: bool = False
+    range: dict[str, int] | None = None
     execution_mode: str = "auto"  # auto | worker | local
+    async_mode: bool = False
     idempotency_key: str | None = None
 
 
@@ -2472,7 +2772,7 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
     if fmt == "mlt":
         from adapters.mlt_exporter import export_mlt_xml, find_missing_timeline_assets
 
-        assets = db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all()
+        assets = _project_authorized_assets(db, proj)
         resolver = {a.id: vault.object_path(a.sha256) for a in assets}
         missing_mlt = find_missing_timeline_assets(proj.timeline_data or {}, resolver)
         out_mlt = vault.exports_dir / f"{project_id}.mlt"
@@ -2501,9 +2801,12 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
             timeline_revision=req.timeline_revision,
             preset=req.preset,
             container=container,
+            color_space=req.color_space,
             loudness_lufs=req.loudness_lufs,
             burn_subtitles=req.burn_subtitles,
+            range=req.range,
             execution_mode=req.execution_mode,
+            async_mode=req.async_mode,
             idempotency_key=req.idempotency_key,
         ),
         db=db,
@@ -2542,26 +2845,44 @@ def send_agent_message(session_id: str, req: AgentMessageReq, db: Session = Depe
     if not sess:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "导演会话不存在"})
     proj = db.get(ProjectModel, sess.project_id)
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == sess.project_id)).all()
+    chars = _project_characters(db, proj)
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == sess.project_id).order_by(ShotModel.order_index)).all()
-    assets = db.scalars(select(AssetModel).where(AssetModel.project_id == sess.project_id)).all()
+    assets = _project_authorized_assets(db, proj) if proj else db.scalars(select(AssetModel).where(AssetModel.project_id == sess.project_id)).all()
     from ..helpers import resolve_active_cognition_provider
     from adapters.workbench_library import resolve_mentions_in_prompt
 
     mentions = resolve_mentions_in_prompt(db, sess.project_id, req.text)
-    turn = run_director_turn(
-        project_title=proj.title if proj else "未命名项目",
-        project_prompt=proj.prompt if proj else "",
-        creative_instructions=str(((proj.settings if proj else None) or {}).get("creative_instructions") or ""),
-        reference_packs=mentions.get("reference_packs") or [],
-        user_prompt=req.text,
-        character_bible=[{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars],
-        existing_shots=[_serialize_shot(s) for s in shots],
-        project_assets=[{"id": a.id, "original_name": a.original_name, "sha256": a.sha256, "mime": a.mime} for a in assets],
-        history=list(sess.messages or []),
-        planning_depth=req.planning_depth,
-        active_provider=resolve_active_cognition_provider(db, role="director"),
-    )
+    attached_set = {str(aid).strip() for aid in (req.asset_ids or []) if str(aid or "").strip()}
+    project_assets_payload = [
+        {"id": a.id, "original_name": a.original_name, "sha256": a.sha256, "mime": a.mime, "attached": a.id in attached_set}
+        for a in assets
+    ]
+    dir_kwargs: dict[str, Any] = {
+        "project_title": proj.title if proj else "未命名项目",
+        "project_prompt": proj.prompt if proj else "",
+        "creative_instructions": str(((proj.settings if proj else None) or {}).get("creative_instructions") or ""),
+        "reference_packs": mentions.get("reference_packs") or [],
+        "user_prompt": req.text,
+        "character_bible": [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars],
+        "existing_shots": [_serialize_shot(s) for s in shots],
+        "project_assets": project_assets_payload,
+        "history": list(sess.messages or []),
+        "planning_depth": req.planning_depth,
+        "active_provider": resolve_active_cognition_provider(db, role="director"),
+    }
+    if "asset_ids" in inspect.signature(run_director_turn).parameters:
+        dir_kwargs["asset_ids"] = list(req.asset_ids or [])
+    elif attached_set:
+        missing_mentions = [aid for aid in req.asset_ids if aid and f"@{aid}" not in req.text]
+        if missing_mentions:
+            dir_kwargs["user_prompt"] = f"{req.text} {' '.join(f'@{aid}' for aid in missing_mentions)}".strip()
+    turn = run_director_turn(**dir_kwargs)
+    ref_assets_out = list(turn.get("referenced_assets") or [])
+    if attached_set:
+        seen_ref_ids = {str(r.get("id")) for r in ref_assets_out if isinstance(r, dict)}
+        for a in assets:
+            if a.id in attached_set and a.id not in seen_ref_ids:
+                ref_assets_out.append({"id": a.id, "name": a.original_name, "sha256": a.sha256, "mime": a.mime})
     plan = AgentPlanModel(
         session_id=sess.id,
         project_id=sess.project_id,
@@ -2569,7 +2890,7 @@ def send_agent_message(session_id: str, req: AgentMessageReq, db: Session = Depe
         diff_preview={
             "intent": turn.get("intent"),
             "critic_warnings": turn.get("critic_warnings", []),
-            "referenced_assets": turn.get("referenced_assets", []),
+            "referenced_assets": ref_assets_out,
             "route_source": turn["route_source"],
         },
     )
@@ -2701,6 +3022,23 @@ def apply_agent_plan(plan_id: str, req: PlanApplyReq, db: Session = Depends(get_
             cap = str(op.get("capability") or "video.generate")
             sh = db.get(ShotModel, sid) if sid else None
             if sh:
+                chars_now = _project_characters(db, proj)
+                char_ref_ids, pack_ref_ids, pack_notes, ref_roles, pack_ids = _resolve_project_ref_assets(
+                    db,
+                    proj,
+                    chars_now,
+                    explicit_pack_ids=list(op.get("reference_pack_ids") or []) or None,
+                )
+                char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars_now)
+                lora_lock = next((c.lora_lock_id for c in chars_now if c.lora_lock_id), None)
+                gen_prompt = str(op.get("prompt") or sh.prompt)
+                if char_ctx and char_ctx not in gen_prompt:
+                    gen_prompt = f"{gen_prompt} | 角色一致：{char_ctx}"
+                if pack_notes:
+                    p_note_str = "；".join(pack_notes)
+                    if p_note_str not in gen_prompt:
+                        gen_prompt = f"{gen_prompt} | 资产参考：{p_note_str}"
+                merged_refs = list(dict.fromkeys([*(op.get("ref_asset_ids") or []), *(sh.ref_asset_ids or []), *char_ref_ids, *pack_ref_ids]))
                 fplan = plan_video_generation_frames(sh.duration_frames)
                 cap_res = resolve_capability_engine_or_422(
                     cap,
@@ -2711,19 +3049,24 @@ def apply_agent_plan(plan_id: str, req: PlanApplyReq, db: Session = Depends(get_
                 job = JobModel(
                     project_id=proj.id,
                     kind=cap,
-                    input_digest=canonical_sha256({"shot_id": sh.id, "cap": cap, "prompt": op.get("prompt") or sh.prompt, "target_frames": fplan["target_frames"], "model": cap_res["model_id"]}),
-                    input_assets=list(sh.ref_asset_ids or []),
+                    input_digest=canonical_sha256({"shot_id": sh.id, "cap": cap, "prompt": gen_prompt, "assets": merged_refs, "target_frames": fplan["target_frames"], "model": cap_res["model_id"]}),
+                    input_assets=merged_refs,
                     model_ids=cap_res["model_ids"],
                     params={
                         **(cap_res["engine_spec"].get("default_params") or {}),
                         "shot_id": sh.id,
-                        "prompt": str(op.get("prompt") or sh.prompt),
+                        "prompt": gen_prompt,
                         "frames": fplan["frames"],
                         "target_frames": fplan["target_frames"],
                         "extend_segments": fplan["extend_segments"],
                         "fps": fplan["gen_fps"],
                         "target_duration_seconds": fplan["target_duration_seconds"],
                         "camera": sh.camera or {},
+                        "character_ref": bool(char_ref_ids or pack_ref_ids),
+                        "character_ref_asset_ids": char_ref_ids,
+                        "reference_pack_ids": pack_ids,
+                        "ref_roles": ref_roles,
+                        **({"lora_name": lora_lock} if lora_lock else {}),
                         "engine_spec": cap_res["engine_spec"],
                     },
                     budget={"gpu_seconds": 300, "retries": 3},
@@ -2814,7 +3157,14 @@ async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Se
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     confirm_before = bool(proj.settings.get("confirm_storyboard_before_generate", True)) and not bool(req.inputs.get("auto_approve", False))
-    orch = await dispatch_durable_workflow(f"nrlm-run-{uuid.uuid4().hex[:10]}", "video.generate", {"project_id": req.project_id, "workflow_id": workflow_id})
+    try:
+        orch = await dispatch_durable_workflow(f"nrlm-run-{uuid.uuid4().hex[:10]}", "video.generate", {"project_id": req.project_id, "workflow_id": workflow_id})
+    except RuntimeError as exc:
+        if _is_temporal_unavailable_error(exc):
+            raise HTTPException(status_code=503, detail={"code": "TEMPORAL_UNAVAILABLE", "message": str(exc)}) from exc
+        raise
+    if orch.get("dispatched") is False and _is_temporal_unavailable_error(str(orch.get("error") or "")):
+        raise HTTPException(status_code=503, detail={"code": "TEMPORAL_UNAVAILABLE", "message": str(orch.get("error"))})
 
     run = WorkflowRunModel(
         workflow_id=workflow_id,
@@ -2834,69 +3184,90 @@ async def start_workflow_run(workflow_id: str, req: WorkflowRunCreateReq, db: Se
 
     wf_def = db.get(WorkflowDefModel, workflow_id)
     from adapters.orchestrator_bridge import build_canonical_autofilm_dag_schema, execute_step_via_temporal
+    from adapters.studio_config import load_studio_settings
 
     step_traces: list[dict[str, Any]] = []
-    if wf_def and (wf_def.schema_data or {}).get("nodes"):
-        # Execute REAL arbitrary user-authored DAG topology via stateless crash-recoverable Temporal Activity!
-        _, tr = execute_step_via_temporal(
-            run_id_str,
-            "dag_frontier",
-            "video.generate",
-            {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run_id_str},
-            "dag.frontier",
-        )
-        step_traces.append(tr)
-        db.expire_all()
-        run = db.get(WorkflowRunModel, run_id_str) or run
-        if run.state not in {"SUCCEEDED", "FAILED", "CANCELLED", "CANCELED"}:
-            try:
-                from adapters.temporal_facade import start_dag_temporal_workflow
-
-                dag_wf = start_dag_temporal_workflow(run_id_str, workflow_id, req.project_id)
-                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"], "dag_temporal_run_id": dag_wf["temporal_run_id"]}
-                run.outputs = {**(run.outputs or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"]}
-            except Exception:
-                pass
-    else:
-        # Unify built-in auto-film-v1 onto canonical DAG schema via stateless crash-recoverable Temporal Activities!
-        pre_out, tr_pre = execute_step_via_temporal(
-            run_id_str,
-            "auto_preproduction",
-            "cognition.script",
-            {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run_id_str},
-            "autofilm.preproduction",
-        )
-        step_traces.append(tr_pre)
-        db.expire_all()
-        run = db.get(WorkflowRunModel, run_id_str) or run
-        if run.state not in {"SUCCEEDED", "FAILED", "CANCELLED", "CANCELED"}:
-            try:
-                from adapters.temporal_facade import start_dag_temporal_workflow
-
-                dag_wf = start_dag_temporal_workflow(run_id_str, workflow_id, req.project_id)
-                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"], "dag_temporal_run_id": dag_wf["temporal_run_id"]}
-                run.outputs = {**(run.outputs or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"]}
-            except Exception:
-                pass
-        run.steps = list((pre_out or {}).get("steps") or run.steps or [])
-        run.outputs = {**(run.outputs or {}), "canonical_dag": build_canonical_autofilm_dag_schema(confirm_before)}
-        if run.state == "WAITING_AI_HANDOFF":
-            pass
-        elif confirm_before:
-            run.state = "WAITING_APPROVAL"
-            run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": "分镜已生成完毕，按人工门禁等待创作者审批后派发算力机"}]
-        else:
-            db.commit()
-            _, tr_disp = execute_step_via_temporal(
-                run_id_str,
-                "auto_dispatch_jobs",
-                "video.generate",
-                {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run_id_str},
-                "autofilm.dispatch_jobs",
+    try:
+        if wf_def and (wf_def.schema_data or {}).get("nodes"):
+            orch_backend = str((load_studio_settings().get("orchestrator") or {}).get("backend") or "temporal").lower()
+            explicit_driver = str((req.inputs or {}).get("driver") or "").lower()
+            in_sync_test_fallback = (
+                explicit_driver != "temporal_dag"
+                and (
+                    orch_backend == "prefect3"
+                    or bool(os.getenv("PYTEST_CURRENT_TEST"))
+                    or os.getenv("NARRALUME_TEST_MODE") == "1"
+                )
             )
-            step_traces.append(tr_disp)
+            if in_sync_test_fallback:
+                # Test/fallback single-driver mode: run durable dag.frontier ONLY (never dual-drive with NarralumeDagWorkflow!)
+                _, tr = execute_step_via_temporal(
+                    run_id_str,
+                    "dag_frontier",
+                    "video.generate",
+                    {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run_id_str},
+                    "dag.frontier",
+                )
+                step_traces.append(tr)
+                db.expire_all()
+                run = db.get(WorkflowRunModel, run_id_str) or run
+            else:
+                # Production authoritative single-driver mode: NarralumeDagWorkflow owns frontier evaluation & node dispatch!
+                from adapters.temporal_facade import start_dag_temporal_workflow
+
+                run.outputs = {**(run.outputs or {}), "dag_mode": True, "orchestrator": "temporal_native_dag"}
+                db.commit()
+                dag_wf = start_dag_temporal_workflow(run_id_str, workflow_id, req.project_id)
+                db.expire_all()
+                run = db.get(WorkflowRunModel, run_id_str) or run
+                run.orchestrator_meta = {
+                    **(run.orchestrator_meta or {}),
+                    "temporal_workflow_id": dag_wf["temporal_workflow_id"],
+                    "temporal_run_id": dag_wf["temporal_run_id"],
+                    "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"],
+                    "dag_temporal_run_id": dag_wf["temporal_run_id"],
+                }
+                if not (run.outputs or {}).get("dag_temporal_workflow_id"):
+                    run.outputs = {**(run.outputs or {}), "dag_temporal_workflow_id": dag_wf["temporal_workflow_id"]}
+        else:
+            # Built-in auto-film-v1 executes via stateless crash-recoverable Temporal Activities (no custom DAG workflow!)
+            pre_out, tr_pre = execute_step_via_temporal(
+                run_id_str,
+                "auto_preproduction",
+                "cognition.script",
+                {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run_id_str},
+                "autofilm.preproduction",
+            )
+            step_traces.append(tr_pre)
             db.expire_all()
             run = db.get(WorkflowRunModel, run_id_str) or run
+            run.steps = list((pre_out or {}).get("steps") or run.steps or [])
+            run.outputs = {**(run.outputs or {}), "canonical_dag": build_canonical_autofilm_dag_schema(confirm_before)}
+            if run.state == "WAITING_AI_HANDOFF":
+                pass
+            elif confirm_before:
+                run.state = "WAITING_APPROVAL"
+                run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": "分镜已生成完毕，按人工门禁等待创作者审批后派发算力机"}]
+            else:
+                db.commit()
+                _, tr_disp = execute_step_via_temporal(
+                    run_id_str,
+                    "auto_dispatch_jobs",
+                    "video.generate",
+                    {"project_id": req.project_id, "workflow_id": workflow_id, "workflow_run_id": run_id_str},
+                    "autofilm.dispatch_jobs",
+                )
+                step_traces.append(tr_disp)
+                db.expire_all()
+                run = db.get(WorkflowRunModel, run_id_str) or run
+    except RuntimeError as exc:
+        if _is_temporal_unavailable_error(exc):
+            run = db.get(WorkflowRunModel, run_id_str) or run
+            run.state = "FAILED"
+            run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "error", "message": str(exc)}]
+            db.commit()
+            raise HTTPException(status_code=503, detail={"code": "TEMPORAL_UNAVAILABLE", "message": str(exc)}) from exc
+        raise
     run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": step_traces, "unified_execution": True}
 
     emit_event(db, "workflow.run.started", {"run_id": run.id, "state": run.state}, project_id=req.project_id)
@@ -3005,14 +3376,31 @@ def resume_run(run_id: str, req: RunResumeReq, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "运行实例不存在"})
     resumed_cnt = control_run_child_jobs(db, list((run.outputs or {}).get("dispatched_job_ids") or []), "resume")
     if (run.outputs or {}).get("dag_mode"):
+        dag_wf = (run.orchestrator_meta or {}).get("dag_temporal_workflow_id") or (run.outputs or {}).get("dag_temporal_workflow_id")
+        if dag_wf:
+            run.state = "RUNNING"
+            run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"恢复 Temporal DAG 执行（释放 {resumed_cnt} 个暂停作业）"}]
+            flag_modified(run, "logs")
+            db.commit()
+            from adapters.temporal_facade import signal_temporal_workflow
+
+            signal_temporal_workflow(str(dag_wf), "resume_dag")
+            return {
+                "id": run.id,
+                "workflow_id": run.workflow_id,
+                "project_id": run.project_id,
+                "state": run.state,
+                "steps": run.steps,
+                "logs": run.logs,
+                "outputs": run.outputs,
+                "orchestrator": run.orchestrator_meta,
+                "resumed_jobs": resumed_cnt,
+            }
         wf_def = db.get(WorkflowDefModel, run.workflow_id)
         proj = db.get(ProjectModel, run.project_id)
         if wf_def and proj:
             execute_dag_frontier(db, proj, wf_def, run)
             db.commit()
-            if (dag_wf := (run.orchestrator_meta or {}).get("dag_temporal_workflow_id")):
-                from adapters.temporal_facade import signal_temporal_workflow
-                signal_temporal_workflow(str(dag_wf), "resume_dag")
             return {
                 "id": run.id,
                 "workflow_id": run.workflow_id,
@@ -3065,22 +3453,37 @@ def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
         wf_def = db.get(WorkflowDefModel, run.workflow_id)
         outs = dict(run.outputs or {})
         nstates = dict(outs.get("node_states") or {})
+        dag_wf = (run.orchestrator_meta or {}).get("dag_temporal_workflow_id") or outs.get("dag_temporal_workflow_id")
         if req.decision == "approve" and wf_def:
             if nstates.get(req.step_id) != "SUCCEEDED":
                 nstates[req.step_id] = "SUCCEEDED"
                 outs["node_states"] = nstates
                 run.outputs = outs
                 db.commit()
-                _, tr_dag = execute_step_via_temporal(run.id, f"dag_approve_{req.step_id}", "video.generate", {"project_id": proj.id, "workflow_id": wf_def.id, "workflow_run_id": run.id}, "dag.frontier")
-                db.expire_all()
-                run = db.get(WorkflowRunModel, run_id) or run
-                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": [*(run.orchestrator_meta or {}).get("step_traces", []), tr_dag], "unified_execution": True}
+                if dag_wf:
+                    from adapters.temporal_facade import signal_temporal_workflow
+
+                    signal_temporal_workflow(str(dag_wf), "approve_node", req.step_id)
+                else:
+                    try:
+                        _, tr_dag = execute_step_via_temporal(run.id, f"dag_approve_{req.step_id}", "video.generate", {"project_id": proj.id, "workflow_id": wf_def.id, "workflow_run_id": run.id}, "dag.frontier")
+                    except RuntimeError as exc:
+                        if _is_temporal_unavailable_error(exc):
+                            raise HTTPException(status_code=503, detail={"code": "TEMPORAL_UNAVAILABLE", "message": str(exc)}) from exc
+                        raise
+                    db.expire_all()
+                    run = db.get(WorkflowRunModel, run_id) or run
+                    run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": [*(run.orchestrator_meta or {}).get("step_traces", []), tr_dag], "unified_execution": True}
         else:
             control_run_child_jobs(db, list(outs.get("dispatched_job_ids") or []), "cancel")
             nstates[req.step_id] = "CANCELED"
             outs["node_states"] = nstates
             run.outputs = outs
             run.state = "CANCELED"
+            if dag_wf:
+                from adapters.temporal_facade import signal_temporal_workflow
+
+                signal_temporal_workflow(str(dag_wf), "cancel_dag")
         resp = {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "logs": run.logs}
         save_idempotency(db, f"wf_approve:{run_id}", req.idempotency_key, req.model_dump(), resp)
         db.commit()
@@ -3089,7 +3492,12 @@ def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
     if req.decision == "approve" and proj:
         if run.state in {"WAITING_APPROVAL", "WAITING_MANUAL", "WAITING_AI_HANDOFF"}:
             db.commit()
-            _, tr_disp = execute_step_via_temporal(run.id, "auto_dispatch_jobs", "video.generate", {"project_id": proj.id, "workflow_id": run.workflow_id, "workflow_run_id": run.id}, "autofilm.dispatch_jobs")
+            try:
+                _, tr_disp = execute_step_via_temporal(run.id, "auto_dispatch_jobs", "video.generate", {"project_id": proj.id, "workflow_id": run.workflow_id, "workflow_run_id": run.id}, "autofilm.dispatch_jobs")
+            except RuntimeError as exc:
+                if _is_temporal_unavailable_error(exc):
+                    raise HTTPException(status_code=503, detail={"code": "TEMPORAL_UNAVAILABLE", "message": str(exc)}) from exc
+                raise
             db.expire_all()
             run = db.get(WorkflowRunModel, run_id) or run
             run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": [*(run.orchestrator_meta or {}).get("step_traces", []), tr_disp], "unified_execution": True}
@@ -3132,8 +3540,16 @@ def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get
             outs.update({"node_states": nstates, "node_outputs": nouts, "node_attempts": natt})
             run.outputs = outs
             run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"DAG 局部失效重算：{raw_changed} -> 仅重算下游 {affected}，保留未受影响节点缓存"}]
-            execute_dag_frontier(db, proj, wf_def, run)
-            db.commit()
+            dag_wf = (run.orchestrator_meta or {}).get("dag_temporal_workflow_id") or outs.get("dag_temporal_workflow_id")
+            if dag_wf:
+                run.state = "RUNNING"
+                db.commit()
+                from adapters.temporal_facade import signal_temporal_workflow
+
+                signal_temporal_workflow(str(dag_wf), "job_event", {"run_id": run.id, "invalidated_nodes": affected})
+            else:
+                execute_dag_frontier(db, proj, wf_def, run)
+                db.commit()
             return {"run_id": run.id, "affected_nodes": affected, "requeued_job_ids": [], "state": run.state, "node_states": (run.outputs or {}).get("node_states")}
 
     changed_shot_ids = [x.split("shot:", 1)[1] for x in req.changed_inputs if x.startswith("shot:")]
@@ -3324,6 +3740,8 @@ def get_cluster(db: Session = Depends(get_db)):
             "total_workers": len(workers),
             "online_video_50xx": len([w for w in workers if w.pool == "video" and w.health == "online"]),
             "online_aux_3050": len([w for w in workers if w.pool == "aux_cuda" and w.health == "online"]),
+            "online_aux_amd": len([w for w in workers if w.pool == "aux_amd" and w.health == "online"]),
+            "online_cpu": len([w for w in workers if w.pool == "cpu" and w.health == "online"]),
             "active_job_count": len(active_jobs),
         },
         "active_jobs": [_serialize_job(j) for j in active_jobs],

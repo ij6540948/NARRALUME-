@@ -8,8 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.capability_registry import resolve_capability_engine
+from adapters.series_continuity import authorized_asset_ids_for_project
 from narralume_controller.helpers import canonical_sha256
-from narralume_controller.models import CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+from narralume_controller.models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+
+_AUDIO_EXTS = (".wav", ".mp3", ".flac", ".ogg", ".m4a")
 
 
 def parse_speaker_and_text(cue: dict[str, Any]) -> tuple[str, str]:
@@ -40,6 +43,55 @@ def resolve_character_voice(speaker: str, chars: list[CharacterBibleModel]) -> t
     return None, "narrator_default", {}
 
 
+def _effective_audio_characters(db: Session, proj: ProjectModel, passed_chars: list[CharacterBibleModel]) -> list[CharacterBibleModel]:
+    cond = (
+        (CharacterBibleModel.project_id == proj.id) | (CharacterBibleModel.series_id == proj.series_id)
+        if proj.series_id
+        else (CharacterBibleModel.project_id == proj.id)
+    )
+    db_rows = list(db.scalars(select(CharacterBibleModel).where(cond)).all())
+    by_name: dict[str, CharacterBibleModel] = {}
+    ordered: list[CharacterBibleModel] = []
+    for c in [*db_rows, *(passed_chars or [])]:
+        key = (c.name or "").strip().lower()
+        if key and key in by_name:
+            if c.project_id == proj.id or c in (passed_chars or []):
+                ordered[ordered.index(by_name[key])] = c
+                by_name[key] = c
+        else:
+            if key:
+                by_name[key] = c
+            ordered.append(c)
+    return ordered
+
+
+def _character_voice_ref_assets(
+    db: Session,
+    char_obj: CharacterBibleModel | None,
+    voice_prof: dict[str, Any],
+    auth_ids: set[str],
+) -> list[str]:
+    out: list[str] = []
+    for key in ("voice_ref_asset_id", "ref_audio_asset_id", "voice_clone_ref_asset_id"):
+        val = str(voice_prof.get(key) or "").strip()
+        if val and val not in out:
+            a = db.get(AssetModel, val)
+            if a is None or val in auth_ids:
+                out.append(val)
+    if char_obj:
+        for raw_aid in char_obj.ref_asset_ids or []:
+            aid = str(raw_aid or "").strip()
+            if not aid or aid in out:
+                continue
+            a = db.get(AssetModel, aid)
+            if a is not None and aid in auth_ids and (
+                (a.mime or "").lower().startswith("audio/")
+                or (a.original_name or "").lower().endswith(_AUDIO_EXTS)
+            ):
+                out.append(aid)
+    return out
+
+
 def dispatch_auto_audio_jobs(
     db: Session,
     proj: ProjectModel,
@@ -58,6 +110,9 @@ def dispatch_auto_audio_jobs(
     include_audio = bool(inputs.get("include_audio", True))
     require_aux = bool(inputs.get("require_aux_audio", False))
     include_lipsync = bool(inputs.get("include_lipsync", True))
+    eff_chars = _effective_audio_characters(db, proj, chars)
+    char_by_id = {c.id: c for c in eff_chars}
+    auth_ids = authorized_asset_ids_for_project(db, proj)
     existing_a1 = next((list(t.get("clips") or []) for t in ((proj.timeline_data or {}).get("tracks") or []) if t.get("id") == "A1"), [])
     dialogue_cnt = sum(1 for sh in shots for c in (sh.sound_cues or []) if isinstance(c, dict) and c.get("text") and str(c.get("type") or "dialogue").lower() != "sfx")
 
@@ -103,7 +158,8 @@ def dispatch_auto_audio_jobs(
                     audio_jobs += 1
                 else:
                     spk_name, clean_line = parse_speaker_and_text(cue)
-                    char_id, voice_hint, voice_prof = resolve_character_voice(spk_name, chars)
+                    char_id, voice_hint, voice_prof = resolve_character_voice(spk_name, eff_chars)
+                    voice_ref_assets = _character_voice_ref_assets(db, char_by_id.get(char_id) if char_id else None, voice_prof, auth_ids)
                     est_s = float(cue.get("est_seconds") or max(1.2, min(dur_s, len(clean_line) / 4.5)))
                     est_f = max(12, min(dur_f, int(round(est_s * proj_fps))))
                     cue_start_f = start_f + min(cue_offset_f, max(0, dur_f - 12))
@@ -114,9 +170,10 @@ def dispatch_auto_audio_jobs(
                         lipsync_shot_ids.append(sh.id)
                     tjob = JobModel(
                         project_id=proj.id, kind="audio.tts",
-                        input_digest=canonical_sha256({"tts": clean_line, "speaker": spk_name, "voice": voice_hint, "shot_id": sh.id, "idx": c_idx, "lang": lang, "model": tts_res["model_id"]}),
+                        input_digest=canonical_sha256({"tts": clean_line, "speaker": spk_name, "voice": voice_hint, "voice_refs": voice_ref_assets, "shot_id": sh.id, "idx": c_idx, "lang": lang, "model": tts_res["model_id"]}),
+                        input_assets=voice_ref_assets,
                         model_ids=tts_res["model_ids"],
-                        params={**(tts_res["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "cue_index": c_idx, "speaker": spk_name or "narrator", "character_id": char_id, "voice_hint": voice_hint, "voice_profile": voice_prof, "emotion": str(cue.get("emotion") or ""), "text": clean_line, "language": lang, "lipsync_required": needs_lip, "timeline_start_frame": cue_start_f, "target_duration_frames": slot_dur_f, "track_id": "A1", "engine_spec": tts_res["engine_spec"]},
+                        params={**(tts_res["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "cue_index": c_idx, "speaker": spk_name or "narrator", "character_id": char_id, "voice_hint": voice_hint, "voice_profile": voice_prof, **({"voice_ref_asset_id": voice_ref_assets[0]} if voice_ref_assets else {}), "emotion": str(cue.get("emotion") or ""), "text": clean_line, "language": lang, "lipsync_required": needs_lip, "timeline_start_frame": cue_start_f, "target_duration_frames": slot_dur_f, "track_id": "A1", "engine_spec": tts_res["engine_spec"]},
                         budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线",
                         idempotency_key=f"auto-tts-{run.id}-{sh.id}-{c_idx}-{uuid.uuid4().hex[:5]}",
                     )
@@ -124,7 +181,7 @@ def dispatch_auto_audio_jobs(
                     db.flush()
                     job_ids.append(tjob.id)
                     audio_jobs += 1
-                    speaker_voice_assignments.append({"shot_id": sh.id, "cue_index": c_idx, "speaker": spk_name or "narrator", "character_id": char_id, "voice_hint": voice_hint, "timeline_start_frame": cue_start_f, "target_duration_frames": slot_dur_f, "lipsync_required": needs_lip, "job_id": tjob.id})
+                    speaker_voice_assignments.append({"shot_id": sh.id, "cue_index": c_idx, "speaker": spk_name or "narrator", "character_id": char_id, "voice_hint": voice_hint, "voice_ref_asset_ids": voice_ref_assets, "timeline_start_frame": cue_start_f, "target_duration_frames": slot_dur_f, "lipsync_required": needs_lip, "job_id": tjob.id})
         if bool(inputs.get("include_bgm", True)) and cursor_frame > 0:
             total_s = round(cursor_frame / proj_fps, 2)
             mjob = JobModel(project_id=proj.id, kind="audio.music", input_digest=canonical_sha256({"bgm": proj.title, "mood": mood, "total_s": total_s, "model": bgm_res["model_id"]}), model_ids=bgm_res["model_ids"], params={**(bgm_res["engine_spec"].get("default_params") or {}), "workflow_run_id": run.id, "prompt": f"{mood} cinematic underscore for {proj.title}", "duration_seconds": min(total_s, 90.0), "timeline_start_frame": 0, "target_duration_frames": cursor_frame, "track_id": "A2", "loop": True, "engine_spec": bgm_res["engine_spec"]}, budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线", idempotency_key=f"auto-bgm-{run.id}-{uuid.uuid4().hex[:6]}")

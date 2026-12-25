@@ -36,6 +36,8 @@ def load_voice_dictation_config() -> dict[str, Any]:
         "whisper_model_size": "base",
         "whisper_compute_type": "int8",
         "whisper_device": "cpu",
+        "openai_whisper_model": "",
+        "gemini_audio_model": "",
         "default_language": "zh",
         "max_audio_mb": 20,
         "hf_mirror_fallback": "https://hf-mirror.com",
@@ -59,36 +61,89 @@ def _find_external_whisper_python(cfg: dict[str, Any]) -> Path | None:
     return None
 
 
-def _resolve_cloud_credentials(db: Any = None) -> tuple[str, str]:
-    """Return (provider, api_key) for active OpenAI or Google/Gemini subscription if present."""
-    if db is not None:
+def _extract_account_base_url(acct: Any) -> str:
+    direct = str(getattr(acct, "base_url", "") or "").strip()
+    if direct:
+        return direct
+    notes = str(getattr(acct, "notes", "") or "").strip()
+    if notes.startswith("{"):
         try:
-            from narralume_controller.models import AccountProfileModel
-            from sqlalchemy import select
-
-            rows = db.scalars(
-                select(AccountProfileModel).where(AccountProfileModel.is_active == True)  # noqa: E712
-            ).all()
-            for vendor_key, prov in (("openai_codex", "openai"), ("google_gemini", "gemini")):
-                for r in rows:
-                    if r.vendor == vendor_key and r.api_key:
-                        k = decrypt_api_key(r.api_key)
-                        if k:
-                            return prov, k
+            parsed = json.loads(notes)
+            if isinstance(parsed, dict) and parsed.get("base_url"):
+                return str(parsed["base_url"]).strip()
         except Exception:
             pass
-    for env_name, prov in (("OPENAI_API_KEY", "openai"), ("GEMINI_API_KEY", "gemini"), ("GOOGLE_API_KEY", "gemini")):
-        val = os.getenv(env_name, "").strip()
-        if val:
-            return prov, val
-    return "", ""
+    for tok in notes.replace(";", "\n").splitlines():
+        if "base_url" in tok.lower() and ("=" in tok or ":" in tok):
+            val = tok.split("=" if "=" in tok else ":", 1)[1].strip()
+            if val.startswith(("http://", "https://")):
+                return val
+    return ""
+
+
+def _resolve_cloud_credentials(db: Any = None) -> tuple[str, str, str]:
+    """Return (provider, api_key, base_url) using ProviderConnectionModel, AccountProfileModel & env."""
+    prov_order: list[str] = []
+    conn_base_urls: dict[str, str] = {}
+    if db is not None:
+        try:
+            from narralume_controller.models import AccountProfileModel, ProviderConnectionModel
+            from sqlalchemy import select
+
+            conns = db.scalars(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True))).all()
+            for conn in conns:
+                pid_low = str(getattr(conn, "provider_id", "") or "").lower()
+                mapped = "openai" if ("openai" in pid_low or "codex" in pid_low) else ("gemini" if ("gemini" in pid_low or "google" in pid_low) else "")
+                if not mapped:
+                    continue
+                if mapped not in prov_order:
+                    prov_order.append(mapped)
+                c_base = str(getattr(conn, "base_url", "") or "").strip()
+                if c_base:
+                    conn_base_urls[mapped] = c_base
+                c_key = decrypt_api_key(getattr(conn, "api_key", "") or "")
+                if c_key:
+                    return mapped, c_key, c_base
+
+            for p in ("openai", "gemini"):
+                if p not in prov_order:
+                    prov_order.append(p)
+            vendor_for = {"openai": "openai_codex", "gemini": "google_gemini"}
+            all_rows = db.scalars(select(AccountProfileModel)).all()
+            active_rows = [r for r in all_rows if r.is_active]
+            for pool_rows in (active_rows, [r for r in all_rows if not r.is_active]):
+                for prov in prov_order:
+                    vkey = vendor_for[prov]
+                    for r in pool_rows:
+                        if r.vendor == vkey and r.api_key:
+                            k = decrypt_api_key(r.api_key)
+                            if k:
+                                b_url = _extract_account_base_url(r) or conn_base_urls.get(prov, "")
+                                if not b_url and prov == "openai":
+                                    b_url = os.getenv("OPENAI_BASE_URL", "").strip()
+                                elif not b_url and prov == "gemini":
+                                    b_url = os.getenv("GEMINI_API_BASE", "").strip()
+                                return prov, k, b_url
+        except Exception:
+            pass
+    for p in ("openai", "gemini"):
+        if p not in prov_order:
+            prov_order.append(p)
+    env_map = {"openai": (("OPENAI_API_KEY",), "OPENAI_BASE_URL"), "gemini": (("GEMINI_API_KEY", "GOOGLE_API_KEY"), "GEMINI_API_BASE")}
+    for prov in prov_order:
+        key_vars, base_var = env_map[prov]
+        for env_name in key_vars:
+            val = os.getenv(env_name, "").strip()
+            if val:
+                return prov, val, conn_base_urls.get(prov) or os.getenv(base_var, "").strip()
+    return "", "", ""
 
 
 def get_dictation_capabilities(db: Any = None) -> dict[str, Any]:
     cfg = load_voice_dictation_config()
     has_inproc_fw = bool(importlib.util.find_spec("faster_whisper"))
     ext_py = _find_external_whisper_python(cfg)
-    cloud_prov, _ = _resolve_cloud_credentials(db)
+    cloud_prov, _, _ = _resolve_cloud_credentials(db)
     return {
         "faster_whisper_local": has_inproc_fw or bool(ext_py),
         "cloud_ai_provider": cloud_prov or None,
@@ -143,20 +198,24 @@ def _transcribe_with_faster_whisper(audio_path: Path, language: str, cfg: dict[s
 
 
 def _transcribe_with_external_venv(ext_py: Path, audio_path: Path, language: str, cfg: dict[str, Any]) -> str:
-    lang_code = (language or "zh").split("-")[0].strip().lower()
+    lang_code = (language or "zh").split("-")[0].strip().lower() or None
+    model_size = str(cfg.get("whisper_model_size") or "base")
+    device = str(cfg.get("whisper_device") or "cpu")
+    compute_type = str(cfg.get("whisper_compute_type") or "int8")
     script = (
         "import json, sys; from faster_whisper import WhisperModel; "
-        f"m = WhisperModel({cfg.get('whisper_model_size', 'base')!r}, device='cpu', compute_type='int8'); "
+        f"m = WhisperModel({model_size!r}, device={device!r}, compute_type={compute_type!r}); "
         f"segs, _ = m.transcribe(sys.argv[1], language={lang_code!r}, vad_filter=True); "
         "print(json.dumps({'text': ''.join(s.text for s in segs).strip()}, ensure_ascii=False))"
     )
+    env = dict(os.environ)
+    mirror = str(cfg.get("hf_mirror_fallback") or "").strip()
+    if mirror and not env.get("HF_ENDPOINT"):
+        env["HF_ENDPOINT"] = mirror
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     res = subprocess.run(
         [str(ext_py), "-c", script, str(audio_path)],
-        capture_output=True,
-        text=True,
-        timeout=90,
-        creationflags=creationflags,
+        capture_output=True, text=True, timeout=90, env=env, creationflags=creationflags,
     )
     if res.returncode != 0:
         raise RuntimeError(res.stderr.strip() or "external faster-whisper failed")
@@ -164,38 +223,39 @@ def _transcribe_with_external_venv(ext_py: Path, audio_path: Path, language: str
     return str(payload.get("text") or "").strip()
 
 
-def _transcribe_with_cloud(provider: str, api_key: str, audio_path: Path, mime: str, language: str) -> str:
+def _transcribe_with_cloud(
+    provider: str, api_key: str, audio_path: Path, mime: str, language: str, cfg: dict[str, Any] | None = None, base_url: str = "",
+) -> str:
+    cfg_d = cfg if isinstance(cfg, dict) else load_voice_dictation_config()
     if provider == "openai":
         from openai import OpenAI
 
-        client = OpenAI(api_key=api_key, timeout=45.0)
+        model_name = str(cfg_d.get("openai_whisper_model") or "").strip()
+        if not model_name:
+            raise RuntimeError("config/voice_dictation.json 缺少 openai_whisper_model 配置")
+        client_kw: dict[str, Any] = {"api_key": api_key, "timeout": 45.0}
+        if base_url:
+            client_kw["base_url"] = base_url
+        client = OpenAI(**client_kw)
         with audio_path.open("rb") as fh:
-            resp = client.audio.transcriptions.create(
-                model="whisper-1",
-                file=fh,
-                language=(language or "zh").split("-")[0],
-            )
+            resp = client.audio.transcriptions.create(model=model_name, file=fh, language=(language or "zh").split("-")[0])
         return str(getattr(resp, "text", "") or "").strip()
 
     if provider == "gemini":
         import litellm
 
+        model_name = str(cfg_d.get("gemini_audio_model") or "").strip()
+        if not model_name:
+            raise RuntimeError("config/voice_dictation.json 缺少 gemini_audio_model 配置")
         b64 = base64.b64encode(audio_path.read_bytes()).decode("ascii")
         prompt = "请将这段语音精确转写为自然标点文字，仅输出转写内容，不要额外解释。"
-        resp = litellm.completion(
-            model="gemini/gemini-2.5-flash",
-            api_key=api_key,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt},
-                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
-                    ],
-                }
-            ],
-            timeout=45,
-        )
+        comp_kw: dict[str, Any] = {
+            "model": model_name, "api_key": api_key, "timeout": 45,
+            "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}],
+        }
+        if base_url:
+            comp_kw["api_base"] = base_url
+        resp = litellm.completion(**comp_kw)
         return str(resp.choices[0].message.content or "").strip()
     return ""
 
@@ -236,10 +296,10 @@ def transcribe_voice_audio(
             except Exception as exc:
                 errors.append(f"venv_whisper: {exc}")
 
-        cloud_prov, cloud_key = _resolve_cloud_credentials(db)
+        cloud_prov, cloud_key, cloud_base = _resolve_cloud_credentials(db)
         if cloud_prov and cloud_key:
             try:
-                text = _transcribe_with_cloud(cloud_prov, cloud_key, tmp_path, mime or "audio/webm", language)
+                text = _transcribe_with_cloud(cloud_prov, cloud_key, tmp_path, mime or "audio/webm", language, cfg=cfg, base_url=cloud_base)
                 return {"ok": True, "status": "OK", "text": text, "engine": f"cloud-{cloud_prov}"}
             except Exception as exc:
                 errors.append(f"cloud_{cloud_prov}: {exc}")

@@ -49,6 +49,20 @@ function getBrowserSpeechCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
+type DictationStatusInfo = Awaited<ReturnType<typeof narralumeApi.getDictationStatus>>;
+
+let cachedDictationStatusPromise: Promise<DictationStatusInfo | null> | null = null;
+
+function fetchDictationStatusShared(): Promise<DictationStatusInfo | null> {
+  if (!cachedDictationStatusPromise) {
+    cachedDictationStatusPromise = narralumeApi.getDictationStatus().catch(() => {
+      cachedDictationStatusPromise = null;
+      return null;
+    });
+  }
+  return cachedDictationStatusPromise;
+}
+
 interface VoiceDictationButtonProps {
   /** Current text inside the target input (so dictation appends cleanly without clobbering) */
   value: string;
@@ -83,6 +97,29 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
   const { locale, backendOnline, setToast } = useStudioStore();
   const [phase, setPhase] = useState<'idle' | 'listening' | 'recording' | 'transcribing'>('idle');
   const [interim, setInterim] = useState('');
+  const [dictationStatus, setDictationStatus] = useState<DictationStatusInfo | null>(null);
+
+  useEffect(() => {
+    if (!backendOnline) {
+      setDictationStatus(null);
+      return;
+    }
+    let active = true;
+    void fetchDictationStatusShared().then((status) => {
+      if (active && status) setDictationStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [backendOnline]);
+
+  const dictationEngineLabel = dictationStatus
+    ? dictationStatus.faster_whisper_local
+      ? '本地语音识别就绪'
+      : dictationStatus.cloud_ai_provider || dictationStatus.server_asr_ready
+        ? '云端转写就绪'
+        : '浏览器原生识别'
+    : '浏览器原生识别';
 
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
@@ -364,14 +401,17 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
       <button
         type="button"
         data-testid={testId}
+        data-dictation-status={dictationEngineLabel}
         aria-pressed={isActive}
-        aria-label={isActive ? '停止麦克风口述' : isBusy ? '正在转写语音' : '麦克风语音口述'}
+        aria-label={isActive ? '停止麦克风口述' : isBusy ? '正在转写语音' : `麦克风语音口述（${dictationEngineLabel}）`}
         title={
           isActive
             ? phase === 'recording'
-              ? '录音中，点击停止并自动转写'
-              : '实时听写中，点击停止'
-            : '点击开启麦克风语音口述（支持实时听写与录音转写）'
+              ? `录音中，点击停止并自动转写（${dictationEngineLabel}）`
+              : `实时听写中，点击停止（${dictationEngineLabel}）`
+            : isBusy
+              ? `正在转写语音…（${dictationEngineLabel}）`
+              : `点击开启麦克风语音口述（${dictationEngineLabel}）`
         }
         disabled={isBusy}
         onClick={handleToggle}

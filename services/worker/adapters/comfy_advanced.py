@@ -13,8 +13,33 @@ from typing import Any
 import httpx
 
 from adapters.aux_engines import discover_aux_engines
-from adapters.comfy_runner import _pick, build_live_video_workflow, submit_and_wait_comfyui, upload_image_to_comfyui
+from adapters.comfy_runner import _apply_step_tuning, _pick, build_live_video_workflow, submit_and_wait_comfyui, upload_image_to_comfyui
 from adapters.workflow_loader import load_worker_studio_settings, load_workflow_template, render_template_obj
+
+_EDIT_MODE_DIRECTIVES: dict[str, str] = {
+    "wardrobe": "change only the subject's outfit and fabric textures naturally while strictly preserving face identity, pose, lighting and background",
+    "replace_wardrobe": "change only the subject's outfit and fabric textures naturally while strictly preserving face identity, pose, lighting and background",
+    "pose_expression": "adjust the subject's pose and facial expression naturally while strictly preserving identity, wardrobe and background composition",
+    "replace_bg": "replace the background environment seamlessly while strictly preserving the foreground subject identity, hair edges and matching key lighting",
+    "remove_object": "cleanly remove the masked target object and seamlessly reconstruct consistent natural background textures and lighting with zero artifacts",
+    "relight": "relight and regrade the scene with physically consistent key shadows, specular highlights and skin tone bounce light while preserving structure",
+    "lighting_color": "relight and regrade the scene with physically consistent key shadows, specular highlights and skin tone bounce light while preserving structure",
+    "add_object": "seamlessly insert the requested object with accurate perspective, occlusion, contact shadows and matching scene lighting",
+    "replace_object": "replace only the targeted object seamlessly while preserving surrounding geometry, lighting and perspective",
+    "style_transfer": "restyle the image cohesively into the target artistic direction while preserving subject identity, layout and silhouette",
+    "outpaint": "seamlessly extend the scene beyond the original frame with consistent perspective, textures and lighting",
+}
+
+
+def _condition_image_edit_prompt(prompt: str, edit_mode: str | None) -> str:
+    mode = str(edit_mode or "").strip().lower()
+    if not mode or mode in {"natural_edit", "inpaint"}:
+        return prompt
+    custom_map = (_comfy_cfg().get("image_edit_mode_prompts") or {}) if isinstance(_comfy_cfg().get("image_edit_mode_prompts"), dict) else {}
+    directive = str(custom_map.get(mode) or _EDIT_MODE_DIRECTIVES.get(mode) or "").strip()
+    if not directive or directive in prompt:
+        return prompt
+    return f"{prompt}, {directive}" if prompt.strip() else directive
 
 
 def _comfy_cfg() -> dict[str, Any]:
@@ -69,14 +94,19 @@ def build_image_edit_workflow(
     model_override: str | None = None,
     width: int | None = None,
     height: int | None = None,
+    edit_mode: str | None = None,
+    quality_tier: str | None = None,
+    steps_boost: bool = False,
+    override_workflow: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
     cfg = _comfy_cfg()
+    eff_prompt = _condition_image_edit_prompt(prompt, edit_mode)
     neg = negative_prompt if negative_prompt is not None else str(cfg.get("default_negative_prompt") or "blurry, distorted, artifacts, watermark")
     explicit = str(model_override).strip() if model_override else ""
     ckpts, unets = catalog.get("checkpoints", []), catalog.get("unets", [])
     if explicit and explicit not in ckpts and explicit not in unets:
         raise RuntimeError(f"WAITING_MODEL: 显式指定的改图模型 `{explicit}` 不在本机 ComfyUI 可用目录中，禁止静默替换")
-    tpl_q = load_workflow_template("comfyui_image_edit_qwen")
+    tpl_q = load_workflow_template("comfyui_image_edit_qwen", override_workflow=override_workflow)
     sq, oq = tpl_q.get("model_selectors") or {}, tpl_q.get("optional_nodes") or {}
     q_unet = explicit if (explicit and explicit in unets) else _pick(unets, sq.get("unets") or [])
     q_clip, q_vae, q_lora = _pick(catalog.get("clips", []), sq.get("clips") or []), _pick(catalog.get("vaes", []), sq.get("vaes") or []), _pick(catalog.get("loras", []), sq.get("loras") or [])
@@ -96,8 +126,8 @@ def build_image_edit_workflow(
                 cm = render_template_obj(oq["composite_masked"], {})
                 cm_id = str(cm.pop("node_id"))
                 extra[cm_id], out_ref = cm, [cm_id, 0]
-        steps = 4 if q_lora else 20
-        wf_q = render_template_obj(tpl_q["workflow"], {"__UNET__": q_unet, "__CLIP__": q_clip, "__VAE__": q_vae, "__SOURCE_IMAGE__": source_image_name, "__MODEL_REF__": m_ref, "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": neg, "__LATENT_REF__": lat_ref, "__SEED__": int(seed), "__STEPS__": steps, "__CFG__": 1.0 if q_lora else 4.0, "__OUT_IMAGE_REF__": out_ref})
+        steps = _apply_step_tuning(4 if q_lora else 20, is_distilled=bool(q_lora), quality_tier=quality_tier, steps_boost=steps_boost)
+        wf_q = render_template_obj(tpl_q["workflow"], {"__UNET__": q_unet, "__CLIP__": q_clip, "__VAE__": q_vae, "__SOURCE_IMAGE__": source_image_name, "__MODEL_REF__": m_ref, "__PROMPT__": eff_prompt, "__NEGATIVE_PROMPT__": neg, "__LATENT_REF__": lat_ref, "__SEED__": int(seed), "__STEPS__": steps, "__CFG__": 1.0 if q_lora else 4.0, "__OUT_IMAGE_REF__": out_ref})
         for r_idx, r_name in enumerate((extra_ref_image_names or [])[:2], start=2):
             nid, snid = str(20 + r_idx), str(25 + r_idx)
             extra[nid] = render_template_obj(oq["extra_ref_load"], {"__REF_IMAGE__": r_name})
@@ -107,7 +137,7 @@ def build_image_edit_workflow(
         tag = f"qwen_edit_{steps}step" + ("_masked" if mask_image_name else "") + (f"_refs{1 + len(extra_ref_image_names or [])}" if extra_ref_image_names else "")
         return wf_q, f"{q_unet}:{tag}"
 
-    tpl_i = load_workflow_template("comfyui_image_edit_img2img")
+    tpl_i = load_workflow_template("comfyui_image_edit_img2img", override_workflow=override_workflow)
     si, oi = tpl_i.get("model_selectors") or {}, tpl_i.get("optional_nodes") or {}
     ckpt = explicit if force_ckpt else (_pick(ckpts, si.get("checkpoints") or []) or (ckpts[0] if ckpts else None))
     if not ckpt:
@@ -138,7 +168,8 @@ def build_image_edit_workflow(
         cm = render_template_obj(oi["composite_masked"], {"__SRC_PX_REF__": src_px_ref, "__MASK_REF__": mask_ref})
         cm_id = str(cm.pop("node_id"))
         extra_i[cm_id], out_img_ref = cm, [cm_id, 0]
-    wf = render_template_obj(tpl_i["workflow"], {"__CHECKPOINT__": ckpt, "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": neg, "__SOURCE_IMAGE__": source_image_name, "__SRC_PX_REF__": src_px_ref, "__FINAL_MODEL_REF__": model_ref, "__LATENT_REF__": latent_ref, "__SEED__": int(seed), "__STEPS__": 6 if is_schnell else 20, "__CFG__": 1.0 if is_schnell else 5.5, "__DENOISE__": 1.0 if outpaint_pad else max(0.15, min(1.0, float(denoise))), "__OUT_IMAGE_REF__": out_img_ref, "__FILENAME_PREFIX__": "narralume_outpaint" if outpaint_pad else "narralume_edit"})
+    steps_i = _apply_step_tuning(6 if is_schnell else 20, is_distilled=is_schnell, quality_tier=quality_tier, steps_boost=steps_boost)
+    wf = render_template_obj(tpl_i["workflow"], {"__CHECKPOINT__": ckpt, "__PROMPT__": eff_prompt, "__NEGATIVE_PROMPT__": neg, "__SOURCE_IMAGE__": source_image_name, "__SRC_PX_REF__": src_px_ref, "__FINAL_MODEL_REF__": model_ref, "__LATENT_REF__": latent_ref, "__SEED__": int(seed), "__STEPS__": steps_i, "__CFG__": 1.0 if is_schnell else 5.5, "__DENOISE__": 1.0 if outpaint_pad else max(0.15, min(1.0, float(denoise))), "__OUT_IMAGE_REF__": out_img_ref, "__FILENAME_PREFIX__": "narralume_outpaint" if outpaint_pad else "narralume_edit"})
     wf.update(extra_i)
     return wf, f"{ckpt}:{'outpaint' if outpaint_pad else 'img2img'}"
 

@@ -26,6 +26,7 @@ from .comfy_runner import (
     submit_and_wait_comfyui,
 )
 from .gpu_discovery import probe_local_hardware
+from .visual_enhance import execute_visual_enhance
 
 
 def _upload_artifacts_to_controller(artifacts: list[dict[str, Any]], payload: dict[str, Any]) -> list[str]:
@@ -63,8 +64,8 @@ async def execute_isolated_job(payload: dict[str, Any]) -> dict[str, Any]:
     hw = probe_local_hardware()
     kind = str(payload.get("kind", ""))
     pool = hw["pool"]
-    if pool == "aux_cuda" and kind.startswith("video."):
-        raise PermissionError("RTX 3050 8GB strictly refuses all video generation activities")
+    if pool != "video" and kind.startswith("video."):
+        raise PermissionError(f"Non-video pool `{pool}` strictly refuses all video generation activities (`{kind}`)")
     if pool == "video" and kind.startswith(("asr.", "ocr.", "audio.", "trend.", "agent.", "media.proxy", "render.final")):
         raise PermissionError("RTX 50-series 16GB video pool strictly refuses non-visual chores")
     if pool == "video":
@@ -111,7 +112,12 @@ async def execute_isolated_job(payload: dict[str, Any]) -> dict[str, Any]:
         }
     with tempfile.TemporaryDirectory(prefix="nrlm_temporal_aux_") as tmp:
         inputs = [Path(p) for p in payload.get("input_paths", []) if Path(p).is_file()]
-        artifacts = execute_aux_task(kind, payload.get("params") or {}, inputs, Path(tmp))
+        aux_params = {**(payload.get("params") or {}), "_prefer_amf": pool == "aux_amd"}
+        model_used: str | None = None
+        if pool == "aux_amd" and kind == "enhance.video":
+            artifacts, model_used = execute_visual_enhance({"reachable": False}, inputs, aux_params, Path(tmp))
+        else:
+            artifacts = execute_aux_task(kind, aux_params, inputs, Path(tmp))
         if not artifacts:
             raise RuntimeError(f"Temporal Aux Activity `{kind}` 未产出任何文件，禁止标记成功")
         uploaded_ids = _upload_artifacts_to_controller(artifacts, payload)
@@ -119,6 +125,7 @@ async def execute_isolated_job(payload: dict[str, Any]) -> dict[str, Any]:
             "status": "SUCCEEDED",
             "pool": pool,
             "kind": kind,
+            **({"model_used": model_used} if model_used else {}),
             "uploaded_asset_ids": uploaded_ids,
             "artifacts": [{"filename": a["filename"], "sha256": a["sha256"], "size": a["size"]} for a in artifacts],
         }

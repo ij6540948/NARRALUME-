@@ -374,14 +374,22 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
         override_vid = "minimax-h3-nvfp4"
     elif req.engine == "wangp":
         override_vid = "wangp-wan2.2-i2v"
-    elif req.engine not in {"", "auto", "wan2.2"}:
+    elif req.engine == "wan2.2":
+        override_vid = "wan-2.2-14b-nvfp4-lightx2v"
+    elif req.engine not in {"", "auto"}:
         override_vid = req.engine
     vid_res = resolve_capability_engine_or_422("video.generate", override_id=override_vid, project_settings=proj.settings)
-    effective_engine = (
-        "minimax_h3"
-        if (req.sync_audio or req.engine == "minimax_h3" or vid_res["model_id"] == "minimax-h3-nvfp4")
-        else (str((vid_res["engine_spec"].get("default_params") or {}).get("engine") or vid_res["model_id"]) if req.engine == "auto" else req.engine)
-    )
+    spec_default_params = dict(vid_res["engine_spec"].get("default_params") or {})
+    spec_default_engine = str(spec_default_params.get("engine") or "").strip()
+    if req.sync_audio or req.engine == "minimax_h3" or vid_res["model_id"] == "minimax-h3-nvfp4":
+        effective_engine = "minimax_h3"
+    elif spec_default_engine:
+        effective_engine = spec_default_engine
+    elif req.engine not in {"", "auto"}:
+        effective_engine = req.engine
+    else:
+        effective_engine = str(vid_res["model_id"])
+    requested_model_id = str(vid_res["model_id"]) if req.engine in {"", "auto"} else str(req.engine)
     full_prompt = req.prompt + (f" | {' ; '.join(pack_notes)}" if pack_notes else "")
     vid_pool = str(vid_res["engine_spec"].get("pool") or "video")
     workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == vid_pool, WorkerModel.health == "online")).all()
@@ -393,9 +401,10 @@ def studio_generate_videos(project_id: str, req: VideoStudioGenReq, db: Session 
     for i in range(max(1, min(4, int(req.batch_count)))):
         s_i = base_seed + i
         params = {
-            **(vid_res["engine_spec"].get("default_params") or {}),
+            **spec_default_params,
             "prompt": full_prompt,
             "engine": effective_engine,
+            "requested_model_id": requested_model_id,
             "sync_audio": req.sync_audio or effective_engine == "minimax_h3",
             "character_ref": bool(req.reference_pack_ids or mentions["reference_packs"]),
             "width": w,

@@ -23,16 +23,18 @@ TASK_SKILL_MAP: dict[str, list[str]] = {
     "adapt": ["sw-format-adaptation", "sw-genre-anatomy", "sw-dialogue"],
 }
 
+GENRE_SKILL_MAP: dict[str, list[str]] = {
+    "comedy": ["sw-sitcom-comedy", "sw-dialogue", "sw-scene-craft"],
+    "prestige": ["succession-series-writing", "chekhov-dramaturgy", "sw-truby-anatomy"],
+    "opera": ["sw-chinese-opera-banqiang", "sw-chinese-opera-qupai", "sw-chinese-opera-banqiang-cases", "sw-chinese-opera-qupai-cases"],
+    "short_drama": ["sw-series-structure", "sw-scene-craft", "sw-character-conflict"],
+    "cinema": ["sw-story-structure", "sw-truby-anatomy", "chekhov-dramaturgy"],
+    "business": ["sw-industry-business", "sw-series-case-studies"],
+}
+
 CAMERA_PRESET_ZH: dict[str, str] = {
-    "wide": "广角建立",
-    "medium": "中景叙事",
-    "closeup": "情绪特写",
-    "over_shoulder": "过肩反打",
-    "tracking": "稳定跟拍",
-    "push_in": "缓慢推镜",
-    "orbit": "环绕运镜",
-    "overhead": "俯拍走位",
-    "static": "固定构图",
+    "wide": "广角建立", "medium": "中景叙事", "closeup": "情绪特写", "over_shoulder": "过肩反打",
+    "tracking": "稳定跟拍", "push_in": "缓慢推镜", "orbit": "环绕运镜", "overhead": "俯拍走位", "static": "固定构图",
 }
 
 _STAGE_ALIASES: dict[str, str] = {"story_bible": "series_bible", "sample_scripts": "episode_script"}
@@ -76,12 +78,43 @@ def list_screenwriting_skills() -> list[dict[str, str]]:
     return [{"name": md.parent.name, "path": md.relative_to(root).as_posix()} for md in sorted(root.rglob("SKILL.md"))]
 
 
-def load_playbook_excerpts(task: str = "director", market: str = "CN", max_skills: int = 3, max_chars_each: int = 900) -> list[dict[str, str]]:
+def _playbook_routing_cfg() -> dict[str, dict[str, Any]]:
+    """Load editable playbook routing maps from `config/studio_settings.json` with lean built-in fallbacks."""
+    try:
+        from adapters.studio_config import load_studio_settings
+
+        s = load_studio_settings()
+    except Exception:
+        s = {}
+    pb = s.get("playbook_routing") if isinstance(s.get("playbook_routing"), dict) else {}
+    return {
+        "stage_playbook_routing": {**_DEFAULT_STAGE_PLAYBOOKS, **(pb.get("stage_playbook_routing") or {}), **(s.get("stage_playbook_routing") or {})},
+        "market_skill_map": {**MARKET_SKILL_MAP, **(pb.get("market_skill_map") or {}), **(s.get("market_skill_map") or {})},
+        "task_skill_map": {**TASK_SKILL_MAP, **(pb.get("task_skill_map") or {}), **(s.get("task_skill_map") or {})},
+        "genre_skill_map": {**GENRE_SKILL_MAP, **(pb.get("genre_skill_map") or {}), **(s.get("genre_skill_map") or {})},
+    }
+
+
+def _resolve_genre_skills(genre: str | None, genre_map: dict[str, list[str]]) -> list[str]:
+    g = (genre or "").strip().lower()
+    if not g:
+        return []
+    if g in genre_map:
+        return list(genre_map[g] or [])
+    for key, kws in (("comedy", ("comedy", "sitcom", "喜剧", "搞笑")), ("prestige", ("prestige", "succession", "chekhov", "精品", "群像")), ("opera", ("opera", "戏曲", "京剧", "昆曲", "banqiang", "qupai")), ("cinema", ("cinema", "film", "电影"))):
+        if any(k in g for k in kws) and key in genre_map:
+            return list(genre_map[key] or [])
+    return []
+
+
+def load_playbook_excerpts(task: str = "director", market: str = "CN", max_skills: int = 3, max_chars_each: int = 900, *, genre: str | None = None) -> list[dict[str, str]]:
     """Read real craft rules from matching vendored `SKILL.md` files to inject into prompts."""
     root = repo_root() / "vendor" / "screenwriting-skills"
     if not root.is_dir():
         return []
-    wanted = list(dict.fromkeys([*TASK_SKILL_MAP.get(task, ["sw-scene-craft"]), *MARKET_SKILL_MAP.get(market.upper(), [])]))
+    rcfg = _playbook_routing_cfg()
+    tmap, mmap, gmap = rcfg["task_skill_map"], rcfg["market_skill_map"], rcfg["genre_skill_map"]
+    wanted = list(dict.fromkeys([*_resolve_genre_skills(genre, gmap), *(tmap.get(task) or ["sw-scene-craft"]), *(mmap.get((market or "CN").upper()) or [])]))
     by_name = {md.parent.name: md for md in sorted(root.rglob("SKILL.md"))}
     excerpts: list[dict[str, str]] = []
     for name in wanted:
@@ -156,30 +189,25 @@ def _extract_stage_sections(body: str, keywords: list[str], max_chars: int) -> t
     return "\n\n".join(p for p in picked_parts if p).strip(), picked_headings, checklist_text
 
 
-def load_stage_playbooks(stage: str, market: str = "CN", max_skills: int = 3, max_chars_each: int = 3200) -> list[dict[str, Any]]:
+def load_stage_playbooks(stage: str, market: str = "CN", max_skills: int = 3, max_chars_each: int = 3200, *, genre: str | None = None) -> list[dict[str, Any]]:
     """Load ONLY stage-targeted vendored playbooks & full native sections/checklists (never 900-char stubs or all 27)."""
     root = repo_root() / "vendor" / "screenwriting-skills"
     if not root.is_dir():
         return []
     norm_stage = _STAGE_ALIASES.get((stage or "").strip().lower(), (stage or "").strip().lower())
-    cfg_stages: dict[str, Any] = {}
-    try:
-        from adapters.studio_config import load_studio_settings
-
-        cfg_stages = dict(load_studio_settings().get("stage_playbook_routing") or {})
-    except Exception:
-        cfg_stages = {}
-    spec = cfg_stages.get(norm_stage) or _DEFAULT_STAGE_PLAYBOOKS.get(norm_stage) or {"skills": TASK_SKILL_MAP.get(norm_stage, ["sw-scene-craft"]), "sections": list(_CHECKLIST_KEYS)}
+    rcfg = _playbook_routing_cfg()
+    cfg_stages, mmap, tmap, gmap = rcfg["stage_playbook_routing"], rcfg["market_skill_map"], rcfg["task_skill_map"], rcfg["genre_skill_map"]
+    spec = cfg_stages.get(norm_stage) or {"skills": tmap.get(norm_stage, ["sw-scene-craft"]), "sections": list(_CHECKLIST_KEYS)}
     skills = list(spec.get("skills") or [])
-    market_skills = MARKET_SKILL_MAP.get((market or "CN").upper(), [])
+    market_skills = list(mmap.get((market or "CN").upper()) or [])
+    genre_skills = _resolve_genre_skills(genre, gmap)
     if spec.get("include_market") and market_skills:
         skills = [skills[0], market_skills[0], *skills[1:], *market_skills[1:]] if skills else list(market_skills)
     else:
         skills = [*skills, *market_skills[:1]]
-    wanted = list(dict.fromkeys(skills))
+    wanted = list(dict.fromkeys([*genre_skills[:2], *skills, *genre_skills[2:]]))
     by_name = {md.parent.name: md for md in sorted(root.rglob("SKILL.md"))}
-    cap = max(1, min(6, int(max_skills or 3)))
-    budget = max(600, int(max_chars_each or 3200))
+    cap, budget = max(1, min(6, int(max_skills or 3))), max(600, int(max_chars_each or 3200))
     out: list[dict[str, Any]] = []
     for name in wanted:
         p = by_name.get(name)
@@ -261,19 +289,11 @@ def resolve_gpu_shot_pacing(video_workers: list[Any] | None = None, genre: str =
     }
 
 
-def balance_shot_frames(
-    shots: list[dict[str, Any]],
-    target_seconds: int,
-    fps: int = 24,
-    *,
-    max_shot_seconds: float | None = None,
-    preferred_shot_seconds: float | None = None,
-) -> list[dict[str, Any]]:
+def balance_shot_frames(shots: list[dict[str, Any]], target_seconds: int, fps: int = 24, *, max_shot_seconds: float | None = None, preferred_shot_seconds: float | None = None) -> list[dict[str, Any]]:
     """Enforce A28-09 duration constraint AND GPU VRAM single-shot ceiling without blind long-take stretching."""
     if not shots:
         return shots
-    target_frames = max(48, int(round(max(6, target_seconds) * fps)))
-    working = list(shots)
+    target_frames, working = max(48, int(round(max(6, target_seconds) * fps))), list(shots)
     max_frames = int(round(max(2.5, float(max_shot_seconds)) * fps)) if max_shot_seconds else None
     if max_shot_seconds and max_shot_seconds >= 2.5:
         pref_sec = float(preferred_shot_seconds or min(4.0, max_shot_seconds))
@@ -291,21 +311,15 @@ def balance_shot_frames(
                     sz = str(s.get("shot_size") or "medium") if p == 0 else cov_sizes[(s_idx + p) % len(cov_sizes)]
                     mv = str(s.get("movement") or "tracking") if p == 0 else cov_moves[(s_idx + p) % len(cov_moves)]
                     b_tag, p_dlg = beat_tags[p % len(beat_tags)], dlg_chunks[p]
-                    expanded.append({
-                        **s, "title": f"{base_title} · 分镜{p + 1}/{parts}（{b_tag}）", "shot_size": sz, "movement": mv, "duration_frames": part_frames,
-                        "prompt": base_prompt if p == 0 else f"{base_prompt} 切至{CAMERA_PRESET_ZH.get(sz, '中景')}/{CAMERA_PRESET_ZH.get(mv, '推镜')}，承接{b_tag}节拍。",
-                        "dialogues": p_dlg, "dialogue_text": dialogue_text_of(p_dlg), "dialogue_speaker": str(p_dlg[0].get("speaker") or "") if p_dlg else "",
-                    })
+                    expanded.append({**s, "title": f"{base_title} · 分镜{p + 1}/{parts}（{b_tag}）", "shot_size": sz, "movement": mv, "duration_frames": part_frames, "prompt": base_prompt if p == 0 else f"{base_prompt} 切至{CAMERA_PRESET_ZH.get(sz, '中景')}/{CAMERA_PRESET_ZH.get(mv, '推镜')}，承接{b_tag}节拍。", "dialogues": p_dlg, "dialogue_text": dialogue_text_of(p_dlg), "dialogue_speaker": str(p_dlg[0].get("speaker") or "") if p_dlg else ""})
             else:
                 expanded.append(s)
         working = expanded
     total = sum(max(24, int(s.get("duration_frames") or 96)) for s in working)
     ratio = target_frames / max(1, total)
-    durations = [max(24, int(round(max(24, int(s.get("duration_frames") or 96)) * ratio))) for s in working]
-    if max_frames:
-        durations = [min(max_frames, d) for d in durations]
-    diff = target_frames - sum(durations)
-    step, idx_cursor, guard = (1 if diff > 0 else -1), 0, abs(diff) * 4 + len(durations) * 2
+    durations = [min(max_frames, d) if max_frames else d for d in (max(24, int(round(max(24, int(s.get("duration_frames") or 96)) * ratio))) for s in working)]
+    diff, step, idx_cursor = target_frames - sum(durations), 0, 0
+    step, guard = (1 if diff > 0 else -1), abs(diff) * 4 + len(durations) * 2
     while diff != 0 and guard > 0:
         guard -= 1
         i = idx_cursor % len(durations)

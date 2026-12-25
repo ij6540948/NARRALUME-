@@ -8,26 +8,32 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import desc, select
-from sqlalchemy.orm import Session
 from temporalio import activity
 
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import dispatch_auto_generation_jobs, execute_auto_preproduction
 from adapters.auto_quality_post import apply_brand_overlay_to_timeline, apply_openreel_auto_assembly, run_auto_consistency_audit
-from adapters.dag_graph import validate_and_toposort_dag
 from adapters.playbook_loader import repo_root
 from adapters.run_progression import control_run_child_jobs
 from adapters.series_continuity import append_episode_continuity_ledger
+from adapters.temporal_dag_helpers import dag_eval_frontier_sync, dag_exec_node_sync, viral_batch_dispatch_or_check_sync
 from narralume_controller.config import settings
 from narralume_controller.db import SessionLocal
 from narralume_controller.helpers import emit_event
-from narralume_controller.models import JobModel, ProjectModel, SeriesModel, StudioProductionQueueModel, WorkerModel, WorkflowDefModel, WorkflowRunModel
+from narralume_controller.models import JobModel, ProductionPlanModel, ProductionRunModel, ProjectModel, SeriesModel, ShotModel, StudioProductionQueueModel, WorkerModel, WorkflowRunModel
 
 _TERMINAL_RUN_STATES = {"SUCCEEDED", "FAILED", "CANCELLED", "CANCELED", "PARTIAL_COMPLETED", "DEGRADED_PREVIEW", "NEEDS_REVIEW"}
+_GPU_JOB_KINDS = ("video.generate", "video.extend", "video.retake", "video.condition", "enhance.video", "image.keyframe", "image.generate", "lora.train")
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
 def load_automation_strategies() -> dict[str, Any]:
@@ -45,58 +51,75 @@ def resolve_strategy_inputs(strategy: dict[str, Any] | None) -> dict[str, Any]:
     if (rid := str(raw.get("recipe_id") or "").strip()):
         rec = next((r for r in (cfg.get("commercial_recipes") or []) if r.get("id") == rid), None)
         if rec:
-            merged.update({
-                "scope": rec.get("default_scope"),
-                "source": rec.get("default_source"),
-                "script_strategy": rec.get("default_script_strategy"),
-                "generation_mode": rec.get("default_generation_mode"),
-                "verification_gate": rec.get("default_verification_gate"),
-                "quality_tier": rec.get("default_quality_tier"),
-                "delivery_mode": rec.get("default_delivery_mode"),
-                "breakdown_profile": rec.get("default_breakdown_profile"),
-            })
+            merged.update({k: rec.get(f"default_{k}") for k in ("scope", "source", "script_strategy", "generation_mode", "verification_gate", "quality_tier", "delivery_mode", "breakdown_profile")})
     merged.update({k: v for k, v in raw.items() if v is not None})
-    q_tier = next((q for q in (cfg.get("quality_tiers") or []) if q.get("id") == merged.get("quality_tier")), None)
-    if q_tier:
+    if (q_tier := next((q for q in (cfg.get("quality_tiers") or []) if q.get("id") == merged.get("quality_tier")), None)):
         merged.setdefault("generation_resolution_mode", q_tier.get("resolution_mode"))
         merged.setdefault("auto_upscale_after_qc", bool(q_tier.get("auto_upscale_after_qc", True)))
         merged.setdefault("candidates_per_shot", int(q_tier.get("candidates_per_shot", 1)))
         merged.setdefault("max_retries_per_shot", int(q_tier.get("max_retries_per_shot", 2)))
     merged.setdefault("auto_approve", merged.get("verification_gate") in {None, "", "none_unattended", "first_episode_pilot", "three_episode_pilot"})
+    merged.setdefault("max_quota_wait_cycles", int((cfg.get("ai_pool_routing") or {}).get("max_quota_wait_cycles") or 48))
     return merged
 
 
-def episode_prepare_and_dispatch_sync(series_id: str | None, project_id: str, episode_number: int, strategy: dict[str, Any], workflow_run_id: str | None = None) -> dict[str, Any]:
+def episode_prepare_and_dispatch_sync(
+    series_id: str | None,
+    project_id: str,
+    episode_number: int,
+    strategy: dict[str, Any],
+    workflow_run_id: str | None = None,
+    episode_temporal_workflow_id: str | None = None,
+    gate_approved: bool = False,
+) -> dict[str, Any]:
     resolved = resolve_strategy_inputs(strategy)
+    v_gate = str(resolved.get("verification_gate") or "none_unattended")
+    needs_pre_gate = (v_gate in {"outline_and_cast", "key_hook_shots"}) or (not bool(resolved.get("auto_approve", True)))
+    confirm_before = needs_pre_gate and (not gate_approved)
+    auto_approve = not confirm_before
     with SessionLocal() as db:
         proj = db.get(ProjectModel, project_id)
         if not proj:
             return {"project_id": project_id, "run_id": workflow_run_id, "state": "FAILED", "error": "剧集项目不存在"}
         run = db.get(WorkflowRunModel, workflow_run_id) if workflow_run_id else None
         if run is None:
+            meta = {"engine": "temporal_native", "workflow": "NarralumeEpisodeWorkflow", "series_id": series_id, **({"episode_temporal_workflow_id": episode_temporal_workflow_id} if episode_temporal_workflow_id else {})}
             run = WorkflowRunModel(
                 workflow_id="auto-film-v1", project_id=proj.id, version="1.0.0", state="RUNNING",
-                inputs={**resolved, "series_id": series_id, "episode_number": episode_number, "auto_approve": True},
-                budget={"retries": int(resolved.get("max_retries_per_shot") or 2)},
-                steps=[], logs=[{"ts": _now_iso(), "level": "info", "message": f"Temporal 原生单集工作流启动（第 {episode_number} 集）"}],
-                outputs={"series_id": series_id, "episode_number": episode_number, "strategy": resolved},
-                orchestrator_meta={"engine": "temporal_native", "workflow": "NarralumeEpisodeWorkflow", "series_id": series_id},
+                inputs={**resolved, "series_id": series_id, "episode_number": episode_number, "auto_approve": auto_approve, "confirm_before": confirm_before},
+                budget={"retries": int(resolved.get("max_retries_per_shot") or 2)}, steps=[],
+                logs=[{"ts": _now_iso(), "level": "info", "message": f"Temporal 原生单集工作流启动（第 {episode_number} 集）"}],
+                outputs={"series_id": series_id, "episode_number": episode_number, "strategy": resolved}, orchestrator_meta=meta,
             )
             db.add(run)
             db.flush()
+        else:
+            if episode_temporal_workflow_id:
+                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "episode_temporal_workflow_id": episode_temporal_workflow_id}
+            run.inputs = {**(run.inputs or {}), "auto_approve": auto_approve, "confirm_before": confirm_before}
         try:
-            steps = execute_auto_preproduction(db, proj, run)
-            run.steps = steps
+            already_prepared = gate_approved and run.state == "WAITING_APPROVAL" and bool(db.scalars(select(ShotModel.id).where(ShotModel.project_id == proj.id)).all())
+            if not already_prepared:
+                run.steps = execute_auto_preproduction(db, proj, run)
             if run.state == "WAITING_AI_HANDOFF":
                 db.commit()
                 return {"project_id": proj.id, "run_id": run.id, "state": "WAITING_AI_HANDOFF"}
+            if confirm_before:
+                run.state = "WAITING_APPROVAL"
+                run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "message": f"已按核验卡点 ({v_gate}) 完成前期产出，等待创作者确认后继续派发 GPU 任务"}]
+                db.commit()
+                return {"project_id": proj.id, "run_id": run.id, "state": "WAITING_APPROVAL", "verification_gate": v_gate}
             disp = dispatch_auto_generation_jobs(db, proj, run)
             db.commit()
             return {"project_id": proj.id, "run_id": run.id, "state": disp.get("state", run.state), "job_ids": disp.get("job_ids", [])}
         except Exception as exc:
             if hasattr(exc, "retry_after_seconds"):
-                db.rollback()
-                return {"project_id": proj.id, "run_id": run.id, "state": "WAITING_AI_QUOTA", "retry_after_seconds": int(getattr(exc, "retry_after_seconds", 60)), "scope_key": str(getattr(exc, "scope_key", ""))}
+                retry_s, scope_k = int(getattr(exc, "retry_after_seconds", 60)), str(getattr(exc, "scope_key", ""))
+                run.state = "WAITING_AI_QUOTA"
+                run.outputs = {**(run.outputs or {}), "quota_cooldown_scope": scope_k, "retry_after_seconds": retry_s}
+                run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "warning", "message": f"AI 配额冷却中（{retry_s}s，{scope_k}）"}]
+                db.commit()
+                return {"project_id": proj.id, "run_id": run.id, "state": "WAITING_AI_QUOTA", "retry_after_seconds": retry_s, "scope_key": scope_k, "max_quota_wait_cycles": int(resolved.get("max_quota_wait_cycles") or 48)}
             run.state = "FAILED"
             run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "error", "message": f"单集派发异常：{str(exc)[:240]}"}]
             db.commit()
@@ -145,42 +168,60 @@ def episode_finalize_and_ledger_sync(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def admit_series_wave_sync(payload: dict[str, Any]) -> dict[str, Any]:
-    """Dynamic GPU/disk/temp/strategy-aware admission (supports 3 configurable 6-GPU strategies, ZERO hardcoded caps)."""
-    pending = list(payload.get("pending_project_ids") or [])
-    inflight = list(payload.get("inflight_project_ids") or [])
-    strategy = dict(payload.get("strategy") or {})
-    pilot_limit = int(payload.get("pilot_limit") or 0)
-    completed_count = int(payload.get("completed_count") or 0)
+    """Dynamic GPU/disk/temp/budget/strategy-aware admission (supports 3 configurable 6-GPU strategies, ZERO hardcoded caps)."""
+    pending, inflight = list(payload.get("pending_project_ids") or []), list(payload.get("inflight_project_ids") or [])
+    strategy, bcap = dict(payload.get("strategy") or {}), dict(payload.get("budget_cap") or {})
+    pilot_limit, completed_count = int(payload.get("pilot_limit") or 0), int(payload.get("completed_count") or 0)
+    max_eps, max_gpu_s, max_usd = int(bcap.get("max_episodes") or 0), float(bcap.get("max_gpu_seconds") or 0.0), float(bcap.get("max_usd") or 0.0)
+    if max_eps > 0 and completed_count + len(inflight) >= max_eps:
+        return {"admitted_project_ids": [], "budget_cap_reached": True, "wait_state": "WAITING_BUDGET_APPROVAL", "budget_reason": "max_episodes"}
     cfg = load_automation_strategies().get("dynamic_admission") or {}
-    min_disk_gb = float(cfg.get("min_free_disk_gb", 15.0))
-    temp_cap = float(cfg.get("default_gpu_temperature_cap_c", 83.0))
+    min_disk_gb, temp_cap = float(cfg.get("min_free_disk_gb", 15.0)), float(cfg.get("default_gpu_temperature_cap_c", 83.0))
     sched_id = str(strategy.get("scheduling_strategy") or cfg.get("default_scheduling_strategy") or "current_ep_model_affinity")
     try:
-        free_gb = shutil.disk_usage(settings.resolved_data_dir()).free / float(1024**3)
-    except Exception:
-        free_gb = 999.0
-    if free_gb < min_disk_gb:
-        return {"admitted_project_ids": [], "wait_seconds": 60, "wait_state": "WAITING_DISK_HEADROOM", "free_disk_gb": round(free_gb, 2)}
+        vault_dir = settings.resolved_vault_dir()
+    except RuntimeError as exc:
+        return {"admitted_project_ids": [], "wait_seconds": 60, "wait_state": "WAITING_VAULT_UNAVAILABLE", "error": str(exc)}
+    for chk_dir in (settings.resolved_data_dir(), vault_dir):
+        try:
+            free_gb = shutil.disk_usage(chk_dir).free / float(1024**3)
+        except Exception:
+            free_gb = 999.0
+        if free_gb < min_disk_gb:
+            return {"admitted_project_ids": [], "wait_seconds": 60, "wait_state": "WAITING_DISK_HEADROOM", "free_disk_gb": round(free_gb, 2), "path": str(chk_dir)}
 
     with SessionLocal() as db:
+        if max_gpu_s > 0.0 or max_usd > 0.0:
+            now_u = datetime.now(timezone.utc)
+            ep_ids = list({*(db.scalars(select(ProjectModel.id).where(ProjectModel.series_id == str(payload["series_id"]))).all() if payload.get("series_id") else []), *pending, *inflight})
+            runs = db.scalars(select(WorkflowRunModel).where(WorkflowRunModel.project_id.in_(ep_ids))).all() if ep_ids else []
+            run_gpu = sum(float((r.outputs or {}).get("gpu_seconds") or (r.budget or {}).get("spent_gpu_seconds") or 0.0) for r in runs)
+            spent_usd = float(payload.get("spent_usd") or 0.0) + sum(float((r.outputs or {}).get("cost_usd") or (r.budget or {}).get("spent_usd") or 0.0) for r in runs)
+            job_gpu = 0.0
+            if max_gpu_s > 0.0 and ep_ids:
+                gjobs = db.scalars(select(JobModel).where(JobModel.project_id.in_(ep_ids), JobModel.kind.in_(_GPU_JOB_KINDS), JobModel.state.in_(["succeeded", "running", "leased"]))).all()
+                for j in gjobs:
+                    c_at, u_at = _as_utc(j.created_at), _as_utc(j.updated_at)
+                    if c_at is None:
+                        continue
+                    end_t = u_at if (j.state == "succeeded" and u_at is not None) else max(now_u, u_at or now_u)
+                    job_gpu += max(0.0, (end_t - c_at).total_seconds())
+            spent_gpu = float(payload.get("spent_gpu_seconds") or 0.0) + max(run_gpu, job_gpu)
+            if (max_gpu_s > 0.0 and spent_gpu >= max_gpu_s) or (max_usd > 0.0 and spent_usd >= max_usd):
+                return {"admitted_project_ids": [], "budget_cap_reached": True, "wait_state": "WAITING_BUDGET_APPROVAL", "budget_reason": "max_gpu_seconds" if (max_gpu_s > 0.0 and spent_gpu >= max_gpu_s) else "max_usd", "spent_gpu_seconds": round(spent_gpu, 2), "spent_usd": round(spent_usd, 4)}
         v_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
         if v_workers:
-            max_temp = max((float((w.metrics or {}).get("gpu_temp_c") or (w.metrics or {}).get("temp_c") or 0.0) for w in v_workers), default=0.0)
+            max_temp = max((float((w.metrics or {}).get("gpu_temp_c") or (w.metrics or {}).get("temp_c") or (w.metrics or {}).get("temp_celsius") or 0.0) for w in v_workers), default=0.0)
             if max_temp >= temp_cap:
                 return {"admitted_project_ids": [], "wait_seconds": 45, "wait_state": "WAITING_THERMAL_COOLDOWN", "max_gpu_temp_c": max_temp}
         online_gpus = max(1, len(v_workers))
         active_jobs_cnt = len(db.scalars(select(JobModel.id).where(JobModel.kind.in_(["video.generate", "enhance.video"]), JobModel.state.in_(["queued", "leased", "running"]))).all())
-        if sched_id == "current_ep_model_affinity":
-            target_parallel = 1 if active_jobs_cnt >= online_gpus else 2
-        elif sched_id == "cross_ep_model_affinity":
-            target_parallel = max(2, min(online_gpus, (online_gpus + 1) // 2 + 1))
-        else:
-            target_parallel = max(1, online_gpus)
+        target_parallel = (1 if active_jobs_cnt >= online_gpus else 2) if sched_id == "current_ep_model_affinity" else (max(2, min(online_gpus, (online_gpus + 1) // 2 + 1)) if sched_id == "cross_ep_model_affinity" else max(1, online_gpus))
+        slots = max(0, target_parallel - len(inflight))
         if pilot_limit > 0:
-            allowed_total = max(0, pilot_limit - completed_count - len(inflight))
-            slots = min(allowed_total, max(0, target_parallel - len(inflight)))
-        else:
-            slots = max(0, target_parallel - len(inflight))
+            slots = min(slots, max(0, pilot_limit - completed_count - len(inflight)))
+        if max_eps > 0:
+            slots = min(slots, max(0, max_eps - completed_count - len(inflight)))
         return {"admitted_project_ids": pending[:slots], "scheduling_strategy": sched_id, "online_gpus": online_gpus, "active_video_jobs": active_jobs_cnt}
 
 
@@ -202,80 +243,31 @@ def project_queue_status_sync(payload: dict[str, Any]) -> dict[str, Any]:
 def query_studio_queue_next_sync(processed_ids: list[str]) -> dict[str, Any]:
     skip = set(processed_ids or [])
     with SessionLocal() as db:
-        rows = db.scalars(select(StudioProductionQueueModel).where(StudioProductionQueueModel.state.in_(["QUEUED", "RUNNING"])).order_by(StudioProductionQueueModel.priority.asc(), StudioProductionQueueModel.created_at.asc())).all()
+        rows = db.scalars(select(StudioProductionQueueModel).where(StudioProductionQueueModel.state == "QUEUED", StudioProductionQueueModel.temporal_workflow_id.is_(None)).order_by(StudioProductionQueueModel.priority.asc(), StudioProductionQueueModel.created_at.asc())).all()
         for row in rows:
             if row.id in skip:
                 continue
+            if row.target_type == "viral_batch":
+                prun = db.get(ProductionRunModel, row.target_id)
+                plan = db.get(ProductionPlanModel, prun.plan_id if prun else row.target_id)
+                if not prun and not plan:
+                    continue
+                return {"item": {"id": row.id, "target_type": "viral_batch", "target_id": row.target_id, "project_id": (prun.project_id if prun else plan.project_id), "plan_id": (prun.plan_id if prun else plan.id), "production_run_id": prun.id if prun else None, "authorization_receipt": row.authorization_receipt, "strategy": row.strategy or {}, "budget_cap": row.budget_cap or {}}}
             eps = db.scalars(select(ProjectModel).where(ProjectModel.series_id == row.target_id).order_by(ProjectModel.episode_number.asc(), ProjectModel.created_at.asc())).all() if row.target_type == "series" else ([p] if (p := db.get(ProjectModel, row.target_id)) else [])
             if not eps:
                 continue
-            return {"item": {"id": row.id, "target_type": row.target_type, "target_id": row.target_id, "project_ids": [e.id for e in eps], "strategy": row.strategy or {}, "budget_cap": row.budget_cap or {}}}
+            return {"item": {"id": row.id, "target_type": row.target_type, "target_id": row.target_id, "project_ids": [e.id for e in eps], "episode_numbers": {e.id: int(e.episode_number or 1) for e in eps}, "strategy": row.strategy or {}, "budget_cap": row.budget_cap or {}}}
         return {"item": None}
-
-
-def dag_eval_frontier_sync(payload: dict[str, Any]) -> dict[str, Any]:
-    from adapters.dag_engine import _sync_run_steps_from_dag
-    run_id, approved = str(payload["workflow_run_id"]), set(payload.get("approved_nodes") or [])
-    with SessionLocal() as db:
-        run = db.get(WorkflowRunModel, run_id)
-        wf_def = db.get(WorkflowDefModel, run.workflow_id) if run else None
-        if not run or not wf_def:
-            return {"ready_node_ids": [], "terminal": True, "state": "FAILED"}
-        order, deps = validate_and_toposort_dag(wf_def.schema_data or {})
-        outs = dict(run.outputs or {})
-        n_states, n_outs, n_jobs = dict(outs.get("node_states") or {}), dict(outs.get("node_outputs") or {}), dict(outs.get("node_job_ids") or {})
-        sup = set(outs.get("superseded_job_ids") or [])
-        for nid, jids in list(n_jobs.items()):
-            if n_states.get(nid) not in {"RUNNING", "WAITING_DEVICE"}:
-                continue
-            active_j = [j for jid in jids if jid not in sup and (j := db.get(JobModel, jid)) is not None]
-            if active_j and all(j.state in {"succeeded", "failed", "cancelled"} for j in active_j):
-                n_states[nid] = "FAILED" if any(j.state == "failed" for j in active_j) else ("CANCELLED" if all(j.state == "cancelled" for j in active_j) else "SUCCEEDED")
-                n_outs[nid] = {**(n_outs.get(nid) or {}), "output_asset_ids": [a for j in active_j for a in (j.outputs or [])]}
-        for nid in approved:
-            if n_states.get(nid) == "WAITING_APPROVAL":
-                n_states[nid] = "SUCCEEDED"
-        ready = [n["id"] for n in order if n_states.get(n["id"], "QUEUED") == "QUEUED" and all(n_states.get(d) == "SUCCEEDED" for d in deps.get(n["id"], []))]
-        terminal = not ready and all(n_states.get(n["id"], "QUEUED") in {"SUCCEEDED", "FAILED", "CANCELLED", "SKIPPED"} for n in order)
-        final_state = "FAILED" if any(v == "FAILED" for v in n_states.values()) else ("CANCELLED" if any(v == "CANCELLED" for v in n_states.values()) else ("SUCCEEDED" if terminal else ("WAITING_APPROVAL" if any(v == "WAITING_APPROVAL" for v in n_states.values()) else "RUNNING")))
-        outs.update({"node_states": n_states, "node_outputs": n_outs, "node_job_ids": n_jobs, "orchestrator": "temporal_native_dag"})
-        run.outputs, run.state = outs, final_state
-        _sync_run_steps_from_dag(run, order, n_states, n_outs)
-        db.commit()
-        return {"ready_node_ids": ready, "terminal": terminal, "state": final_state}
-
-
-def dag_exec_node_sync(payload: dict[str, Any]) -> dict[str, Any]:
-    from adapters.dag_engine import _run_node_action
-    run_id, nid = str(payload["workflow_run_id"]), str(payload["node_id"])
-    with SessionLocal() as db:
-        run = db.get(WorkflowRunModel, run_id)
-        wf_def = db.get(WorkflowDefModel, run.workflow_id) if run else None
-        proj = db.get(ProjectModel, run.project_id) if run else None
-        if not run or not wf_def or not proj:
-            raise RuntimeError(f"DAG run `{run_id}` missing")
-        node = next((n for n in ((wf_def.schema_data or {}).get("nodes") or []) if str(n.get("id")) == nid), None)
-        if not node:
-            raise RuntimeError(f"DAG node `{nid}` missing")
-        outs = dict(run.outputs or {})
-        n_states, n_outs, n_jobs = dict(outs.get("node_states") or {}), dict(outs.get("node_outputs") or {}), dict(outs.get("node_job_ids") or {})
-        ctx = {"inputs": run.inputs or {}, "nodes": n_outs, "project": {"id": proj.id, "title": proj.title, "settings": proj.settings or {}}}
-        st, out = _run_node_action(db, proj, wf_def, run, AssetVault(settings.resolved_data_dir() / "vault"), node, ctx, n_outs, n_jobs, 1)
-        n_states[nid], n_outs[nid] = st, out
-        outs.update({"node_states": n_states, "node_outputs": n_outs, "node_job_ids": n_jobs})
-        run.outputs = outs
-        db.commit()
-        return {"node_id": nid, "state": st, "output": out}
 
 
 @activity.defn(name="narralume_episode_prepare_dispatch")
 async def episode_prepare_dispatch_act(inp: Any) -> dict[str, Any]:
-    s_id = inp.get("series_id") if isinstance(inp, dict) else getattr(inp, "series_id", None)
-    p_id = inp["project_id"] if isinstance(inp, dict) else inp.project_id
-    ep_n = inp.get("episode_number", 1) if isinstance(inp, dict) else getattr(inp, "episode_number", 1)
-    strat = inp.get("strategy", {}) if isinstance(inp, dict) else getattr(inp, "strategy", {})
-    w_id = inp.get("workflow_run_id") if isinstance(inp, dict) else getattr(inp, "workflow_run_id", None)
-    return await asyncio.to_thread(episode_prepare_and_dispatch_sync, s_id, str(p_id), int(ep_n), dict(strat or {}), w_id)
+    g = (lambda k, d=None: inp.get(k, d)) if isinstance(inp, dict) else (lambda k, d=None: getattr(inp, k, d))
+    try:
+        ep_wf_id = getattr(activity.info(), "workflow_id", None)
+    except Exception:
+        ep_wf_id = None
+    return await asyncio.to_thread(episode_prepare_and_dispatch_sync, g("series_id"), str(g("project_id")), int(g("episode_number", 1)), dict(g("strategy", {}) or {}), g("workflow_run_id"), ep_wf_id, bool(g("gate_approved", False)))
 
 
 @activity.defn(name="narralume_episode_check_status")
@@ -308,6 +300,11 @@ async def queue_fetch_next_act(processed_ids: list[str]) -> dict[str, Any]:
     return await asyncio.to_thread(query_studio_queue_next_sync, processed_ids)
 
 
+@activity.defn(name="narralume_viral_batch_dispatch_or_check")
+async def viral_batch_dispatch_or_check_act(payload: dict[str, Any]) -> dict[str, Any]:
+    return await asyncio.to_thread(viral_batch_dispatch_or_check_sync, payload)
+
+
 @activity.defn(name="narralume_dag_eval_frontier")
 async def dag_eval_frontier_act(payload: dict[str, Any]) -> dict[str, Any]:
     return await asyncio.to_thread(dag_eval_frontier_sync, payload)
@@ -318,4 +315,4 @@ async def dag_exec_node_act(payload: dict[str, Any]) -> dict[str, Any]:
     return await asyncio.to_thread(dag_exec_node_sync, payload)
 
 
-ALL_ACTIVITIES = [episode_prepare_dispatch_act, episode_check_status_act, episode_cancel_run_act, episode_finalize_act, series_admit_wave_act, queue_project_status_act, queue_fetch_next_act, dag_eval_frontier_act, dag_exec_node_act]
+ALL_ACTIVITIES = [episode_prepare_dispatch_act, episode_check_status_act, episode_cancel_run_act, episode_finalize_act, series_admit_wave_act, queue_project_status_act, queue_fetch_next_act, viral_batch_dispatch_or_check_act, dag_eval_frontier_act, dag_exec_node_act]

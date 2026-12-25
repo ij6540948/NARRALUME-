@@ -16,7 +16,7 @@ from typing import Any
 
 from .aux_audio_vision import discover_extended_aux_engines, execute_audio_vision_aux
 
-FORBIDDEN_VIDEO_TASKS = {"video.generate", "video.extend", "video.retake"}
+FORBIDDEN_VIDEO_TASKS = {"video.generate", "video.extend", "video.retake", "video.condition"}
 
 
 def _is_real_mlt_melt(exe_path: str) -> bool:
@@ -80,16 +80,19 @@ def discover_aux_engines() -> dict[str, Any]:
     eroot = _engines_root()
     ffmpeg = _find_binary(
         "ffmpeg",
-        [eroot / "ffmpeg" / "ffmpeg.exe", Path(r"C:\FilmForge\platform\runtime\ffmpeg\ffmpeg.exe"), Path(r"C:\Program Files\Shotcut\ffmpeg.exe")],
+        [eroot / "ffmpeg" / "ffmpeg.exe", Path(r"C:\Program Files\Shotcut\ffmpeg.exe")],
     )
     base = {
         "ffmpeg": ffmpeg,
         "ffprobe": _find_binary(
             "ffprobe",
-            [eroot / "ffmpeg" / "ffprobe.exe", Path(r"C:\FilmForge\platform\runtime\ffmpeg\ffprobe.exe"), Path(r"C:\Program Files\Shotcut\ffprobe.exe")],
+            [eroot / "ffmpeg" / "ffprobe.exe", Path(r"C:\Program Files\Shotcut\ffprobe.exe")],
         ),
         "melt": _find_binary("melt", [Path(r"C:\Program Files\Shotcut\melt.exe"), eroot / "shotcut" / "melt.exe"]),
-        "scenedetect": _find_binary("scenedetect"),
+        "scenedetect": _find_binary(
+            "scenedetect",
+            [eroot / "scenedetect" / ".venv" / "Scripts" / "scenedetect.exe", eroot / "scenedetect" / ".venv" / "bin" / "scenedetect"],
+        ),
         "amf_h264": _ffmpeg_supports_amf(ffmpeg),
         "upscayl_vulkan": _find_binary("upscayl-bin", [eroot / "vulkan" / "upscayl-bin.exe"]),
         "rife_vulkan": _find_binary("rife-ncnn-vulkan", [eroot / "vulkan" / "rife-ncnn-vulkan.exe"]),
@@ -98,8 +101,20 @@ def discover_aux_engines() -> dict[str, Any]:
     return base
 
 
-def _run_ffmpeg_video_encode(ffmpeg: str, base_args: list[str], out: Path, *, prefer_amf: bool = False, extra_args: list[str] | None = None) -> None:
-    """Encode via AMD AMF GPU hardware encoder when requested & available, safely falling back to libx264."""
+def _run_ffmpeg_video_encode(
+    ffmpeg: str,
+    base_args: list[str],
+    out: Path,
+    *,
+    prefer_amf: bool = False,
+    extra_args: list[str] | None = None,
+    container: str | None = None,
+) -> None:
+    """Encode VP9/Opus for WebM, or AMD AMF GPU hardware encoder when requested & available with libx264 fallback."""
+    if (container or "").lower() == "webm" or out.suffix.lower() == ".webm":
+        tail = [*(extra_args or []), "-pix_fmt", "yuv420p", "-c:a", "libopus", "-ar", "48000", str(out)]
+        _run_checked([ffmpeg, "-y", *base_args, "-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", *tail])
+        return
     tail = [*(extra_args or []), "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(out)]
     if prefer_amf and _ffmpeg_supports_amf(ffmpeg):
         res = subprocess.run([ffmpeg, "-y", *base_args, "-c:v", "h264_amf", "-quality", "balanced", *tail], capture_output=True, text=True, timeout=600, check=False)
@@ -122,7 +137,7 @@ def _run_checked(cmd: list[str], timeout_s: int = 600) -> subprocess.CompletedPr
 
 def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path], work_dir: Path) -> list[dict[str, Any]]:
     """Execute one real auxiliary job and return real generated output artifacts."""
-    if kind in FORBIDDEN_VIDEO_TASKS:
+    if kind in FORBIDDEN_VIDEO_TASKS or kind.startswith("video."):
         raise PermissionError(f"Aux engine strictly refuses video generation task `{kind}`")
 
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -157,34 +172,56 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
         if kind == "render.final" and isinstance(params.get("render_plan"), dict) and ffmpeg:
             id_order = list(params.get("asset_id_order") or [])
             resolver = {aid: input_files[idx] for idx, aid in enumerate(id_order) if idx < len(input_files)}
-            # Execute full multi-track compositor on the auxiliary worker node without shadowing worker `adapters` package
-            import importlib.util
-            import sys
+            # Try frozen/bundled `adapters.timeline_compositor` first (PyInstaller NarralumeWorker.exe), then source tree fallback
+            mod = None
+            try:
+                import adapters.timeline_compositor as _bundled_comp  # type: ignore[import-not-found]
 
-            ctrl_root = Path(__file__).resolve().parents[2] / "controller"
-            comp_file = ctrl_root / "adapters" / "timeline_compositor.py"
-            if comp_file.is_file():
+                mod = _bundled_comp
+            except Exception:
+                import importlib.util
+                import sys
+
+                ctrl_root = Path(__file__).resolve().parents[2] / "controller"
+                comp_file = ctrl_root / "adapters" / "timeline_compositor.py"
+                if comp_file.is_file():
+                    try:
+                        if str(ctrl_root) not in sys.path:
+                            sys.path.append(str(ctrl_root))
+                        spec = importlib.util.spec_from_file_location("_narralume_ctrl_timeline_compositor", str(comp_file))
+                        if spec and spec.loader:
+                            _loaded = importlib.util.module_from_spec(spec)
+                            spec.loader.exec_module(_loaded)
+                            mod = _loaded
+                    except Exception:
+                        mod = None
+            if mod is not None:
                 try:
-                    if str(ctrl_root) not in sys.path:
-                        sys.path.append(str(ctrl_root))
-                    spec = importlib.util.spec_from_file_location("_narralume_ctrl_timeline_compositor", str(comp_file))
-                    if spec and spec.loader:
-                        mod = importlib.util.module_from_spec(spec)
-                        spec.loader.exec_module(mod)
-                        mod.composite_multitrack_mlt(
-                            ffmpeg,
-                            params["render_plan"],
-                            [],
-                            resolver,
-                            out,
-                            preset=str(params.get("preset", "1080p_h264")),
-                            loudness_lufs=float(params.get("loudness_lufs", -14.0)),
-                            burn_subtitles=bool(params.get("burn_subtitles", False)),
-                        )
-                        return [_pack_artifact(out, mime_map[ext])]
+                    prefer_amf = bool(params.get("_prefer_amf"))
+                    mod.composite_multitrack_mlt(
+                        ffmpeg,
+                        params["render_plan"],
+                        [],
+                        resolver,
+                        out,
+                        preset=str(params.get("preset", "1080p_h264")),
+                        loudness_lufs=float(params.get("loudness_lufs", -14.0)),
+                        burn_subtitles=bool(params.get("burn_subtitles", False)),
+                        prefer_nvenc=not prefer_amf,
+                        prefer_amf=prefer_amf,
+                    )
+                    return [_pack_artifact(out, mime_map[ext])]
                 except Exception:
                     pass
         if engines["melt"] and kind == "render.final":
+            prefer_amf = bool(params.get("_prefer_amf"))
+            if ext == "webm":
+                _run_checked([engines["melt"], *[str(p) for p in input_files], "-consumer", f"avformat:{out}", "vcodec=libvpx-vp9", "crf=30", "b=0", "acodec=libopus", "ar=48000"])
+                return [_pack_artifact(out, mime_map[ext])]
+            if prefer_amf and _ffmpeg_supports_amf(ffmpeg):
+                res_amf = subprocess.run([engines["melt"], *[str(p) for p in input_files], "-consumer", f"avformat:{out}", "vcodec=h264_amf", "acodec=aac", "ar=48000"], capture_output=True, text=True, timeout=600, check=False)
+                if res_amf.returncode == 0 and out.is_file() and out.stat().st_size > 100:
+                    return [_pack_artifact(out, mime_map[ext])]
             _run_checked([engines["melt"], *[str(p) for p in input_files], "-consumer", f"avformat:{out}", "vcodec=libx264", "acodec=aac", "ar=48000"])
             return [_pack_artifact(out, mime_map[ext])]
         if not ffmpeg:
@@ -192,11 +229,11 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
         if len(input_files) == 1:
             lut_path = params.get("lut_path")
             vf = f"lut3d='{Path(lut_path).as_posix()}'" if (lut_path and Path(lut_path).is_file()) else ("eq=contrast=1.05:saturation=1.06" if kind == "color.grade" else "null")
-            _run_ffmpeg_video_encode(ffmpeg, ["-i", str(input_files[0]), "-vf", vf], out, prefer_amf=bool(params.get("_prefer_amf")))
+            _run_ffmpeg_video_encode(ffmpeg, ["-i", str(input_files[0]), "-vf", vf], out, prefer_amf=bool(params.get("_prefer_amf")), container=ext)
         else:
             concat = work_dir / "concat.txt"
             concat.write_text("\n".join(f"file '{p.as_posix()}'" for p in input_files), encoding="utf-8")
-            _run_ffmpeg_video_encode(ffmpeg, ["-f", "concat", "-safe", "0", "-i", str(concat)], out, prefer_amf=bool(params.get("_prefer_amf")))
+            _run_ffmpeg_video_encode(ffmpeg, ["-f", "concat", "-safe", "0", "-i", str(concat)], out, prefer_amf=bool(params.get("_prefer_amf")), container=ext)
         return [_pack_artifact(out, mime_map[ext])]
 
     if kind == "scene.detect":

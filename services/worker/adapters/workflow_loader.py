@@ -25,29 +25,60 @@ def _candidate_config_roots() -> list[Path]:
     return roots
 
 
+def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    for k, v in (patch or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
 def load_worker_studio_settings() -> dict[str, Any]:
-    for root in _candidate_config_roots():
+    merged: dict[str, Any] = {}
+    seen: set[Path] = set()
+    for root in reversed(_candidate_config_roots()):
+        try:
+            key = root.resolve()
+        except Exception:
+            key = root
+        if key in seen:
+            continue
+        seen.add(key)
         fp = root / "studio_settings.json"
         if fp.is_file():
             try:
                 data = json.loads(fp.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
-                    return data
+                    merged = _deep_merge(merged, data)
             except Exception:
                 pass
-    return {}
+    return merged
 
 
-def load_workflow_template(template_id: str) -> dict[str, Any]:
+def load_workflow_template(template_id: str, override_workflow: dict[str, Any] | None = None) -> dict[str, Any]:
     safe = template_id.replace("/", "").replace("\\", "").strip()
     if not safe.endswith(".json"):
         safe = f"{safe}.json"
+    loaded: dict[str, Any] | None = None
     for root in _candidate_config_roots():
         fp = root / "workflow_templates" / safe
         if fp.is_file():
             data = json.loads(fp.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                return data
+                loaded = data
+                break
+    if isinstance(override_workflow, dict) and override_workflow:
+        if loaded is None:
+            return copy.deepcopy(override_workflow) if isinstance(override_workflow.get("workflow"), dict) else {"id": template_id, "workflow": copy.deepcopy(override_workflow)}
+        if isinstance(override_workflow.get("workflow"), dict):
+            merged = _deep_merge(loaded, override_workflow)
+            merged["workflow"] = copy.deepcopy(override_workflow["workflow"])
+            return merged
+        return {**copy.deepcopy(loaded), "workflow": copy.deepcopy(override_workflow)}
+    if loaded is not None:
+        return loaded
     raise FileNotFoundError(f"未找到可编辑 ComfyUI 工作流模板：{safe}（搜索路径：{[str(r) for r in _candidate_config_roots()]}）")
 
 

@@ -200,37 +200,112 @@ def run_lora_train_job(
     return {"status": "SUCCEEDED", "engine": "ostris/ai-toolkit", "config": str(cfg_path), "output_dir": str(output_dir), "lora_path": str(loras[-1]) if loras else None}
 
 
+def _probe_source_fps(ffprobe: str | None, src: Path, default_fps: float = 24.0) -> float:
+    """Probe real source video FPS via ffprobe, falling back to default_fps only if unavailable/invalid."""
+    if not ffprobe:
+        return default_fps
+    try:
+        res = subprocess.run(
+            [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate", "-of", "default=noprint_wrappers=1:nokey=1", str(src)],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        for line in (res.stdout or "").splitlines():
+            tok = line.strip()
+            if not tok or tok in {"0/0", "N/A"}:
+                continue
+            try:
+                if "/" in tok:
+                    num, den = tok.split("/", 1)
+                    d = float(den)
+                    val = float(num) / d if d > 0 else 0.0
+                else:
+                    val = float(tok)
+                if 1.0 <= val <= 240.0:
+                    return val
+            except ValueError:
+                continue
+    except Exception:
+        pass
+    return default_fps
+
+
 def _try_vulkan_upscayl_image(src: Path, work_dir: Path, scale: int = 2) -> tuple[list[dict[str, Any]], str] | None:
     """Invoke active open-source `upscayl-bin` (Vulkan NCNN) on AMD RX 6700/6600 when installed."""
     bin_path = discover_aux_engines().get("upscayl_vulkan")
     if not bin_path:
         return None
-    out = work_dir / f"{src.stem}_vulkan_x{max(2, min(4, scale))}.png"
-    res = subprocess.run([bin_path, "-i", str(src), "-o", str(out), "-s", str(max(2, min(4, scale)))], capture_output=True, text=True, timeout=240, check=False)
-    if res.returncode != 0 or not out.is_file():
+    bin_dir = Path(bin_path).parent
+    models_dir = bin_dir / "models"
+    params_files = sorted(models_dir.glob("*.param")) if models_dir.is_dir() else []
+    if not params_files:
+        models_dir = bin_dir
+        params_files = sorted(bin_dir.glob("*.param"))
+    if not params_files:
+        return None
+    model_stem = params_files[0].stem
+    s = max(2, min(4, int(scale)))
+    work_dir.mkdir(parents=True, exist_ok=True)
+    out = work_dir / f"{src.stem}_vulkan_x{s}.png"
+    cmd = [bin_path, "-i", str(src), "-o", str(out), "-s", str(s), "-m", str(models_dir), "-n", model_stem]
+    res = subprocess.run(cmd, cwd=str(bin_dir), capture_output=True, text=True, timeout=240, check=False)
+    if res.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
         return None
     raw = out.read_bytes()
-    return [{"filename": out.name, "mime": "image/png", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}], f"upscayl-vulkan:x{scale}"
+    return [{"filename": out.name, "mime": "image/png", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}], f"upscayl-vulkan:x{s}"
 
 
 def _try_vulkan_rife_interpolate(src: Path, work_dir: Path, *, multiplier: int = 2, target_fps: float | None = None, prefer_amf: bool = False) -> tuple[list[dict[str, Any]], str] | None:
     """Invoke native `rife-ncnn-vulkan` + FFmpeg AMF/x264 muxing on AMD RX 6700/6600 when installed."""
     eng = discover_aux_engines()
-    rife_bin, ffmpeg = eng.get("rife_vulkan"), eng.get("ffmpeg")
+    rife_bin, ffmpeg, ffprobe = eng.get("rife_vulkan"), eng.get("ffmpeg"), eng.get("ffprobe")
     if not (rife_bin and ffmpeg):
         return None
+    rife_dir = Path(rife_bin).parent
+    search_roots = [rife_dir, rife_dir / "models"] if (rife_dir / "models").is_dir() else [rife_dir]
+    subdirs = [d for root in search_roots for d in root.iterdir() if d.is_dir() and d.name.lower().startswith("rife")]
+    v4_dirs = sorted([d for d in subdirs if d.name.lower().startswith("rife-v4")], key=lambda p: p.name.lower(), reverse=True)
+    model_dir = v4_dirs[0] if v4_dirs else (sorted(subdirs, key=lambda p: p.name.lower(), reverse=True)[0] if subdirs else None)
+    if model_dir is None:
+        return None
+    is_v4 = model_dir.name.lower().startswith("rife-v4")
     in_dir, out_dir = work_dir / "vk_in", work_dir / "vk_out"
-    in_dir.mkdir(exist_ok=True)
-    out_dir.mkdir(exist_ok=True)
+    in_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src_fps = _probe_source_fps(ffprobe, src, default_fps=24.0)
     subprocess.run([ffmpeg, "-y", "-i", str(src), str(in_dir / "f_%06d.png")], capture_output=True, text=True, timeout=240, check=False)
     frames = sorted(in_dir.glob("f_*.png"))
     if len(frames) < 2:
         return None
-    res = subprocess.run([rife_bin, "-i", str(in_dir), "-o", str(out_dir), "-n", str(len(frames) * max(2, int(multiplier)))], capture_output=True, text=True, timeout=600, check=False)
-    if res.returncode != 0 or not list(out_dir.glob("*.png")):
+    mult = max(2, int(multiplier))
+    cmd = [rife_bin, "-i", str(in_dir), "-o", str(out_dir), "-m", str(model_dir), "-f", "%08d.png"]
+    if is_v4:
+        if target_fps and target_fps > 0:
+            fps_val = float(target_fps)
+            target_n = max(len(frames) + 1, int(round(len(frames) * fps_val / src_fps)))
+        else:
+            fps_val = src_fps * mult
+            target_n = len(frames) * mult
+        cmd.extend(["-n", str(target_n)])
+        eff_mult = mult
+    else:
+        fps_val = 2.0 * src_fps
+        eff_mult = 2
+    res = subprocess.run(cmd, cwd=str(rife_dir), capture_output=True, text=True, timeout=600, check=False)
+    out_frames = sorted(out_dir.glob("*.png"))
+    if res.returncode != 0 or not out_frames:
         return None
-    fps_val = float(target_fps or (24.0 * max(2, int(multiplier))))
+    start_num = int(out_frames[0].stem) if out_frames[0].stem.isdigit() else 1
     out = work_dir / f"{src.stem}_rife_vulkan_{int(round(fps_val))}fps.mp4"
-    _run_ffmpeg_video_encode(ffmpeg, ["-framerate", f"{fps_val:.2f}", "-i", str(out_dir / "%08d.png"), "-i", str(src), "-map", "0:v:0", "-map", "1:a?"], out, prefer_amf=prefer_amf)
+    try:
+        _run_ffmpeg_video_encode(
+            ffmpeg,
+            ["-framerate", f"{fps_val:.3f}", "-start_number", str(start_num), "-i", str(out_dir / "%08d.png"), "-i", str(src), "-map", "0:v:0", "-map", "1:a?"],
+            out,
+            prefer_amf=prefer_amf,
+        )
+    except Exception:
+        return None
+    if not out.is_file() or out.stat().st_size == 0:
+        return None
     raw = out.read_bytes()
-    return [{"filename": out.name, "mime": "video/mp4", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}], f"rife-ncnn-vulkan:x{multiplier}"
+    return [{"filename": out.name, "mime": "video/mp4", "bytes": raw, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}], f"rife-ncnn-vulkan:x{eff_mult}"

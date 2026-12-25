@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from sqlalchemy import select, update
@@ -82,6 +83,13 @@ def resolve_effective_reference_packs(db: Session, proj: ProjectModel) -> list[R
     return list(by_key.values())
 
 
+def _scene_num(scene_id: str | None) -> int | None:
+    if not scene_id:
+        return None
+    m = re.search(r"(\d+)$", str(scene_id).strip())
+    return int(m.group(1)) if m else None
+
+
 def query_effective_continuity_entries(
     db: Session, series_id: str, episode_number: int, *, scene_id: str | None = None, shot_id: str | None = None, order_index: int | None = None, include_drafts: bool = False
 ) -> list[SeriesContinuityEntryModel]:
@@ -95,12 +103,16 @@ def query_effective_continuity_entries(
         if r.effective_to_ep is not None and int(episode_number) > int(r.effective_to_ep):
             continue
         if int(r.effective_from_ep) == int(episode_number):
-            if r.effective_from_shot_id and shot_id and r.effective_from_shot_id != shot_id and r.effective_order_index is None:
-                continue
-            if r.effective_from_scene_id and scene_id and r.effective_from_scene_id != scene_id and r.effective_order_index is None:
-                continue
-            if r.effective_order_index is not None and order_index is not None and int(order_index) < int(r.effective_order_index):
-                continue
+            if r.effective_order_index is not None and order_index is not None:
+                if int(order_index) < int(r.effective_order_index):
+                    continue
+            else:
+                if r.effective_from_shot_id and shot_id and r.effective_from_shot_id != shot_id:
+                    continue
+                if r.effective_from_scene_id and scene_id and r.effective_from_scene_id != scene_id:
+                    r_sn, q_sn = _scene_num(r.effective_from_scene_id), _scene_num(scene_id)
+                    if r_sn is None or q_sn is None or q_sn < r_sn:
+                        continue
         out.append(r)
     return out
 
@@ -109,8 +121,8 @@ def upsert_continuity_entry_cas(
     db: Session, series_id: str, *, entry_id: str | None = None, expected_version: int | None = None,
     entity_type: str = "character_state", entity_id: str = "", state_kind: str = "attribute",
     effective_from_ep: int = 1, effective_to_ep: int | None = None, effective_from_scene_id: str | None = None,
-    effective_from_shot_id: str | None = None, effective_order_index: int | None = None, draft_state: str = "approved",
-    status: str = "active", locked: bool = False, source_origin: str = "manual", asset_version_ref: str | None = None,
+    effective_from_shot_id: str | None = None, effective_order_index: int | None = None, draft_state: str | None = None,
+    status: str | None = None, locked: bool = False, source_origin: str | None = None, asset_version_ref: str | None = None,
     payload: dict[str, Any] | None = None, updated_by_run_id: str | None = None, force_unlock: bool = False,
 ) -> SeriesContinuityEntryModel:
     """Create or optimistically update a continuity entry via atomic CAS (`WHERE id=? AND version=?`)."""
@@ -145,8 +157,8 @@ def upsert_continuity_entry_cas(
     row = SeriesContinuityEntryModel(
         series_id=series_id, entity_type=entity_type, entity_id=entity_id or "series", state_kind=state_kind,
         effective_from_ep=int(effective_from_ep), effective_to_ep=effective_to_ep, effective_from_scene_id=effective_from_scene_id,
-        effective_from_shot_id=effective_from_shot_id, effective_order_index=effective_order_index, draft_state=draft_state,
-        status=status, locked=bool(locked), version=1, source_origin=source_origin, asset_version_ref=asset_version_ref,
+        effective_from_shot_id=effective_from_shot_id, effective_order_index=effective_order_index, draft_state=draft_state or "approved",
+        status=status or "active", locked=bool(locked), version=1, source_origin=source_origin or "manual", asset_version_ref=asset_version_ref,
         payload=payload or {}, updated_by_run_id=updated_by_run_id,
     )
     db.add(row)
@@ -273,8 +285,12 @@ def append_episode_continuity_ledger(
     ep_summary = summary.strip() or str((episode_proj.script_data or {}).get("logline") or episode_proj.prompt or episode_proj.title)[:260]
     existing = db.scalar(select(SeriesContinuityEntryModel).where(SeriesContinuityEntryModel.series_id == series.id, SeriesContinuityEntryModel.entity_type == "episode_summary", SeriesContinuityEntryModel.entity_id == episode_proj.id))
     payload = {"project_id": episode_proj.id, "episode_number": ep_no, "title": episode_proj.title, "summary": ep_summary, "resolved_hooks": resolved_hooks or [], "recorded_at": _now_iso()}
-    row = upsert_continuity_entry_cas(db, series.id, entry_id=existing.id if existing else None, expected_version=existing.version if existing else None, entity_type="episode_summary", entity_id=episode_proj.id, state_kind="summary", effective_from_ep=ep_no, source_origin="episode_complete", payload=payload, updated_by_run_id=run_id)
+    if existing and existing.locked:
+        row, out_payload = existing, {**(existing.payload or {}), "locked_skipped": True}
+    else:
+        row = upsert_continuity_entry_cas(db, series.id, entry_id=existing.id if existing else None, expected_version=existing.version if existing else None, entity_type="episode_summary", entity_id=episode_proj.id, state_kind="summary", effective_from_ep=ep_no, source_origin="episode_complete", payload=payload, updated_by_run_id=run_id)
+        out_payload = payload
     for upd in character_updates or []:
         if isinstance(upd, dict) and upd.get("entity_id"):
             upsert_continuity_entry_cas(db, series.id, entity_type=str(upd.get("entity_type") or "character_state"), entity_id=str(upd["entity_id"]), state_kind=str(upd.get("state_kind") or "attribute"), effective_from_ep=int(upd.get("effective_from_ep") or ep_no), effective_to_ep=upd.get("effective_to_ep"), effective_from_scene_id=upd.get("effective_from_scene_id"), effective_from_shot_id=upd.get("effective_from_shot_id"), effective_order_index=upd.get("effective_order_index"), source_origin="episode_complete", payload=upd, updated_by_run_id=run_id)
-    return {"entry_id": row.id, "version": row.version, **payload}
+    return {"entry_id": row.id, "version": row.version, **out_payload}

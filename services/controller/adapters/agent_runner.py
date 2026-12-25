@@ -85,6 +85,7 @@ def _st_invoke_brain(state: SpecialistAgentState) -> SpecialistAgentState:
         history=state.get("history"),
         image_paths=state.get("image_paths"),
         timeout_s=float(state.get("timeout_s") or 30.0),
+        task_role=state["role"],
     )
     trace = [
         *(state.get("stage_trace") or []),

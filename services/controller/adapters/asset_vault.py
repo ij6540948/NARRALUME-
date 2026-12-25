@@ -5,12 +5,63 @@ Optional multi-node S3 scaling uses RustFS when `RUSTFS_ENDPOINT` is configured.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shutil
 import time
 from pathlib import Path
 from typing import Any
+
+_HEX_CHARS = frozenset("0123456789abcdef")
+
+
+def _validate_sha256(sha256_hex: str) -> str:
+    raw = (sha256_hex or "").strip().lower()
+    if len(raw) < 4 or any(ch not in _HEX_CHARS for ch in raw):
+        raise ValueError(f"invalid sha256 digest: {sha256_hex!r}")
+    return raw
+
+
+def _is_sha256_name(name: str) -> bool:
+    low = (name or "").strip().lower()
+    return len(low) == 64 and all(ch in _HEX_CHARS for ch in low)
+
+
+def _atomic_move(src: Path, dst: Path) -> None:
+    """Windows/SMB-safe atomic move with WinError 5/32 retry, concurrent identical-SHA dedup & EXDEV fallback."""
+    for attempt in range(5):
+        if dst.is_file():
+            src.unlink(missing_ok=True)
+            return
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if dst.is_file():
+                src.unlink(missing_ok=True)
+                return
+            if attempt == 4:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+        except OSError as exc:
+            if dst.is_file():
+                src.unlink(missing_ok=True)
+                return
+            if exc.errno == errno.EXDEV:
+                staged = dst.parent / f".{dst.name}.{os.getpid()}.{time.time_ns()}.tmp"
+                try:
+                    shutil.copyfile(src, staged)
+                    os.replace(staged, dst) if not dst.is_file() else staged.unlink(missing_ok=True)
+                except Exception:
+                    staged.unlink(missing_ok=True)
+                    raise
+                src.unlink(missing_ok=True)
+                return
+            if getattr(exc, "winerror", None) in {5, 32} and attempt < 4:
+                time.sleep(0.05 * (attempt + 1))
+                continue
+            raise
 
 
 class AssetVault:
@@ -23,23 +74,24 @@ class AssetVault:
         self.thumbs_dir = resolved_thumbs
         self.exports_dir = resolved_root / "exports"
         for d in (self.objects_dir, self.uploads_dir, self.proxies_dir, self.thumbs_dir, self.exports_dir):
-            d.mkdir(parents=True, exist_ok=True)
+            if not d.is_dir():
+                d.mkdir(parents=True, exist_ok=True)
         self.rustfs_endpoint = os.getenv("RUSTFS_ENDPOINT")
         self.rustfs_bucket = os.getenv("RUSTFS_BUCKET", "narralume")
 
     @staticmethod
     def _resolve_effective_dirs(root_dir: Path | None, thumbs_dir: Path | None) -> tuple[Path, Path]:
         try:
-            from narralume_controller.config import settings
-
-            default_local = (settings.resolved_data_dir() / "vault").resolve()
-            if root_dir is None or root_dir.resolve() == default_local:
-                eff_root = settings.resolved_vault_dir()
-                eff_thumbs = thumbs_dir if thumbs_dir is not None else settings.resolved_thumbs_dir()
-                return eff_root, eff_thumbs
-        except Exception:
-            pass
-        assert root_dir is not None
+            from narralume_controller.config import _norm_path_key, settings
+        except ImportError:
+            if root_dir is None:
+                raise
+            return root_dir, (thumbs_dir if thumbs_dir is not None else root_dir / "thumbs")
+        default_local = settings.resolved_data_dir() / "vault"
+        if root_dir is None or _norm_path_key(root_dir) == _norm_path_key(default_local):
+            eff_root = settings.resolved_vault_dir()
+            eff_thumbs = thumbs_dir if thumbs_dir is not None else settings.resolved_thumbs_dir()
+            return eff_root, eff_thumbs
         return root_dir, (thumbs_dir if thumbs_dir is not None else root_dir / "thumbs")
 
     def _sync_to_rustfs(self, digest: str, data: bytes) -> bool:
@@ -55,25 +107,38 @@ class AssetVault:
         except Exception:
             return False
 
+    def write_object_path(self, sha256_hex: str) -> Path:
+        raw = _validate_sha256(sha256_hex)
+        return self.objects_dir / raw[:2] / raw
+
     def object_path(self, sha256_hex: str) -> Path:
-        raw = (sha256_hex or "").strip().lower()
-        if len(raw) < 4 or any(ch not in "0123456789abcdef" for ch in raw):
-            raise ValueError(f"invalid sha256 digest: {sha256_hex!r}")
-        prefix = raw[:2]
-        return self.objects_dir / prefix / raw
+        raw = _validate_sha256(sha256_hex)
+        primary = self.objects_dir / raw[:2] / raw
+        if primary.is_file():
+            return primary
+        try:
+            from narralume_controller.config import _norm_path_key, settings
+
+            local_vault = settings.resolved_data_dir() / "vault"
+            if _norm_path_key(self.root) != _norm_path_key(local_vault):
+                legacy = local_vault / "objects" / raw[:2] / raw
+                if legacy.is_file():
+                    return legacy
+        except ImportError:
+            pass
+        return primary
 
     def thumb_path(self, sha256_hex: str) -> Path:
-        raw = (sha256_hex or "").strip().lower()
-        if len(raw) < 4 or any(ch not in "0123456789abcdef" for ch in raw):
-            raise ValueError(f"invalid sha256 digest: {sha256_hex!r}")
+        raw = _validate_sha256(sha256_hex)
         return self.thumbs_dir / f"{raw}.jpg"
 
     def chunk_path(self, upload_id: str, index: int) -> Path:
         safe_id = Path(upload_id).name
-        if safe_id != upload_id or ".." in safe_id:
+        if safe_id != upload_id or ".." in safe_id or safe_id in {".", ""}:
             raise ValueError("invalid upload_id")
         d = self.uploads_dir / safe_id
-        d.mkdir(parents=True, exist_ok=True)
+        if not d.is_dir():
+            d.mkdir(parents=True, exist_ok=True)
         return d / f"{index:08d}.part"
 
     def write_chunk(self, upload_id: str, index: int, data: bytes, expected_sha256: str | None = None) -> dict[str, Any]:
@@ -86,12 +151,13 @@ class AssetVault:
 
     def commit_upload(self, upload_id: str, expected_sha256: str) -> tuple[Path, int, str]:
         safe_id = Path(upload_id).name
+        if safe_id != upload_id or ".." in safe_id or safe_id in {".", ""}:
+            raise ValueError("invalid upload_id")
         d = self.uploads_dir / safe_id
         if not d.is_dir():
             raise FileNotFoundError(f"upload session {upload_id} has no chunks")
         parts = sorted(d.glob("*.part"))
-        hasher = hashlib.sha256()
-        total = 0
+        hasher, total = hashlib.sha256(), 0
         tmp_path = d / "assembled.tmp"
         with tmp_path.open("wb") as out:
             for part in parts:
@@ -99,23 +165,24 @@ class AssetVault:
                 hasher.update(chunk)
                 out.write(chunk)
                 total += len(chunk)
-        digest = hasher.hexdigest()
-        if expected_sha256 and digest != expected_sha256.lower():
+        actual = hasher.hexdigest()
+        if expected_sha256 and actual != expected_sha256.lower():
             tmp_path.unlink(missing_ok=True)
-            raise ValueError(f"assembled sha256 mismatch: expected {expected_sha256}, got {digest}")
-        final_path = self.object_path(digest)
-        final_path.parent.mkdir(parents=True, exist_ok=True)
-        if not final_path.exists():
-            tmp_path.replace(final_path)
-        else:
-            tmp_path.unlink(missing_ok=True)
+            raise ValueError(f"assembled sha256 mismatch: expected {expected_sha256}, got {actual}")
+        final_path = self.write_object_path(actual)
+        if not final_path.parent.is_dir():
+            final_path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_move(tmp_path, final_path)
         shutil.rmtree(d, ignore_errors=True)
-        return final_path, total, digest
+        if self.rustfs_endpoint and final_path.is_file():
+            self._sync_to_rustfs(actual, final_path.read_bytes())
+        return final_path, total, actual
 
     def store_bytes(self, data: bytes) -> tuple[Path, int, str]:
         digest = hashlib.sha256(data).hexdigest()
-        final_path = self.object_path(digest)
-        final_path.parent.mkdir(parents=True, exist_ok=True)
+        final_path = self.write_object_path(digest)
+        if not final_path.parent.is_dir():
+            final_path.parent.mkdir(parents=True, exist_ok=True)
         if not final_path.exists():
             final_path.write_bytes(data)
         self._sync_to_rustfs(digest, data)
@@ -179,7 +246,7 @@ class AssetVault:
         orphan_blobs: list[str] = []
         orphan_bytes = 0
         for p in self.objects_dir.rglob("*"):
-            if p.is_file() and p.name.lower() not in referenced_sha256s:
+            if p.is_file() and _is_sha256_name(p.name) and p.name.lower() not in referenced_sha256s:
                 orphan_blobs.append(p.name)
                 try:
                     orphan_bytes += p.stat().st_size
@@ -188,13 +255,16 @@ class AssetVault:
 
         total_bytes = obj_bytes + proxy_bytes + thumb_bytes + export_bytes + upload_bytes
         quota_bytes = int(quota_gb * (1024**3))
-        disk_usage = shutil.disk_usage(self.root)
+        try:
+            disk_free_gb: float | None = round(shutil.disk_usage(self.root).free / (1024**3), 2)
+        except OSError:
+            disk_free_gb = None
         return {
             "quota_gb": quota_gb,
             "used_bytes": total_bytes,
             "used_mb": round(total_bytes / (1024**2), 2),
             "usage_ratio": round(total_bytes / max(1, quota_bytes), 4),
-            "disk_free_gb": round(disk_usage.free / (1024**3), 2),
+            "disk_free_gb": disk_free_gb,
             "breakdown": {
                 "objects": {"count": obj_count, "bytes": obj_bytes},
                 "proxies": {"count": proxy_count, "bytes": proxy_bytes},
@@ -212,21 +282,34 @@ class AssetVault:
         reclaimed_blobs: list[str] = []
         reclaimed_bytes = 0
         for p in list(self.objects_dir.rglob("*")):
-            if p.is_file() and p.name.lower() not in referenced_sha256s:
+            if not (p.is_file() and _is_sha256_name(p.name) and p.name.lower() not in referenced_sha256s):
+                continue
+            try:
                 sz = p.stat().st_size
-                reclaimed_blobs.append(p.name)
-                reclaimed_bytes += sz
-                if not dry_run:
+            except OSError:
+                continue
+            reclaimed_blobs.append(p.name)
+            reclaimed_bytes += sz
+            if not dry_run:
+                try:
                     p.unlink(missing_ok=True)
                     self.thumb_path(p.name).unlink(missing_ok=True)
+                except OSError:
+                    pass
 
         stale_uploads_removed: list[str] = []
         cutoff = time.time() - stale_upload_hours * 3600.0
         for d in list(self.uploads_dir.iterdir()):
-            if d.is_dir() and d.stat().st_mtime < cutoff:
-                stale_uploads_removed.append(d.name)
-                if not dry_run:
-                    shutil.rmtree(d, ignore_errors=True)
+            if not d.is_dir():
+                continue
+            try:
+                if d.stat().st_mtime >= cutoff:
+                    continue
+            except OSError:
+                continue
+            stale_uploads_removed.append(d.name)
+            if not dry_run:
+                shutil.rmtree(d, ignore_errors=True)
 
         return {
             "dry_run": dry_run,
@@ -242,3 +325,6 @@ class AssetVault:
             "rustfs_endpoint": self.rustfs_endpoint,
             "root_configured": True,
         }
+
+
+from adapters.temporal_dag_helpers import migrate_local_vault_objects  # noqa: E402,F401

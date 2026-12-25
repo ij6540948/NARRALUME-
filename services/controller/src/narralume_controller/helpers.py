@@ -120,14 +120,7 @@ def default_timeline(project_id: str, revision_id: str, title: str, shots: list[
         cursor += dur
 
     total_frames = max(cursor, 240)
-    v2_clips = (
-        [
-            {"id": "clip-v2-1", "asset_id": "fx-mist", "label": "海雾层.mp4", "timeline_start_frame": 168, "timeline_duration_frames": 360, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["screen_blend"], "transitions": [], "keyframes": []},
-            {"id": "clip-v2-2", "asset_id": "fx-glow", "label": "光晕.mov", "timeline_start_frame": 1440, "timeline_duration_frames": 312, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "speed": {"num": 1, "den": 1, "reverse": False}, "effects": ["optical_flare"], "transitions": [], "keyframes": []},
-        ]
-        if "海岸" in title
-        else []
-    )
+    v2_clips: list[dict[str, Any]] = []
     data = {
         "id": f"tl-{project_id[:8]}",
         "revision_id": revision_id,

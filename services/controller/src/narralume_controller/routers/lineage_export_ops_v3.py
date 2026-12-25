@@ -247,20 +247,136 @@ def export_smart_reframe(project_id: str, req: SmartReframeReq, db: Session = De
 
 
 class AudioOnlyExportReq(BaseModel):
-    asset_id: str
-    format: str = "wav"  # wav | mp3
+    asset_id: str | None = None
+    format: str = "wav"  # wav | wav_48k | mp3 | mp3_320k
+    loudness_lufs: float = -14.0
+    mix_timeline: bool = True
+
+
+def _media_has_audio_stream(path: Path) -> bool:
+    try:
+        import av  # type: ignore
+
+        with av.open(str(path)) as c:
+            return any(s.type == "audio" for s in c.streams)
+    except Exception:
+        return True
+
+
+def _mix_timeline_audio_tracks(
+    entries: list[tuple[Path, int, float]],
+    out_audio: Path,
+    *,
+    fmt: str,
+    loudness_lufs: float = -14.0,
+) -> dict[str, Any]:
+    import subprocess
+    from adapters.media_engine import find_ffmpeg_binary
+
+    ffmpeg = find_ffmpeg_binary("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg 未就绪，无法多轨混音导出纯音频母版")
+    out_audio.parent.mkdir(parents=True, exist_ok=True)
+    cmd: list[str] = [ffmpeg, "-y"]
+    filter_parts: list[str] = []
+    labels: list[str] = []
+    for idx, (src_p, delay_ms, gain) in enumerate(entries):
+        cmd.extend(["-i", str(src_p)])
+        chain = [f"aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
+        if abs(gain - 1.0) > 0.01:
+            chain.append(f"volume={max(0.0, min(4.0, gain)):.3f}")
+        if delay_ms > 0:
+            chain.append(f"adelay={delay_ms}|{delay_ms}")
+        lbl = f"a{idx}"
+        filter_parts.append(f"[{idx}:a]{','.join(chain)}[{lbl}]")
+        labels.append(f"[{lbl}]")
+    lufs = max(-36.0, min(-5.0, float(loudness_lufs)))
+    if len(labels) == 1:
+        filter_parts.append(f"{labels[0]}loudnorm=I={lufs:.1f}:TP=-1.5:LRA=11[aout]")
+    else:
+        filter_parts.append(
+            f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:dropout_transition=0:normalize=0,"
+            f"loudnorm=I={lufs:.1f}:TP=-1.5:LRA=11[aout]"
+        )
+    codec = ["-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2"] if fmt == "wav" else ["-c:a", "libmp3lame", "-b:a", "320k", "-ar", "48000", "-ac", "2"]
+    cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[aout]", "-vn", *codec, str(out_audio)])
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0 or not out_audio.is_file() or out_audio.stat().st_size == 0:
+        raise RuntimeError(f"多轨独立音频混音导出失败：{res.stderr[-300:]}")
+    return {"status": "succeeded", "format": fmt, "bytes": out_audio.stat().st_size, "loudness_lufs": lufs, "mixed_clips": len(entries)}
 
 
 @router.post("/projects/{project_id}/exports/audio-only")
 def export_standalone_audio(project_id: str, req: AudioOnlyExportReq, db: Session = Depends(get_db)):
-    asset = db.get(AssetModel, req.asset_id)
-    if not asset:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "源媒体资产不存在"})
+    from adapters.mlt_exporter import flatten_compound_clips
+    from adapters.series_continuity import authorized_asset_ids_for_project
+
+    proj = db.get(ProjectModel, project_id)
     vault = _vault()
-    src = vault.object_path(asset.sha256)
-    fmt = "mp3" if req.format.lower() == "mp3" else "wav"
-    out_file = vault.exports_dir / f"{project_id}_{asset.id[:8]}_audio.{fmt}"
-    res = extract_audio_only(src, out_file, fmt=fmt)
+    raw_fmt = (req.format or "wav").lower().strip()
+    fmt = "mp3" if "mp3" in raw_fmt else "wav"
+
+    resolver: dict[str, Path] = {}
+    if proj is not None:
+        auth_ids = list(authorized_asset_ids_for_project(db, proj))
+        for i in range(0, len(auth_ids), 500):
+            for a in db.scalars(select(AssetModel).where(AssetModel.id.in_(auth_ids[i : i + 500]))).all():
+                p = vault.object_path(a.sha256)
+                if p.is_file():
+                    resolver[a.id] = p
+
+    mixed_entries: list[tuple[Path, int, float]] = []
+    mixed_tracks: list[str] = []
+    mixed_asset_ids: list[str] = []
+    if proj is not None and req.mix_timeline and isinstance(proj.timeline_data, dict):
+        tl = proj.timeline_data
+        fps_obj = tl.get("fps") or {"num": 24, "den": 1}
+        tl_fps = max(1.0, float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1)))) if isinstance(fps_obj, dict) else 24.0
+        for trk in tl.get("tracks") or []:
+            if trk.get("muted") or str(trk.get("kind") or "").lower() != "audio":
+                continue
+            tid = str(trk.get("id") or "A1")
+            trk_gain = float(trk.get("gain", 1.0) or 1.0)
+            for clip in flatten_compound_clips(tl, list(trk.get("clips") or [])):
+                aid = str(clip.get("asset_id") or "")
+                p = resolver.get(aid)
+                if not p or not p.is_file() or not _media_has_audio_stream(p):
+                    continue
+                start_f = max(0, int(clip.get("timeline_start_frame", 0)))
+                delay_ms = int(round((start_f / tl_fps) * 1000.0))
+                gain = float(clip.get("gain", 1.0) or 1.0) * trk_gain
+                mixed_entries.append((p, delay_ms, gain))
+                mixed_asset_ids.append(aid)
+                if tid not in mixed_tracks:
+                    mixed_tracks.append(tid)
+
+    if mixed_entries:
+        out_file = vault.exports_dir / f"{project_id}_multitrack_audio.{fmt}"
+        res = _mix_timeline_audio_tracks(mixed_entries, out_file, fmt=fmt, loudness_lufs=req.loudness_lufs)
+        res["mixed_tracks"] = mixed_tracks
+        parent_aid = mixed_asset_ids[0]
+    else:
+        asset = db.get(AssetModel, req.asset_id) if req.asset_id else None
+        if not asset and proj is not None and isinstance(proj.timeline_data, dict):
+            for trk in proj.timeline_data.get("tracks") or []:
+                if trk.get("muted"):
+                    continue
+                for clip in trk.get("clips") or []:
+                    aid = str(clip.get("asset_id") or "")
+                    if aid in resolver:
+                        asset = db.get(AssetModel, aid)
+                        break
+                if asset:
+                    break
+        if not asset:
+            raise HTTPException(status_code=404, detail={"code": "not_found", "message": "源媒体资产不存在且时间线无可用音轨"})
+        src = vault.object_path(asset.sha256)
+        if not src.is_file():
+            raise HTTPException(status_code=422, detail={"code": "missing_file", "message": "源媒体文件尚未落盘"})
+        out_file = vault.exports_dir / f"{project_id}_{asset.id[:8]}_audio.{fmt}"
+        res = extract_audio_only(src, out_file, fmt=fmt)
+        parent_aid = asset.id
+
     _, sz, sha = vault.store_bytes(out_file.read_bytes())
     out_asset = AssetModel(
         project_id=project_id,
@@ -268,7 +384,7 @@ def export_standalone_audio(project_id: str, req: AudioOnlyExportReq, db: Sessio
         size=sz,
         mime="audio/mpeg" if fmt == "mp3" else "audio/wav",
         original_name=out_file.name,
-        source={"origin": "audio_export", "parent_asset_id": asset.id, "tags": ["独立音频导出"], "collection": "配音与音乐"},
+        source={"origin": "audio_export", "parent_asset_id": parent_aid, "mixed_tracks": mixed_tracks, "loudness_lufs": req.loudness_lufs, "tags": ["独立音频导出"], "collection": "配音与音乐"},
     )
     db.add(out_asset)
     db.commit()

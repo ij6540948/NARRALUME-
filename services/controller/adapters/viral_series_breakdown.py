@@ -11,12 +11,13 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from adapters.rea_video_bridge import import_rea_video, run_rea_video_decompose
 from adapters.trend_collector import fetch_authorized_media_ytdlp
+from adapters.viral_cohorts_io import parse_fps
 from narralume_controller import config as ctrl_config
 from narralume_controller.models import RecipeModel, ReferenceModel
 from narralume_controller.paths import find_config_dir
 
 _TIER_MAP = {"owned": "owned", "licensed": "licensed", "public_reference": "public_reference", "public_reference_abstract_only": "public_reference"}
-_OWNED_OR_LICENSED_ACTIONS = {"download", "download_media", "auto_download", "temp_download", "series_ingest", "url_ingest", "media_download", "remake", "full_remake", "authorized_full_remake", "authorized_series_remake", "pixel_remake", "dubbing", "dub", "pure_dubbing_localize", "dubbing_localize"}
+_PUBLIC_REF_ALLOWED_ACTIONS = {"read", "inspect", "audit", "analyze", "metadata_research", "structure_study", "register", "recipe", "adapt"}
 _READ_ONLY_ACTIONS = {"read", "inspect", "audit"}
 _KEY_SHOT_ROLES = {"hook", "golden_3s_hook", "turning_point", "climax", "climax_cta", "cliffhanger", "payoff", "foreshadow"}
 _FACE_KEYWORDS = {"face", "人脸", "特写", "表情", "closeup", "portrait", "人物"}
@@ -71,7 +72,7 @@ def validate_reference_permission(permission: str, action: str, *, revoked: bool
         raise PermissionError(f"缺少合法素材授权声明（仅支持 owned / licensed / public_reference）：{raw_perm!r}")
     if revoked and act not in _READ_ONLY_ACTIONS:
         raise PermissionError("参考素材授权已撤销（authorization_revoked=True），禁止发起新的下载、拆解、改编、翻拍或译制派发；既有合法历史项目不受影响")
-    if tier == "public_reference" and act in _OWNED_OR_LICENSED_ACTIONS:
+    if tier == "public_reference" and act not in _PUBLIC_REF_ALLOWED_ACTIONS:
         raise PermissionError(f"授权级别 `{raw_perm}` 仅限抽象结构学习，禁止执行 `{act}`（临时下载不等于合法取得素材授权，下载/翻拍/译制仅限 owned 或 licensed）")
     return {"allowed": True, "tier": tier, "permission": raw_perm, "action": act, "revoked": bool(revoked)}
 
@@ -111,13 +112,13 @@ def _upstream_cast(breakdown: dict[str, Any]) -> dict[str, Any]:
 def extract_visual_clue_index(breakdown: dict[str, Any], *, engine: str = "rea-video") -> dict[str, Any]:
     """Extract cross-shot visual entities (`characters`, `scenes`, `props`, `face_shots`, `aspects`) from upstream `vendor/rea-video`."""
     shots = [r for r in (breakdown.get("shots") or []) if isinstance(r, dict)]
-    idx_to_sid = {int(r.get("index") or pos): str(r.get("id") or f"shot_{int(r.get('index') or pos):03d}") for pos, r in enumerate(shots, start=1)}
+    idx_to_sid = {(i := int(r["index"]) if r.get("index") is not None else pos): str(r.get("id") or f"shot_{i:03d}") for pos, r in enumerate(shots, start=1)}
     cast_info = _upstream_cast(breakdown)
     face_shots = _to_shot_ids(cast_info.get("face_shots") or [], idx_to_sid)
     aspects_by_shot: dict[str, dict[str, Any]] = {}
     shot_clues: list[dict[str, Any]] = []
     for pos, r in enumerate(shots, start=1):
-        idx = int(r.get("index") or pos)
+        idx = int(r["index"]) if r.get("index") is not None else pos
         sid, rf = idx_to_sid[idx], r.get("faces")
         face_val = float(rf.get("presence") or 0.0) if isinstance(rf, dict) else (float(rf) if isinstance(rf, (int, float)) else 0.0)
         if face_val >= 0.3 and sid not in face_shots:
@@ -167,7 +168,7 @@ def build_analysis_coverage(analysis_data: dict[str, Any] | None, goal_profile: 
     vis_sem, unindexed = len(vlm_ids) > 0, [sid for sid in all_ids if sid not in set(vlm_ids)]
     audio_ready = bool(data.get("audio_features") or ts.get("asr") == "COMPLETE" or ts.get("ocr") == "COMPLETE" or ts.get("audio_rhythm") == "COMPLETE")
     if not l1_ok:
-        level = "L1_structural"
+        level = "L0_metadata_only"
     elif vis_sem and not unindexed:
         level = "L3_full_shot_deep"
     elif resolved == "pure_dubbing_localize" or (not prof.get("run_visual_semantics", True) and not vis_sem):
@@ -259,7 +260,11 @@ def ingest_authorized_series_urls(urls: list[str], output_dir: Path, permission:
                 info = ydl.extract_info(u, download=True)
                 entries = list(info.get("entries") or []) if isinstance(info, dict) and info.get("entries") else ([info] if isinstance(info, dict) else [])
                 for ent in entries:
-                    if isinstance(ent, dict) and (fp := Path(ydl.prepare_filename(ent))).is_file() and fp.stat().st_size > 100 and len(downloaded) < max_episodes:
+                    if not isinstance(ent, dict) or len(downloaded) >= max_episodes:
+                        continue
+                    rdl = ent.get("requested_downloads") or []
+                    dl_fp = (rdl[0].get("filepath") if rdl and isinstance(rdl[0], dict) else None) or ent.get("filepath") or ydl.prepare_filename(ent)
+                    if (fp := Path(str(dl_fp))).is_file() and fp.stat().st_size > 100:
                         downloaded.append({"episode_number": len(downloaded) + 1, "title": str(ent.get("title") or fp.stem), "url": str(ent.get("webpage_url") or u), "path": str(fp), "duration_s": float(ent.get("duration") or 0.0)})
     except ImportError:
         for u in urls[:max_episodes]:
@@ -323,6 +328,10 @@ def aggregate_series_references(db: Session, project_id: str, reference_ids: lis
             clue_totals[k] += vci_sum[f"{k}_count"]
         l1_eps, l2_eps, l3_eps, vlm_total, revoked_eps, total_shots = l1_eps + int(cov["l1_structural_complete"]), l2_eps + int(cov["l2_visual_prescan_complete"]), l3_eps + int(cov["coverage_level"] == "L3_full_shot_deep"), vlm_total + len(cov["vlm_analyzed_shot_ids"]), revoked_eps + int(revoked), total_shots + cov["total_shots"]
         ep_dur = float((anl.get("probe") or {}).get("duration_s") or sum(float(s.get("duration_s") or 0.0) for s in shots))
+        if ep_dur <= 0.0:
+            fps = max(1e-6, parse_fps(str(anl.get("timebase") or "24/1")))
+            ticks = (int(anl.get("end_tick") or 0) - int(anl.get("origin_tick") or 0)) or sum(max(0, int(s.get("end_tick") or 0) - int(s.get("start_tick") or 0)) for s in shots)
+            ep_dur = max(0.0, ticks / fps)
         total_dur_s += ep_dur
         ep_dlgs = [str(x.get("text") if isinstance(x, dict) else x) for s in shots for x in [*(s.get("asr_lines") or []), *(s.get("ocr_lines") or [])] if str(x.get("text") if isinstance(x, dict) else x).strip()] + [str(ev["text"]) for ev in (anl.get("evidence") or []) if isinstance(ev, dict) and str(ev.get("field") or "") in _AUX_FIELDS and ev.get("text")]
         all_dlgs.extend(ep_dlgs)

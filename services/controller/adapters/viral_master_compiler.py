@@ -86,16 +86,27 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
         reused_assets, adapted_texts, adapted_beats, total_frames = [], ([adapt_logline] if adapt_logline else []), [], 0
 
         for idx, slot in enumerate(expected_slots, start=1):
-            vj = db.get(JobModel, slot["video_job_id"])
+            lip_j = db.get(JobModel, slot["lipsync_job_id"]) if slot.get("lipsync_job_id") else None
+            vj = lip_j if (lip_j and lip_j.state == "succeeded" and lip_j.outputs) else (db.get(JobModel, slot["video_job_id"]) if slot.get("video_job_id") else None)
+            if not (vj and vj.outputs) and slot.get("source_video_job_id"):
+                vj = db.get(JobModel, slot["source_video_job_id"])
             v_aid = vj.outputs[0] if (vj and vj.outputs) else None
+            using_lipsync = False
             if v_aid and (asset := db.get(AssetModel, v_aid)) and (p := vault.object_path(asset.sha256)).is_file():
+                using_lipsync = bool(
+                    (lip_j is not None and vj is lip_j)
+                    or (vj is not None and vj.kind == "audio.lip" and vj.state == "succeeded")
+                )
                 resolver[v_aid] = p
                 asset_use_counts[v_aid] = asset_use_counts.get(v_aid, 0) + 1
                 if slot.get("shared") or slot.get("reused_from_dedup"):
                     reused_assets.append(v_aid)
-                v1_clips.append({"id": f"v1-{idx}", "asset_id": v_aid, "label": slot["scene_id"], "timeline_start_frame": slot["timeline_start_frame"], "timeline_duration_frames": slot["timeline_duration_frames"], "source_pts": 0})
+                v1_clip: dict[str, Any] = {"id": f"v1-{idx}", "asset_id": v_aid, "label": slot["scene_id"], "timeline_start_frame": slot["timeline_start_frame"], "timeline_duration_frames": slot["timeline_duration_frames"], "source_pts": 0}
+                if using_lipsync:
+                    v1_clip.update({"lipsync_applied": True, "has_embedded_audio": True})
+                v1_clips.append(v1_clip)
                 total_frames += int(slot["timeline_duration_frames"] or 0)
-            if slot.get("tts_job_id") and (tj := db.get(JobModel, slot["tts_job_id"])) and tj.outputs:
+            if (not using_lipsync or slot.get("keep_separate_tts")) and slot.get("tts_job_id") and (tj := db.get(JobModel, slot["tts_job_id"])) and tj.outputs:
                 a_aid = tj.outputs[0]
                 if (a_obj := db.get(AssetModel, a_aid)) and (ap := vault.object_path(a_obj.sha256)).is_file():
                     resolver[a_aid] = ap

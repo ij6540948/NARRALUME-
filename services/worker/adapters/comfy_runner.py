@@ -21,6 +21,18 @@ from .workflow_loader import (
 )
 
 
+def _apply_step_tuning(base_steps: int, *, is_distilled: bool = False, quality_tier: str | None = None, steps_boost: bool = False) -> int:
+    steps = int(base_steps)
+    tier = str(quality_tier or "").strip().lower()
+    if tier in {"fast", "draft", "efficiency_draft_then_upscale"} and not is_distilled:
+        steps = max(8, int(round(steps * 0.75)))
+    elif tier in {"quality", "high", "direct_hd", "cinema", "cinema_direct_hd"}:
+        steps = max(steps + 2, int(round(steps * 1.25))) if not is_distilled else (steps + 2)
+    if steps_boost:
+        steps = steps + (2 if is_distilled else 6)
+    return max(1, steps)
+
+
 def build_live_image_workflow(
     prompt: str,
     catalog: dict[str, Any],
@@ -29,6 +41,9 @@ def build_live_image_workflow(
     seed: int = 42,
     negative_prompt: str | None = None,
     model_override: str | None = None,
+    quality_tier: str | None = None,
+    steps_boost: bool = False,
+    override_workflow: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Instantiate external `comfyui_image_flux.json` or `comfyui_image_unet.json` template."""
     cfg = _comfy_cfg()
@@ -38,18 +53,19 @@ def build_live_image_workflow(
     explicit = str(model_override).strip() if model_override else ""
     if explicit and explicit not in checkpoints and explicit not in unets:
         raise RuntimeError(f"WAITING_MODEL: 显式指定的图像模型 `{explicit}` 不在本机 ComfyUI 可用目录中，禁止静默替换")
-    tpl_ckpt = load_workflow_template("comfyui_image_flux")
+    tpl_ckpt = load_workflow_template("comfyui_image_flux", override_workflow=override_workflow)
     ckpt_pats = (tpl_ckpt.get("model_selectors") or {}).get("checkpoints") or []
     ckpt = (explicit if explicit and explicit in checkpoints else None) or (
         None if (explicit and explicit in unets) else (_pick(checkpoints, ckpt_pats) or (checkpoints[0] if checkpoints else None))
     )
     if ckpt:
         is_schnell = "schnell" in ckpt.lower()
+        steps = _apply_step_tuning(4 if is_schnell else 20, is_distilled=is_schnell, quality_tier=quality_tier, steps_boost=steps_boost)
         tokens = {
             "__CHECKPOINT__": ckpt, "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": neg,
             "__LATENT_NODE__": "EmptySD3LatentImage" if "flux" in ckpt.lower() else "EmptyLatentImage",
             "__WIDTH__": w, "__HEIGHT__": h, "__SEED__": int(seed),
-            "__STEPS__": 4 if is_schnell else 20, "__CFG__": 1.0 if is_schnell else 5.0,
+            "__STEPS__": steps, "__CFG__": 1.0 if is_schnell else 5.0,
             "__SAGE_MODE__": str(cfg.get("sage_attention_mode") or "sageattn_qk_int8_pv_fp16_cuda"),
         }
         wf = render_template_obj(tpl_ckpt["workflow"], tokens)
@@ -60,12 +76,15 @@ def build_live_image_workflow(
             wf[str(sp["rebind_sampler_node"])]["inputs"]["model"] = [nid, 0]
         return wf, ckpt
 
-    tpl_u = load_workflow_template("comfyui_image_unet")
+    tpl_u = load_workflow_template("comfyui_image_unet", override_workflow=override_workflow)
     sels = tpl_u.get("model_selectors") or {}
     unet = (explicit if explicit and explicit in unets else _pick(unets, sels.get("unets") or []))
     clip, vae = _pick(catalog.get("clips", []), sels.get("clips") or []), _pick(catalog.get("vaes", []), sels.get("vaes") or [])
     if unet and clip and vae:
-        return render_template_obj(tpl_u["workflow"], {"__UNET__": unet, "__CLIP__": clip, "__CLIP_TYPE__": "lumina2" if "z_image" in unet.lower() else "qwen_image", "__VAE__": vae, "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": neg, "__WIDTH__": w, "__HEIGHT__": h, "__SEED__": int(seed)}), unet
+        wf_u = render_template_obj(tpl_u["workflow"], {"__UNET__": unet, "__CLIP__": clip, "__CLIP_TYPE__": "lumina2" if "z_image" in unet.lower() else "qwen_image", "__VAE__": vae, "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": neg, "__WIDTH__": w, "__HEIGHT__": h, "__SEED__": int(seed)})
+        if (quality_tier or steps_boost) and isinstance(wf_u.get("7"), dict) and isinstance(wf_u["7"].get("inputs"), dict):
+            wf_u["7"]["inputs"]["steps"] = _apply_step_tuning(int(wf_u["7"]["inputs"].get("steps", 8)), is_distilled=True, quality_tier=quality_tier, steps_boost=steps_boost)
+        return wf_u, unet
     raise RuntimeError("本机 ComfyUI 未检测到可用的图像 Checkpoint 或 UNET 模型，请先运行 scripts/install_gpu_50xx_engines.ps1")
 
 
@@ -81,9 +100,12 @@ def build_minimax_h3_video_workflow(
     height: int = 480,
     duration_seconds: float = 5.0,
     seed: int = 42,
+    quality_tier: str | None = None,
+    steps_boost: bool = False,
+    override_workflow: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Instantiate external `comfyui_video_minimax_h3.json` template (FL2VA / Ref2VA / AddGuide)."""
-    tpl = load_workflow_template("comfyui_video_minimax_h3")
+    tpl = load_workflow_template("comfyui_video_minimax_h3", override_workflow=override_workflow)
     sels, opts = tpl.get("model_selectors") or {}, tpl.get("optional_nodes") or {}
     w, h = max(256, (int(width) // 32) * 32), max(256, (int(height) // 32) * 32)
     raw_f = max(5, int(round(duration_seconds * 24.0)))
@@ -99,7 +121,8 @@ def build_minimax_h3_video_workflow(
 
     model_ref: list[Any] = ["1", 0]
     extra: dict[str, Any] = {}
-    steps = 8 if (lora and "8step" in lora.lower()) else (4 if lora else 20)
+    base_steps = 8 if (lora and "8step" in lora.lower()) else (4 if lora else 20)
+    steps = _apply_step_tuning(base_steps, is_distilled=bool(lora), quality_tier=quality_tier, steps_boost=steps_boost)
     if lora:
         ln = render_template_obj(opts["lora"], {"__MODEL_REF__": model_ref, "__LORA__": lora})
         extra[str(ln.pop("node_id"))], model_ref = ln, ["5", 0]
@@ -155,10 +178,13 @@ def build_live_video_workflow(
     seed: int = 42,
     negative_prompt: str | None = None,
     model_override: str | None = None,
+    quality_tier: str | None = None,
+    steps_boost: bool = False,
+    override_workflow: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Instantiate external `comfyui_video_wan22_i2v.json` template (I2V / FL2V / Camera / LoRA)."""
     cfg = _comfy_cfg()
-    tpl = load_workflow_template("comfyui_video_wan22_i2v")
+    tpl = load_workflow_template("comfyui_video_wan22_i2v", override_workflow=override_workflow)
     sels, opts = tpl.get("model_selectors") or {}, tpl.get("optional_nodes") or {}
     w, h = max(256, (int(width) // 16) * 16), max(256, (int(height) // 16) * 16)
     length = max(17, ((int(frames) - 1) // 4) * 4 + 1)
@@ -176,7 +202,8 @@ def build_live_video_workflow(
 
     model_ref: list[Any] = ["1", 0]
     extra: dict[str, Any] = {}
-    steps, cfg_val = (4, 1.0) if wan_lora else (16, 5.0)
+    base_steps, cfg_val = (4, 1.0) if wan_lora else (16, 5.0)
+    steps = _apply_step_tuning(base_steps, is_distilled=bool(wan_lora), quality_tier=quality_tier, steps_boost=steps_boost)
     for flag, opt_key, tok in (
         (bool(wan_lora), "distill_lora", {"__DISTILL_LORA__": wan_lora}),
         (bool(lora_name and lora_name in (catalog.get("loras") or [])), "char_lora", {"__CHAR_LORA__": lora_name}),
