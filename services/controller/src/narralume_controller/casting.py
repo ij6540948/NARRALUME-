@@ -16,7 +16,7 @@ from adapters.script_runner import script_runner
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from . import lineage, production
+from . import lineage, production, rights
 from .config import settings
 from .helpers import emit_event, load_config
 from .models import AssetModel, CastModel, CharacterBibleModel, JobModel, ProjectModel
@@ -156,6 +156,10 @@ def draw(db: Session, item: CastModel, view: str, *, count: int = 1, say: str = 
     if spec is None:
         raise HTTPException(status_code=404, detail={"code": "unknown_view", "message": f"没有这张图：{view}"})
     photos = item.request["photo_ids"]
+    if photos:
+        photo_assets = [a for pid in photos if (a := db.get(AssetModel, pid)) is not None]
+        if photo_assets:
+            rights.assert_assets_allowed(db, photo_assets, required_scopes=("pixel_reuse",), action_label="用于造型室角色参考生成")
     if say:
         base = based_on or _picture(item, view)["current"]
         if not base:
@@ -254,3 +258,11 @@ def join(db: Session, item: CastModel, project: ProjectModel, name: str) -> None
     if bound_lora := lora_lock_id(item):
         row.lora_lock_id = bound_lora
     db.add(row)
+    if project.series_id:
+        shared = db.query(CharacterBibleModel).filter_by(series_id=project.series_id, project_id=None, name=name).one_or_none() or CharacterBibleModel(series_id=project.series_id, project_id=None, name=name)
+        shared.appearance = row.appearance
+        shared.ref_asset_ids = list(row.ref_asset_ids or [])
+        shared.voice_profile = dict(row.voice_profile or {})
+        if row.lora_lock_id:
+            shared.lora_lock_id = row.lora_lock_id
+        db.add(shared)

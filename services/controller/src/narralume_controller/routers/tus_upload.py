@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import storage_gc
+from .. import rights, storage_gc
 from ..db import get_db
 from ..helpers import emit_event
 from ..models import AssetModel, UploadSessionModel
@@ -84,13 +84,23 @@ def _finalize(db: Session, sess: UploadSessionModel, upload_dir: Path, meta: dic
         raise HTTPException(status_code=400, detail={"code": "size_mismatch", "message": f"上传大小不符：申报 {sess.size}，实收 {total}"})
     media_info = probe_media(final_path) if sess.media_type.startswith(("video/", "audio/")) else {"bytes": total}
     project_id = str(meta.get("project_id") or "").strip() or None
+    rights_basis = str(meta.get("rights_basis") or "unverified_local").strip()
+    raw_scopes = [s.strip() for s in str(meta.get("rights_scope") or "").split(",") if s.strip()] or None
+    rights_rec = rights.build_rights_record(
+        db,
+        permission=rights_basis,
+        rights_scope=raw_scopes,
+        proof_asset_id=meta.get("proof_asset_id"),
+        proof_hash=meta.get("proof_hash"),
+        expires_at=meta.get("expires_at"),
+    )
     asset = AssetModel(
         project_id=project_id,
         sha256=digest,
         size=total,
         mime=sess.media_type,
         media_info=media_info,
-        source={"origin": "tus_upload", "tus_upload_id": sess.id, "tus_metadata": meta},
+        source={"origin": "tus_upload", "tus_upload_id": sess.id, "tus_metadata": meta, "rights_record": rights_rec},
         immutable=True,
         original_name=sess.filename,
     )

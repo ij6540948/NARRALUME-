@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from adapters.ai_director import DirectorError
 from adapters.media_engine import find_ffmpeg_binary, probe_media
 
-from . import production, quality
+from . import production, quality, series_ledger
 from .helpers import lay_sounds, load_config, pace_of
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel
 
@@ -29,7 +29,21 @@ def shots_of(db: Session, project_id: str) -> list[ShotModel]:
 
 def person(db: Session, project: ProjectModel, name: str, make: bool = False) -> CharacterBibleModel | None:
     row = db.scalar(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id, CharacterBibleModel.name == name))
-    if row is None and make:
+    if row is None and project.series_id:
+        inherited = db.scalar(select(CharacterBibleModel).where(CharacterBibleModel.series_id == project.series_id, CharacterBibleModel.name == name).order_by(CharacterBibleModel.project_id.is_not(None), CharacterBibleModel.created_at))
+        if not make:
+            return inherited
+        row = CharacterBibleModel(
+            project_id=project.id, series_id=project.series_id, name=name,
+            appearance=inherited.appearance if inherited else "",
+            costume=inherited.costume if inherited else "",
+            ref_asset_ids=list(inherited.ref_asset_ids or []) if inherited else [],
+            voice_profile=dict(inherited.voice_profile or {}) if inherited else {},
+            lora_lock_id=inherited.lora_lock_id if inherited else None,
+        )
+        db.add(row)
+        db.flush()
+    elif row is None and make:
         row = CharacterBibleModel(project_id=project.id, series_id=project.series_id, name=name, voice_profile={})
         db.add(row)
         db.flush()
@@ -37,8 +51,8 @@ def person(db: Session, project: ProjectModel, name: str, make: bool = False) ->
 
 
 def voice_of(db: Session, project: ProjectModel, name: str) -> dict[str, Any]:
-    row = person(db, project, name) if name else None
-    return (row.voice_profile or {}) if row else {}
+    prof = series_ledger.find_series_character(db, project, name) if name else None
+    return dict(prof.voice_profile or {}) if prof else {}
 
 
 def _job(db: Session, project_id: str, kind: str, params: dict[str, Any], note: dict[str, Any], files: list[str], key: str | None = None) -> JobModel:

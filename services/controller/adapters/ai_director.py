@@ -19,7 +19,7 @@ from typing import Any, Callable
 import jsonschema
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt
 
-from .ai_client import DirectorError, ask
+from .ai_client import DirectorError, ask, resolve_provider_slot
 from .director_output import DirectorOutput
 from .script_runner import script_runner
 
@@ -40,8 +40,28 @@ class Director(DirectorOutput):
         self.watch = watch
         self.client = config["clients"][config["active"]]
 
-    def _ask(self, prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "", model: str = "", pictures: list[Path] | None = None) -> str:
-        return ask({**self.client, "model": model or self.client.get("model", "")}, self.cfg["call_timeout_seconds"], self.watch, prompt, cwd, stop, title, pictures)
+    def _ask(self, prompt: str, cwd: Path, stop: threading.Event | None = None, title: str = "", model: str = "", pictures: list[Path] | None = None, *, role: str = "", session_id: str = "") -> str:
+        if role:
+            pid, slot, stickiness, chosen = resolve_provider_slot(self.cfg, role, session_id=session_id)
+        else:
+            pid, slot, stickiness, chosen = self.cfg["active"], "default", "independent", self.client
+        return ask(
+            {**chosen, "model": model or chosen.get("model", "")},
+            self.cfg["call_timeout_seconds"],
+            self.watch,
+            prompt,
+            cwd,
+            stop,
+            title,
+            pictures,
+            provider_id=pid,
+            account_slot=slot,
+            session_id=session_id,
+            max_concurrency=int(self.cfg.get("max_concurrency_per_provider") or 2),
+            quota_patterns=self.cfg.get("quota_error_patterns"),
+            cooldown_seconds=float(self.cfg.get("quota_cooldown_seconds") or 60.0),
+            stickiness=stickiness,
+        )
 
     def _tool(self, skill: str, args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run([script_runner(), str(self.skills / skill / "scripts" / f"{skill}.mjs"), *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=120)
@@ -142,6 +162,8 @@ class Director(DirectorOutput):
         """这一步要交给 AI 的全部内容；自动跑和用户自己拿去别处问，用的是同一份。"""
         stage = self.stages(cwd)[name]
         parts = [self.cfg["common"], *(f"【{f}】\n{(cwd / f).read_text(encoding='utf-8')}" for f in stage["inputs"]), self._methods(stage)]
+        if (cwd / "series_bible.json").is_file():
+            parts.append(f"【剧集设定与状态账本】\n{(cwd / 'series_bible.json').read_text(encoding='utf-8')}")
         if (cwd / "reference.md").is_file():
             parts.append(f"【参考片】\n{self.cfg['reference_guide']}\n\n{(cwd / 'reference.md').read_text(encoding='utf-8')}")
         if stage.get("choices"):
@@ -179,7 +201,7 @@ class Director(DirectorOutput):
         )
         for attempt in retrying:
             with attempt:
-                problems = self.accept(name, cwd, self._ask(prompt, cwd, stop, stage["title"], stage.get("model", "")))
+                problems = self.accept(name, cwd, self._ask(prompt, cwd, stop, stage["title"], stage.get("model", ""), role=name, session_id=str(cwd)))
                 if problems:
                     prompt = self.repair(name, cwd, problems)
                     raise _StageValidationFailed(f"{stage['title']}没有通过方法库检查：{problems[:1200]}")
@@ -219,7 +241,7 @@ class Director(DirectorOutput):
         return answer
 
     def consult(self, name: str, prompt: str, cwd: Path, pictures: list[Path] | None = None, stop: threading.Event | None = None) -> dict[str, Any]:
-        return self.read_answer(name, self._ask(prompt, cwd, stop, self.cfg[name]["title"], self.cfg[name].get("model", ""), pictures))
+        return self.read_answer(name, self._ask(prompt, cwd, stop, self.cfg[name]["title"], self.cfg[name].get("model", ""), pictures, role=name, session_id=str(cwd)))
 
 
 def pictures_in(content: list[dict[str, Any]], home: Path) -> list[Path]:

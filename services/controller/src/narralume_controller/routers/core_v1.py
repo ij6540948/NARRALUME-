@@ -42,7 +42,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, lineage, live, loras, model_library, one_scene, part, production, quality, review, scheduling, sound, storage_gc, toolbox, viral
+from .. import activity, casting, lineage, live, loras, model_library, one_scene, part, production, quality, review, rights, scheduling, series_ledger, sound, storage_gc, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -287,6 +287,18 @@ class CharacterCreateReq(BaseModel):
 
 @router.get("/characters")
 def list_characters(project_id: str | None = None, series_id: str | None = None, db: Session = Depends(get_db)):
+    if project_id and not series_id and (proj := db.get(ProjectModel, project_id)) is not None and proj.series_id:
+        views = series_ledger.series_characters(db, proj)
+        return {
+            "items": [
+                {
+                    "id": c.id, "series_id": c.series_id, "project_id": c.project_id, "name": c.name, "role": c.role,
+                    "appearance": c.appearance, "costume": c.costume, "voice_profile": c.voice_profile,
+                    "ref_asset_ids": c.ref_asset_ids, "lora_lock_id": c.lora_lock_id, "inherited": c.inherited,
+                }
+                for c in views
+            ]
+        }
     q = select(CharacterBibleModel)
     if project_id:
         q = q.where(CharacterBibleModel.project_id == project_id)
@@ -337,9 +349,14 @@ def list_projects(
     cursor: str | None = None,
     query: str | None = None,
     filters: str | None = None,
+    series_id: str | None = None,
     db: Session = Depends(get_db),
 ):
-    stmt = select(ProjectModel).order_by(desc(ProjectModel.updated_at))
+    stmt = select(ProjectModel)
+    if series_id:
+        stmt = stmt.where(ProjectModel.series_id == series_id).order_by(ProjectModel.episode_number.asc(), ProjectModel.created_at.asc())
+    else:
+        stmt = stmt.order_by(desc(ProjectModel.updated_at))
     rows = [r for r in db.scalars(stmt) if ("trashed_at" in (r.settings or {})) == (filters == "trash")]
     if query:
         ql = query.lower()
@@ -480,7 +497,11 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
         db.add(shot)
         db.flush()
     elif cmd == "update_shot":
-        for shot in _shots_of(db, project_id, p):
+        shots_to_edit = _shots_of(db, project_id, p)
+        unlocking_only = p.get("locked") is False and not (set(p.keys()) - {"shot_id", "shot_ids", "locked"})
+        for shot in shots_to_edit:
+            if shot.locked and not unlocking_only:
+                raise HTTPException(status_code=409, detail={"code": "shot_locked", "message": f"镜头 {shot.order_index} 已锁定，请先解锁再修改"})
             if "prompt" in p and "camera" not in p:  # 自己点过参考图的照他点的
                 production.write_shot(proj, shot, p["prompt"])
             for field in ("title", "prompt", "negative_prompt", "duration_frames", "camera", "locked", "status", "scene_id"):
@@ -507,7 +528,10 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
             shot.duration_frames = max(1, round(sample.media_info["duration_s"] * production.project_fps(proj)))
             db.flush()
     elif cmd == "delete_shot":
-        dropped = [s.id for s in _shots_of(db, project_id, p)]
+        targets = _shots_of(db, project_id, p)
+        if locked_shots := [str(s.order_index) for s in targets if s.locked]:
+            raise HTTPException(status_code=409, detail={"code": "shot_locked", "message": f"镜头 {'、'.join(locked_shots)} 已锁定，请先解锁再删除"})
+        dropped = [s.id for s in targets]
         for shot_id in dropped:
             drop_shot(db, db.get(ShotModel, shot_id))
     elif cmd == "reorder_shots":
@@ -712,6 +736,11 @@ async def put_upload_chunk(
 class UploadCommitReq(BaseModel):
     sha256: str
     project_id: str | None = None
+    rights_basis: str | None = None
+    rights_scope: list[str] | None = None
+    proof_asset_id: str | None = None
+    proof_hash: str | None = None
+    expires_at: str | None = None
     idempotency_key: str | None = None
 
 
@@ -727,7 +756,8 @@ def commit_upload(upload_id: str, req: UploadCommitReq, request: Request, db: Se
         raise HTTPException(status_code=409, detail={"code": "already_committed", "message": "该上传会话已提交"})
     if sess.sha256 and req.sha256.lower() != sess.sha256.lower():
         raise HTTPException(status_code=400, detail={"code": "sha_mismatch", "message": "提交的校验值与上传会话申报不符"})
-    if wid := getattr(request.state, "worker_id", None):
+    wid = getattr(request.state, "worker_id", None)
+    if wid:
         allowed_projects = set(db.scalars(select(JobModel.project_id).where(JobModel.worker_id == wid, JobModel.state.in_(("leased", "running")))))
         if req.project_id is None or req.project_id not in allowed_projects:
             raise HTTPException(status_code=403, detail={"code": "wrong_project_scope", "message": "执行机只能往当前租约所属项目提交产物"})
@@ -738,13 +768,24 @@ def commit_upload(upload_id: str, req: UploadCommitReq, request: Request, db: Se
     if total != sess.size:
         raise HTTPException(status_code=400, detail={"code": "size_mismatch", "message": f"上传大小不符：申报 {sess.size} 字节，实收 {total} 字节"})
     media_info = probe_media(final_path) if sess.media_type.startswith(("video/", "audio/")) else {"bytes": total}
+    source_meta: dict[str, Any] = {"origin": "worker_output" if wid else "local_upload"}
+    if not wid:
+        basis = (req.rights_basis or "unverified_local").strip()
+        source_meta["rights_record"] = rights.build_rights_record(
+            db,
+            permission=basis,
+            rights_scope=req.rights_scope,
+            proof_asset_id=req.proof_asset_id,
+            proof_hash=req.proof_hash,
+            expires_at=req.expires_at,
+        )
     asset = AssetModel(
         project_id=req.project_id,
         sha256=digest,
         size=total,
         mime=sess.media_type,
         media_info=media_info,
-        source={"origin": "local_upload"},
+        source=source_meta,
         immutable=True,
         original_name=sess.filename,
     )
@@ -758,6 +799,7 @@ def commit_upload(upload_id: str, req: UploadCommitReq, request: Request, db: Se
         "size": asset.size,
         "mime": asset.mime,
         "media_info": asset.media_info,
+        "source": asset.source,
         "immutable": True,
         "original_name": asset.original_name,
     }
@@ -1182,7 +1224,25 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
             )
         production.queue_job(db, job, "磁盘空间已恢复，重新入队")
         db.flush()
-    if job is not None and job.state in (production.ACTIVE_JOB_STATES - {"paused", "WAITING_DISK_QUOTA"}):
+    if job is not None and job.state == "WAITING_BUDGET_CAP":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "budget_cap_exceeded",
+                "consume_retry": False,
+                "message": job.wait_reason or "任务超出预算上限，已拦截派发",
+            },
+        )
+    if job is not None and job.state in (production.ACTIVE_JOB_STATES - {"paused", "WAITING_DISK_QUOTA", "WAITING_BUDGET_CAP"}):
+        budget_ok, budget_detail = scheduling.check_budget_cap(db, job.project_id, job.budget, job.params, exclude_job_id=job.id)
+        if not budget_ok:
+            job.state = "WAITING_BUDGET_CAP"
+            job.wait_reason = str(budget_detail.get("message") or "任务超出预算上限，已拦截派发")
+            db.commit()
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "budget_cap_exceeded", "consume_retry": False, "message": job.wait_reason, "budget": budget_detail},
+            )
         if (only := (job.params or {}).get("worker_id")) not in (None, w.id):
             raise HTTPException(status_code=403, detail={"code": "wrong_worker", "message": f"该任务指定由 {only} 执行"})
         maint = is_maintenance({"kind": job.kind, "params": job.params}, w.id)
@@ -1551,7 +1611,7 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或镜头不存在"})
     assert_expected_revision(proj, req.expected_revision)
     if shot.locked:
-        raise HTTPException(status_code=409, detail={"code": "locked", "message": f"镜头 {shot.order_index} 锁定了，先解锁再拍"})
+        raise HTTPException(status_code=409, detail={"code": "shot_locked", "message": f"镜头 {shot.order_index} 锁定了，先解锁再拍"})
 
     spec = production.shot_job(proj, shot)
     merged_params = {**spec["params"], **req.params}
@@ -1673,6 +1733,8 @@ def list_shot_takes(project_id: str, shot_id: str, db: Session = Depends(get_db)
     shot = db.get(ShotModel, shot_id)
     if not shot or shot.project_id != project_id:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
+    if shot.locked:
+        raise HTTPException(status_code=409, detail={"code": "shot_locked", "message": f"镜头 {shot.order_index} 已锁定，请先解锁再替换素材"})
     takes = db.scalars(select(TakeModel).where(TakeModel.shot_id == shot_id).order_by(desc(TakeModel.created_at))).all()
     takes = [t for t in takes if "vote" in (t.params or {}).get("blind", {"vote": ""})]  # 正在盲比的先不露面
     return {
@@ -1715,6 +1777,8 @@ async def use_own_media_for_shot(project_id: str, shot_id: str, req: OwnMediaReq
     shot = db.get(ShotModel, shot_id)
     if not shot or shot.project_id != project_id:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "镜头不存在"})
+    if shot.locked:
+        raise HTTPException(status_code=409, detail={"code": "shot_locked", "message": f"镜头 {shot.order_index} 已锁定，请先解锁再替换素材"})
     take = TakeModel(shot_id=shot.id, job_id="", output_asset_ids=[req.asset_id], params={"source": "own_media"}, approved=True)
     db.add(take)
     db.flush()
@@ -1750,6 +1814,8 @@ async def select_shot_take(project_id: str, shot_id: str, req: TakeSelectReq, db
     if not proj or not shot or shot.project_id != project_id:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或镜头不存在"})
     assert_expected_revision(proj, req.expected_revision)
+    if shot.locked:
+        raise HTTPException(status_code=409, detail={"code": "shot_locked", "message": f"镜头 {shot.order_index} 已锁定，请先解锁再切换版本"})
     take = db.get(TakeModel, req.take_id)
     if not take or take.shot_id != shot_id or not take.output_asset_ids:
         raise HTTPException(status_code=409, detail={"code": "take_not_ready", "message": "这个版本还没有画面"})

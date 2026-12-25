@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from . import production, quant_policy, storage_gc, toolbox
 from .helpers import load_config
-from .models import ClusterPolicyModel, JobModel, ProjectModel, QualificationModel, WorkerModel
+from .models import ClusterPolicyModel, JobModel, ProjectModel, QualificationModel, SeriesModel, WorkerModel
 
 WAITING = ("queued", "WAITING_DEVICE", "retry_wait")
 FRESH = 6.0  # 闲着的电脑每两秒来问一次，超过这么久没来的就是正在干活
@@ -249,7 +249,82 @@ def amd_admission_status(db: Session, worker: WorkerModel) -> dict[str, Any]:
     return {"admitted": True, "status": "enabled", "reason": "", "amd_tier": tier, "opt_in_enabled": True, "probe_passed": True, "light_tasks_only": light_only}
 
 
+def _normalize_budget_cap(raw: Any) -> dict[str, float | int]:
+    if raw is None or isinstance(raw, bool):
+        return {}
+    if isinstance(raw, (int, float)):
+        return {"max_cost": float(raw)}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, float | int] = {}
+    for k in ("max_cost", "budget_cap", "max_total_gpu_seconds", "max_gpu_seconds"):
+        if raw.get(k) is not None:
+            key = "max_cost" if k in {"max_cost", "budget_cap"} else "max_total_gpu_seconds"
+            out[key] = float(raw[k])
+    if raw.get("max_jobs") is not None:
+        out["max_jobs"] = int(raw["max_jobs"])
+    return out
+
+
+def check_budget_cap(
+    db: Session,
+    project_id: str,
+    job_budget: dict[str, Any] | None = None,
+    params: dict[str, Any] | None = None,
+    *,
+    exclude_job_id: str | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """Enforce project / series / job budget_cap before dispatch (Stage S1 Module 3)."""
+    if project_id in {"system", "library", "desk"}:
+        return True, {"enforced": False}
+    proj = db.get(ProjectModel, project_id)
+    proj_cap = _normalize_budget_cap((proj.settings or {}).get("budget_cap") if proj else None)
+    series_cap: dict[str, float | int] = {}
+    series_project_ids: list[str] = [project_id]
+    if proj is not None and proj.series_id:
+        series = db.get(SeriesModel, proj.series_id)
+        pol = ((series.story_bible or {}).get("production_policy") or {}) if series else {}
+        series_cap = _normalize_budget_cap(pol.get("budget_cap"))
+        if series_cap:
+            series_project_ids = list(db.scalars(select(ProjectModel.id).where(ProjectModel.series_id == proj.series_id)))
+    jb_cap = _normalize_budget_cap((job_budget or {}).get("budget_cap") if isinstance(job_budget, dict) and "budget_cap" in job_budget else {k: v for k, v in (job_budget or {}).items() if k in {"max_cost", "max_total_gpu_seconds", "max_jobs"}})
+    if not (proj_cap or series_cap or jb_cap):
+        return True, {"enforced": False}
+
+    incoming_gpu = float((job_budget or {}).get("gpu_seconds") or (params or {}).get("estimated_gpu_seconds") or (params or {}).get("duration_s") or 10.0)
+    incoming_cost = float((job_budget or {}).get("estimated_cost") or (job_budget or {}).get("cost") or 1.0)
+    ignored = ("cancelled", "failed", "WAITING_BUDGET_CAP")
+
+    def _eval(scope: str, pids: list[str], cap: dict[str, float | int]) -> tuple[bool, dict[str, Any]]:
+        rows = [j for j in db.scalars(select(JobModel).where(JobModel.project_id.in_(pids), JobModel.state.not_in(ignored))) if j.id != exclude_job_id]
+        used_jobs = len(rows)
+        used_gpu = sum(float((j.budget or {}).get("gpu_seconds") or (j.params or {}).get("estimated_gpu_seconds") or (j.params or {}).get("duration_s") or 10.0) for j in rows)
+        used_cost = sum(float((j.budget or {}).get("estimated_cost") or (j.budget or {}).get("cost") or 1.0) for j in rows)
+        info: dict[str, Any] = {
+            "enforced": True, "scope": scope, "used_jobs": used_jobs, "used_gpu_seconds": round(used_gpu, 2),
+            "used_cost": round(used_cost, 2), "incoming_gpu_seconds": round(incoming_gpu, 2), "incoming_cost": round(incoming_cost, 2), **cap,
+        }
+        if "max_jobs" in cap and used_jobs + 1 > int(cap["max_jobs"]):
+            return False, {**info, "message": f"已达{scope}任务数量预算上限（已用 {used_jobs}/{int(cap['max_jobs'])}），已拦截派发"}
+        if "max_total_gpu_seconds" in cap and used_gpu + incoming_gpu > float(cap["max_total_gpu_seconds"]):
+            return False, {**info, "message": f"已达{scope}算力时长预算上限（已用 {used_gpu:.1f}s + 本次 {incoming_gpu:.1f}s > {float(cap['max_total_gpu_seconds']):.1f}s），已拦截派发"}
+        if "max_cost" in cap and used_cost + incoming_cost > float(cap["max_cost"]):
+            return False, {**info, "message": f"已达{scope}预算上限（已用 {used_cost:.2f} + 本次 {incoming_cost:.2f} > {float(cap['max_cost']):.2f}），已拦截派发"}
+        return True, info
+
+    for scope, pids, cap in (("剧集", series_project_ids, series_cap), ("项目", [project_id], proj_cap), ("任务", [project_id], jb_cap)):
+        if cap:
+            ok, detail = _eval(scope, pids, cap)
+            if not ok:
+                return False, detail
+    return True, {"enforced": True}
+
+
 def able(worker: WorkerModel, job: JobModel, abilities: dict[str, set[tuple[str, str]]], *, db: Session | None = None) -> bool:
+    if db is not None:
+        budget_ok, _ = check_budget_cap(db, job.project_id, job.budget, job.params, exclude_job_id=job.id)
+        if not budget_ok:
+            return False
     if worker.pool not in allowed_pools_for_task(job.kind):
         return False
     if worker.pool == "aux_amd" and db is not None:
@@ -336,18 +411,21 @@ def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> 
     others = [(queue, asked - at < FRESH) for (wid, n), (queue, at) in _watching.items() if (wid, n) != me and wid in workers and queue]
     best: tuple[Any, ...] | None = None
     for queue, jobs in lines(db).items():
-        job, pools = jobs[0], allowed_pools_for_task(jobs[0].kind)
-        if not able(worker, job, abilities, db=db) or len(jobs) <= sum(1 for q, idle in others if q == queue and idle and q != now):
+        compat_jobs = [j for j in jobs if able(worker, j, abilities, db=db)]
+        if not compat_jobs or len(compat_jobs) <= sum(1 for q, idle in others if q == queue and idle and q != now):
             continue
+        job = compat_jobs[0]
+        pools = allowed_pools_for_task(job.kind)
         # 出片显卡留着出片：别的组有在线的电脑能做，就不去抢
         if worker.pool in rules["last_resort"] and any(pools.index(w.pool) < pools.index(worker.pool) for w in workers.values() if able(w, job, abilities, db=db)):
             continue
         guards = sum(1 for q, _ in others if q == queue)
-        waited = (datetime.now(UTC) - job.created_at).total_seconds()
-        first = min(urgency(db.get(ProjectModel, j.project_id), j) for j in jobs)
+        created = job.created_at.replace(tzinfo=UTC) if job.created_at and job.created_at.tzinfo is None else (job.created_at or datetime.now(UTC))
+        waited = max(0.0, (datetime.now(UTC) - created).total_seconds())
+        first = min(urgency(db.get(ProjectModel, j.project_id), j) for j in compat_jobs)
         starving = waited > rules["patience_minutes"] * 60 and not guards
         io_penalty = _io_backpressure_penalty(worker)
-        rank = (io_penalty, first, not starving, queue != now, guards / len(jobs), -waited)
+        rank = (io_penalty, first, not starving, queue != now, guards / len(compat_jobs), -waited)
         if best is None or rank < best[0]:
             best = (rank, queue)
     chosen = best[1] if best else None
@@ -376,7 +454,7 @@ def floor(db: Session) -> dict[str, Any]:
         film(job.project_id)["doing"].append({**line, "worker_id": job.worker_id})
         doing[job.worker_id or ""].append({**line, "film": film(job.project_id)["title"]})
     for jobs in lines(db).values():
-        can = [w.id for w in online if able(w, jobs[0], abilities, db=db)]
+        can = [w.id for w in online if any(able(w, j, abilities, db=db) for j in jobs)]
         for project_id in dict.fromkeys(j.project_id for j in jobs):
             film(project_id)["waiting"].append({"kind": jobs[0].kind, "model": toolbox.made_with(jobs[0].model_ids[0]), "count": sum(j.project_id == project_id for j in jobs), "able": len(can)})
     today: dict[str, list[float]] = defaultdict(list)

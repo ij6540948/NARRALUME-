@@ -12,9 +12,9 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import production
+from . import production, series_ledger
 from .helpers import load_config, project_fps
-from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel
+from .models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel
 
 
 def _frames(seconds: float, cfg: dict[str, Any]) -> int:
@@ -49,7 +49,7 @@ def start(db: Session, project: ProjectModel, shots: list[ShotModel], before: As
         raise HTTPException(status_code=409, detail={"code": "one_shot", "message": "这一场只有一个镜头，直接出片就行"})
     if empty := [s.title for s in shots if not s.prompt.strip()]:
         raise HTTPException(status_code=409, detail={"code": "no_words", "message": f"先写好这些镜头拍什么：{'、'.join(empty)}"})
-    looks = {c.name: c.appearance for c in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id))}
+    looks = {c.name: c.appearance for c in series_ledger.series_characters(db, project)}
     windows, parts, at, style = [], [], 0, production.style_pack(project)
     for shot in shots:
         frames = _frames(shot.duration_frames / project_fps(project), cfg)

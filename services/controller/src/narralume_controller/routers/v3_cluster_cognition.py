@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from adapters import ai_client
 from adapters.ai_director import build_handoff_envelope
 from adapters.route_admission import load_route_policy
 from fastapi import APIRouter, Depends, HTTPException
@@ -199,6 +200,7 @@ def apply_cluster_policy(req: PolicyApplyReq, db: Session = Depends(get_db)):
 def get_providers(db: Session = Depends(get_db)):
     conns = db.scalars(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True))).all()
     active = conns[0] if conns else None
+    d_cfg = load_config("director.json")
     return {
         "active_provider_or_null": (
             {
@@ -216,6 +218,10 @@ def get_providers(db: Session = Depends(get_db)):
         "eligibility": "single_subscription_only",
         "capabilities": ["director.plan", "script.adapt", "vision.deep", "market.interpret", "quality.semantic"],
         "quota_observed": None,
+        "quota_pool_status": ai_client.quota_pool_snapshot(),
+        "role_bindings": d_cfg.get("role_bindings") or {},
+        "max_concurrency_per_provider": int(d_cfg.get("max_concurrency_per_provider") or 2),
+        "allow_paid_api_fallback": False,
         "modes": ["official_cli", "manual_handoff_envelope_v1"],
     }
 
@@ -542,6 +548,8 @@ class CognitionSessionRouteReq(BaseModel):
     task_kind: str = Field(default="", max_length=80)
     estimated_tokens: int = Field(default=1000, ge=0, le=10_000_000)
     summary_delta: str = Field(default="", max_length=4000)
+    stickiness: Literal["independent", "context_sticky"] = "independent"
+    account_slot: str = Field(default="default", max_length=64)
     simulated_status: Literal["ok", "rate_limited_429", "quota_exhausted", "timeout", "canceled"] | None = None
 
 
@@ -573,6 +581,8 @@ def route_cognition_session(project_id: str, req: CognitionSessionRouteReq, db: 
     if not is_light and status == "ok" and (calls_used + 1 > calls_budget or tokens_used + req.estimated_tokens > tokens_budget):
         status = "quota_exhausted"
 
+    waiting_state: str | None = None
+    routed_provider: str | None = active_conn.provider_id if active_conn else None
     if is_light:
         online_aux = [w.pool for w in db.scalars(select(WorkerModel)) if production.is_online(w) and w.pool in aux_priority]
         target_pool = next((p for p in aux_priority if p in online_aux), aux_priority[0])
@@ -582,13 +592,39 @@ def route_cognition_session(project_id: str, req: CognitionSessionRouteReq, db: 
         if status != "ok":
             route = "manual_handoff"
             target_pool = "manual"
+            if status in {"rate_limited_429", "quota_exhausted"}:
+                waiting_state = "WAITING_AI_QUOTA"
             reason = f"单订阅会话真实状态为 `{status}`，已保持在人工交接/等待模式，绝不自动切换付费渠道"
         elif active_conn is not None and not settings.is_offline_mode():
-            route = "external_single_subscription"
-            target_pool = "external"
-            reason = f"高阶认知角色 `{req.role}` 路由至唯一激活单订阅 `{active_conn.provider_id}`，不占用主力视频池"
-            calls_used += 1
-            tokens_used += req.estimated_tokens
+            cool = ai_client.cooldown_for(active_conn.provider_id, req.account_slot)
+            if cool is not None:
+                if req.stickiness == "context_sticky":
+                    status = "rate_limited_429"
+                    waiting_state = "WAITING_AI_QUOTA"
+                    route = "manual_handoff"
+                    target_pool = "manual"
+                    reason = f"主订阅 `{active_conn.provider_id}` 处于局部限流冷却，context_sticky 严禁静默切模型降质，进入 WAITING_AI_QUOTA"
+                else:
+                    try:
+                        alt_pid, _slot, _st, _cli = ai_client.resolve_provider_slot(load_config("director.json"), req.role, stickiness="independent")
+                        route = "external_authorized_pool"
+                        target_pool = "external"
+                        routed_provider = alt_pid
+                        reason = f"原槽位 `{active_conn.provider_id}` 局部限流，独立任务路由至同授权池健康客户端 `{alt_pid}`，严禁切换付费 API"
+                        calls_used += 1
+                        tokens_used += req.estimated_tokens
+                    except ai_client.AIQuotaError:
+                        status = "rate_limited_429"
+                        waiting_state = "WAITING_AI_QUOTA"
+                        route = "manual_handoff"
+                        target_pool = "manual"
+                        reason = "授权池客户端均处于限流冷却，进入 WAITING_AI_QUOTA，严禁自动切换付费 API"
+            else:
+                route = "external_single_subscription"
+                target_pool = "external"
+                reason = f"高阶认知角色 `{req.role}` 路由至唯一激活单订阅 `{active_conn.provider_id}`，不占用主力视频池"
+                calls_used += 1
+                tokens_used += req.estimated_tokens
         else:
             route = "manual_handoff"
             target_pool = "manual"
@@ -623,6 +659,9 @@ def route_cognition_session(project_id: str, req: CognitionSessionRouteReq, db: 
         "uses_video_pool": False,
         "auto_switch_paid": False,
         "status": status,
+        "waiting_state": waiting_state,
+        "stickiness": req.stickiness,
+        "provider_id": routed_provider,
         "reason": reason,
         "quota": quota,
     }

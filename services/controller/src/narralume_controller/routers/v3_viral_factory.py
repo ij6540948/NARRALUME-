@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Select, String, cast, desc, func, select
 from sqlalchemy.orm import Session
 
-from .. import activity, live, production, quality, viral
+from .. import activity, live, production, quality, rights, viral
 from .. import variants as variants_kit
 from ..config import settings
 from ..db import get_db
@@ -522,10 +522,16 @@ class ReferenceCreateReq(BaseModel):
     source_asset_id_or_metadata: dict[str, Any] = Field(default_factory=dict)
     permission: str
     source_snapshot_id: str | None = None
+    rights_scope: list[str] | None = None
+    proof_asset_id: str | None = None
+    proof_hash: str | None = None
+    expires_at: str | None = None
+    note: str = ""
 
 
 def _reference(ref: ReferenceModel, db: Session) -> dict[str, Any]:
     data = ref.analysis_data or {}
+    rec = rights.reference_rights_record(ref)
     job = db.get(JobModel, data["job_id"]) if data.get("job_id") else None
     film = db.get(AssetModel, ref.source_asset_id) if ref.source_asset_id else None
     return {
@@ -535,6 +541,8 @@ def _reference(ref: ReferenceModel, db: Session) -> dict[str, Any]:
         "asset_id": ref.source_asset_id,
         "mime": film.mime if film else None,
         "permission": ref.permission,
+        "rights_scope": rec.get("rights_scope", []),
+        "rights_record": rec,
         "ready": bool(ref.video_md),
         "text": bool(data.get("text")),
         "studied": bool(data.get("study")),
@@ -601,15 +609,24 @@ def list_references(project_id: str = LIBRARY, db: Session = Depends(get_db)):
 
 @router.post("/references")
 def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
-    if req.permission not in {"owned", "licensed", "public_reference_abstract_only"}:
+    if req.permission not in rights.VALID_PERMISSIONS:
         raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "先说明这条参考片可以怎么用"})
+    rights_record = rights.build_rights_record(
+        db,
+        permission=req.permission,
+        rights_scope=req.rights_scope,
+        proof_asset_id=req.proof_asset_id,
+        proof_hash=req.proof_hash,
+        expires_at=req.expires_at,
+        note=req.note,
+    )
     source = req.source_asset_id_or_metadata
     url, asset = str(source.get("url") or "").strip(), db.get(AssetModel, source["asset_id"]) if source.get("asset_id") else None
     if words := str(source.get("text") or "").strip():  # 剧本、小说、文案：没有画面可拆，直接深拆剧本
-        ref = ReferenceModel(project_id=req.project_id, permission=req.permission, immutable_source_hash=canonical_sha256({"text": words}), video_md=words, analysis_data={"title": source.get("title") or words[:24], "text": True})
+        ref = ReferenceModel(project_id=req.project_id, permission=req.permission, immutable_source_hash=canonical_sha256({"text": words}), video_md=words, analysis_data={"title": source.get("title") or words[:24], "text": True, "rights_record": rights_record})
         db.add(ref)
         db.commit()
-        return {"reference_id": ref.id, "immutable_source_hash": ref.immutable_source_hash}
+        return {"reference_id": ref.id, "immutable_source_hash": ref.immutable_source_hash, "rights_record": rights_record}
     if asset is None and not re.match(r"https?://\S+$", url):
         raise HTTPException(status_code=422, detail={"code": "source_required", "message": "给一个视频链接，或者选一个已经传上来的视频"})
     if asset is not None and not asset.mime.startswith("video/"):
@@ -620,26 +637,59 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
         source_snapshot_id=req.source_snapshot_id,
         permission=req.permission,
         immutable_source_hash=asset.sha256 if asset else canonical_sha256({"url": url}),
-        analysis_data={"title": source.get("title") or (asset.original_name if asset else url), "url": url or None},
+        analysis_data={"title": source.get("title") or (asset.original_name if asset else url), "url": url or None, "rights_record": rights_record},
     )
     db.add(ref)
     db.commit()
-    return {"reference_id": ref.id, "immutable_source_hash": ref.immutable_source_hash}
+    return {"reference_id": ref.id, "immutable_source_hash": ref.immutable_source_hash, "rights_record": rights_record}
 
 
 class ReferenceRightsReq(BaseModel):
     permission: str
+    rights_scope: list[str] | None = None
+    proof_asset_id: str | None = None
+    proof_hash: str | None = None
+    expires_at: str | None = None
+    note: str = ""
 
 
 @router.post("/references/{reference_id}/rights")
 def state_rights(reference_id: str, req: ReferenceRightsReq, db: Session = Depends(get_db)):
-    """用户自己说明有权用这条片子，说明以后才能直接改它的画面。"""
-    if req.permission not in [r["id"] for r in load_config("viral.json")["rights"]]:
+    """登记细粒度授权范围与凭证并写入不可变审计事件。"""
+    if req.permission not in rights.VALID_PERMISSIONS:
         raise HTTPException(status_code=422, detail={"code": "forbidden", "message": "先说明这条参考片可以怎么用"})
     ref = _get(db, ReferenceModel, reference_id, "参考片")
+    rec = rights.build_rights_record(
+        db,
+        permission=req.permission,
+        rights_scope=req.rights_scope,
+        proof_asset_id=req.proof_asset_id,
+        proof_hash=req.proof_hash,
+        expires_at=req.expires_at,
+        note=req.note,
+    )
     ref.permission = req.permission
+    ref.analysis_data = {**(ref.analysis_data or {}), "rights_record": rec}
+    if ref.source_asset_id and (src := db.get(AssetModel, ref.source_asset_id)) is not None:
+        src.source = {**(src.source or {}), "rights_record": rec, "rights_revoked": False}
+    ev = emit_event(db, "rights.declared", {"reference_id": ref.id, "permission": req.permission, "rights_scope": rec["rights_scope"], "proof_asset_id": rec["proof_asset_id"], "proof_hash": rec["proof_hash"], "expires_at": rec["expires_at"]}, project_id=ref.project_id)
     db.commit()
-    return _reference(ref, db)
+    return {**_reference(ref, db), "audit_event_id": ev.id}
+
+
+class ReferenceRevokeReq(BaseModel):
+    scope: Literal["stop_future_only", "invalidate_derived"] = "stop_future_only"
+    reason: str = Field(default="", max_length=500)
+    revoked_by: str = Field(default="rights_holder", max_length=120)
+
+
+@router.post("/references/{reference_id}/revoke")
+def revoke_reference(reference_id: str, req: ReferenceRevokeReq, db: Session = Depends(get_db)):
+    """按条款分级撤权（stop_future_only / invalidate_derived），留存审计并保留合法原创历史成果。"""
+    ref = _get(db, ReferenceModel, reference_id, "参考片")
+    res = rights.revoke_reference_rights(db, ref, scope=req.scope, reason=req.reason, revoked_by=req.revoked_by)
+    db.commit()
+    return res
 
 
 # 69. POST /api/v3/references/{reference_id}/analyze
@@ -651,23 +701,30 @@ class ReferenceAnalyzeReq(BaseModel):
 
 @router.post("/references/{reference_id}/analyze")
 async def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Session = Depends(get_db)):
-    """有链接先把片子取回来，再逐镜拆解；两步都是看得见进度、能停的任务。"""
+    """有链接先把片子取回来，再逐镜拆解；两步都是看得见进度、能停的任务。无下载授权的公开链接硬拦截。"""
     ref = _get(db, ReferenceModel, reference_id, "参考视频")
     if req.engine_policy == "ai" and not req.consent_id:
         raise HTTPException(status_code=403, detail={"code": "consent_required", "message": "镜头画面要发给你登录的 AI，先点同意"})
     if ref.analysis_data.get("text"):
         raise HTTPException(status_code=422, detail={"code": "no_pictures", "message": "这是一段文字，没有镜头可拆，直接深拆剧本就行"})
+    rights_rec = rights.assert_reference_can_analyze(ref)
     seen = {"ai": {"eyes": "ai", "consent": {"id": req.consent_id, "at": datetime.now(UTC).isoformat()}}, "local": {"eyes": "local"}}
     ref.analysis_data = {k: v for k, v in ref.analysis_data.items() if k not in {"eyes", "consent"}} | seen.get(req.engine_policy, {})
+    sandbox_policy = rights_rec.get("sandbox_cleanup_policy")
     if ref.source_asset_id:
         job = viral.break_down(db, ref)
+        if sandbox_policy:
+            job.params = {**(job.params or {}), "analysis_sandbox_policy": sandbox_policy}
     else:
-        job = production.add_job(db, ref.project_id, "media.ingest", {"url": ref.analysis_data["url"], "reference_id": ref.id})
+        ingest_params: dict[str, Any] = {"url": ref.analysis_data["url"], "reference_id": ref.id}
+        if sandbox_policy:
+            ingest_params["analysis_sandbox_policy"] = sandbox_policy
+        job = production.add_job(db, ref.project_id, "media.ingest", ingest_params)
         ref.analysis_data = {**ref.analysis_data, "job_id": job.id}
     db.commit()
     await production.launch_job(db, job)
     db.commit()
-    return {"run_id": job.id, "state": job.state, "wait_reason": job.wait_reason}
+    return {"run_id": job.id, "state": job.state, "wait_reason": job.wait_reason, **({"analysis_sandbox_policy": sandbox_policy} if sandbox_policy else {})}
 
 
 @router.get("/references/eyes")

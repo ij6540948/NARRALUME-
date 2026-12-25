@@ -11,11 +11,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db as dbm
-from . import inbox_watch, production, storage_gc, viral
+from . import inbox_watch, production, series_activities, storage_gc, viral
 from .config import settings
 from .db import init_db
 from .helpers import configure_logging, load_config, start_mdns_advertiser, stop_mdns_advertiser
-from .routers import assist, backup, blind, canvas, cast, chapters, clips, color_motion, continuity, core_v1, desk, flows, library, models_ops, ops, publish, rough, shelf, sound, stock, studio_ext, toolbox, touchup, tus_upload, v3_cluster_cognition, v3_viral_factory, voice, wave3_ops
+from .routers import assist, backup, blind, canvas, cast, chapters, clips, color_motion, continuity, core_v1, desk, flows, library, models_ops, ops, publish, rough, series_ops, shelf, sound, stock, studio_ext, toolbox, touchup, tus_upload, v3_cluster_cognition, v3_viral_factory, voice, wave3_ops
 from .worker_auth import lan_guard
 
 log = configure_logging()
@@ -76,7 +76,7 @@ async def lifespan(_app: FastAPI):
     if os.getenv("NARRALUME_DISABLE_MDNS", "") != "1":
         with suppress(OSError):
             start_mdns_advertiser(settings.port, "1.0.0")
-    temporal = asyncio.create_task(production.orchestrator.serve([*production.ACTIVITIES, viral.watch_trends, touchup.translate_film, touchup.hand_words], load_config("backup.json")["hour"], load_config("viral.json")["watch"]))
+    temporal = asyncio.create_task(production.orchestrator.serve([*production.ACTIVITIES, *series_activities.SERIES_ACTIVITIES, viral.watch_trends, touchup.translate_film, touchup.hand_words], load_config("backup.json")["hour"], load_config("viral.json")["watch"]))
     inbox_stop = asyncio.Event()
     inbox_task: asyncio.Task | None = None
     if os.getenv("NARRALUME_DISABLE_INBOX_WATCH", "") != "1":
@@ -129,6 +129,7 @@ def create_app() -> FastAPI:
     app.include_router(library.router)
     app.include_router(shelf.router)
     app.include_router(core_v1.router)
+    app.include_router(series_ops.router)
     app.include_router(tus_upload.router)
     app.include_router(color_motion.router)
     app.include_router(stock.router)

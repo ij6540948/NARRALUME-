@@ -20,8 +20,10 @@ from slugify import slugify
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
+from adapters.ai_client import AIQuotaError
 from adapters.ai_director import Director, DirectorError
 from adapters.asset_vault import AssetVault
 from adapters.media_engine import probe_media
@@ -32,14 +34,14 @@ from adapters.route_admission import allowed_pools_for_task, is_maintenance
 from adapters.timeline_exchange import chapter_frame_range
 
 from . import db as dbm
-from . import backup, edited, lineage, live, loras, quality, review, scheduling, sound, storage_gc, toolbox, variants
+from . import backup, edited, lineage, live, loras, quality, review, scheduling, series_ledger, sound, storage_gc, toolbox, variants
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
 from .paths import find_resource
 
 orchestrator = Orchestrator(settings.temporal_address, settings.temporal_namespace, TemporalTokens(settings.resolved_data_dir() / "temporal-signing-key.pem"))
-ACTIVE_JOB_STATES = {"queued", "WAITING_DEVICE", "WAITING_DISK_QUOTA", "leased", "running", "retry_wait", "paused"}
+ACTIVE_JOB_STATES = {"queued", "WAITING_DEVICE", "WAITING_DISK_QUOTA", "WAITING_BUDGET_CAP", "leased", "running", "retry_wait", "paused"}
 RUN_ENDED = {"SUCCEEDED", "FAILED", "CANCELED"}
 OFFLINE_AFTER = timedelta(seconds=45)
 
@@ -132,10 +134,15 @@ def add_job(
     scheduling.validate_resolution_for_hardware(capability, params, model_ids)
     scheduling.validate_quant_loader_for_dispatch(capability, params, model_ids)
     quota_reason = ""
+    budget_reason = ""
+    budget_detail: dict[str, Any] = {}
     if not is_maintenance({"kind": capability, "params": params}, str(params.get("worker_id") or "")):
         quota_ok, quota_detail = storage_gc.check_disk_quota()
         if not quota_ok:
             quota_reason = str(quota_detail.get("message") or "磁盘预留空间不足，已暂停新任务派发")
+        budget_ok, budget_detail = scheduling.check_budget_cap(db, project_id, budget, params)
+        if not budget_ok:
+            budget_reason = str(budget_detail.get("message") or "任务超出预算上限，已暂停派发")
     job = JobModel(
         project_id=project_id,
         kind=capability,
@@ -153,9 +160,15 @@ def add_job(
         job.wait_reason = quota_reason
         job.progress = None
         _event(job, "WAITING_DISK_QUOTA", quota_reason)
+    elif budget_reason:
+        job.wait_reason = budget_reason
+        job.progress = None
+        _event(job, "WAITING_BUDGET_CAP", budget_reason)
     else:
         queue_job(db, job, "已入队")
     db.flush()
+    if budget_reason and not quota_reason:
+        emit_event(db, "job.budget_blocked", {"job_id": job.id, "kind": job.kind, "budget": budget_detail}, project_id=project_id)
     emit_event(db, "job.created", {"job_id": job.id, "kind": job.kind, "state": job.state}, project_id=project_id)
     return job
 
@@ -314,8 +327,8 @@ def job_spec(db: Session, job: JobModel) -> dict[str, Any]:
 
 async def launch_job(db: Session, job: JobModel, *same: JobModel) -> None:
     """same：和它用同一份译文的另外几个画幅，一起交。任务里还带着 translate 的，从翻译那一步开始。"""
-    if all(j.state == "WAITING_DISK_QUOTA" for j in (job, *same)):
-        return  # Deferred until disk free space recovers above min_free_gb (prevents wasted retries)
+    if all(j.state in {"WAITING_DISK_QUOTA", "WAITING_BUDGET_CAP"} for j in (job, *same)):
+        return  # Deferred until disk quota or budget cap clears (prevents wasted retries)
     try:
         if rule := (job.params or {}).get("translate"):
             await orchestrator.start_subtitled([job_spec(db, j) for j in (job, *same)], rule)
@@ -566,9 +579,15 @@ def director_dir(project: ProjectModel) -> Path:
     references = [r for r in (object_session(project).get(ReferenceModel, i) for i in s.get("reference_ids", [])) if r and r.video_md]
     if references:
         request["references"] = [r.id for r in references]
+    if project.series_id:
+        request["series_id"] = project.series_id
+        request["episode_number"] = int(project.episode_number or 1)
     cwd = settings.resolved_data_dir() / "director" / project.id / canonical_sha256(request)[:12]
     (cwd / "images").mkdir(parents=True, exist_ok=True)
     (cwd / "request.json").write_text(json.dumps({"title": project.title, **request}, ensure_ascii=False, indent=1), encoding="utf-8")
+    if project.series_id and (sess := object_session(project)) is not None:
+        if snapshot := series_ledger.build_episode_ledger_snapshot(sess, project):
+            (cwd / "series_bible.json").write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
     if references:
         (cwd / "reference.md").write_text("\n\n".join(r.video_md + (f"\n\n## 剧本深拆\n{json.dumps(study, ensure_ascii=False)}" if (study := (r.analysis_data or {}).get("study")) else "") for r in references), encoding="utf-8")
     # 用户自己选定的，就不再让 AI 挑
@@ -582,9 +601,20 @@ def apply_storyboard(db: Session, project: ProjectModel) -> list[ShotModel]:
     """把验收过的导演成果写进项目：角色、设定图、镜头、字幕和时间线。锁定的镜头保留。"""
     result = director().result(director_dir(project))
     old_sheets = (project.script_data or {}).get("sheets", {})
-    # 描述没变的设定图接着用，变了的重画
-    sheets = {name: {**s, "asset_id": old_sheets[name].get("asset_id") if old_sheets.get(name, {}).get("prompt") == s["prompt"] else None} for name, s in result["sheets"].items()}
-    known = {c.name for c in db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id))}
+    # 描述没变的设定图接着用，变了的重画；同剧集共享角色已有设定图时自动继承
+    inherited_chars = {c.name: c for c in series_ledger.series_characters(db, project)}
+    sheets = {
+        name: {
+            **s,
+            "asset_id": (
+                old_sheets[name].get("asset_id")
+                if old_sheets.get(name, {}).get("prompt") == s["prompt"] and old_sheets[name].get("asset_id")
+                else ((inherited_chars[name].ref_asset_ids or [None])[0] if name in inherited_chars else None)
+            ),
+        }
+        for name, s in result["sheets"].items()
+    }
+    known = set(inherited_chars)
     for c in result["characters"]:
         if c["name"] not in known:
             db.add(CharacterBibleModel(project_id=project.id, series_id=project.series_id, **c))
@@ -624,6 +654,14 @@ def set_sheet(db: Session, project: ProjectModel, name: str, asset_id: str) -> N
     bible = db.scalar(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id, CharacterBibleModel.name == name))
     if bible:
         bible.ref_asset_ids = [asset_id]
+    if project.series_id:
+        series_bible = db.scalar(select(CharacterBibleModel).where(CharacterBibleModel.series_id == project.series_id, CharacterBibleModel.name == name, CharacterBibleModel.project_id.is_(None)))
+        if series_bible:
+            series_bible.ref_asset_ids = [asset_id]
+        elif bible is None:
+            any_series_char = db.scalar(select(CharacterBibleModel).where(CharacterBibleModel.series_id == project.series_id, CharacterBibleModel.name == name).limit(1))
+            if any_series_char:
+                any_series_char.ref_asset_ids = [asset_id]
     if old_asset_id and old_asset_id != asset_id:
         lineage.mark_downstream_stale(db, old_asset_id, asset_id, f"设定图“{name}”已更新", project_id=project.id)
 
@@ -925,11 +963,23 @@ async def run_ai_stage(run_id: str, stage: str) -> bool:
         if not ok_egress:
             emit_event(db, "egress.blocked", {"entry": "run_ai_stage", "stage": stage, "provider_id": d.cfg["active"], "reason": egress_reason}, project_id=project_id)
             db.commit()
-            raise DirectorError(f"egress_blocked: {egress_reason}")
+            raise ApplicationError(f"egress_blocked: {egress_reason}", type="EgressBlockedError", non_retryable=True)
     output = cwd / d.stages(cwd)[stage]["output"]
     if output.is_file() and not await asyncio.to_thread(d.problems, stage, cwd):
         return False  # 已有且通过检查的成果不重写
-    await _alive(asyncio.to_thread(d.run_stage, stage, cwd, stop), stop)
+    try:
+        await _alive(asyncio.to_thread(d.run_stage, stage, cwd, stop), stop)
+    except AIQuotaError as exc:
+        with dbm.SessionLocal() as db:
+            run = db.get(WorkflowRunModel, run_id)
+            if run is not None:
+                step_id = d.stages(cwd).get(stage, {}).get("step") or stage
+                set_step(run, step_id, "WAITING_AI_QUOTA", str(exc))
+            emit_event(db, "ai.quota.waiting", {"run_id": run_id, "stage": stage, "provider_id": exc.provider_id, "account_slot": exc.account_slot, "retry_after_s": exc.retry_after_s, "stickiness": exc.stickiness, "state": "WAITING_AI_QUOTA"}, project_id=project_id)
+            db.commit()
+        raise ApplicationError(str(exc), type="AIQuotaError", non_retryable=False, next_retry_delay=timedelta(seconds=exc.retry_after_s)) from exc
+    except DirectorError as exc:
+        raise ApplicationError(str(exc), type="DirectorNonRetryableError", non_retryable=True) from exc
     return True
 
 
@@ -976,16 +1026,19 @@ def new_shot_frames(project: ProjectModel) -> int:
 
 
 def director_context(db: Session, project: ProjectModel) -> dict[str, Any]:
-    """给导演看的项目现状。"""
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id)).all()
+    """给导演看的项目现状（自动继承同剧集共享角色与状态账本摘要）。"""
+    chars = series_ledger.series_characters(db, project)
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)).all()
-    return {
+    ctx: dict[str, Any] = {
         "title": project.title,
         "idea": project.prompt,
-        "characters": [{"name": c.name, "appearance": c.appearance} for c in chars],
+        "characters": [{"name": c.name, "appearance": c.appearance, "inherited": c.inherited} for c in chars],
         "sheets": {n: x["kind"] for n, x in (project.script_data or {}).get("sheets", {}).items()},
         "shots": [{"number": i, "title": s.title, "locked": s.locked, "has_picture": bool(s.preview_url), "content": s.camera.get("summary") or s.prompt, "prompt": s.prompt, "references": s.camera.get("references", []), "seconds": float(s.duration_frames / project_fps(project))} for i, s in enumerate(shots, 1)],
     }
+    if project.series_id and (snap := series_ledger.build_episode_ledger_snapshot(db, project)):
+        ctx["series_ledger"] = {"ledger_revision": snap["ledger_revision"], "previous_episode_ending": snap["previous_episode_ending"], "confirmed_state": snap["confirmed_state"]}
+    return ctx
 
 
 def redo_media(db: Session, run: WorkflowRunModel, step_id: str) -> None:

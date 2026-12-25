@@ -1,7 +1,9 @@
-"""Objective video perceptual quality adapter backed by FFmpeg native libvmaf (zero hand-written metrics)."""
+"""Objective video perceptual quality (FFmpeg libvmaf) & EBU R128 loudness (FFmpeg ebur128) adapter (zero hand-written metrics)."""
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,6 +12,18 @@ from typing import Any
 
 from adapters.media_engine import find_ffmpeg_binary, probe_media
 from adapters.route_admission import REPO_ROOT
+
+_EBU_INTEGRATED_RE = re.compile(r"\bI[:]\s*(-?\d+(?:\.\d+)?)\s*LUFS")
+_EBU_LRA_RE = re.compile(r"LRA:\s*(-?\d+(?:\.\d+)?)\s*LU")
+_EBU_TRUE_PEAK_RE = re.compile(r"True peak:\s*(?:\r?\n\s*)?Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS", re.I)
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def locate_ffmpeg_with_vmaf() -> str | None:
@@ -38,15 +52,21 @@ def locate_vmaf_model(is_4k: bool = False, model_name: str | None = None) -> Pat
 
 def compute_vmaf(
     distorted_path: Path | str,
-    reference_path: Path | str,
+    reference_path: Path | str | None = None,
     *,
     model_name: str | None = None,
     timeout_s: int = 180,
 ) -> dict[str, Any]:
-    """Compute real objective VMAF perceptual quality score via FFmpeg libvmaf."""
+    """Compute real objective VMAF perceptual quality score via FFmpeg libvmaf (strictly reference-required & distinct source)."""
+    if reference_path is None or not str(reference_path).strip():
+        return {"ok": False, "code": "reference_required", "reference_required": True, "tool": "ffmpeg_libvmaf", "error": "libvmaf 仅适用于有参考源对比（如转码/超分前后），缺少参考视频 reference_path"}
     dist, ref = Path(distorted_path), Path(reference_path)
-    if not dist.is_file() or not ref.is_file():
-        return {"ok": False, "tool": "ffmpeg_libvmaf", "error": "待评片或参考片文件不存在"}
+    if not ref.is_file():
+        return {"ok": False, "code": "reference_required", "reference_required": True, "tool": "ffmpeg_libvmaf", "error": f"参考视频不存在：{ref}"}
+    if not dist.is_file():
+        return {"ok": False, "code": "distorted_missing", "reference_required": False, "tool": "ffmpeg_libvmaf", "error": f"待评视频不存在：{dist}"}
+    if dist.resolve() == ref.resolve() or _sha256_file(dist) == _sha256_file(ref):
+        return {"ok": False, "code": "same_source_rejected", "reference_required": True, "tool": "ffmpeg_libvmaf", "error": "libvmaf 禁止同源视频自对比（待评视频与参考视频相同）"}
     ffmpeg = locate_ffmpeg_with_vmaf()
     if not ffmpeg:
         return {"ok": False, "tool": "ffmpeg_libvmaf", "error": "未找到支持 libvmaf 的 ffmpeg 二进制"}
@@ -107,3 +127,56 @@ def compute_vmaf(
             "harmonic_mean": round(float(vmaf_stats.get("harmonic_mean") or 0.0), 4),
             "frames": len(data.get("frames") or []),
         }
+
+
+def measure_loudness_ebur128(
+    media_path: Path | str,
+    *,
+    target_lufs: float = -14.0,
+    tolerance_lu: float = 2.0,
+    max_true_peak_dbtp: float = -1.0,
+    timeout_s: int = 120,
+) -> dict[str, Any]:
+    """Measure real EBU R128 / ITU-R BS.1770 integrated loudness (LUFS) & true peak (dBTP) via FFmpeg ebur128."""
+    target = Path(media_path)
+    if not target.is_file():
+        return {"ok": False, "tool": "ffmpeg_ebur128", "error": f"音频或视频文件不存在：{target}"}
+    ffmpeg = locate_ffmpeg_with_vmaf()
+    if not ffmpeg:
+        return {"ok": False, "tool": "ffmpeg_ebur128", "error": "未找到支持 ebur128 滤镜的 ffmpeg 二进制"}
+    proc = subprocess.run(
+        [ffmpeg, "-hide_banner", "-nostats", "-i", str(target), "-af", "ebur128=peak=true", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=timeout_s,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    output = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+    if proc.returncode != 0:
+        return {"ok": False, "tool": "ffmpeg_ebur128", "error": output.strip()[-400:] or f"ffmpeg exit {proc.returncode}"}
+    i_matches = _EBU_INTEGRATED_RE.findall(output)
+    if not i_matches:
+        return {"ok": False, "tool": "ffmpeg_ebur128", "error": "未能从 FFmpeg ebur128 输出解析集成响度（可能无音轨）"}
+    integrated_lufs = round(float(i_matches[-1]), 2)
+    lra_matches = _EBU_LRA_RE.findall(output)
+    lra_lu = round(float(lra_matches[-1]), 2) if lra_matches else None
+    tp_matches = _EBU_TRUE_PEAK_RE.findall(output)
+    true_peak_dbtp = round(float(tp_matches[-1]), 2) if tp_matches else None
+    lufs_ok = abs(integrated_lufs - float(target_lufs)) <= float(tolerance_lu)
+    peak_ok = true_peak_dbtp is None or true_peak_dbtp <= float(max_true_peak_dbtp)
+    return {
+        "ok": True,
+        "tool": "ffmpeg_ebur128",
+        "integrated_lufs": integrated_lufs,
+        "lra_lu": lra_lu,
+        "true_peak_dbtp": true_peak_dbtp,
+        "target_lufs": float(target_lufs),
+        "tolerance_lu": float(tolerance_lu),
+        "max_true_peak_dbtp": float(max_true_peak_dbtp),
+        "lufs_ok": lufs_ok,
+        "peak_ok": peak_ok,
+        "within_target": lufs_ok and peak_ok,
+    }

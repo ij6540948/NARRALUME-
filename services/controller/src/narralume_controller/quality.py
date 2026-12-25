@@ -342,7 +342,9 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
     if hard_missing:
         wrong = ["成片文件缺失或已损坏，无法交付", *wrong]
     wrong += [f"镜头 {d['number']}：{d['reason']}" for d in doubts(db, project.id)]
-    unchecked = []
+    unchecked: list[str] = []
+    needs_external_review: list[str] = []
+    match_tool_ready = production.can_do(db, MATCH)
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
         take = db.get(TakeModel, shot.selected_take_id) if shot.selected_take_id else None
         if take is None or not take.job_id or take.approved or shot.locked or not _film(db, take):  # 自己传的、自己定过的，用户说了算
@@ -352,19 +354,34 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
         seen, dubbed = {s["id"] for s in take.scores or []}, (take.params or {}).get("source") == "lips"
         compared = dubbed or seen & {i["id"] for i in load_config("quality.json")["match"]["items"]} or _match(db, take, shot) is None
         skipped = verdict(take) is None and shot.order_index in (project.settings.get("review") or {}).get("missed", [])  # AI 自己说漏看的，写进“没有全部查过”给用户看
-        if skipped or LOOK in must and not take.scores or MATCH in must and passed(take) and not compared:
+        if skipped or (LOOK in must and not take.scores):
             unchecked.append(str(shot.order_index))
+        elif MATCH in must and passed(take) and not compared:
+            if match_tool_ready:
+                unchecked.append(str(shot.order_index))
+            else:
+                needs_external_review.append(str(shot.order_index))
     busy = db.scalar(select(JobModel.id).where(JobModel.project_id == project.id, JobModel.kind.in_((LOOK, SCORE, LIPS, MATCH)), JobModel.state.in_(production.ACTIVE_JOB_STATES)).limit(1))
     missing = [*(["整条成片还没查"] if not film.get("check") else []), *([f"镜头 {'、'.join(unchecked)} 没有全部查过"] if unchecked else [])]
+    external_notes = [f"镜头 {'、'.join(needs_external_review)} 需外接 AI 或人工审看（本机未安装 quality.match 看图工具）"] if needs_external_review else []
     if why := (project.settings.get("review") or {}).get("error"):
         missing.append(f"AI 没有审成片：{why}")
     seen_ok = bool(film.get("seen")) and film.get("seen_asset_id", film["asset_id"]) == film["asset_id"] and not hard_missing
-    state = "checking" if busy else "wrong" if hard_missing else "seen" if seen_ok else "wrong" if wrong else "unchecked" if missing else "ok"
+    state = (
+        "checking" if busy
+        else "wrong" if hard_missing
+        else "seen" if seen_ok
+        else "wrong" if wrong
+        else "unchecked" if missing
+        else "needs_external_review" if external_notes
+        else "ok"
+    )
     pol = quality_policy()
     return {
         "asset_id": film["asset_id"],
         "state": state,
-        "reasons": [*wrong, *missing],
+        "reasons": [*wrong, *missing, *external_notes],
+        "needs_external_review": bool(external_notes),
         "said": (project.settings.get("review") or {}).get("overall", ""),
         "decision_authority": pol.get("decision_authority", "ai_or_human"),
         "tools_report_facts_only": bool(pol.get("tools_report_facts_only", True)),
@@ -423,13 +440,42 @@ def _ffprobe_json(path: Path) -> dict[str, Any] | None:
         return None
 
 
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+
+
+def resolve_delivery_profile(
+    profile: str | None,
+    *,
+    path: Path,
+    has_video: bool,
+    has_audio: bool,
+    duration_s: float,
+) -> tuple[str, dict[str, Any]]:
+    profiles = quality_policy().get("delivery_profiles") or {}
+    if profile and profile in profiles:
+        return profile, dict(profiles[profile])
+    if path.suffix.lower() in _IMAGE_EXTS or (has_video and not has_audio and duration_s <= 0.05):
+        inferred = "image"
+    elif not has_video and has_audio:
+        inferred = "audio_only"
+    elif has_video and not has_audio:
+        inferred = "silent_video"
+    else:
+        inferred = "commercial_master"
+    return inferred, dict(profiles.get(inferred) or {"checks": ["decode"], "run_black_freeze": has_video, "run_silence": has_audio, "run_ebur128": has_audio, "allow_vmaf_with_reference": has_video})
+
+
 def check_film(
     path: Path | str, *, files: dict[str, str] | None = None,
     source_widths: list[int] | None = None, source_heights: list[int] | None = None,
     target_frames: int | None = None, fps: dict[str, int] | None = None,
     reference_path: Path | str | None = None,
+    delivery_profile: str | None = None,
+    target_lufs: float | None = None,
+    tolerance_lu: float | None = None,
+    max_true_peak_dbtp: float | None = None,
 ) -> dict[str, Any]:
-    """Deterministic ffprobe/FFmpeg/PyAV technical QC: fps, duration_s, has_audio, black/freeze frames & decode_ok (A24-04)."""
+    """Deterministic ffprobe/FFmpeg/PyAV technical QC with delivery-profile matrix & EBU R128 loudness (Stage S1 Module 5)."""
     target = Path(path)
     if not target.is_file():
         return {"ok": False, "decode_ok": False, "fps": 0.0, "duration_s": 0.0, "width": None, "height": None, "has_audio": False, "black_frames": 0, "freeze_frames": 0, "checks": [], "error": f"文件不存在：{target}"}
@@ -456,6 +502,11 @@ def check_film(
             fps_rational = str(v_info.get("fps") or "24/1")
             fps_val = _parse_fps_float(fps_rational)
 
+    profile_id, prof_cfg = resolve_delivery_profile(delivery_profile, path=target, has_video=width is not None, has_audio=has_audio, duration_s=duration_s)
+    run_bf = bool(prof_cfg.get("run_black_freeze", True)) and width is not None
+    run_sil = bool(prof_cfg.get("run_silence", True)) and has_audio
+    run_ebu = bool(prof_cfg.get("run_ebur128", False)) and has_audio
+
     fps_float = round(fps_val or 24.0, 4)
     filter_files = dict(files) if files is not None else {}
     decode_ok, decode_error = (not probe_error and (width is not None or has_audio)), probe_error
@@ -463,9 +514,9 @@ def check_film(
         with tempfile.TemporaryDirectory(prefix="narralume-qc-") as tmp:
             v_log, a_log = Path(tmp) / "video.txt", Path(tmp) / "audio.txt"
             cmd = [ffmpeg, "-v", "error", "-i", str(target)]
-            if width is not None:
+            if run_bf:
                 cmd += ["-vf", f"blackdetect=d=0.2:pix_th=0.08,freezedetect=n=-60dB:d=1,metadata=print:file={v_log.name}"]
-            if has_audio:
+            if run_sil:
                 cmd += ["-af", f"silencedetect=n=-50dB:d=0.5,ametadata=print:file={a_log.name}"]
             proc = subprocess.run([*cmd, "-f", "null", "-"], cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=180)
             decode_ok = proc.returncode == 0
@@ -475,13 +526,40 @@ def check_film(
             if a_log.is_file():
                 filter_files["audio.txt"] = a_log.read_text(encoding="utf-8", errors="replace")
 
-    black_spans = _spans(filter_files.get("video.txt", ""), "lavfi.black", duration_s)
-    freeze_spans = _spans(filter_files.get("video.txt", ""), "lavfi.freezedetect.freeze", duration_s)
+    black_spans = _spans(filter_files.get("video.txt", ""), "lavfi.black", duration_s) if run_bf else []
+    freeze_spans = _spans(filter_files.get("video.txt", ""), "lavfi.freezedetect.freeze", duration_s) if run_bf else []
     frac = Fraction(fps_rational) if "/" in fps_rational else Fraction(fps_float).limit_denominator(1001)
-    checks = look(filter_files, duration_s, None, False, film=True, target_frames=target_frames, fps=fps or {"num": frac.numerator, "den": frac.denominator}) if decode_ok else []
+    raw_checks = look(filter_files, duration_s, None, False, film=True, target_frames=target_frames, fps=fps or {"num": frac.numerator, "den": frac.denominator}) if decode_ok else []
+    checks = [
+        c for c in raw_checks
+        if not ((not run_bf and c["id"] in {"black", "still", "freeze"}) or (not run_sil and c["id"] == "silence"))
+    ]
+    loudness: dict[str, Any] | None = None
+    if decode_ok and run_ebu:
+        from adapters.quality import measure_loudness_ebur128
+
+        t_lufs = float(target_lufs if target_lufs is not None else prof_cfg.get("target_lufs", -14.0))
+        t_tol = float(tolerance_lu if tolerance_lu is not None else prof_cfg.get("tolerance_lu", 2.0))
+        t_tp = float(max_true_peak_dbtp if max_true_peak_dbtp is not None else prof_cfg.get("max_true_peak_dbtp", -1.0))
+        loudness = measure_loudness_ebur128(target, target_lufs=t_lufs, tolerance_lu=t_tol, max_true_peak_dbtp=t_tp)
+        if loudness.get("ok"):
+            checks.append({
+                "id": "loudness_ebur128",
+                "name": "响度符合交付标准 (EBU R128)",
+                "ok": bool(loudness.get("within_target")),
+                "ask_user": True,
+                "detail": "" if loudness.get("within_target") else f"实测 {loudness['integrated_lufs']} LUFS / 真峰值 {loudness['true_peak_dbtp']} dBTP（目标 {t_lufs}±{t_tol} LUFS，峰值 ≤ {t_tp} dBTP）",
+            })
+    if decode_ok and prof_cfg.get("require_audio") and not has_audio:
+        checks.append({"id": "missing_audio_track", "name": "缺少必需音轨", "ok": False, "detail": f"交付类型 {profile_id} 要求包含音轨"})
+    if decode_ok and prof_cfg.get("require_video") and width is None:
+        checks.append({"id": "missing_video_track", "name": "缺少必需画面轨", "ok": False, "detail": f"交付类型 {profile_id} 要求包含画面轨"})
+
     pol = quality_policy()
     out: dict[str, Any] = {
         "ok": decode_ok and all(c["ok"] or c.get("soft") or c.get("ask_user") for c in checks),
+        "delivery_profile": profile_id,
+        "applied_checks": list(prof_cfg.get("checks") or []),
         "decode_ok": decode_ok, "fps": fps_float, "fps_rational": fps_rational,
         "duration_s": round(duration_s, 4), "width": width, "height": height, "has_audio": has_audio,
         "black_frames": int(round(sum(max(0.0, b - a) for a, b in black_spans) * fps_float)),
@@ -490,12 +568,17 @@ def check_film(
         "decision_authority": pol.get("decision_authority", "ai_or_human"),
         "tools_report_facts_only": bool(pol.get("tools_report_facts_only", True)),
     }
+    if loudness is not None:
+        out["loudness"] = loudness
     if decode_error:
         out["error"] = decode_error
     if width and height:
         out.update(classify_resolution_source(width, height, source_widths, source_heights) if source_widths is not None and source_heights is not None else {"is_4k": max(width, height) >= 3840, "resolution_source": "unknown"})
     if reference_path is not None and decode_ok:
-        from adapters.quality import compute_vmaf
+        if not prof_cfg.get("allow_vmaf_with_reference", True):
+            out["vmaf"] = {"ok": False, "code": "vmaf_not_applicable", "tool": "ffmpeg_libvmaf", "error": f"交付类型 {profile_id} 不适用 libvmaf"}
+        else:
+            from adapters.quality import compute_vmaf
 
-        out["vmaf"] = compute_vmaf(target, reference_path)
+            out["vmaf"] = compute_vmaf(target, reference_path)
     return out

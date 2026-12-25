@@ -1299,7 +1299,147 @@ export interface ProvidersOverview {
   eligibility: string;
   capabilities: string[];
   quota_observed: unknown;
+  quota_pool_status?: Array<Record<string, unknown>>;
+  role_bindings?: Record<string, { provider?: string; account_slot?: string; stickiness?: string }>;
+  max_concurrency_per_provider?: number;
+  allow_paid_api_fallback?: boolean;
   modes: string[];
+}
+
+export type RightsScope = 'analyze' | 'play' | 'remake' | 'voice_clone' | 'pixel_reuse' | 'commercial_publish';
+
+export interface ReferenceRevokeRequest {
+  scope: 'stop_future_only' | 'invalidate_derived';
+  reason?: string;
+}
+
+export interface ReferenceRevokeResponse {
+  reference_id: string;
+  scope: 'stop_future_only' | 'invalidate_derived';
+  revoked_at: string;
+  permission: string;
+  rights_scope: RightsScope[];
+  cancelled_job_ids: string[];
+  invalidated_asset_ids: string[];
+  preserved_abstract_original_works: boolean;
+  audit_event_id: string;
+}
+
+export interface SeriesUpdateRequest {
+  title?: string;
+  logline?: string;
+  genre?: string;
+  world_rules?: string;
+  glossary?: Record<string, unknown>;
+  style_lock?: Record<string, unknown>;
+  themes?: string[];
+  static_bible?: Record<string, unknown>;
+}
+
+export interface SeriesLedgerView {
+  series_id: string;
+  title: string;
+  ledger_revision: number;
+  static_bible: Record<string, unknown>;
+  confirmed_state: Record<string, unknown>;
+  draft_updates: Array<Record<string, unknown>>;
+  novel_index?: Record<string, unknown> | null;
+}
+
+export interface SeriesLedgerCommitRequest {
+  expected_ledger_revision: number;
+  episode_number: number;
+  foreshadowing?: Array<Record<string, unknown>>;
+  character_states?: Record<string, unknown>;
+  prop_ownership?: Record<string, unknown>;
+  truth_vs_reader?: Array<Record<string, unknown>>;
+  episode_ending?: unknown;
+  episode_endings?: Record<string, unknown>;
+  author?: string;
+}
+
+export interface SeriesSplitNovelRequest {
+  novel_text: string;
+  unit_override?: string;
+  ignore_preamble?: boolean;
+  max_episodes?: number;
+  create_projects?: boolean;
+  aspect?: string;
+  duration_seconds?: number;
+}
+
+export interface SeriesSplitNovelResponse {
+  series_id: string;
+  engine: string;
+  chapter_unit: string | null;
+  chapter_count: number;
+  problems: string[];
+  warnings: string[];
+  episodes: Array<Record<string, unknown>>;
+  projects: Array<{ project_id: string; episode_number: number; title: string }>;
+}
+
+export interface SeriesProduceRequest {
+  episode_numbers?: number[];
+  project_ids?: string[];
+  pilot_gate_after?: number;
+  policy_preset?: string;
+  mode?: string;
+  budget_cap?: Record<string, unknown> | number;
+  video_queue_watermark?: number;
+  aux_backlog_limit?: number;
+  max_active_episodes?: number;
+  max_history_events?: number;
+  queue_series_ids?: string[];
+  force_rewrite?: boolean;
+}
+
+export interface SeriesProduceResponse {
+  series_id: string;
+  workflow_id: string;
+  batch_id: string;
+  generation: number;
+  episode_count: number;
+  episode_project_ids: string[];
+  queued_series_ids: string[];
+  policy: Record<string, unknown>;
+  state: string;
+}
+
+export interface SeriesProductionStatus {
+  series_id: string;
+  title: string;
+  ledger_revision: number;
+  production_run: Record<string, unknown> | null;
+  production_policy: Record<string, unknown>;
+  episodes: Array<{
+    project_id: string;
+    episode_number: number;
+    title: string;
+    run_id: string | null;
+    run_state: string;
+    shots_total: number;
+    shots_ready: number;
+    shots_locked: number;
+    active_jobs: number;
+    waiting_jobs: number;
+    film_asset_id: string | null;
+  }>;
+  active_devices: Array<{ worker_id: string; gpu_name: string; pool: string; active_job_ids: string[] }>;
+  waiting_reasons: string[];
+  supply_readiness: Record<string, unknown>;
+  needs_human_takeover: boolean;
+  takeover_reasons: string[];
+}
+
+export interface SeriesControlRequest {
+  action: 'pause' | 'resume' | 'stop' | 'update_policy' | 'approve_gate' | 'reconcile_change';
+  policy_patch?: Record<string, unknown>;
+  gate_id?: string;
+  target_episode_numbers?: number[];
+  estimated_additional_cost?: number;
+  confirm_token?: string;
+  reason?: string;
 }
 
 export interface FeedbackOverview {

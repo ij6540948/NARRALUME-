@@ -15,39 +15,15 @@ from google.protobuf.field_mask_pb2 import FieldMask
 from tenacity import AsyncRetrying, retry_if_exception, retry_if_exception_type, stop_after_attempt, wait_exponential, wait_fixed
 from temporalio.api.activity.v1 import ActivityOptions
 from temporalio.api.common.v1 import Priority, WorkflowExecution
-from temporalio.api.workflowservice.v1 import (
-    PauseActivityRequest,
-    RegisterNamespaceRequest,
-    UnpauseActivityRequest,
-    UpdateActivityOptionsRequest,
-)
-from temporalio.client import (
-    Client,
-    Schedule,
-    ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
-    ScheduleIntervalSpec,
-    ScheduleOverlapPolicy,
-    SchedulePolicy,
-    ScheduleSpec,
-    ScheduleUpdate,
-    WorkflowFailureError,
-)
+from temporalio.api.workflowservice.v1 import PauseActivityRequest, RegisterNamespaceRequest, UnpauseActivityRequest, UpdateActivityOptionsRequest
+from temporalio.client import Client, Schedule, ScheduleActionStartWorkflow, ScheduleAlreadyRunningError, ScheduleIntervalSpec, ScheduleOverlapPolicy, SchedulePolicy, ScheduleSpec, ScheduleUpdate, WorkflowFailureError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
-from .production_workflows import (
-    CONTROL_QUEUE,
-    JOB_ACTIVITY_ID,
-    BackupWorkflow,
-    BatchWorkflow,
-    JobWorkflow,
-    ProductionWorkflow,
-    SubtitledWorkflow,
-    TrendWatchWorkflow,
-)
+from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, BackupWorkflow, BatchWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow
+from .series_workflows import FlowBatchWorkflow, FlowScheduledRunWorkflow, SeriesProductionWorkflow
 from .temporal_tokens import TemporalTokens
 
 log = logging.getLogger("narralume.temporal")
@@ -158,7 +134,16 @@ class Orchestrator:
                     overlap=watch.get("overlap_policy", "SKIP"),
                     timezone_name=watch.get("timezone"),
                 )
-                await Worker(client, task_queue=CONTROL_QUEUE, workflows=[BackupWorkflow, BatchWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
+                await Worker(
+                    client,
+                    task_queue=CONTROL_QUEUE,
+                    workflows=[
+                        BackupWorkflow, BatchWorkflow, FlowBatchWorkflow, FlowScheduledRunWorkflow,
+                        JobWorkflow, ProductionWorkflow, SeriesProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow,
+                    ],
+                    activities=activities,
+                    activity_executor=ThreadPoolExecutor(8),
+                ).run()
 
     async def _start(self, workflow: Any, args: list[Any], workflow_id: str, reuse_policy: WorkflowIDReusePolicy = WorkflowIDReusePolicy.ALLOW_DUPLICATE) -> None:
         await self.client.start_workflow(workflow, args=args, id=workflow_id, task_queue=CONTROL_QUEUE, id_reuse_policy=reuse_policy)
@@ -181,6 +166,36 @@ class Orchestrator:
         """同一批再交一次，Temporal 认得已经交过，不会多开；上次失败/终止的可以重开补齐。"""
         with suppress(WorkflowAlreadyStartedError):
             await self.client.start_workflow(BatchWorkflow.run, args=[flows], id=batch_id, task_queue=CONTROL_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY)
+
+    async def start_series_production(self, workflow_id: str, state: dict[str, Any]) -> None:
+        with suppress(WorkflowAlreadyStartedError):
+            await self.client.start_workflow(SeriesProductionWorkflow.run, args=[state], id=workflow_id, task_queue=CONTROL_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY)
+
+    async def start_flow_batch(self, batch_id: str, item_ids: list[str], max_concurrency: int = 4) -> None:
+        with suppress(WorkflowAlreadyStartedError):
+            await self.client.start_workflow(FlowBatchWorkflow.run, args=[batch_id, item_ids, max_concurrency], id=f"flow-batch-{batch_id}", task_queue=CONTROL_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY)
+
+    async def upsert_cron_schedule(self, schedule_id: str, cron: str, timezone_name: str, overlap: str = "SKIP") -> dict[str, Any]:
+        policy_enum = _OVERLAP_MAP.get(str(overlap).upper(), ScheduleOverlapPolicy.SKIP)
+        plan = Schedule(
+            action=ScheduleActionStartWorkflow(FlowScheduledRunWorkflow.run, args=[schedule_id], id=f"flow-sched-run-{schedule_id}", task_queue=CONTROL_QUEUE),
+            spec=ScheduleSpec(cron_expressions=[cron], time_zone_name=timezone_name or "UTC"),
+            policy=SchedulePolicy(overlap=policy_enum),
+        )
+        try:
+            await self.client.create_schedule(schedule_id, plan)
+        except ScheduleAlreadyRunningError:
+            await self.client.get_schedule_handle(schedule_id).update(lambda _: ScheduleUpdate(schedule=plan))
+        return {"schedule_id": schedule_id, "cron": cron, "timezone": timezone_name, "overlap": policy_enum.name}
+
+    async def delete_schedule(self, schedule_id: str) -> bool:
+        try:
+            await self.client.get_schedule_handle(schedule_id).delete()
+            return True
+        except RPCError as exc:
+            if exc.status == RPCStatusCode.NOT_FOUND:
+                return False
+            raise
 
     async def cancel(self, workflow_id: str) -> None:
         await self.client.get_workflow_handle(workflow_id).cancel()

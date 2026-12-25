@@ -27,7 +27,7 @@ from safetensors import safe_open
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import lineage, toolbox
+from . import lineage, series_ledger, toolbox
 from .config import settings
 from .helpers import emit_event, load_config
 from .models import (
@@ -203,8 +203,8 @@ def character_lora_ids(db: Session, project: ProjectModel, shot: ShotModel) -> l
     names = set((shot.camera or {}).get("references") or []) | set((shot.camera or {}).get("people") or [])
     if not names:
         return []
-    rows = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id, CharacterBibleModel.name.in_(names), CharacterBibleModel.lora_lock_id.is_not(None))).all()
-    return list(dict.fromkeys(r.lora_lock_id for r in rows if r.lora_lock_id))
+    chars = [c for c in series_ledger.series_characters(db, project) if c.name in names and c.lora_lock_id]
+    return list(dict.fromkeys(c.lora_lock_id for c in chars if c.lora_lock_id))
 
 
 def wear(db: Session, capability: str, picked: dict[str, Any], params: dict[str, Any], model_ids: list[str], extra_lora_ids: list[str] | None = None) -> tuple[dict[str, Any], list[str]]:

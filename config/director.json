@@ -1,6 +1,27 @@
 {
-  "说明": "外接 AI 客户端、导演步骤和提示词都在这里。每次只用一家，换一家改 active。AI 只负责写内容：不给它读写文件、跑命令的权限；存文件和检查都由主控做。",
+  "说明": "外接 AI 客户端、导演步骤和提示词都在这里。支持多授权客户端岗位映射（role_bindings）与局部限流退避，保留 active 向后兼容。AI 只负责写内容：不给它读写文件、跑命令的权限；存文件和检查都由主控做。",
   "active": "claude",
+  "max_concurrency_per_provider": 2,
+  "quota_cooldown_seconds": 60,
+  "allow_paid_api_fallback": false,
+  "role_bindings": {
+    "story": {"provider": "active", "account_slot": "default", "stickiness": "context_sticky"},
+    "outline": {"provider": "active", "account_slot": "default", "stickiness": "context_sticky"},
+    "characters": {"provider": "active", "account_slot": "default", "stickiness": "context_sticky"},
+    "art": {"provider": "active", "account_slot": "default", "stickiness": "independent"},
+    "script": {"provider": "active", "account_slot": "default", "stickiness": "context_sticky"},
+    "storyboard": {"provider": "active", "account_slot": "default", "stickiness": "context_sticky"},
+    "chief": {"provider": "active", "account_slot": "default", "stickiness": "independent"},
+    "review": {"provider": "active", "account_slot": "default", "stickiness": "independent"},
+    "adapt": {"provider": "active", "account_slot": "default", "stickiness": "independent"},
+    "study": {"provider": "active", "account_slot": "default", "stickiness": "independent"}
+  },
+  "quota_error_patterns": {
+    "claude": ["rate_limit", "429", "too many requests", "usage limit", "quota exceeded", "overloaded_error", "hit your limit", "try again later"],
+    "gemini": ["resource_exhausted", "429", "quota", "rate limit", "too many requests", "limit exceeded"],
+    "codex": ["rate_limit_exceeded", "429", "too many requests", "usage_limit", "quota", "insufficient_quota"],
+    "default": ["429", "rate limit", "rate_limit", "too many requests", "quota exceeded", "usage limit", "resource_exhausted"]
+  },
   "clients": {
     "claude": {
       "name": "Claude",

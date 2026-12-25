@@ -140,11 +140,21 @@ class ProductionWorkflow:
             job = await workflow.execute_activity("reopen_job", job_id, **_DB_CALL)
 
     async def _ask_ai(self, name: str, *args: Any) -> Any:
-        """外接 AI 写或看，要等很久；暂停时不开下一件。"""
+        """外接 AI 写或看，遇可恢复 AIQuotaError/瞬断受控退避重试保留断点；不可恢复策略拒绝直接停止。"""
         await workflow.wait_condition(lambda: not self.paused)
         return await workflow.execute_activity(
-            name, args=list(args), start_to_close_timeout=timedelta(hours=3), heartbeat_timeout=timedelta(seconds=60),
-            retry_policy=RetryPolicy(maximum_attempts=1), cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+            name,
+            args=list(args),
+            start_to_close_timeout=timedelta(hours=3),
+            heartbeat_timeout=timedelta(seconds=60),
+            retry_policy=RetryPolicy(
+                initial_interval=timedelta(seconds=30),
+                backoff_coefficient=2.0,
+                maximum_interval=timedelta(minutes=10),
+                maximum_attempts=5,
+                non_retryable_error_types=["DirectorNonRetryableError", "EgressBlockedError", "ValidationError"],
+            ),
+            cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
         )
 
     @workflow.run

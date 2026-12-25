@@ -26,10 +26,10 @@ from adapters.media_engine import find_ffmpeg_binary
 
 from .. import db as dbm
 from .. import part as parts
-from .. import production
+from .. import production, rights
 from ..db import get_db
 from ..helpers import load_config
-from ..models import AssetModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel
+from ..models import AssetModel, JobModel, ProjectModel, QualificationModel, ShotModel, TakeModel
 from .core_v1 import _serialize_job, _vault
 from .desk import DESK
 
@@ -75,11 +75,9 @@ def _asset(db: Session, asset_id: str, kinds: list[str]) -> AssetModel:
     return asset
 
 
-def may_use(db: Session, assets: list[AssetModel]) -> None:
-    """别人的公开片子只能学手法；用户说明有权用了，才能拿它的画面和声音做新片。"""
-    allowed = [r["id"] for r in load_config("viral.json")["rights"]]
-    if name := next((a.original_name for a in assets if db.scalar(select(ReferenceModel.id).where(ReferenceModel.source_asset_id == a.id, ReferenceModel.permission.not_in(allowed)).limit(1))), None):
-        raise HTTPException(status_code=403, detail={"code": "no_rights", "message": f"“{name}”是别人的公开片子，只能学手法，不能直接改。你有权用的话，先在拆解页说明"})
+def may_use(db: Session, assets: list[AssetModel], required_scopes: list[str] | tuple[str, ...] = ("pixel_reuse",)) -> None:
+    """按细粒度 rights_scope 强制校验素材使用权；未声明商业权属或无权参考原片一律硬拦截。"""
+    rights.assert_assets_allowed(db, assets, required_scopes=required_scopes, action_label="直接改画面、抽特征或复用原片")
 
 
 def take_frame(db: Session, asset: AssetModel, at: float | None = None) -> AssetModel:
@@ -91,7 +89,7 @@ def take_frame(db: Session, asset: AssetModel, at: float | None = None) -> Asset
         out = Path(tmp) / "last.png"
         subprocess.run([str(find_ffmpeg_binary("ffmpeg")), "-v", "error", "-y", *where, "-i", str(vault.object_path(asset.sha256)), *once, str(out)], check=True, timeout=120)
         _, size, digest = vault.store_bytes(out.read_bytes())
-    frame = AssetModel(project_id=asset.project_id, sha256=digest, size=size, mime="image/png", media_info={"bytes": size}, source={"origin": "touchup", "from": asset.id}, original_name=f"{Path(asset.original_name).stem} {"最后一帧" if at is None else "封面"}.png")
+    frame = AssetModel(project_id=asset.project_id, sha256=digest, size=size, mime="image/png", media_info={"bytes": size}, source={"origin": "touchup", "from": asset.id}, original_name=f"{Path(asset.original_name).stem} {'最后一帧' if at is None else '封面'}.png")
     db.add(frame)
     db.flush()
     return frame
@@ -173,7 +171,8 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
         extra = [_asset(db, req.with_id, [tool["optional_with"]["kind"]])]
     given_assets = [_asset(db, a, tool["takes"]) for a in dict.fromkeys(req.asset_ids)]
     if tool.get("rights"):
-        may_use(db, given_assets)
+        req_scopes = tuple(tool.get("required_scopes") or ("pixel_reuse",))
+        may_use(db, given_assets, required_scopes=req_scopes)
     if tool.get("together"):  # 选中的素材整批交给上游，怎么剪由它定
         params = _params(tool, req, given_assets[0]) | {"touchup": tool["id"], "source_asset": given_assets[0].id}
         if tool["id"] == "mix" and params.get("voice") == "no-voice" and not extra:

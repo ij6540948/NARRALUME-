@@ -33,5 +33,76 @@
       "quality": 0.5,
       "vram_fit": 0.0
     }
+  },
+  "delivery_profiles": {
+    "image": {
+      "label": "静态图片交付",
+      "checks": ["decode", "resolution"],
+      "require_video": false,
+      "require_audio": false,
+      "run_black_freeze": false,
+      "run_silence": false,
+      "run_ebur128": false,
+      "run_lips": false,
+      "run_asr": false,
+      "allow_vmaf_with_reference": false
+    },
+    "audio_only": {
+      "label": "纯音频交付",
+      "checks": ["decode", "silence", "ebur128"],
+      "require_video": false,
+      "require_audio": true,
+      "run_black_freeze": false,
+      "run_silence": true,
+      "run_ebur128": true,
+      "target_lufs": -16.0,
+      "tolerance_lu": 2.0,
+      "max_true_peak_dbtp": -1.0,
+      "run_lips": false,
+      "run_asr": false,
+      "allow_vmaf_with_reference": false
+    },
+    "silent_video": {
+      "label": "无声视频交付",
+      "checks": ["decode", "resolution", "black_freeze", "duration"],
+      "require_video": true,
+      "require_audio": false,
+      "run_black_freeze": true,
+      "run_silence": false,
+      "run_ebur128": false,
+      "run_lips": false,
+      "run_asr": false,
+      "allow_vmaf_with_reference": true
+    },
+    "dialogue_video": {
+      "label": "对白视频交付",
+      "checks": ["decode", "resolution", "black_freeze", "silence", "ebur128", "duration", "asr", "lips"],
+      "require_video": true,
+      "require_audio": true,
+      "run_black_freeze": true,
+      "run_silence": true,
+      "run_ebur128": true,
+      "target_lufs": -16.0,
+      "tolerance_lu": 2.5,
+      "max_true_peak_dbtp": -1.0,
+      "run_lips": true,
+      "run_asr": true,
+      "allow_vmaf_with_reference": true
+    },
+    "commercial_master": {
+      "label": "商用成片母版",
+      "checks": ["decode", "resolution", "black_freeze", "silence", "ebur128", "duration", "asr", "lips", "match_or_external_review"],
+      "require_video": true,
+      "require_audio": true,
+      "run_black_freeze": true,
+      "run_silence": true,
+      "run_ebur128": true,
+      "target_lufs": -14.0,
+      "tolerance_lu": 2.0,
+      "max_true_peak_dbtp": -1.0,
+      "run_lips": true,
+      "run_asr": true,
+      "allow_vmaf_with_reference": true
+    }
   }
 }

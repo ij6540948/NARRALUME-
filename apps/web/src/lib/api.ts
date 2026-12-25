@@ -119,8 +119,11 @@ import type {
   Recipe,
   RecipeParts,
   ReferenceAnalysis,
+  ReferenceRevokeRequest,
+  ReferenceRevokeResponse,
   ReferenceVideo,
   ReleaseVerifyResponse,
+  RightsScope,
   RsshubTrendsRequest,
   RsshubTrendsResponse,
   RunOverview,
@@ -129,7 +132,16 @@ import type {
   SceneReferenceResponse,
   ScriptStudy,
   SearchHits,
+  SeriesControlRequest,
+  SeriesLedgerCommitRequest,
+  SeriesLedgerView,
+  SeriesProduceRequest,
+  SeriesProduceResponse,
+  SeriesProductionStatus,
   SeriesRecord,
+  SeriesSplitNovelRequest,
+  SeriesSplitNovelResponse,
+  SeriesUpdateRequest,
   ShotClip,
   ShotItem,
   ShotState,
@@ -211,10 +223,13 @@ export const narralumeApi = {
     form.append('file', file);
     return apiFetch<ProjectRecord>('/api/v1/projects/import', { method: 'POST', body: form, headers: {} });
   },
-  listProjects: (query?: string) =>
-    apiFetch<{ items: ProjectRecord[]; total: number }>(
-      `/api/v1/projects${query ? `?query=${encodeURIComponent(query)}` : ''}`,
-    ),
+  listProjects: (query?: string, seriesId?: string) => {
+    const params = new URLSearchParams();
+    if (query) params.set('query', query);
+    if (seriesId) params.set('series_id', seriesId);
+    const qs = params.toString();
+    return apiFetch<{ items: ProjectRecord[]; total: number }>(`/api/v1/projects${qs ? `?${qs}` : ''}`);
+  },
   createProject: (payload: { title: string; prompt: string; active_mode?: string; settings?: Record<string, unknown>; idempotency_key?: string }) =>
     apiFetch<ProjectRecord>('/api/v1/projects', { method: 'POST', body: JSON.stringify(payload) }),
   getProject: (projectId: string) => apiFetch<ProjectRecord>(`/api/v1/projects/${projectId}`),
@@ -596,7 +611,27 @@ export const narralumeApi = {
         finding: { finding_id: crypto.randomUUID(), revision_id: shot.revision_id, artifact_sha256: shot.asset!.sha256, shot_id: shot.shot_id, check: '用户看片', status: fine ? 'PASS' : 'FAIL', detail: words, evidence_ids: [shot.asset!.id], reviewer_kind: 'human', engine_lock: null },
       }),
     }),
-  stateRights: (id: string, permission: string) => apiFetch<ReferenceVideo>(`/api/v3/references/${id}/rights`, { method: 'POST', body: JSON.stringify({ permission }) }),
+  stateRights: (
+    id: string,
+    permission: string,
+    extra?: { rights_scope?: RightsScope[]; proof_asset_id?: string; proof_hash?: string; expires_at?: string; note?: string },
+  ) => apiFetch<ReferenceVideo>(`/api/v3/references/${id}/rights`, { method: 'POST', body: JSON.stringify({ permission, ...extra }) }),
+  revokeReference: (id: string, body: ReferenceRevokeRequest) =>
+    apiFetch<ReferenceRevokeResponse>(`/api/v3/references/${encodeURIComponent(id)}/revoke`, { method: 'POST', body: JSON.stringify(body) }),
+  updateSeries: (seriesId: string, body: SeriesUpdateRequest) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/series/${encodeURIComponent(seriesId)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  getSeriesLedger: (seriesId: string) =>
+    apiFetch<SeriesLedgerView>(`/api/v1/series/${encodeURIComponent(seriesId)}/ledger`),
+  commitSeriesLedger: (seriesId: string, body: SeriesLedgerCommitRequest) =>
+    apiFetch<SeriesLedgerView & { audit_event_id: string }>(`/api/v1/series/${encodeURIComponent(seriesId)}/ledger/commit`, { method: 'POST', body: JSON.stringify(body) }),
+  splitSeriesNovel: (seriesId: string, body: SeriesSplitNovelRequest) =>
+    apiFetch<SeriesSplitNovelResponse>(`/api/v1/series/${encodeURIComponent(seriesId)}/split-novel`, { method: 'POST', body: JSON.stringify(body) }),
+  produceSeries: (seriesId: string, body: SeriesProduceRequest) =>
+    apiFetch<SeriesProduceResponse>(`/api/v1/series/${encodeURIComponent(seriesId)}/produce`, { method: 'POST', body: JSON.stringify(body) }),
+  getSeriesProductionStatus: (seriesId: string) =>
+    apiFetch<SeriesProductionStatus>(`/api/v1/series/${encodeURIComponent(seriesId)}/production-status`),
+  controlSeries: (seriesId: string, body: SeriesControlRequest) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/series/${encodeURIComponent(seriesId)}/control`, { method: 'POST', body: JSON.stringify(body) }),
   postFeedback: (runId: string, payload: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/api/v3/production/runs/${runId}/feedback`, { method: 'POST', body: JSON.stringify(payload) }),
   sound: (projectId: string) => apiFetch<SoundDeskData>(`/api/v1/projects/${projectId}/sound`),

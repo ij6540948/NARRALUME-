@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from adapters.ai_director import DirectorError
 
-from .. import production, sound
+from .. import production, rights, sound
 from ..db import get_db
 from ..helpers import lay_sounds, load_config, record_revision
 from ..models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel
@@ -95,6 +95,7 @@ async def set_voice(req: VoiceReq, project: ProjectModel = Depends(_project), db
         raise HTTPException(status_code=422, detail={"code": "wrong_kind", "message": "要用一段录音"})
     if req.consent not in {c["id"] for c in load_config("sound.json")["consent"]}:
         raise HTTPException(status_code=422, detail={"code": "need_consent", "message": "先说明这个声音是谁的、能不能用"})
+    rights.assert_assets_allowed(db, [asset], required_scopes=("voice_clone",), action_label="用于声音克隆或角色配音")
     row = sound.person(db, project, req.who, make=True)
     row.voice_profile = {**(row.voice_profile or {}), "asset_id": asset.id, "consent": {"kind": req.consent, "sha256": asset.sha256, "at": datetime.now(timezone.utc).isoformat()}}
     db.commit()

@@ -11,9 +11,10 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import series_ledger
 from .config import settings
 from .helpers import load_config
-from .models import AssetModel, CastModel, CharacterBibleModel, JobModel, ProjectModel, ShotModel
+from .models import AssetModel, CastModel, JobModel, ProjectModel, ShotModel
 from .paths import find_resource
 
 
@@ -140,7 +141,7 @@ def inherit_shot_continuity(shot: ShotModel, prev_shot: ShotModel | None, next_s
 def run_multi_char_check(db: Session, project: ProjectModel) -> dict[str, Any]:
     """Audit character multi-angle body consistency (A09-04) and multi-character shot alignment (A09-07)."""
     shots = list(db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)))
-    bibles = list(db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id)))
+    bibles = series_ledger.series_characters(db, project)
     sheets = (project.script_data or {}).get("sheets") or {}
     chars: dict[str, dict[str, Any]] = {}
     for b in bibles:

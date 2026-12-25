@@ -288,13 +288,13 @@ def test_director_cognition_and_viral_factory_e2e(client: TestClient):
 
 
 
-def _upload(client: TestClient, path: Path) -> dict:
+def _upload(client: TestClient, path: Path, *, rights_basis: str = "owned") -> dict:
     data = path.read_bytes()
     sha = hashlib.sha256(data).hexdigest()
     mime = {".json": "application/json", ".mp4": "video/mp4", ".png": "image/png", ".wav": "audio/wav"}.get(path.suffix, "text/markdown")
     base = f"/api/v1/assets/uploads/{client.post('/api/v1/assets/uploads', json={'sha256': sha, 'size': len(data), 'media_type': mime, 'filename': path.name}).json()['upload_id']}"
     client.put(f"{base}/chunks/0", content=data, headers={"x-chunk-sha256": sha})
-    return client.post(f"{base}/commit", json={"sha256": sha}).json()
+    return client.post(f"{base}/commit", json={"sha256": sha, "rights_basis": rights_basis}).json()
 
 
 def _do_job(client: TestClient, headers: dict, job_id: str, outputs: list[Path], worker: str = "w-cpu") -> None:
@@ -328,10 +328,12 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     cohorts = client.get("/api/v3/trends/cohorts").json()
     assert cohorts["engine"] == "scikit-learn" and cohorts["ranked_groups"][0]["top_items"][0]["percentile"] == 1.0
 
-    # 参考片：先取片，自动接着拆
+    # 参考片：无下载授权的公开链接先硬拦截 403，登记 authorized_analysis_only 后允许取片并自动接着拆
     assert client.post("/api/v3/references", json={"permission": "public_reference_abstract_only", "source_asset_id_or_metadata": {"url": "不是链接"}}).status_code == 422
     ref = client.post("/api/v3/references", json={"permission": "public_reference_abstract_only", "source_asset_id_or_metadata": {"url": items[0]["provenance"]["source_receipt"]}}).json()["reference_id"]
     assert client.post("/api/v3/recipes", json={"reference_analysis_ids": [ref]}).status_code == 409
+    assert client.post(f"/api/v3/references/{ref}/analyze", json={}).status_code == 403
+    assert client.post(f"/api/v3/references/{ref}/rights", json={"permission": "authorized_analysis_only", "rights_scope": ["analyze", "play"]}).status_code == 200
     job = client.post(f"/api/v3/references/{ref}/analyze", json={}).json()
     video = tmp_path / "video.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=1:s=320x180", str(video)], check=True)

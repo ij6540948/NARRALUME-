@@ -60,7 +60,7 @@ class DirectorOutput:
         return out
 
     def edit_script(self, cwd: Path, edits: dict[str, str]) -> None:
-        """用户改过的词句写回剧本，过方法库自带检查才算数；按旧剧本写的分镜作废。"""
+        """用户改过的词句写回剧本，过方法库自带检查才算数；仅标脏受影响场次而非粗暴删除整份分镜。"""
         known = {b["key"] for s in self.script(cwd) for b in s["blocks"]}
         if not set(edits) <= known:
             raise DirectorError("剧本已经更新过，请刷新后再改")
@@ -78,9 +78,48 @@ class DirectorOutput:
         if problems:
             path.write_text(before, encoding="utf-8")
             raise DirectorError(f"这样改没有通过剧本检查：{problems[:800]}")
+        dirty_scenes = self._mark_dirty_scenes(cwd, doc, list(edits))
         for stage in self.stages(cwd).values():
-            if "script.json" in stage["inputs"]:
-                (cwd / stage["output"]).unlink(missing_ok=True)
+            if "script.json" not in stage["inputs"]:
+                continue
+            target = cwd / stage["output"]
+            if stage["output"] == "storyboard.json" and target.is_file() and dirty_scenes:
+                self._dirty_storyboard(target, dirty_scenes)
+            else:
+                target.unlink(missing_ok=True)
+
+    def _mark_dirty_scenes(self, cwd: Path, doc: dict[str, Any], keys: list[str]) -> list[str]:
+        dirty: list[str] = []
+        episodes = doc.get("episodes") if isinstance(doc, dict) else None
+        if isinstance(episodes, list):
+            for key in keys:
+                parts = key.split("/")
+                if len(parts) >= 4 and parts[0] == "episodes" and parts[1].isdigit() and parts[2] == "scenes" and parts[3].isdigit():
+                    ep_idx, sc_idx = int(parts[1]), int(parts[3])
+                    if ep_idx < len(episodes):
+                        ep_num = int(episodes[ep_idx].get("ep", ep_idx + 1))
+                        sid = f"E{ep_num:02d}-S{sc_idx + 1:02d}"
+                        if sid not in dirty:
+                            dirty.append(sid)
+        if dirty:
+            (cwd / "dirty_scenes.json").write_text(json.dumps({"dirty_scenes": dirty, "edited_keys": keys}, ensure_ascii=False, indent=1), encoding="utf-8")
+        return dirty
+
+    def _dirty_storyboard(self, path: Path, dirty_scenes: list[str]) -> None:
+        try:
+            board = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            path.unlink(missing_ok=True)
+            return
+        dirty_set = set(dirty_scenes)
+        for ep in board.get("episodes") or []:
+            ep_num = int(ep.get("ep", 1))
+            for seg in ep.get("segments") or []:
+                sid = f"E{ep_num:02d}-S{int(seg.get('sceneIndex', 1)):02d}"
+                if sid in dirty_set:
+                    seg["dirty"] = True
+        board["dirty_scenes"] = sorted(set(board.get("dirty_scenes") or []) | dirty_set)
+        path.write_text(json.dumps(board, ensure_ascii=False, indent=1), encoding="utf-8")
 
     def choices(self, cwd: Path) -> dict[str, str]:
         """已经定下来的影片类型和成片风格的名字。"""
