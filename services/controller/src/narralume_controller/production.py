@@ -57,7 +57,12 @@ def shape(asset: AssetModel) -> str:
 
 def can_do(db: Session, kind: str) -> bool:
     """这会儿有没有在线的电脑做得了这件事。"""
-    able = select(QualificationModel.device_uuid).where(QualificationModel.task_type == kind, QualificationModel.enabled.is_(True))
+    now = datetime.now(timezone.utc)
+    able = select(QualificationModel.device_uuid).where(
+        QualificationModel.task_type == kind,
+        QualificationModel.enabled.is_(True),
+        QualificationModel.expiry.is_(None) | (QualificationModel.expiry > now),
+    )
     return any(is_online(w) for w in db.scalars(select(WorkerModel).where(WorkerModel.gpu_uuid.in_(able))))
 
 

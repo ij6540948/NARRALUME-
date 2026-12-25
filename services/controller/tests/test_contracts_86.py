@@ -197,7 +197,7 @@ def test_real_chunked_upload_pyav_probe_and_range_stream(client: TestClient, tmp
 
 def _pair(client: TestClient, worker_id: str) -> dict[str, str]:
     code = client.get("/api/v1/pairing/code").json()["pairing_code"]
-    r = client.post("/api/v1/pairing/redeem", json={"pairing_code": code, "worker_public_id": worker_id, "nonce": "1"})
+    r = client.post("/api/v1/pairing/redeem", json={"pairing_code": code, "worker_public_id": worker_id, "nonce": uuid.uuid4().hex})
     return {"Authorization": f"Bearer {r.json()['worker_token']}"}
 
 
@@ -1235,11 +1235,22 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
 
     from adapters.ai_director import Director
     from narralume_controller import db, production
+    from narralume_controller.helpers import load_config
     from narralume_controller.models import WorkerModel
 
     box, film = "/api/v1/toolbox", client.post("/api/v1/projects", json={"title": "工具箱", "prompt": "灯塔"}).json()["id"]
     stages = {s["id"]: s for g in client.get(box).json()["groups"] for s in g["stages"]}
-    assert len(stages) == 39 and stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
+    cfg_stages = [s for g in load_config("toolbox.json")["groups"] for s in g["stages"]]
+    director_cfg = load_config("director.json")
+    expected_ids = {s["id"] for s in cfg_stages}
+    assert set(stages) == expected_ids and len(stages) >= 39
+    for spec in cfg_stages:
+        if "path" in spec:
+            node = director_cfg
+            for part in spec["path"].split("."):
+                node = node[part]
+            assert isinstance(node, dict) and "prompt" in node
+    assert stages["storyboard"]["kinds"] == ["model", "prompt", "skill"] and stages["video.generate"]["kinds"] == ["model", "prompt", "workflow", "lora"]
 
     # 提示词：漏了系统要填的位置不收；改动另存一版，旧版能恢复
     tip = client.get(f"{box}/stages/tip").json()
@@ -1820,12 +1831,16 @@ def test_blind_comparison_sets_the_default(client: TestClient, tmp_path: Path):
     pid = client.post("/api/v1/projects", json={"title": "盲比"}).json()["id"]
     shot = client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "雾里的船"}}).json()["project"]["shots"][0]["id"]
     url = f"/api/v1/projects/{pid}/shots/{shot}"
-    models = [m["id"] for m in client.get(f"{url}/blind").json()["models"]]
+    model_info = client.get(f"{url}/blind").json()["models"]
+    models = [m["id"] for m in model_info]
     assert client.post(f"{url}/blind", json={"models": models[:1] * 2}).status_code == 422
     for _ in range(3):
         began = client.post(f"{url}/blind", json={"models": models[:2]})
         assert began.status_code == 200, began.text
-        assert [set(s) for s in began.json()["sides"]] == [{"side", "state", "preview_url"}] * 2  # 不漏模型名
+        assert [set(s) for s in began.json()["sides"]] == [{"side", "state", "asset_id", "preview_url"}] * 2  # 不漏模型名
+        sides_text = json.dumps(began.json()["sides"], ensure_ascii=False)
+        for m in model_info[:2]:
+            assert m["id"] not in sides_text and m["name"] not in sides_text
         assert client.post(f"{url}/blind", json={"models": models[:2]}).status_code == 409
         assert client.post(f"{url}/blind/vote", json={"vote": "left"}).status_code == 409
         with dbm.SessionLocal() as db:
@@ -2178,6 +2193,159 @@ def test_mix_chapters_and_length(client: TestClient, tmp_path: Path, monkeypatch
         db.commit()
     assert client.post(f"{url}/fit", json={}).json()["detail"]["code"] == "edited"
     assert client.get("/api/v1/platform/options").json()["subtitle"]["safe"] > 0
+
+
+def test_checkpoint1_f01_to_f07_hardening(client: TestClient, tmp_path: Path):
+    """F01–F07 集成回归：孤儿批次、资格过期/冒用、交活校验与重放、硬缺失不可覆盖、共享文件/上传保护、发布 SHA/幂等、远端租约与 Range/CSRF。"""
+    from fastapi.testclient import TestClient as Remote
+    from sqlalchemy import select
+    from narralume_controller import db as dbm
+    from narralume_controller import edited, production, quality
+    from narralume_controller.models import (
+        AssetModel,
+        JobModel,
+        PairingTokenModel,
+        ProductionPlanModel,
+        ProductionRunModel,
+        ProjectModel,
+        PublishAccountModel,
+        QualificationModel,
+        TakeModel,
+        UploadSessionModel,
+        WorkflowRunModel,
+    )
+    from narralume_controller.routers.v3_viral_factory import _batch
+
+    # F01: orphan flow IDs report INCOMPLETE with accurate missing count
+    with dbm.SessionLocal() as db:
+        db.add(ProjectModel(id="p-f01", title="F01 批次"))
+        plan = ProductionPlanModel(workflow_draft_id="wfd-f01", project_id="p-f01", variants=[{"variant_id": "v1"}, {"variant_id": "v2"}])
+        db.add(plan)
+        db.flush()
+        flow = WorkflowRunModel(workflow_id="auto-produce", project_id="p-f01", state="SUCCEEDED", steps=[{"step_id": "s1", "title": "s1", "state": "SUCCEEDED"}])
+        db.add(flow)
+        db.flush()
+        prun = ProductionRunModel(plan_id=plan.id, project_id="p-f01", state="RUNNING", job_ids=[flow.id, "missing-orphan-id"])
+        db.add(prun)
+        db.commit()
+        batch_info = _batch(db, prun)
+        assert batch_info["wanted"] == 2 and batch_info["missing"] == 1 and batch_info["state"] == "INCOMPLETE"
+
+    # F07: CSRF cross-site rejection + empty/reused pairing nonce + expired token
+    assert client.post("/api/v1/projects", json={"title": "csrf"}, headers={"Sec-Fetch-Site": "cross-site"}).json()["detail"]["code"] == "csrf_blocked"
+    assert client.post("/api/v1/projects", json={"title": "csrf2"}, headers={"Origin": "https://evil.example"}).json()["detail"]["code"] == "csrf_blocked"
+    code = client.get("/api/v1/pairing/code").json()["pairing_code"]
+    assert client.post("/api/v1/pairing/redeem", json={"pairing_code": code, "worker_public_id": "w-f02", "nonce": "  "}).status_code == 422
+    tok_resp = client.post("/api/v1/pairing/redeem", json={"pairing_code": code, "worker_public_id": "w-f02", "nonce": "n-f02-1"})
+    assert tok_resp.status_code == 200
+    assert client.post("/api/v1/pairing/redeem", json={"pairing_code": code, "worker_public_id": "w-f02", "nonce": "n-f02-1"}).json()["detail"]["code"] == "nonce_reused"
+    headers = {"Authorization": f"Bearer {tok_resp.json()['worker_token']}"}
+
+    # F02: qualification requires registered worker + matching uuid/pool + non-empty evidence + respects expiry
+    assert client.post("/api/v3/cluster/qualifications", json={"device_uuid": "UUID-F02", "pool": "video", "task_type": "video.generate", "model_lock": "default", "evidence_hash": "e" * 64}, headers=headers).json()["detail"]["code"] == "worker_not_registered"
+    client.post("/api/v1/workers/register", json={"worker_id": "w-f02", "hardware": {"pool": "video", "gpu_uuid": "UUID-F02", "gpu_name": "RTX 5080", "vram_bytes": 16 << 30}}, headers=headers)
+    assert client.post("/api/v3/cluster/qualifications", json={"device_uuid": "UUID-FAKE", "pool": "video", "task_type": "video.generate", "model_lock": "default", "evidence_hash": "e" * 64}, headers=headers).json()["detail"]["code"] == "worker_identity_mismatch"
+    assert client.post("/api/v3/cluster/qualifications", json={"device_uuid": "UUID-F02", "pool": "video", "task_type": "video.generate", "model_lock": "default", "evidence_hash": "  "}, headers=headers).status_code == 422
+    qid = client.post("/api/v3/cluster/qualifications", json={"device_uuid": "UUID-F02", "pool": "video", "task_type": "video.generate", "model_lock": "default", "evidence_hash": "e" * 64}, headers=headers).json()["qualification_id"]
+    with dbm.SessionLocal() as db:
+        qrow = db.get(QualificationModel, qid)
+        qrow.expiry = datetime.now(timezone.utc) - timedelta(days=1)
+        db.commit()
+    pid = client.post("/api/v1/projects", json={"title": "硬核验收"}).json()["id"]
+    j_exp = client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate"}).json()
+    assert client.post("/api/v1/workers/w-f02/lease", json={"job_id": j_exp["id"]}, headers=headers).status_code == 403
+    with dbm.SessionLocal() as db:
+        db.get(QualificationModel, qid).expiry = datetime.now(timezone.utc) + timedelta(days=30)
+        db.commit()
+
+    # F02: lease -> events dedup & block direct succeeded -> commit validation & idempotent replay
+    f_out = tmp_path / "f02.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=1:s=64x36", str(f_out)], check=True)
+    asset_info = _upload(client, f_out)
+    other_asset_info = _upload(client, f_out)
+    with dbm.SessionLocal() as db:
+        db.get(AssetModel, asset_info["id"]).project_id = pid
+        db.get(AssetModel, other_asset_info["id"]).project_id = "other-project"
+        db.commit()
+    lease = client.post("/api/v1/workers/w-f02/lease", json={"job_id": j_exp["id"]}, headers=headers).json()
+    # Second video job on same single-GPU worker blocked while first is leased
+    j_second = client.post("/api/v1/jobs", json={"project_id": pid, "capability": "video.generate"}).json()
+    assert client.post("/api/v1/workers/w-f02/lease", json={"job_id": j_second["id"]}, headers=headers).status_code == 403
+
+    # Remote worker asset lease scoping + Range 400/416
+    far = Remote(client.app, client=(NAMES["far_away"], 50001))
+    far.headers["Authorization"] = headers["Authorization"]
+    assert far.get(f"/api/v1/assets/{other_asset_info['id']}/content").json()["detail"]["code"] == "asset_not_in_lease"
+    with dbm.SessionLocal() as db:
+        db.get(JobModel, j_exp["id"]).input_assets = [asset_info["id"]]
+        db.commit()
+    assert far.get(f"/api/v1/assets/{asset_info['id']}/content", headers={"Range": "bytes=0-15"}).status_code == 206
+    assert far.get(f"/api/v1/assets/{asset_info['id']}/content", headers={"Range": "bytes=999999999-"}).status_code == 416
+    assert far.get(f"/api/v1/assets/{asset_info['id']}/content", headers={"Range": "bytes=abc"}).status_code == 400
+
+    ev_base = {"attempt_id": lease["attempt_id"], "fence": lease["fence"]}
+    assert client.post(f"/api/v1/workers/w-f02/jobs/{j_exp['id']}/events", json={**ev_base, "seq": 1, "state": "succeeded"}, headers=headers).json()["detail"]["code"] == "use_commit"
+    assert client.post(f"/api/v1/workers/w-f02/jobs/{j_exp['id']}/events", json={**ev_base, "seq": 2, "state": "running", "progress": 0.5, "log_delta": "half"}, headers=headers).status_code == 200
+    assert client.post(f"/api/v1/workers/w-f02/jobs/{j_exp['id']}/events", json={**ev_base, "seq": 1, "state": "running", "progress": 0.1}, headers=headers).json().get("duplicate") is True
+
+    # Commit rejects empty, wrong hash, cross-project asset; accepts valid and replays idempotently
+    assert client.post(f"/api/v1/workers/w-f02/jobs/{j_exp['id']}/commit", json={**ev_base, "output_asset_ids": []}, headers=headers).json()["detail"]["code"] == "missing_outputs"
+    assert client.post(f"/api/v1/workers/w-f02/jobs/{j_exp['id']}/commit", json={**ev_base, "output_asset_ids": [other_asset_info["id"]]}, headers=headers).json()["detail"]["code"] == "output_project_mismatch"
+    assert client.post(f"/api/v1/workers/w-f02/jobs/{j_exp['id']}/commit", json={**ev_base, "output_asset_ids": [asset_info["id"]], "output_hashes": ["0" * 64]}, headers=headers).json()["detail"]["code"] == "output_hash_mismatch"
+    ok_commit = client.post(f"/api/v1/workers/w-f02/jobs/{j_exp['id']}/commit", json={**ev_base, "output_asset_ids": [asset_info["id"]], "output_hashes": [asset_info["sha256"]], "idempotency_key": "commit-f02"}, headers=headers)
+    assert ok_commit.status_code == 200 and ok_commit.json()["state"] == "succeeded"
+    replay = client.post(f"/api/v1/workers/w-f02/jobs/{j_exp['id']}/commit", json={**ev_base, "output_asset_ids": [asset_info["id"]], "output_hashes": [asset_info["sha256"]], "idempotency_key": "commit-f02"}, headers=headers)
+    assert replay.status_code == 200 and replay.json()["id"] == ok_commit.json()["id"]
+
+    # F03: batch takes idempotency
+    s1 = client.post(f"/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": "一", "prompt": "海"}}).json()["project"]["shots"][0]["id"]
+    t1 = client.post(f"/api/v1/projects/{pid}/takes", json={"shot_ids": [s1], "idempotency_key": "bt-f03"}).json()
+    t2 = client.post(f"/api/v1/projects/{pid}/takes", json={"shot_ids": [s1], "idempotency_key": "bt-f03"}).json()
+    assert t1["items"][0]["take_id"] == t2["items"][0]["take_id"]
+
+    # F04: hard failure / missing disk film cannot be overridden by AI verdict or seen
+    assert quality.passed(TakeModel(scores=[{"id": "missing", "name": "缺文件", "ok": False, "hard": True}, {"id": "director", "name": "AI", "ok": True, "soft": True}])) is False
+    with dbm.SessionLocal() as db:
+        _, _, gone_sha = production.vault().store_bytes(b"ephemeral-film")
+        gone_asset = AssetModel(project_id=pid, sha256=gone_sha, size=14, mime="video/mp4", original_name="gone.mp4")
+        db.add(gone_asset)
+        db.flush()
+        proj = db.get(ProjectModel, pid)
+        proj.settings = {**proj.settings, "film": {"asset_id": gone_asset.id, "sha256": gone_sha, "seen": True, "check": [{"id": "ok", "ok": True, "name": "ok", "detail": ""}]}}
+        db.commit()
+        production.vault().object_path(gone_sha).unlink()
+        assert quality.delivery(db, proj)["state"] == "wrong"
+    assert client.post(f"/api/v1/projects/{pid}/film/seen").json()["detail"]["code"] == "missing_film"
+
+    # F05: edited._clear protects uncommitted upload sessions
+    with dbm.SessionLocal() as db:
+        up_path, up_size, up_sha = production.vault().store_bytes(b"uploading-bytes")
+        db.add(AssetModel(project_id=pid, sha256=up_sha, size=up_size, mime="video/mp4", source={"origin": edited.ORIGIN}, original_name="tmp.mp4"))
+        db.add(UploadSessionModel(sha256=up_sha, size=up_size, media_type="video/mp4", filename="tmp.mp4", committed=False))
+        db.commit()
+        edited._clear(db, pid)
+        assert up_path.is_file()
+
+    # F06: publish detects duplicate by persisted asset_sha256 even after AssetModel row is deleted, and rejects project mismatch
+    with dbm.SessionLocal() as db:
+        acct = PublishAccountModel(platform="douyin", name="测试号", worker_id="publisher")
+        db.add(acct)
+        db.flush()
+        db.add(JobModel(project_id=pid, kind="publish.video", input_assets=["deleted-asset-id"], params={"mode": "post", "account": acct.id, "platform": "douyin", "title": "旧", "asset_sha256": asset_info["sha256"]}, state="succeeded", idempotency_key=f"pub-old-{uuid.uuid4()}"))
+        db.add(JobModel(project_id="desk", kind="publish.video", input_assets=[], params={"mode": "login", "account": acct.id, "platform": "douyin"}, state="succeeded", idempotency_key=f"pub-login-{uuid.uuid4()}"))
+        db.commit()
+        acct_id = acct.id
+    dup = client.post("/api/v1/publish", json={"asset_id": asset_info["id"], "project_id": pid, "posts": [{"account_id": acct_id, "title": "再发"}]})
+    assert dup.status_code == 409 and dup.json()["detail"]["code"] == "already_sent"
+    wrong_proj = client.post("/api/v1/publish", json={"asset_id": asset_info["id"], "project_id": client.post("/api/v1/projects", json={"title": "别的"}).json()["id"], "posts": [{"account_id": acct_id, "title": "错项目"}]})
+    assert wrong_proj.json()["detail"]["code"] == "project_mismatch"
+
+    # F07: expired pairing token rejected with 401 token_expired
+    with dbm.SessionLocal() as db:
+        tok = db.scalar(select(PairingTokenModel).where(PairingTokenModel.worker_public_id == "w-f02"))
+        tok.created_at = datetime.now(timezone.utc) - timedelta(days=91)
+        db.commit()
+    assert far.get(f"/api/v1/assets/{asset_info['id']}/content").json()["detail"]["code"] == "token_expired"
 
 
 def test_backup_brings_everything_back(client: TestClient, tmp_path: Path):

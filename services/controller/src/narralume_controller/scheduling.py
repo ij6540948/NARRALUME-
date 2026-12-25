@@ -38,8 +38,14 @@ def urgency(project: ProjectModel | None, job: JobModel) -> int:
 
 
 def _abilities(db: Session) -> dict[str, set[tuple[str, str]]]:
+    now = datetime.now(timezone.utc)
     out: dict[str, set[tuple[str, str]]] = defaultdict(set)
-    for device, kind, model in db.execute(select(QualificationModel.device_uuid, QualificationModel.task_type, QualificationModel.model_lock).where(QualificationModel.enabled.is_(True))):
+    for device, kind, model in db.execute(
+        select(QualificationModel.device_uuid, QualificationModel.task_type, QualificationModel.model_lock).where(
+            QualificationModel.enabled.is_(True),
+            QualificationModel.expiry.is_(None) | (QualificationModel.expiry > now),
+        )
+    ):
         out[device].add((kind, model))
     return out
 

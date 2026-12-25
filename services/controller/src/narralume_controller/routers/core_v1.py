@@ -8,6 +8,7 @@ import json
 import secrets
 import subprocess
 import tempfile
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -211,10 +212,25 @@ class PairingRedeemReq(BaseModel):
     nonce: str
 
 
+_NO_OUTPUT_JOB_KINDS = {"workflow.check", "model.download", "model.remove", "engine.install", "publish.video"}
+_PAIRING_NONCES: dict[tuple[str, str], float] = {}
+_PAIRING_NONCE_TTL_S = 900.0
+
+
 @router.post("/pairing/redeem")
 def pairing_redeem(req: PairingRedeemReq, db: Session = Depends(get_db)):
+    if not req.nonce.strip():
+        raise HTTPException(status_code=422, detail={"code": "invalid_nonce", "message": "配对请求缺少一次性随机串"})
     if not secrets.compare_digest(req.pairing_code.strip().upper(), settings.current_pairing_code().upper()):
         raise HTTPException(status_code=401, detail={"code": "unauthenticated", "message": "配对码不对，请到主控的设置页查看"})
+    now_mono = time.monotonic()
+    for k, ts in list(_PAIRING_NONCES.items()):
+        if now_mono - ts > _PAIRING_NONCE_TTL_S:
+            _PAIRING_NONCES.pop(k, None)
+    nonce_key = (req.worker_public_id, req.nonce.strip())
+    if nonce_key in _PAIRING_NONCES:
+        raise HTTPException(status_code=409, detail={"code": "nonce_reused", "message": "该配对请求已被使用，请生成新的随机串"})
+    _PAIRING_NONCES[nonce_key] = now_mono
     for old in db.scalars(select(PairingTokenModel).where(PairingTokenModel.worker_public_id == req.worker_public_id)):
         old.revoked = True
     raw_token = f"nrlm_{secrets.token_urlsafe(24)}"
@@ -659,17 +675,27 @@ class UploadCommitReq(BaseModel):
 
 
 @router.post("/assets/uploads/{upload_id}/commit", tags=[WORKER])
-def commit_upload(upload_id: str, req: UploadCommitReq, db: Session = Depends(get_db)):
+def commit_upload(upload_id: str, req: UploadCommitReq, request: Request, db: Session = Depends(get_db)):
     cached = check_idempotency(db, f"upload_commit:{upload_id}", req.idempotency_key, req.model_dump())
     if cached is not None:
         return cached
     sess = db.get(UploadSessionModel, upload_id)
     if not sess:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "上传会话不存在"})
+    if sess.committed:
+        raise HTTPException(status_code=409, detail={"code": "already_committed", "message": "该上传会话已提交"})
+    if sess.sha256 and req.sha256.lower() != sess.sha256.lower():
+        raise HTTPException(status_code=400, detail={"code": "sha_mismatch", "message": "提交的校验值与上传会话申报不符"})
+    if wid := getattr(request.state, "worker_id", None):
+        allowed_projects = set(db.scalars(select(JobModel.project_id).where(JobModel.worker_id == wid, JobModel.state.in_(("leased", "running")))))
+        if req.project_id is None or req.project_id not in allowed_projects:
+            raise HTTPException(status_code=403, detail={"code": "wrong_project_scope", "message": "执行机只能往当前租约所属项目提交产物"})
     try:
         final_path, total, digest = _vault().commit_upload(upload_id, req.sha256)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail={"code": "invalid_schema", "message": str(exc)}) from exc
+    if total != sess.size:
+        raise HTTPException(status_code=400, detail={"code": "size_mismatch", "message": f"上传大小不符：申报 {sess.size} 字节，实收 {total} 字节"})
     media_info = probe_media(final_path) if sess.media_type.startswith(("video/", "audio/")) else {"bytes": total}
     asset = AssetModel(
         project_id=req.project_id,
@@ -736,6 +762,7 @@ def assets_beside(asset_id: str, other_id: str, db: Session = Depends(get_db)):
 @router.get("/assets/{asset_id}/content", tags=[WORKER])
 def get_asset_content(
     asset_id: str,
+    request: Request,
     variant: str = "original",
     range_header: str | None = Header(default=None, alias="Range"),
     db: Session = Depends(get_db),
@@ -743,14 +770,40 @@ def get_asset_content(
     asset = db.get(AssetModel, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材不存在"})
+    if wid := getattr(request.state, "worker_id", None):
+        allowed_ids: set[str] = set()
+        for active_job in db.scalars(select(JobModel).where(JobModel.worker_id == wid, JobModel.state.in_(("leased", "running")))):
+            allowed_ids.update(active_job.input_assets or [])
+            allowed_ids.update(active_job.outputs or [])
+            for lora in (active_job.params or {}).get("loras") or []:
+                if isinstance(lora, dict) and lora.get("asset_id"):
+                    allowed_ids.add(lora["asset_id"])
+        if asset_id not in allowed_ids:
+            raise HTTPException(status_code=403, detail={"code": "asset_not_in_lease", "message": "执行机只能访问当前任务租约关联的素材"})
     path = _vault().object_path(asset.sha256)
     if not path.is_file():
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材文件尚未落盘"})
     size = path.stat().st_size
     if range_header and range_header.startswith("bytes="):
-        start_s, _, end_s = range_header[6:].partition("-")
-        start = int(start_s) if start_s else 0
-        end = int(end_s) if end_s else size - 1
+        spec = range_header[6:].strip()
+        if "," in spec or "-" not in spec:
+            raise HTTPException(status_code=400, detail={"code": "invalid_range", "message": "Range 请求格式无效"})
+        start_s, _, end_s = spec.partition("-")
+        try:
+            if not start_s and not end_s:
+                raise ValueError("empty")
+            if not start_s:
+                suffix = int(end_s)
+                if suffix <= 0:
+                    raise ValueError("suffix")
+                start, end = max(0, size - suffix), size - 1
+            else:
+                start = int(start_s)
+                end = int(end_s) if end_s else size - 1
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail={"code": "invalid_range", "message": "Range 数值无效"}) from exc
+        if start < 0 or end < 0 or start >= size or start > end:
+            raise HTTPException(status_code=416, detail={"code": "range_not_satisfiable", "message": "请求区间超出文件长度"}, headers={"Content-Range": f"bytes */{size}"})
         end = min(end, size - 1)
         with path.open("rb") as f:
             f.seek(start)
@@ -1092,20 +1145,33 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
     w = db.get(WorkerModel, worker_id)
     if not w:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "算力节点未注册"})
-    quals = db.scalars(select(QualificationModel).where(QualificationModel.device_uuid == w.gpu_uuid, QualificationModel.enabled.is_(True))).all()
+    now = datetime.now(timezone.utc)
+    quals = db.scalars(
+        select(QualificationModel).where(
+            QualificationModel.device_uuid == w.gpu_uuid,
+            QualificationModel.enabled.is_(True),
+            QualificationModel.expiry.is_(None) | (QualificationModel.expiry > now),
+        )
+    ).all()
     qualified_map: dict[str, set[tuple[str, str, str, str]]] = {w.gpu_uuid: set()}
     for q in quals:
         qualified_map[w.gpu_uuid].add((q.pool, q.task_type, q.workflow_sha, q.model_lock))
     # 派哪个任务、同机并发由 Temporal 决定；这里只核对准入，并作废上一次执行的提交权
-    job = db.get(JobModel, req.job_id)
-    if job is not None and job.state in production.ACTIVE_JOB_STATES:
+    job = db.scalar(select(JobModel).where(JobModel.id == req.job_id).with_for_update())
+    if job is not None and job.state in (production.ACTIVE_JOB_STATES - {"paused"}):
+        if (only := (job.params or {}).get("worker_id")) not in (None, w.id):
+            raise HTTPException(status_code=403, detail={"code": "wrong_worker", "message": f"该任务指定由 {only} 执行"})
         model_sha = job.model_ids[0] if job.model_ids else "default"
+        busy_other = w.pool == "video" and db.scalar(
+            select(JobModel.id).where(JobModel.worker_id == w.id, JobModel.id != job.id, JobModel.state.in_(("leased", "running"))).limit(1)
+        ) is not None
+        active_leases = {w.gpu_uuid} if busy_other else set()
         try:
             is_maintenance({"kind": job.kind, "params": job.params}, w.id) or check_admission(
                 job={"id": job.id, "kind": job.kind, "workflow_sha": job.workflow_sha, "model_sha": model_sha},
                 worker={"uuid": w.gpu_uuid, "pool": w.pool, "healthy": production.is_online(w)},
                 qualified=qualified_map,
-                active_leases=set(),
+                active_leases=active_leases,
             )
         except ValueError as exc:
             raise HTTPException(status_code=403, detail={"code": "not_admitted", "message": str(exc)}) from exc
@@ -1155,12 +1221,11 @@ async def create_job(req: JobCreateReq, db: Session = Depends(get_db)):
         budget=req.budget,
         idempotency_key=req.idempotency_key,
     )
-    db.commit()
-    await production.launch_job(db, job)
     resp = _serialize_job(job)
     save_idempotency(db, "create_job", req.idempotency_key, req.model_dump(), resp)
     db.commit()
-    return resp
+    await production.launch_job(db, job)
+    return _serialize_job(job)
 
 
 # 23. GET /api/v1/jobs/{job_id}
@@ -1247,16 +1312,23 @@ class WorkerJobEventReq(BaseModel):
 
 @router.post("/workers/{worker_id}/jobs/{job_id}/events", dependencies=[Depends(paired_worker)], tags=[WORKER])
 def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: Session = Depends(get_db)):
-    job = db.get(JobModel, job_id)
-    if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
+    job = db.scalar(select(JobModel).where(JobModel.id == job_id).with_for_update())
+    if not job or job.worker_id != worker_id or job.fence != req.fence or job.attempt_id != req.attempt_id:
         raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效或 fence 不匹配"})
+    if job.state in {"succeeded", "cancelled"}:
+        raise HTTPException(status_code=409, detail={"code": "job_terminal", "message": "任务已结束，不再接受事件"})
+    if req.state == "succeeded":
+        raise HTTPException(status_code=422, detail={"code": "use_commit", "message": "完成状态必须通过交活接口提交"})
+    same_attempt_seqs = [int(e["seq"]) for e in (job.events or []) if e.get("attempt_id") == req.attempt_id and e.get("fence") == req.fence and isinstance(e.get("seq"), int)]
+    if same_attempt_seqs and req.seq <= max(same_attempt_seqs):
+        return {"ack": True, "seq": req.seq, "duplicate": True}
     job.state = req.state
     if req.progress is not None:
         job.progress = max(0.0, min(1.0, float(req.progress)))
     last = (job.events or [{}])[-1]
     if req.picture or (last.get("state"), last.get("log_delta")) != (req.state, req.log_delta):  # 只有百分比在变就不另记一条
         job.events = [*(job.events or []), {**req.model_dump(exclude_none=True), "ts": datetime.now(timezone.utc).isoformat()}]
-    if req.state in {"failed", "retry_wait", "cancelled", "succeeded"}:
+    if req.state in {"failed", "retry_wait", "cancelled"}:
         w = db.get(WorkerModel, worker_id)
         if w and w.active_attempt == req.attempt_id:
             w.active_attempt = None
@@ -1279,21 +1351,45 @@ class WorkerJobCommitReq(BaseModel):
 
 @router.post("/workers/{worker_id}/jobs/{job_id}/commit", dependencies=[Depends(paired_worker)], tags=[WORKER])
 async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: Session = Depends(get_db)):
-    job = db.get(JobModel, job_id)
-    if not job or job.fence != req.fence or job.attempt_id != req.attempt_id:
+    cached = check_idempotency(db, f"job_commit:{job_id}", req.idempotency_key, req.model_dump())
+    if cached is not None:
+        return cached
+    job = db.scalar(select(JobModel).where(JobModel.id == job_id).with_for_update())
+    if not job or job.worker_id != worker_id or job.fence != req.fence or job.attempt_id != req.attempt_id:
         raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效或 fence 不匹配"})
+    if job.state == "succeeded":
+        return _serialize_job(job)
+    if job.state == "cancelled":
+        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "任务已取消，不再接受交活"})
+    if job.kind not in _NO_OUTPUT_JOB_KINDS and not req.output_asset_ids:
+        raise HTTPException(status_code=422, detail={"code": "missing_outputs", "message": "该任务必须交回至少一个有效产物"})
+    if req.output_hashes and len(req.output_hashes) != len(req.output_asset_ids):
+        raise HTTPException(status_code=422, detail={"code": "hash_count_mismatch", "message": "产物数量与校验值数量不一致"})
+    verified_assets: list[AssetModel] = []
+    for idx, aid in enumerate(req.output_asset_ids):
+        asset = db.get(AssetModel, aid)
+        if asset is None:
+            raise HTTPException(status_code=422, detail={"code": "unknown_output_asset", "message": f"找不到产物记录：{aid}"})
+        if asset.project_id not in (None, "desk", "library") and asset.project_id != job.project_id:
+            raise HTTPException(status_code=403, detail={"code": "output_project_mismatch", "message": "产物所属项目与任务不符"})
+        if not _vault().object_path(asset.sha256).is_file():
+            raise HTTPException(status_code=422, detail={"code": "missing_output_file", "message": f"产物文件尚未落盘：{aid}"})
+        if req.output_hashes and asset.sha256.lower() != req.output_hashes[idx].lower():
+            raise HTTPException(status_code=422, detail={"code": "output_hash_mismatch", "message": f"产物校验值不匹配：{aid}"})
+        verified_assets.append(asset)
     toolbox.on_job_done(db, job, req.metrics)
     job.outputs = req.output_asset_ids
     job.state = "succeeded"
     job.events = [*(job.events or []), {"seq": len(job.events or []), "state": "succeeded", "ts": datetime.now(timezone.utc).isoformat(), "metrics": req.metrics}]
     job.progress = 1.0
     w = db.get(WorkerModel, worker_id)
-    if w:
+    if w and w.active_attempt == req.attempt_id:
         w.active_attempt = None
 
     # Automatically link real generated outputs back to Take, Shot, and Project Timeline
-    if req.output_asset_ids:
-        first_asset_id = req.output_asset_ids[0]
+    if verified_assets:
+        first_asset = verified_assets[0]
+        first_asset_id = first_asset.id
         take = db.scalar(select(TakeModel).where(TakeModel.job_id == job.id))
         shot_id = (job.params or {}).get("shot_id") or (take.shot_id if take else None)
         if take:
@@ -1310,17 +1406,19 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
             production.set_sheet(db, proj, job.params["sheet"], first_asset_id)
         if proj and job.kind in quality.FILMS and job.params.get("kind", "film") == "film":
             proj.status = "completed"
-            proj.settings = {**(proj.settings or {}), "film": {"asset_id": first_asset_id, "seconds": (db.get(AssetModel, first_asset_id).media_info or {}).get("duration_s")}}
+            proj.settings = {**(proj.settings or {}), "film": {"asset_id": first_asset_id, "sha256": first_asset.sha256, "seconds": (first_asset.media_info or {}).get("duration_s")}}
 
     if (job.params or {}).get("cast"):
         casting.on_job_done(db, job)
     sound.on_job_done(db, job)
     following = [*sound.talk(db, job), *one_scene.on_job_done(db, job), *part.on_job_done(db, job), *viral.on_job_done(db, job), *quality.after(db, job)]
     emit_event(db, "job.succeeded", {"job_id": job.id, "outputs": job.outputs}, project_id=job.project_id)
+    resp = _serialize_job(job)
+    save_idempotency(db, f"job_commit:{job_id}", req.idempotency_key, req.model_dump(), resp)
     db.commit()
-    for nxt in following:
-        await production.launch_job(db, nxt)
-    return _serialize_job(job)
+    if following:
+        await asyncio.gather(*[production.launch_job(db, nxt) for nxt in following], return_exceptions=True)
+    return resp
 
 
 # 29. GET /api/v1/events (SSE stream)
@@ -1412,32 +1510,66 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
         ),
         db=db,
     )
-    take = TakeModel(
-        shot_id=shot_id,
-        job_id=job_resp["id"],
-        input_digest=job_resp["input_digest"],
-        params=req.params,
-        model_lock_ids=job_resp["model_ids"],
-    )
-    shot.status = "waiting_device" if job_resp["state"] == "WAITING_DEVICE" else "queued"
-    db.add(take)
-    db.commit()
+    take = db.scalar(select(TakeModel).where(TakeModel.shot_id == shot_id, TakeModel.job_id == job_resp["id"]))
+    if take is None:
+        take = TakeModel(
+            shot_id=shot_id,
+            job_id=job_resp["id"],
+            input_digest=job_resp["input_digest"],
+            params=req.params,
+            model_lock_ids=job_resp["model_ids"],
+        )
+        shot.status = "waiting_device" if job_resp["state"] == "WAITING_DEVICE" else "queued"
+        db.add(take)
+        db.commit()
     return {"job": job_resp, "take_id": take.id}
 
 
 class TakesReq(BaseModel):
     shot_ids: list[str] = Field(min_length=1)
+    idempotency_key: str | None = None
 
 
 @router.post("/projects/{project_id}/takes")
 async def create_takes(project_id: str, req: TakesReq, db: Session = Depends(get_db)):
-    """选中的镜头一起出片：先全部核对，再每个照单个出片交给 Temporal。"""
+    """选中的镜头一起出片：先全部核对，在一次数据库事务里建好任务与版本记录，再一起交给 Temporal。"""
+    payload = req.model_dump()
+    if (cached := check_idempotency(db, f"batch_takes:{project_id}", req.idempotency_key, payload)) is not None:
+        return cached
+    proj = db.get(ProjectModel, project_id)
     picked = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id, ShotModel.id.in_(req.shot_ids)).order_by(ShotModel.order_index)).all()
-    if len(picked) < len(set(req.shot_ids)):
+    if not proj or len(picked) < len(set(req.shot_ids)):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或镜头不存在"})
     if locked := [str(s.order_index) for s in picked if s.locked]:
         raise HTTPException(status_code=409, detail={"code": "locked", "message": f"镜头 {'、'.join(locked)} 锁定了，先解锁再拍"})
-    return {"items": [await create_shot_take(project_id, s.id, TakeCreateReq(), db=db) for s in picked]}
+    created: list[tuple[JobModel, TakeModel]] = []
+    for shot in picked:
+        spec = production.shot_job(proj, shot)
+        job = production.add_job(
+            db,
+            project_id,
+            "video.generate",
+            spec["params"],
+            asset_ids=spec["asset_ids"],
+            model_ids=spec["model_ids"],
+        )
+        take = TakeModel(
+            shot_id=shot.id,
+            job_id=job.id,
+            input_digest=job.input_digest,
+            params={},
+            model_lock_ids=job.model_ids,
+        )
+        shot.status = "waiting_device" if job.state == "WAITING_DEVICE" else "queued"
+        db.add(take)
+        created.append((job, take))
+    db.flush()
+    resp = {"items": [{"job": _serialize_job(job), "take_id": take.id} for job, take in created]}
+    save_idempotency(db, f"batch_takes:{project_id}", req.idempotency_key, payload, resp)
+    db.commit()
+    if created:
+        await asyncio.gather(*[production.launch_job(db, job) for job, _ in created], return_exceptions=True)
+    return {"items": [{"job": _serialize_job(job), "take_id": take.id} for job, take in created]}
 
 
 @router.post("/projects/{project_id}/scenes/{scene_id}/film")
@@ -1620,11 +1752,22 @@ def timeline_command(project_id: str, req: TimelineCommandReq, db: Session = Dep
 
 @router.post("/projects/{project_id}/film/seen")
 def film_seen(project_id: str, db: Session = Depends(get_db)):
-    """用户自己看过成片，说可以交付。换了新的成片要重新看。"""
+    """用户自己看过成片，说可以交付。换了新的成片要重新看；检查中或文件缺失时不能放行。"""
     project = db.get(ProjectModel, project_id)
-    if project is None or not (project.settings or {}).get("film"):
+    film = (project.settings or {}).get("film") if project else None
+    if project is None or not film or not film.get("asset_id"):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "还没有成片"})
-    project.settings = {**project.settings, "film": {**project.settings["film"], "seen": True}}
+    status = quality.delivery(db, project)
+    if status and status["state"] == "checking":
+        raise HTTPException(status_code=409, detail={"code": "still_checking", "message": "成片还在检查中，请等检查完成后再确认"})
+    film_asset = db.get(AssetModel, film["asset_id"])
+    hard_missing = (
+        (film_asset is not None and not production.vault().object_path(film_asset.sha256).is_file())
+        or bool(film.get("sha256") and (film_asset is None or film_asset.sha256 != film["sha256"] or not production.vault().object_path(film_asset.sha256).is_file()))
+    )
+    if hard_missing:
+        raise HTTPException(status_code=409, detail={"code": "missing_film", "message": "成片文件缺失或已损坏，不能标记为可交付"})
+    project.settings = {**project.settings, "film": {**film, "seen": True, "seen_asset_id": film["asset_id"]}}
     db.commit()
     return quality.delivery(db, project)
 

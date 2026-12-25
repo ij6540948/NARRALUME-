@@ -9,8 +9,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import production
 from ..db import get_db
-from ..models import AssetModel, CastModel, CharacterBibleModel, ProjectModel, ReferenceModel, ShotModel, TakeModel
+from ..models import AssetModel, CastModel, CharacterBibleModel, JobModel, ProjectModel, ReferenceModel, ShotModel, TakeModel, UploadSessionModel
 from .core_v1 import _vault
 
 router = APIRouter(prefix="/api/v1/assets", tags=["library"])
@@ -61,6 +62,7 @@ def _places(db: Session) -> list[tuple[str, str]]:
         *((titles.get(shots[t.shot_id].project_id, "片子"), text(t, "output_asset_ids")) for t in db.scalars(select(TakeModel)) if t.shot_id in shots),
         *(("造型室", text(c, *(f.key for f in c.__mapper__.column_attrs))) for model in (CastModel, CharacterBibleModel) for c in db.scalars(select(model))),
         *(("爆款拆解", r.source_asset_id or "") for r in db.scalars(select(ReferenceModel))),
+        *(("进行中任务", text(j, "input_assets", "outputs")) for j in db.scalars(select(JobModel).where(JobModel.state.in_(production.ACTIVE_JOB_STATES)))),
     ]
 
 
@@ -79,6 +81,9 @@ def purge_assets(req: PickReq, db: Session = Depends(get_db)):
             files.append(a.sha256)
             db.delete(a)
     db.commit()
-    for sha in set(files) - set(db.scalars(select(AssetModel.sha256).where(AssetModel.sha256.in_(files)))):  # 同样内容可能存过两次，还有人用就不动文件
-        _vault().object_path(sha).unlink(missing_ok=True)
+    if files:
+        still_used = set(db.scalars(select(AssetModel.sha256).where(AssetModel.sha256.in_(files))))
+        uploading = set(db.scalars(select(UploadSessionModel.sha256).where(UploadSessionModel.committed.is_(False), UploadSessionModel.sha256.in_(files))))
+        for sha in set(files) - still_used - uploading:  # 同样内容可能存过两次，还有人用或正在上传就不动文件
+            _vault().object_path(sha).unlink(missing_ok=True)
     return {"deleted": len(files), "kept": kept}

@@ -56,7 +56,9 @@ def verdict(take: TakeModel | None) -> dict[str, Any] | None:
 
 
 def passed(take: TakeModel) -> bool | None:
-    """AI 看过的以它说的为准；没看过才按设置里的尺度算。"""
+    """客观硬故障（缺文件/损坏）不可被覆盖；创意判断以 AI 审片为准，没看过才按设置里的尺度。"""
+    if take.scores and any(not s["ok"] and s.get("hard") for s in take.scores):
+        return False
     if said := verdict(take):
         return said["ok"] or said["soft"]
     return all(s["ok"] or s.get("soft") for s in take.scores) if take.scores else None
@@ -247,12 +249,19 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
     film, must = project.settings.get("film") or {}, load_config("quality.json")["must"]
     if not film.get("asset_id"):
         return None
+    film_asset = db.get(AssetModel, film["asset_id"])
+    hard_missing = (
+        (film_asset is not None and not production.vault().object_path(film_asset.sha256).is_file())
+        or bool(film.get("sha256") and (film_asset is None or film_asset.sha256 != film["sha256"] or not production.vault().object_path(film_asset.sha256).is_file()))
+    )
     wrong = found(film)
     last = db.scalar(select(WorkflowRunModel).where(WorkflowRunModel.project_id == project.id).order_by(WorkflowRunModel.created_at.desc()).limit(1))
     chief = next((s["chief_said"][-1] for s in (last.steps if last else []) if s["step_id"] == "export" and s.get("chief_said")), None)
     if chief and chief["pass"] is not None and chief.get("film") == film["asset_id"]:  # 总导演看过这一条，量到的那些算不算毛病由它定；换了新成片，旧话不算
         unseen = found({"check": [c for c in film.get("check") or [] if c.get("ask_user")]})  # 它看的是画面，听不到的留给用户
         wrong = [*([] if chief["pass"] else [f"总导演不放行：{chief['say']}"]), *unseen]
+    if hard_missing:
+        wrong = ["成片文件缺失或已损坏，无法交付", *wrong]
     wrong += [f"镜头 {d['number']}：{d['reason']}" for d in doubts(db, project.id)]
     unchecked = []
     for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project.id).order_by(ShotModel.order_index)):
@@ -270,5 +279,6 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
     missing = [*(["整条成片还没查"] if not film.get("check") else []), *([f"镜头 {'、'.join(unchecked)} 没有全部查过"] if unchecked else [])]
     if why := (project.settings.get("review") or {}).get("error"):
         missing.append(f"AI 没有审成片：{why}")
-    state = "seen" if film.get("seen") else "checking" if busy else "wrong" if wrong else "unchecked" if missing else "ok"
+    seen_ok = bool(film.get("seen")) and film.get("seen_asset_id", film["asset_id"]) == film["asset_id"] and not hard_missing
+    state = "checking" if busy else "wrong" if hard_missing else "seen" if seen_ok else "wrong" if wrong else "unchecked" if missing else "ok"
     return {"asset_id": film["asset_id"], "state": state, "reasons": [*wrong, *missing], "said": (project.settings.get("review") or {}).get("overall", "")}

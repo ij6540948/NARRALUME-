@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .. import production, quality
 from ..db import get_db
-from ..helpers import load_config
+from ..helpers import check_idempotency, load_config, save_idempotency
 from ..models import AssetModel, JobModel, ProjectModel, PublishAccountModel, QualificationModel, WorkerModel
 from .core_v1 import _serialize_job
 from .touchup import ask_ai, take_frame
@@ -57,10 +57,10 @@ def _expired(job: JobModel) -> bool:
 
 
 def _sent(db: Session, account: PublishAccountModel, film: AssetModel) -> list[JobModel]:
-    """这个账号发这条片子的全部记录；同一个文件传过两次也认得。"""
+    """这个账号发这条片子的全部记录；同一个文件传过两次或删了素材记录也认得。"""
     same = set(db.scalars(select(AssetModel.id).where(AssetModel.sha256 == film.sha256)))
     posts = db.scalars(select(JobModel).where(JobModel.kind == KIND, JobModel.params["account"].as_string() == account.id, JobModel.params["mode"].as_string() == "post"))
-    return [j for j in posts if j.input_assets[0] in same]
+    return [j for j in posts if j.params.get("asset_sha256") == film.sha256 or (j.input_assets and j.input_assets[0] in same)]
 
 
 async def _start(db: Session, account: PublishAccountModel, params: dict[str, Any], **extra: Any) -> JobModel:
@@ -93,7 +93,12 @@ async def add_account(req: AccountReq, db: Session = Depends(get_db)):
     platform = _platforms().get(req.platform)
     if platform is None:
         raise HTTPException(status_code=422, detail={"code": "unknown_platform", "message": "还不能发到这个平台"})
-    able = select(QualificationModel.device_uuid).where(QualificationModel.task_type == KIND, QualificationModel.enabled.is_(True))
+    now = datetime.now().astimezone()
+    able = select(QualificationModel.device_uuid).where(
+        QualificationModel.task_type == KIND,
+        QualificationModel.enabled.is_(True),
+        QualificationModel.expiry.is_(None) | (QualificationModel.expiry > now),
+    )
     online = [w for w in db.scalars(select(WorkerModel).where(WorkerModel.gpu_uuid.in_(able))) if production.is_online(w)]
     if not online:
         raise HTTPException(status_code=409, detail={"code": "no_machine", "message": "负责发布的后台服务没有在运行"})
@@ -189,6 +194,7 @@ class PublishReq(BaseModel):
     posts: list[Post] = Field(min_length=1, max_length=30)
     again: bool = False  # 用户到平台看过了，还是要发
     seen: bool = False  # 没有检查记录的视频，用户说自己看过了
+    idempotency_key: str | None = None
 
 
 @router.post("")
@@ -200,6 +206,8 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail={"code": "same_account", "message": "同一个账号选了两遍"})
     if req.project_id and db.get(ProjectModel, req.project_id) is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    if req.project_id and film.project_id not in (None, "desk", "library") and film.project_id != req.project_id:
+        raise HTTPException(status_code=409, detail={"code": "project_mismatch", "message": "这条视频不属于所选项目"})
     picture = db.get(AssetModel, req.cover_id) if req.cover_id else None
     if req.cover_id and (picture is None or not picture.mime.startswith("image/")):
         raise HTTPException(status_code=422, detail={"code": "bad_cover", "message": "封面要用一张图片"})
@@ -208,11 +216,14 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
     if ready and ready["asset_id"] == film.id and ready["state"] not in {"ok", "seen"}:
         raise HTTPException(status_code=409, detail={"code": "not_ready", "message": "这条成片还不能交付：" + ("；".join(ready["reasons"]) or "正在检查，等查完")})
     config, platforms = load_config("publish.json")["schedule"], _platforms()
-    when = req.schedule.replace(tzinfo=None) if req.schedule else None
+    when = (req.schedule.astimezone().replace(tzinfo=None) if req.schedule.tzinfo else req.schedule) if req.schedule else None
     if when and not timedelta(hours=config["after_hours"]) <= when - datetime.now() <= timedelta(days=config["within_days"]):
         raise HTTPException(status_code=422, detail={"code": "bad_time", "message": f"定时要在 {config['after_hours']} 小时以后、{config['within_days']} 天以内"})
     todo, ask = [], []
     db.scalars(select(PublishAccountModel).where(PublishAccountModel.id.in_(ids)).order_by(PublishAccountModel.id).with_for_update()).all()  # 两下同时点，后一下等前一下记完再核对
+    payload = req.model_dump(mode="json")
+    if (cached := check_idempotency(db, "publish", req.idempotency_key, payload)) is not None:
+        return cached
     for post in req.posts:
         account = _account(db, post.account_id)
         p = platforms[account.platform]
@@ -227,14 +238,20 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
             ask.append(("already_sent", f"这条片子已经发过{p['name']}“{account.name}”了"))
         elif any(j.attempt_id and not _expired(j) for j in past):  # 有电脑领走做过，发没发成只有平台知道，问用户
             ask.append(("maybe_sent", f"上次发{p['name']}“{account.name}”没有做完，可能已经发出去了，先到平台里看一眼"))
-        todo.append((account, {"mode": "post", "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else ""}, [film.id, *([req.cover_id] if req.cover_id and p["cover"] else [])]))
+        todo.append((account, {"mode": "post", "asset_sha256": film.sha256, "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else ""}, [film.id, *([req.cover_id] if req.cover_id and p["cover"] else [])]))
     if ask:  # 几个账号一次说全，用户点一次头管的就是看到的这些
         raise HTTPException(status_code=409, detail={"code": ask[0][0], "agree": "again", "message": "；".join(why for _, why in ask)})
     if not (ready and ready["asset_id"] == film.id) and not req.seen:
         raise HTTPException(status_code=409, detail={"code": "not_checked", "agree": "seen", "message": "这条视频没有检查过。你从头到尾看过一遍再发"})
     jobs = [_add(db, account, params, project_id=req.project_id or "desk", asset_ids=files) for account, params, files in todo]
+    resp = {"items": [_serialize_job(j) for j in jobs]}
+    save_idempotency(db, "publish", req.idempotency_key, payload, resp)
     db.commit()
     said = await asyncio.gather(*[production.launch_job(db, j) for j in jobs], return_exceptions=True)  # 没交成的，它自己已经记下原因
-    if wrong := next((x for x in said if x), None):
-        raise wrong
-    return {"items": [_serialize_job(j) for j in jobs]}
+    errs = [x for x in said if isinstance(x, Exception)]
+    if len(errs) == len(jobs):
+        raise errs[0]
+    out: dict[str, Any] = {"items": [_serialize_job(j) for j in jobs]}
+    if errs:
+        out["partial_errors"] = [str(x) for x in errs]
+    return out

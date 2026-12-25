@@ -74,7 +74,14 @@ class QualificationReq(BaseModel):
 
 
 @router.post("/cluster/qualifications", dependencies=[Depends(paired_worker)], tags=[WORKER])
-def register_qualification(req: QualificationReq, db: Session = Depends(get_db)):
+def register_qualification(req: QualificationReq, caller_worker_id: str = Depends(paired_worker), db: Session = Depends(get_db)):
+    if not req.evidence_hash.strip():
+        raise HTTPException(status_code=422, detail={"code": "invalid_evidence", "message": "缺少资格证明校验值"})
+    w = db.get(WorkerModel, caller_worker_id)
+    if w is None:
+        raise HTTPException(status_code=403, detail={"code": "worker_not_registered", "message": "请先注册算力节点再登记能力"})
+    if w.gpu_uuid != req.device_uuid or w.pool != req.pool:
+        raise HTTPException(status_code=403, detail={"code": "worker_identity_mismatch", "message": "登记的设备标识或分组与当前机器不符"})
     policy = load_route_policy()
     allowed = policy.get("concrete_task_routes", {}).get(req.task_type, [])
     if req.pool not in allowed:

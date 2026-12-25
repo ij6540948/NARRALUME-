@@ -6,8 +6,8 @@ from datetime import timedelta
 from typing import Any
 
 from temporalio import workflow
-from temporalio.common import Priority, RetryPolicy
-from temporalio.exceptions import ActivityError, ChildWorkflowError, is_cancelled_exception
+from temporalio.common import Priority, RetryPolicy, WorkflowIDReusePolicy
+from temporalio.exceptions import ActivityError, ChildWorkflowError, WorkflowAlreadyStartedError, is_cancelled_exception
 
 CONTROL_QUEUE = "narralume-control"
 JOB_ACTIVITY_ID = "execute"
@@ -209,4 +209,13 @@ class BatchWorkflow:
     @workflow.run
     async def run(self, flows: list[dict[str, Any]]) -> None:
         for flow in flows:
-            await workflow.start_child_workflow(ProductionWorkflow.run, args=[flow["run_id"], flow["steps"]], id=flow["run_id"], parent_close_policy=workflow.ParentClosePolicy.ABANDON)
+            try:
+                await workflow.start_child_workflow(
+                    ProductionWorkflow.run,
+                    args=[flow["run_id"], flow["steps"]],
+                    id=flow["run_id"],
+                    id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
+                    parent_close_policy=workflow.ParentClosePolicy.ABANDON,
+                )
+            except WorkflowAlreadyStartedError:
+                pass

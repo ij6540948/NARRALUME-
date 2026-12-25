@@ -22,7 +22,7 @@ from . import db as dbm
 from . import production
 from .config import settings
 from .helpers import canonical_sha256, emit_event
-from .models import AssetModel, JobModel
+from .models import AssetModel, JobModel, ProjectModel, RevisionModel, ShotModel, TakeModel, UploadSessionModel
 
 ORIGIN = "edited"
 _one_at_a_time = asyncio.Lock()
@@ -47,16 +47,31 @@ def _drawn(db: Session, project_id: str, digest: str) -> AssetModel | None:
 
 
 def _clear(db: Session, project_id: str) -> None:
-    """时间线改过以后，之前画的那些没有任务还要用的就清掉，不占硬盘。"""
-    busy = {i for j in db.scalars(select(JobModel).where(JobModel.project_id == project_id, JobModel.state.in_(production.ACTIVE_JOB_STATES))) for i in j.input_assets or []}
+    """时间线改过以后，之前画的那些没有任务、成片或历史版本还要用的就清掉，不占硬盘。"""
+    busy = {
+        i
+        for j in db.scalars(select(JobModel).where(JobModel.state.in_(production.ACTIVE_JOB_STATES)))
+        for i in [*(j.input_assets or []), *(j.outputs or [])]
+    }
+    proj = db.get(ProjectModel, project_id)
+    if proj and (film_id := ((proj.settings or {}).get("film") or {}).get("asset_id")):
+        busy.add(film_id)
+    for shot in db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)):
+        busy.update(shot.ref_asset_ids or [])
+    for take in db.scalars(select(TakeModel).join(ShotModel).where(ShotModel.project_id == project_id)):
+        busy.update(take.output_asset_ids or [])
+    rev_blobs = [str(r.snapshot) for r in db.scalars(select(RevisionModel).where(RevisionModel.project_id == project_id))]
     files = []
     for old in db.scalars(select(AssetModel).where(AssetModel.project_id == project_id)).all():
-        if (old.source or {}).get("origin") == ORIGIN and old.id not in busy:
+        if (old.source or {}).get("origin") == ORIGIN and old.id not in busy and not any(old.id in blob for blob in rev_blobs):
             files.append(old.sha256)
             db.delete(old)
     db.commit()
-    for sha in set(files) - set(db.scalars(select(AssetModel.sha256).where(AssetModel.sha256.in_(files)))):  # 同样内容别处还有人用就不动文件
-        production.vault().object_path(sha).unlink(missing_ok=True)
+    if files:
+        still_used = set(db.scalars(select(AssetModel.sha256).where(AssetModel.sha256.in_(files))))
+        uploading = set(db.scalars(select(UploadSessionModel.sha256).where(UploadSessionModel.committed.is_(False), UploadSessionModel.sha256.in_(files))))
+        for sha in set(files) - still_used - uploading:  # 同样内容别处还有人用或正在上传就不动文件
+            production.vault().object_path(sha).unlink(missing_ok=True)
 
 
 def _keep(film: Path) -> tuple[Path, int, str]:
@@ -71,15 +86,17 @@ async def _draw(page: Page, project_id: str, order: dict[str, Any], told: Any) -
     """在后台打开剪辑器，用它自己的导出队列画完，把文件收回来。"""
     loop, patience, said = asyncio.get_running_loop(), production.load_config("render.json")["edited_stuck_s"], []
     failed: asyncio.Future[None] = loop.create_future()
-    moved, step = loop.time(), "打开剪辑器"
+    moved, step, last_progress = loop.time(), "打开剪辑器", None
 
     def broken(why: str) -> None:
         if not failed.done():
             failed.set_exception(ApplicationError(f"剪辑台没有画出来：{why}，停在“{step}”{'。它自己报的是：' + '；'.join(said[-3:]) if said else ''}", non_retryable=True))
 
     def alive(done: float) -> None:
-        nonlocal moved
-        moved = loop.time()
+        nonlocal moved, last_progress
+        if last_progress is None or done > last_progress:
+            last_progress = done
+            moved = loop.time()
         told(done)
 
     def heard(line: ConsoleMessage) -> None:

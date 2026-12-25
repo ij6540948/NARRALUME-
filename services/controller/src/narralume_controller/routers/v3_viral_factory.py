@@ -27,6 +27,7 @@ from ..helpers import canonical_sha256, check_idempotency, emit_event, load_conf
 from ..models import (
     AdaptationModel,
     AssetModel,
+    EventLogModel,
     JobModel,
     ProductionPlanModel,
     ProductionRunModel,
@@ -1098,10 +1099,14 @@ def preview_production(req: ProductionPreviewReq, request: Request, db: Session 
     if not variants:
         raise HTTPException(status_code=422, detail={"code": "no_variants", "message": "一个版本都没有选"})
     total, limits = len(variants) * adapt.brief["seconds"], load_config("hypit.json")["limits"]
+    budget_seconds = req.budget.get("video_seconds")
+    budget_variants = req.budget.get("max_variants")
+    effective_seconds = min(limits["video_seconds"], int(budget_seconds)) if budget_seconds is not None else limits["video_seconds"]
+    over_variants = budget_variants is not None and len(variants) > int(budget_variants)
     plan = ProductionPlanModel(
         id=str(uuid.uuid4()), workflow_draft_id=req.workflow_draft_id, project_id=req.project_id, variant_factors=req.variant_factors, variants=variants, budget=req.budget,
         revision=adapt.approved_revision,  # 只对确认过的这一版稿子算数
-        cost_estimate={"variant_count": len(variants), "video_seconds": total, "limits": limits, "over": total > limits["video_seconds"]},
+        cost_estimate={"variant_count": len(variants), "video_seconds": total, "limits": limits, "effective_video_seconds": effective_seconds, **({"max_variants": int(budget_variants)} if budget_variants is not None else {}), "over": total > effective_seconds or over_variants},
     )
     if req.together:  # 写稿要好几分钟，写完再存，不占着数据库
         recipe = _get(db, RecipeModel, adapt.recipe_id, "配方")
@@ -1124,7 +1129,7 @@ def preview_production(req: ProductionPreviewReq, request: Request, db: Session 
 class ProductionRunReq(BaseModel):
     plan_id: str
     expected_revision: int | None = None
-    approval_id: str
+    approval_id: str = Field(min_length=1)
 
 
 @router.post("/production/runs")
@@ -1134,6 +1139,7 @@ async def start_production_run(req: ProductionRunReq, request: Request, db: Sess
     if plan is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "批量计划不存在"})
     run = db.scalar(select(ProductionRunModel).where(ProductionRunModel.plan_id == plan.id))
+    ev_cursor = None
     if run is None:
         adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
         if adapt is None or adapt.status != "approved" or plan.revision != adapt.approved_revision or req.expected_revision not in (None, plan.revision):
@@ -1151,13 +1157,37 @@ async def start_production_run(req: ProductionRunReq, request: Request, db: Sess
             if "requests" in plan.cost_estimate:
                 flows.append(variants_kit.launch(db, plan.id, proj, v["variant_id"], run.id, str(request.base_url).rstrip("/")))
             else:
-                flows.append(production.open_run(db, proj, {"mode": "auto", "production_run_id": run.id}))
+                flows.append(production.open_run(db, proj, {"mode": "auto", "production_run_id": run.id}, budget=plan.budget))
         db.flush()
         run.job_ids = [f.id for f in flows]
-        emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": run.job_ids, "approval_id": req.approval_id, "revision": plan.revision}, project_id=plan.project_id)
+        ev = emit_event(db, "production.run.created", {"run_id": run.id, "job_ids": run.job_ids, "approval_id": req.approval_id, "revision": plan.revision}, project_id=plan.project_id)
+        ev_cursor = ev.id
+    elif len(existing_flows := _flows(db, run)) < len(plan.variants):
+        adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+        recipe = db.get(RecipeModel, adapt.recipe_id) if adapt else None
+        if adapt and recipe:
+            brief = adapt.brief
+            base = {"aspect": brief["aspect"], "duration_seconds": brief["seconds"], "locale": brief["target_language"], "reference_ids": recipe.analysis_revision_ids}
+            present = {(db.get(ProjectModel, f.project_id).settings or {}).get("variant_id") for f in existing_flows if db.get(ProjectModel, f.project_id)}
+            added = []
+            for v in plan.variants:
+                if v["variant_id"] in present:
+                    continue
+                proj = production.create_project(db, v["title"], v["idea"], "auto", settings={**base, "variant_id": v["variant_id"]})
+                if "requests" in plan.cost_estimate:
+                    added.append(variants_kit.launch(db, plan.id, proj, v["variant_id"], run.id, str(request.base_url).rstrip("/")))
+                else:
+                    added.append(production.open_run(db, proj, {"mode": "auto", "production_run_id": run.id}, budget=plan.budget))
+            if added:
+                db.flush()
+                run.job_ids = [*[f.id for f in existing_flows], *[f.id for f in added]]
+                ev = emit_event(db, "production.run.backfilled", {"run_id": run.id, "job_ids": run.job_ids, "approval_id": req.approval_id}, project_id=plan.project_id)
+                ev_cursor = ev.id
+    if ev_cursor is None:
+        ev_cursor = db.scalar(select(EventLogModel.id).order_by(desc(EventLogModel.id)).limit(1)) or 0
     db.commit()  # 先放开计划，再等 Temporal
     await production.start_batch(db, run.id, _flows(db, run))
-    return {"run_id": run.id, "job_ids": run.job_ids}
+    return {"run_id": run.id, "job_ids": run.job_ids, "event_cursor": ev_cursor}
 
 
 def _flows(db: Session, run: ProductionRunModel) -> list[WorkflowRunModel]:
@@ -1170,9 +1200,11 @@ def _batch(db: Session, run: ProductionRunModel) -> dict[str, Any]:
         proj = db.get(ProjectModel, flow.project_id)
         step = next((s for s in flow.steps if s["state"] not in {"SUCCEEDED", "QUEUED"}), None)
         items.append({"flow_id": flow.id, "project_id": flow.project_id, "title": proj.title if proj else "已删除", "variant_id": (proj.settings or {}).get("variant_id") if proj else None, "state": flow.state, "step": step["title"] if step else None, "done_steps": sum(s["state"] == "SUCCEEDED" for s in flow.steps), "steps": len(flow.steps), "outputs": flow.outputs or [], **activity.glance(db, flow)})
-    states, wanted = {i["state"] for i in items}, len(db.get(ProductionPlanModel, run.plan_id).variants)
-    missing = max(wanted - len(run.job_ids or []), 0)
-    state = "RUNNING" if states - {"SUCCEEDED", "FAILED", "CANCELED"} and len(states) > 1 else "INCOMPLETE" if missing or not states else states.pop() if len(states) == 1 else "PARTIAL"
+    plan = db.get(ProductionPlanModel, run.plan_id)
+    wanted = len(plan.variants) if plan else len(run.job_ids or [])
+    missing = max(wanted - len(items), 0)
+    states = {i["state"] for i in items}
+    state = "INCOMPLETE" if missing or not states else "RUNNING" if states - {"SUCCEEDED", "FAILED", "CANCELED"} and len(states) > 1 else states.pop() if len(states) == 1 else "PARTIAL"
     return {"run_id": run.id, "state": state, "wanted": wanted, "missing": missing, "items": items, "feedback": run.feedback_records or [], "created_at": run.created_at.isoformat()}
 
 

@@ -101,9 +101,9 @@ class Orchestrator:
         await self._start(ProductionWorkflow.run, [run_id, steps], run_id)
 
     async def start_batch(self, batch_id: str, flows: list[dict[str, Any]]) -> None:
-        """同一批再交一次，Temporal 认得已经交过，不会多开。"""
+        """同一批再交一次，Temporal 认得已经交过，不会多开；上次失败/终止的可以重开补齐。"""
         with suppress(WorkflowAlreadyStartedError):
-            await self.client.start_workflow(BatchWorkflow.run, args=[flows], id=batch_id, task_queue=CONTROL_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE)
+            await self.client.start_workflow(BatchWorkflow.run, args=[flows], id=batch_id, task_queue=CONTROL_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY)
 
     async def cancel(self, workflow_id: str) -> None:
         await self.client.get_workflow_handle(workflow_id).cancel()
