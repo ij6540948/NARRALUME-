@@ -6,7 +6,7 @@ import { Check, Download, History, Loader2, Plus, SlidersHorizontal, Trash2, Upl
 import { LoraImport, LoraTune } from '@/components/LoraKit';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
-import type { KitChoice, KitItem, KitKind, KitStageDetail } from '@/lib/types';
+import type { KitChoice, KitItem, KitKind, KitStage, KitStageDetail } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const TAB: Record<KitKind, string> = { model: '模型', prompt: '提示词', skill: '技能', workflow: '工作流', lora: '画风与人物' };
@@ -176,9 +176,9 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
   const [open, setOpen] = useState('');
   const file = useRef<HTMLInputElement>(null);
   const { data, error } = useQuery({ queryKey: ['kit', stage, projectId ?? ''], queryFn: () => narralumeApi.getStage(stage, projectId) });
-  const shared = useQuery({ queryKey: ['kit', stage, ''], queryFn: () => narralumeApi.getStage(stage) }).data;
+  const shared = useQuery({ queryKey: ['kit', stage, ''], queryFn: () => narralumeApi.getStage(stage), enabled: Boolean(projectId) }).data;
   const single = mine ?? data?.own ?? false;
-  const view: KitStageDetail | undefined = single ? data : shared;
+  const view: KitStageDetail | undefined = !projectId || single ? data : shared;
   const item = useQuery({
     queryKey: ['kit-item', open],
     queryFn: () => narralumeApi.getKitItem(open),
@@ -200,7 +200,18 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
       return false;
     }
   };
-  const save = (choice: KitChoice | null) => attempt(() => narralumeApi.chooseKit(stage, single || !choice ? (projectId ?? '') : '', choice)).then(reload);
+  const save = (choice: KitChoice | null) => {
+    const target = single || !choice ? (projectId ?? '') : '';
+    return attempt(async () => {
+      const updated = await narralumeApi.chooseKit(stage, target, choice);
+      cache.setQueryData(['kit', stage, target], updated);
+    }).then((ok) => {
+      if (ok) {
+        void cache.invalidateQueries({ queryKey: ['kit', stage] });
+        void cache.invalidateQueries({ queryKey: ['kit-stages'] });
+      }
+    });
+  };
   const pick = (patch: Partial<KitChoice>) => view && void save({ ...view.choice, ...patch });
   const bring = (made: KitItem) => (reload(), setTab(made.kind), setOpen(made.id));
   const add = () =>
@@ -387,9 +398,10 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
 };
 
 /** 每个环节旁边的小按钮：现在用什么一眼看到，点开只管这一个环节的模型、提示词、技能和工作流。 */
-export const StageKit: React.FC<{ stage: string; projectId?: string; name?: string; className?: string }> = ({ stage, projectId, name, className = BUTTON }) => {
+export const StageKit: React.FC<{ stage: string; projectId?: string; name?: string; className?: string; summary?: KitStage }> = ({ stage, projectId, name, className = BUTTON, summary }) => {
   const [open, setOpen] = useState(false);
-  const { data } = useQuery({ queryKey: ['kit', stage, projectId ?? ''], queryFn: () => narralumeApi.getStage(stage, projectId) });
+  const { data: fetched } = useQuery({ queryKey: ['kit', stage, projectId ?? ''], queryFn: () => narralumeApi.getStage(stage, projectId), enabled: !summary });
+  const data = summary ?? fetched;
   const c = data?.choice;
   const named = (id?: string) => data?.items.find((i) => i.id === id)?.name;
   const now = c && (named(c.workflow) ?? data.models.find((m) => m.id === c.model)?.name ?? (c.model || '自动'));
@@ -418,7 +430,7 @@ export const StageList: React.FC<{ projectId?: string; className?: string }> = (
           <h3 className="text-[13px] text-[var(--muted)]">{g.name}</h3>
           <div className="flex flex-wrap gap-2">
             {g.stages.map((s) => (
-              <StageKit key={s.id} stage={s.id} projectId={projectId} />
+              <StageKit key={s.id} stage={s.id} projectId={projectId} summary={s} />
             ))}
           </div>
         </section>
