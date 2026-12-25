@@ -34,9 +34,13 @@ def sync_shots_to_timeline(proj: ProjectModel, shots: list[ShotModel]) -> dict[s
         elif trk["kind"] == "subtitle":
             cursor, sub_clips = 0, []
             for idx, s in enumerate(shots, start=1):
-                dlg = next((c.get("text") for c in (s.sound_cues or []) if isinstance(c, dict) and c.get("type", "dialogue") != "sfx" and c.get("text")), None)
-                if dlg:
-                    sub_clips.append({"id": f"sub-{idx:02d}", "shot_id": s.id, "asset_id": f"sub-{idx:02d}", "label": str(dlg), "text": str(dlg), "timeline_start_frame": cursor, "timeline_duration_frames": s.duration_frames, "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
+                cues = [c for c in (s.sound_cues or []) if isinstance(c, dict) and c.get("type", "dialogue") != "sfx" and c.get("text")]
+                wts = [max(0.5, float(c.get("est_seconds") or 0) or len(str(c["text"])) / 4.5) for c in cues]
+                off = 0
+                for k, c in enumerate(cues):
+                    dur = max(1, s.duration_frames - off) if k == len(cues) - 1 else max(12, int(round(s.duration_frames * wts[k] / sum(wts))))
+                    sub_clips.append({"id": f"sub-{idx:02d}" if k == 0 else f"sub-{idx:02d}-{k + 1}", "shot_id": s.id, "asset_id": f"sub-{idx:02d}-{k + 1}", "label": str(c["text"]), "text": str(c["text"]), "speaker": c.get("speaker"), "timeline_start_frame": cursor + off, "timeline_duration_frames": dur, "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
+                    off += dur
                 cursor += s.duration_frames
             if sub_clips:
                 trk["clips"] = sub_clips
@@ -133,6 +137,8 @@ def _maybe_retry_single_job(db: Session, run: WorkflowRunModel, job: JobModel, v
 
     if job.state == "failed":
         fail_reasons.append(job.wait_reason or "算力机推理执行失败")
+    elif job.state == "succeeded" and not any((a := db.get(AssetModel, aid)) and vault.object_path(a.sha256).is_file() for aid in (job.outputs or [])):
+        fail_reasons.append("artifact.missing: 任务标记完成但没有可用产物文件")
     elif job.state == "succeeded" and job.outputs:
         exp_dur = (job.params or {}).get("target_duration_seconds")
         exp_arg = float(exp_dur) if (exp_dur and not (run.inputs or {}).get("frames")) else None
@@ -223,8 +229,12 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                     continue
                 exp_dur = (j.params or {}).get("target_duration_seconds")
                 exp_arg = float(exp_dur) if (exp_dur and not (run.inputs or {}).get("frames") and not j.kind.startswith("audio.")) else None
-                for aid in j.outputs or []:
-                    if (asset := db.get(AssetModel, aid)) and (p := vault.object_path(asset.sha256)).is_file():
+                valid_out = [(a, vault.object_path(a.sha256)) for aid in (j.outputs or []) if (a := db.get(AssetModel, aid)) and vault.object_path(a.sha256).is_file()]
+                if not valid_out:
+                    qc_findings.append({"job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "check": "artifact.missing", "status": "FAIL", "detail": "任务标记完成但没有可用产物文件", "engine_lock": "narralume-qc"})
+                if (dn := ((j.params or {}).get("commit_metrics") or {}).get("oom_resolution_downscale")):
+                    qc_findings.append({"job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "check": "render.oom_downscale", "status": "WARN", "detail": f"显存不足自动降分辨率至 {dn}（模型与时长未改变），建议后期超分或重拍", "engine_lock": "narralume-qc"})
+                for asset, p in valid_out:
                         t_items = technical_qc(p, expected_duration_s=exp_arg)
                         qc_findings.extend({**it, "job_id": j.id, "shot_id": (j.params or {}).get("shot_id"), "asset_id": asset.id} for it in t_items)
                         if asset.mime.startswith("video/") and not any(t.get("status") == "FAIL" for t in t_items):

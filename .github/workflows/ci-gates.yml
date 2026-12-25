@@ -62,7 +62,7 @@ jobs:
 
       - name: Install FFmpeg, Shotcut MLT (melt), espeak-ng & pull locked vendor repos
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt frei0r-plugins fonts-dejavu-core espeak-ng
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt frei0r-plugins fonts-dejavu-core espeak-ng fonts-noto-cjk
           bash scripts/setup_vendor_repos.sh
           if [ -f "vendor/hypit/package.json" ]; then
             (cd vendor/hypit && (pnpm install --ignore-scripts --frozen-lockfile || (pnpm install --ignore-scripts --no-frozen-lockfile && git checkout -- .))) || true
@@ -106,6 +106,12 @@ jobs:
 
       - name: Pull locked upstream OpenReel core
         run: bash scripts/setup_vendor_repos.sh
+
+      - name: Install CJK fonts so commercial UI screenshots render real Chinese (no tofu boxes)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-color-emoji
+          fc-cache -f
+          fc-list :lang=zh | head -n 3
 
       - name: Build Frontend & Run Playwright Commercial UI Gate (when src exists)
         run: |
@@ -156,7 +162,7 @@ jobs:
 
       - name: Install FFmpeg, Shotcut MLT (melt), espeak-ng & pull locked vendor repos
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt frei0r-plugins fonts-dejavu-core espeak-ng
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg melt frei0r-plugins fonts-dejavu-core espeak-ng fonts-noto-cjk
           bash scripts/setup_vendor_repos.sh
           if [ -f "vendor/hypit/package.json" ]; then
             (cd vendor/hypit && (pnpm install --ignore-scripts --frozen-lockfile || true))

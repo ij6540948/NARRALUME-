@@ -82,22 +82,34 @@ export const StudioWallPage: React.FC = () => {
   const [monitors, setMonitors] = useState<PublishMonitorRecord[]>([]);
   const [monitorSummary, setMonitorSummary] = useState<Record<string, number>>({});
   const [lanUrl, setLanUrl] = useState<string>('');
+  const [failedSources, setFailedSources] = useState<string[]>([]);
+  const [lastOkAt, setLastOkAt] = useState<string | null>(null);
 
   const loadAll = async () => {
     setRefreshing(true);
+    const failed: string[] = [];
+    const mark = <T,>(label: string, fallback: T) => () => {
+      failed.push(label);
+      return fallback;
+    };
     try {
       const [cl, jb, mn, hl] = await Promise.all([
-        narralumeApi.getCluster().catch(() => ({ workers: [] })),
-        narralumeApi.listJobs().catch(() => ({ items: [] })),
-        narralumeApi.listPublishMonitors().catch(() => ({ items: [], summary: {} })),
-        narralumeApi.getHealth().catch(() => ({})),
+        narralumeApi.getCluster().catch(mark('算力集群', null)),
+        narralumeApi.listJobs().catch(mark('渲染队列', null)),
+        narralumeApi.listPublishMonitors().catch(mark('发布监察', null)),
+        narralumeApi.getHealth().catch(mark('主控健康', null)),
       ]);
-      setWorkers(((cl as Record<string, unknown>).workers as Array<Record<string, unknown>>) || []);
-      setJobs(((jb as Record<string, unknown>).items as Array<Record<string, unknown>>) || []);
-      setMonitors(((mn as Record<string, unknown>).items as PublishMonitorRecord[]) || []);
-      setMonitorSummary(((mn as Record<string, unknown>).summary as Record<string, number>) || {});
-      const primaryLan = ((hl as Record<string, unknown>)?.lan_access as { primary_url?: string } | undefined)?.primary_url;
+      // Keep last-known-good data when a source fails instead of pretending "0 / all normal"
+      if (cl) setWorkers(((cl as Record<string, unknown>).workers as Array<Record<string, unknown>>) || []);
+      if (jb) setJobs(((jb as Record<string, unknown>).items as Array<Record<string, unknown>>) || []);
+      if (mn) {
+        setMonitors(((mn as Record<string, unknown>).items as PublishMonitorRecord[]) || []);
+        setMonitorSummary(((mn as Record<string, unknown>).summary as Record<string, number>) || {});
+      }
+      const primaryLan = ((hl as Record<string, unknown> | null)?.lan_access as { primary_url?: string } | undefined)?.primary_url;
       if (primaryLan) setLanUrl(primaryLan);
+      setFailedSources(failed);
+      if (failed.length === 0) setLastOkAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
     } finally {
       setRefreshing(false);
     }
@@ -230,6 +242,24 @@ export const StudioWallPage: React.FC = () => {
 
       {/* Main Broadcast Wall Grid */}
       <main className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-5 p-5 md:p-7">
+        {failedSources.length > 0 && (
+          <div
+            role="alert"
+            data-testid="wall-source-failure"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-5 py-3 text-[13px] text-amber-100"
+          >
+            <span>
+              数据源连接失败：{failedSources.join('、')}。下方对应区域为上次成功刷新的数据{lastOkAt ? `（${lastOkAt}）` : '（尚无成功记录）'}，并非“全部正常/0 任务”。
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="rounded-full border border-amber-300/50 px-3 py-1 text-[12px] font-medium text-amber-50 hover:bg-amber-400/20"
+            >
+              立即重试
+            </button>
+          </div>
+        )}
         {/* Global Live Telemetry Strip */}
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-white/10 bg-[#141413] p-5">

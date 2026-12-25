@@ -71,6 +71,8 @@ export const SettingsComputePage: React.FC = () => {
   };
   const [pools, setPools] = useState<Array<Record<string, unknown>>>([]);
   const [liveWorkers, setLiveWorkers] = useState<Array<Record<string, unknown>>>([]);
+  const [loadFailures, setLoadFailures] = useState<string[]>([]);
+  const [reloadTick, setReloadTick] = useState(0);
   const [lanUrls, setLanUrls] = useState<string[]>([]);
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
   const [activeProvider, setActiveProvider] = useState<Record<string, unknown> | null>(null);
@@ -125,13 +127,16 @@ export const SettingsComputePage: React.FC = () => {
 
   useEffect(() => {
     if (!backendOnline) return;
-    narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(() => {});
-    narralumeApi.getCluster().then((r) => setLiveWorkers((r.workers as Array<Record<string, unknown>>) || [])).catch(() => {});
+    setLoadFailures([]);
+    const fail = (label: string) => () =>
+      setLoadFailures((prev) => (prev.includes(label) ? prev : [...prev, label]));
+    narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(fail('算力池'));
+    narralumeApi.getCluster().then((r) => setLiveWorkers((r.workers as Array<Record<string, unknown>>) || [])).catch(fail('在线算力节点'));
     narralumeApi.getHealth().then((h) => {
       const urls = (h?.lan_access as { urls?: string[] } | undefined)?.urls;
       if (Array.isArray(urls)) setLanUrls(urls);
-    }).catch(() => {});
-    narralumeApi.listModels().then((r) => setModels(r.items || [])).catch(() => {});
+    }).catch(fail('主控健康与局域网地址'));
+    narralumeApi.listModels().then((r) => setModels(r.items || [])).catch(fail('模型目录'));
     narralumeApi
       .getTrendBudget()
       .then((b) => {
@@ -140,7 +145,7 @@ export const SettingsComputePage: React.FC = () => {
         if (Array.isArray(b.providers) && b.providers.length > 0) setRadarProvider(String(b.providers[0]));
         else setRadarProvider('oss_only');
       })
-      .catch(() => {});
+      .catch(fail('热点雷达预算'));
     narralumeApi
       .listAccounts()
       .then((acc) => {
@@ -151,15 +156,15 @@ export const SettingsComputePage: React.FC = () => {
         }));
         if (dynamicOpts.length > 0) setProviderOptions(dynamicOpts);
       })
-      .catch(() => {});
+      .catch(fail('AI 订阅账号'));
     narralumeApi
       .getProviders()
       .then((r) => {
         setActiveProvider((r.active_provider_or_null as Record<string, unknown>) || null);
         setProbedCognition((r.probed as Record<string, unknown>) || null);
       })
-      .catch(() => {});
-  }, [backendOnline]);
+      .catch(fail('AI 大脑连接状态'));
+  }, [backendOnline, reloadTick]);
 
   const handleGeneratePairingCode = async () => {
     if (!backendOnline) {
@@ -264,6 +269,24 @@ export const SettingsComputePage: React.FC = () => {
   return (
     <AppShell>
       <div className="mx-auto max-w-[1320px] space-y-6 px-4 py-6 md:px-8">
+        {loadFailures.length > 0 && (
+          <div
+            role="alert"
+            data-testid="settings-load-failure"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2.5 text-[12.5px] text-[var(--text)]"
+          >
+            <span>
+              以下设置项从主控端加载失败：<strong>{loadFailures.join('、')}</strong>。页面中对应区域可能不是最新状态，请勿据此判断“未配置”或“离线”。
+            </span>
+            <button
+              type="button"
+              onClick={() => setReloadTick((t) => t + 1)}
+              className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] font-medium hover:border-[var(--accent)]"
+            >
+              重新加载
+            </button>
+          </div>
+        )}
         {/* Clean Commercial Header */}
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
           <div>

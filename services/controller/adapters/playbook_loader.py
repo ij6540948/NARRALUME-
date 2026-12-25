@@ -91,6 +91,39 @@ def clean_subject(prompt: str, fallback: str) -> str:
 
 
 import math
+import re as _re
+
+
+def normalize_dialogues(raw: Any) -> list[dict[str, Any]]:
+    """Normalize script/shot dialogue payloads (dicts or '角色：台词' strings) into a lossless structured list."""
+    out: list[dict[str, Any]] = []
+    for d in raw if isinstance(raw, list) else ([raw] if raw else []):
+        if isinstance(d, dict):
+            line, spk = str(d.get("line") or d.get("text") or "").strip(), str(d.get("speaker") or "").strip()
+        else:
+            txt = str(d or "").strip()
+            m = _re.match(r"^([^：:]{1,12})[：:](.+)$", txt)
+            spk, line = (m.group(1).strip(), m.group(2).strip()) if m else ("", txt)
+        if line:
+            est = float((d.get("est_seconds") if isinstance(d, dict) else 0) or max(1.8, round(len(line) / 4.5, 2)))
+            out.append({"speaker": spk, "line": line, "emotion": str(d.get("emotion") or "") if isinstance(d, dict) else "", "est_seconds": est})
+    return out
+
+
+def dialogue_text_of(dlgs: list[dict[str, Any]]) -> str:
+    return " / ".join(f"{d.get('speaker')}：{d.get('line')}".strip("：") for d in dlgs if d.get("line"))
+
+
+def chunk_evenly(items: list[Any], parts: int) -> list[list[Any]]:
+    """Split items into `parts` contiguous chunks WITHOUT dropping any element."""
+    parts = max(1, int(parts))
+    base, extra = divmod(len(items), parts)
+    out, start = [], 0
+    for i in range(parts):
+        size = base + (1 if i < extra else 0)
+        out.append(list(items[start : start + size]))
+        start += size
+    return out
 
 
 def resolve_gpu_shot_pacing(video_workers: list[Any] | None = None, genre: str = "short_drama") -> dict[str, Any]:
@@ -163,12 +196,12 @@ def balance_shot_frames(
                 part_frames = max(48, int(round((share_sec * fps) / parts)))
                 base_title = str(s.get("title") or f"镜 {s_idx + 1:02d}")
                 base_prompt = str(s.get("prompt") or "")
-                dlgs = list(s.get("dialogues") or [])
+                dlg_chunks = chunk_evenly(normalize_dialogues(s.get("dialogues") or []), parts)
                 for p in range(parts):
                     sz = str(s.get("shot_size") or "medium") if p == 0 else cov_sizes[(s_idx + p) % len(cov_sizes)]
                     mv = str(s.get("movement") or "tracking") if p == 0 else cov_moves[(s_idx + p) % len(cov_moves)]
                     b_tag = beat_tags[p % len(beat_tags)]
-                    p_dlg = [dlgs[p]] if p < len(dlgs) else ([] if p > 0 else dlgs)
+                    p_dlg = dlg_chunks[p]
                     expanded.append({
                         **s,
                         "title": f"{base_title} · 分镜{p + 1}/{parts}（{b_tag}）",
@@ -177,7 +210,8 @@ def balance_shot_frames(
                         "duration_frames": part_frames,
                         "prompt": base_prompt if p == 0 else f"{base_prompt} 切至{CAMERA_PRESET_ZH.get(sz, '中景')}/{CAMERA_PRESET_ZH.get(mv, '推镜')}，承接{b_tag}节拍。",
                         "dialogues": p_dlg,
-                        "dialogue_text": s.get("dialogue_text", "") if p == 0 else (f"{p_dlg[0].get('speaker', '')}：{p_dlg[0].get('line', '')}".strip("：") if p_dlg and isinstance(p_dlg[0], dict) else ""),
+                        "dialogue_text": dialogue_text_of(p_dlg),
+                        "dialogue_speaker": str(p_dlg[0].get("speaker") or "") if p_dlg else "",
                     })
             else:
                 expanded.append(s)

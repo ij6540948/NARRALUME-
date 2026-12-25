@@ -13,7 +13,7 @@ from adapters.capability_registry import resolve_capability_engine
 from adapters.playbook_loader import resolve_gpu_shot_pacing
 from adapters.route_admission import is_gpu_only_task
 from adapters.run_progression import advance_runs_on_job_complete, control_run_child_jobs, sync_shots_to_timeline
-from adapters.script_storyboard import generate_storyboard_from_script, generate_structured_script
+from adapters.script_storyboard import build_shot_sound_cues, generate_storyboard_from_script, generate_structured_script
 from adapters.studio_config import load_studio_settings
 from narralume_controller.helpers import canonical_sha256
 from narralume_controller.models import CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -133,6 +133,22 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
         sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, genre=genre, style_bible=s.get("shooting_style_bible"), gpu_pacing=gpu_pacing, active_provider=sb_prov)
         if sb.get("is_template_draft"):
             used_template_draft = True
+            if strict_ai:
+                run.state = "WAITING_AI_HANDOFF"
+                run.outputs = {**(run.outputs or {}), "waiting_ai_handoff": True, "is_template_draft": True, "handoff_reason": "NO_LIVE_AI_PROVIDER_FOR_UNATTENDED_STORYBOARD"}
+                logs.append({"ts": _now_iso(), "level": "warn", "step": "storyboard", "message": "无人值守模式未连接可用 AI 分镜且未允许模板草稿，已暂停等待 AI 授权或人工交接（不生成模板分镜、不派发 GPU 作业）"})
+                run.logs = logs
+                return [
+                    {"step_id": "idea", "title": "创意解析", "subtitle": f"{genre} · {duration_s}s", "state": "SUCCEEDED"},
+                    {"step_id": "script", "title": "剧本生成", "subtitle": f"{len((proj.script_data or {}).get('scenes', []))} 场剧本", "state": "SUCCEEDED"},
+                    {"step_id": "storyboard", "title": "分镜设计", "subtitle": "等待 AI 授权或人工接管", "state": "WAITING_AI_HANDOFF"},
+                    {"step_id": "video_gen", "title": "视频生成", "subtitle": "待分镜确认", "state": "QUEUED"},
+                    {"step_id": "audio_post", "title": "配音与音轨", "subtitle": "对白/音效/配乐对齐", "state": "QUEUED"},
+                    {"step_id": "qc", "title": "自动质检", "subtitle": "技术+时长+黑场/卡顿校验", "state": "QUEUED"},
+                    {"step_id": "export", "title": "合成导出", "subtitle": "多轨母版输出", "state": "QUEUED"},
+                ]
+        if (sb.get("dialogue_coverage") or {}).get("missing"):
+            logs.append({"ts": _now_iso(), "level": "error", "step": "storyboard", "message": f"分镜对白覆盖不完整：缺失 {sb['dialogue_coverage']['missing']} 句"})
         locked_shots, unlocked_shots = [sh for sh in existing_shots if sh.locked], [sh for sh in existing_shots if not sh.locked]
         for sh in unlocked_shots:
             for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == sh.id)).all():
@@ -143,16 +159,7 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
                 db.delete(sh)
             db.flush()
         for idx, sh_spec in enumerate(sb["shots"], start=1):
-            cues: list[dict[str, Any]] = []
-            if sh_spec.get("dialogues"):
-                for dl in sh_spec["dialogues"]:
-                    if isinstance(dl, dict) and str(dl.get("line") or dl.get("text") or "").strip():
-                        cues.append({"type": "dialogue", "speaker": str(dl.get("speaker") or sh_spec.get("dialogue_speaker") or ""), "text": str(dl.get("line") or dl.get("text") or "").strip(), "emotion": str(dl.get("emotion") or ""), "est_seconds": float(dl.get("est_seconds") or 0.0)})
-            elif sh_spec.get("dialogue_text"):
-                spk, line = _parse_speaker_and_text({"speaker": sh_spec.get("dialogue_speaker"), "text": sh_spec["dialogue_text"]})
-                cues.append({"type": "dialogue", "speaker": spk, "text": line})
-            if sh_spec.get("sfx_text"):
-                cues.append({"type": "sfx", "text": sh_spec["sfx_text"]})
+            cues = build_shot_sound_cues(sh_spec)
             db.add(ShotModel(project_id=proj.id, scene_id=sh_spec["scene_id"], order_index=len(locked_shots) + idx, title=sh_spec["title"], duration_frames=sh_spec["duration_frames"], prompt=sh_spec["prompt"], camera={"shot_size": sh_spec["shot_size"], "movement": sh_spec["movement"]}, sound_cues=cues, status="storyboard_ready"))
         db.flush()
         existing_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()

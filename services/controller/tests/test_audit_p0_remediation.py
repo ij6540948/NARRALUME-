@@ -468,7 +468,11 @@ def test_p1_12_multicharacter_a1_commit_preserves_both_speakers_sequentially(aud
         lease = audit_client.post("/api/v1/workers/w3050-mc/lease", json={}).json()
         if not lease:
             break
-        aid = aid_by_job.get(lease["job_id"], w1_aid)
+        aid = aid_by_job.get(lease["job_id"])
+        if aid is None:
+            # Leased an unrelated queued job from another project: commit a real artifact owned by THAT project
+            other_pid = audit_client.get(f"/api/v1/jobs/{lease['job_id']}").json()["project_id"]
+            aid = _upload_bytes(audit_client, other_pid, _make_wav(tmp_path / f"other_{lease['job_id'][:6]}.wav", dur_s=1.0, freq=330), "audio/wav", "other.wav")
         audit_client.post(f"/api/v1/workers/w3050-mc/jobs/{lease['job_id']}/commit", json={"attempt_id": lease["attempt_id"], "fence": lease["fence"], "output_asset_ids": [aid]}).raise_for_status()
         committed_ids.add(lease["job_id"])
     assert j1["id"] in committed_ids and j2["id"] in committed_ids

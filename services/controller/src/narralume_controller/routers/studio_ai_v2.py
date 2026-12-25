@@ -22,6 +22,7 @@ from adapters.media_engine import find_ffmpeg_binary
 from adapters.playbook_loader import resolve_gpu_shot_pacing
 from adapters.route_admission import is_gpu_only_task
 from adapters.script_storyboard import (
+    build_shot_sound_cues,
     generate_storyboard_from_script,
     generate_structured_script,
     ideate_concepts,
@@ -205,7 +206,7 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
             db.flush()
     base_ord = len(kept_locked) if req.replace_unlocked else len(existing)
     for idx, sh_spec in enumerate(sb["shots"], start=1):
-        cues = [{"type": "dialogue", "text": sh_spec["dialogue_text"]}] if sh_spec.get("dialogue_text") else []
+        cues = build_shot_sound_cues(sh_spec)
         db.add(
             ShotModel(
                 project_id=project_id,
@@ -232,6 +233,8 @@ def ai_generate_storyboard(project_id: str, req: GenStoryboardReq, db: Session =
         "total_frames": sb["total_frames"],
         "target_frames": sb["target_frames"],
         "gpu_pacing": sb.get("gpu_pacing"),
+        "dialogue_coverage": sb.get("dialogue_coverage"),
+        "dialogue_timing_warnings": sb.get("dialogue_timing_warnings") or [],
         "route_source": sb["route_source"],
         "project": _serialize_project(proj, all_shots),
         "timeline": tl,

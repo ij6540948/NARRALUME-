@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
@@ -1517,13 +1517,21 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
             )
         except ValueError:
             continue
-        job.state = "leased"
-        job.worker_id = w.id
-        job.attempt_id = str(uuid.uuid4())
-        job.fence = (job.fence or 0) + 1
-        job.wait_reason = None
-        w.active_attempt = job.attempt_id
+        # Atomic compare-and-swap lease: only ONE worker can win a given (state, fence) snapshot of this job
+        prev_state, prev_fence, new_attempt = job.state, int(job.fence or 0), str(uuid.uuid4())
+        cas = db.execute(
+            update(JobModel)
+            .where(JobModel.id == job.id, JobModel.state == prev_state, func.coalesce(JobModel.fence, 0) == prev_fence)
+            .values(state="leased", worker_id=w.id, attempt_id=new_attempt, fence=prev_fence + 1, wait_reason=None)
+            .execution_options(synchronize_session=False)
+        )
+        if cas.rowcount != 1:
+            db.expire(job)
+            continue
+        db.expire(job)
+        w.active_attempt = new_attempt
         db.commit()
+        db.refresh(job)
         return {
             "job_id": job.id,
             "attempt_id": job.attempt_id,
@@ -1682,8 +1690,10 @@ class WorkerJobEventReq(BaseModel):
 @router.post("/workers/{worker_id}/jobs/{job_id}/events")
 def worker_job_events(worker_id: str, job_id: str, req: WorkerJobEventReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
-    if not job or job.state in {"cancelled", "succeeded"} or job.fence != req.fence or job.attempt_id != req.attempt_id:
-        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效、任务已终态或 fence 不匹配"})
+    if not job or job.state in {"cancelled", "succeeded"} or job.fence != req.fence or job.attempt_id != req.attempt_id or (job.worker_id and job.worker_id != worker_id):
+        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效、任务已终态、fence 不匹配或任务不属于该算力节点"})
+    if req.state == "succeeded":
+        raise HTTPException(status_code=422, detail={"code": "commit_required", "message": "成功状态必须通过 commit 接口携带有效产物提交，事件接口不接受成功状态"})
     job.state = req.state
     if req.progress is not None:
         job.progress = max(0.0, min(1.0, float(req.progress)))
@@ -1711,11 +1721,43 @@ class WorkerJobCommitReq(BaseModel):
     idempotency_key: str | None = None
 
 
+def _validate_commit_artifacts(db: Session, job: JobModel, req: "WorkerJobCommitReq") -> str | None:
+    """A job may only become `succeeded` when it carries real, persisted, non-empty, hash-consistent artifacts."""
+    if not req.output_asset_ids:
+        return "提交结果不含任何产物资产"
+    vault = _vault()
+    for i, aid in enumerate(req.output_asset_ids):
+        a = db.get(AssetModel, aid)
+        if not a:
+            return f"产物资产 {aid} 不存在"
+        if a.project_id and job.project_id and a.project_id != job.project_id:
+            return f"产物资产 {aid} 不属于该任务所在项目"
+        if int(a.size or 0) <= 0 or not vault.object_path(a.sha256).is_file():
+            return f"产物资产 {aid} 文件为空或未落盘"
+        if i < len(req.output_hashes) and req.output_hashes[i] and req.output_hashes[i] != a.sha256:
+            return f"产物资产 {aid} 哈希与提交不一致"
+    return None
+
+
 @router.post("/workers/{worker_id}/jobs/{job_id}/commit")
 def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
-    if not job or job.state in {"cancelled", "succeeded"} or job.fence != req.fence or job.attempt_id != req.attempt_id:
-        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效、任务已取消或 fence 不匹配"})
+    if not job or job.state in {"cancelled", "succeeded"} or job.fence != req.fence or job.attempt_id != req.attempt_id or (job.worker_id and job.worker_id != worker_id):
+        raise HTTPException(status_code=409, detail={"code": "fence_mismatch", "message": "租约已失效、任务已取消、fence 不匹配或任务不属于该算力节点"})
+    artifact_error = _validate_commit_artifacts(db, job, req)
+    if artifact_error:
+        w_bad = db.get(WorkerModel, worker_id)
+        if w_bad and w_bad.active_attempt == req.attempt_id:
+            w_bad.active_attempt = None
+        job.state, job.wait_reason, job.progress = "failed", f"产物校验未通过：{artifact_error}", None
+        job.events = [*(job.events or []), {"seq": len(job.events or []) + 1, "state": "failed", "detail": job.wait_reason}]
+        db.flush()
+        advance_runs_on_job_complete(db, job)
+        db.commit()
+        raise HTTPException(status_code=422, detail={"code": "invalid_artifacts", "message": job.wait_reason})
+    commit_metrics = {k: req.metrics.get(k) for k in ("model_used", "oom_resolution_downscale", "artifact_count") if req.metrics.get(k) is not None}
+    if commit_metrics:
+        job.params = {**(job.params or {}), "commit_metrics": commit_metrics}
     job.outputs = req.output_asset_ids
     job.state = "succeeded"
     job.progress = 1.0

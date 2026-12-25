@@ -11,11 +11,46 @@ from adapters.cognition_router import invoke_cognition_json
 from adapters.playbook_loader import (
     CAMERA_PRESET_ZH,
     balance_shot_frames,
+    chunk_evenly,
     clean_subject,
+    dialogue_text_of,
     list_screenwriting_skills,
     load_playbook_excerpts,
+    normalize_dialogues,
     resolve_gpu_shot_pacing,
 )
+
+
+def _norm_line(txt: str) -> str:
+    return "".join(ch for ch in str(txt or "") if ch.isalnum())
+
+
+def reconcile_dialogue_coverage(shots: list[dict[str, Any]], scenes: list[dict[str, Any]]) -> dict[str, int]:
+    """Guarantee every structured script dialogue line lands in exactly one shot (never silently dropped)."""
+    script_lines = [(str(sc.get("scene_id") or f"scene-{i:02d}"), d) for i, sc in enumerate(scenes, start=1) for d in normalize_dialogues(sc.get("dialogues") or sc.get("dialogue") or [])]
+    present = {_norm_line(d["line"]) for s in shots for d in normalize_dialogues(s.get("dialogues") or [])}
+    restored = unplaced = 0
+    for sid, d in script_lines:
+        if _norm_line(d["line"]) in present:
+            continue
+        target = next((s for s in reversed(shots) if str(s.get("scene_id")) == sid), shots[-1] if shots else None)
+        if target is None:
+            unplaced += 1
+            continue
+        target["dialogues"] = [*normalize_dialogues(target.get("dialogues") or []), d]
+        target["dialogue_text"] = dialogue_text_of(target["dialogues"])
+        present.add(_norm_line(d["line"]))
+        restored += 1
+    return {"script_lines": len(script_lines), "restored": restored, "unplaced": unplaced}
+
+
+def build_shot_sound_cues(sh_spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Persist ALL structured dialogue lines (+ sfx) of a storyboard shot as sound cues."""
+    dlgs = normalize_dialogues(sh_spec.get("dialogues") or []) or normalize_dialogues([sh_spec["dialogue_text"]] if sh_spec.get("dialogue_text") else [])
+    cues = [{"type": "dialogue", "speaker": d["speaker"] or str(sh_spec.get("dialogue_speaker") or ""), "text": d["line"], "emotion": d["emotion"], "est_seconds": d["est_seconds"]} for d in dlgs]
+    if sh_spec.get("sfx_text"):
+        cues.append({"type": "sfx", "text": sh_spec["sfx_text"]})
+    return cues
 
 
 def ideate_concepts(
@@ -164,7 +199,7 @@ def generate_storyboard_from_script(
                 "prompt": str(sh.get("prompt") or prompt),
                 "dialogue_speaker": str(sh.get("dialogue_speaker") or sh.get("speaker") or ""),
                 "dialogue_text": str(sh.get("dialogue_text") or ""),
-                "dialogues": list(sh.get("dialogues") or []),
+                "dialogues": normalize_dialogues(sh.get("dialogues") or ([f"{sh.get('dialogue_speaker') or ''}：{sh.get('dialogue_text')}".lstrip("：")] if sh.get("dialogue_text") else [])),
             })
     else:
         sb_template_draft = True
@@ -173,28 +208,26 @@ def generate_storyboard_from_script(
         src_scenes = scenes or [{"scene_id": "scene-01", "title": "开场建立", "summary": idea, "dialogues": []}]
         idx = 0
         for sc in src_scenes:
-            sid, sc_sum, dlgs = str(sc.get("scene_id") or f"scene-{idx+1:02d}"), str(sc.get("summary") or idea), (sc.get("dialogues") or [])
-            for sub in range(2):
+            sid, sc_sum = str(sc.get("scene_id") or f"scene-{idx+1:02d}"), str(sc.get("summary") or idea)
+            dlgs = normalize_dialogues(sc.get("dialogues") or sc.get("dialogue") or [])
+            n_sub = max(2, min(6, len(dlgs)))
+            for sub, shot_dlgs in enumerate(chunk_evenly(dlgs, n_sub)):
                 sz, mv = sizes[idx % len(sizes)], moves[idx % len(moves)]
-                dlg_obj = dlgs[sub] if sub < len(dlgs) and isinstance(dlgs[sub], dict) else None
-                dlg_line = str(dlg_obj.get("line", "")) if dlg_obj else ""
-                dlg_spk = str(dlg_obj.get("speaker", "")) if dlg_obj else ""
-                dlg_emo = str(dlg_obj.get("emotion", "")) if dlg_obj else ""
-                dlg_sec = float(dlg_obj.get("est_seconds") or 0.0) if dlg_obj else 0.0
-                shot_dlgs = [{"speaker": dlg_spk, "line": dlg_line, "emotion": dlg_emo, "est_seconds": dlg_sec or max(1.8, round(len(dlg_line) / 4.5, 2))}] if dlg_line else []
+                dlg_sec = sum(float(d.get("est_seconds") or 0.0) for d in shot_dlgs)
                 raw_shots.append({
                     "scene_id": sid,
-                    "title": f"镜 {idx+1:02d} · {CAMERA_PRESET_ZH.get(sz, '中景')}（{'建立与动作推进' if sub == 0 else '情绪反应与特写'}）",
+                    "title": f"镜 {idx+1:02d} · {CAMERA_PRESET_ZH.get(sz, '中景')}（{'建立与动作推进' if sub == 0 else '情绪反应与对白'}）",
                     "shot_size": sz,
                     "movement": mv,
-                    "duration_frames": 144 if sub == 0 else 120,
+                    "duration_frames": max(144 if sub == 0 else 120, int(round((dlg_sec + 0.8) * 24))),
                     "prompt": f"{aspect} {mood}电影质感，{CAMERA_PRESET_ZH.get(sz, '中景')}，{CAMERA_PRESET_ZH.get(mv, '平稳运镜')}；{sc_sum}；角色一致性约束：{char_summary}" + (f"；风格圣经：{sb_ctx}" if sb_ctx else "") + "。",
-                    "dialogue_speaker": dlg_spk,
-                    "dialogue_text": f"{dlg_spk}：{dlg_line}".strip("：") if dlg_line else "",
+                    "dialogue_speaker": str(shot_dlgs[0].get("speaker") or "") if shot_dlgs else "",
+                    "dialogue_text": dialogue_text_of(shot_dlgs),
                     "dialogues": shot_dlgs,
                 })
                 idx += 1
 
+    recon = reconcile_dialogue_coverage(raw_shots, scenes)
     balanced = balance_shot_frames(
         raw_shots,
         duration_seconds,
@@ -202,11 +235,16 @@ def generate_storyboard_from_script(
         max_shot_seconds=max_shot_s,
         preferred_shot_seconds=pref_shot_s,
     )
+    final_lines = {_norm_line(d["line"]) for s in balanced for d in normalize_dialogues(s.get("dialogues") or [])}
+    script_set = {_norm_line(d["line"]) for sc in scenes for d in normalize_dialogues(sc.get("dialogues") or sc.get("dialogue") or [])}
+    timing_warnings = [f"{s.get('title')}：对白约 {sum(float(d.get('est_seconds') or 0) for d in s['dialogues']):.1f}s 超过镜长 {s['duration_frames'] / 24:.1f}s" for s in balanced if s.get("dialogues") and sum(float(d.get("est_seconds") or 0) for d in s["dialogues"]) > s["duration_frames"] / 24 + 0.3]
     return {
         "shots": balanced,
         "total_frames": sum(s["duration_frames"] for s in balanced),
         "target_frames": duration_seconds * 24,
         "gpu_pacing": {**pacing, "shot_count": len(balanced)},
+        "dialogue_coverage": {"script_lines": recon["script_lines"], "storyboard_lines": len(final_lines), "restored_by_reconcile": recon["restored"], "missing": len(script_set - final_lines)},
+        "dialogue_timing_warnings": timing_warnings,
         "route_source": "local_template_draft" if sb_template_draft else res["route_source"],
         "is_template_draft": sb_template_draft,
         "ai_handoff_required": sb_template_draft,

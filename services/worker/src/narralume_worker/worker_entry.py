@@ -319,6 +319,9 @@ class NarralumeWorkerAgent:
                     seq += 1
                     self._emit_event(client, lease, seq, "running", pct, msg)
 
+                # Honest OOM bookkeeping: only spatial resolution may be reduced; model/LoRA/frames are NEVER silently changed
+                oom_downscale: dict = {}
+
                 # Merge engine_spec default_params cleanly beneath explicit per-job params
                 engine_spec = params.get("engine_spec") if isinstance(params.get("engine_spec"), dict) else None
                 if engine_spec and isinstance(engine_spec.get("default_params"), dict):
@@ -414,6 +417,7 @@ class NarralumeWorkerAgent:
                             else:
                                 for ep in img_inputs[1:3]:
                                     extra_refs.append(upload_image_to_comfyui(comfy["url"], ep.name, ep.read_bytes()))
+                            img_edit_mode = True
                             wf, model_used = build_image_edit_workflow(
                                 prompt=prompt_text,
                                 catalog=comfy,
@@ -428,6 +432,7 @@ class NarralumeWorkerAgent:
                                 negative_prompt=str(params.get("negative_prompt") or "blurry, distorted, artifacts, watermark"),
                             )
                         else:
+                            img_edit_mode = False
                             wf, model_used = build_live_image_workflow(
                                 prompt=prompt_text,
                                 catalog=comfy,
@@ -446,11 +451,22 @@ class NarralumeWorkerAgent:
                         except RuntimeError as oom_exc:
                             if any(tok in str(oom_exc).lower() for tok in ("out of memory", "oom", "allocation on device")):
                                 interrupt_and_free_comfyui(comfy["url"])
+                                if img_edit_mode:
+                                    raise RuntimeError("显存不足 (OOM)：局部改图/多参考任务不允许自动改成普通生图，已终止以保护原图与参考一致性") from oom_exc
                                 safe_w = max(512, (int(params.get("width", 1024)) * 3 // 4) // 16 * 16)
                                 safe_h = max(384, (int(params.get("height", 576)) * 3 // 4) // 16 * 16)
-                                _progress(0.2, f"图像生成显存不足 (OOM)，自动释放显存并降档至 {safe_w}x{safe_h} 重试...")
-                                wf_retry, model_used = build_live_image_workflow(prompt=prompt_text, catalog=comfy, width=safe_w, height=safe_h, seed=seed)
+                                _progress(0.2, f"图像生成显存不足 (OOM)，同模型仅降分辨率至 {safe_w}x{safe_h} 重试...")
+                                wf_retry, model_used = build_live_image_workflow(
+                                    prompt=prompt_text,
+                                    catalog=comfy,
+                                    width=safe_w,
+                                    height=safe_h,
+                                    seed=seed,
+                                    negative_prompt=str(params.get("negative_prompt") or "blurry, distorted, low quality, watermark, text"),
+                                    model_override=params.get("model_override"),
+                                )
                                 artifacts = submit_and_wait_comfyui(comfy["url"], wf_retry, on_progress=_progress)
+                                oom_downscale = {"width": safe_w, "height": safe_h}
                                 model_used = f"{model_used}:oom_recovered({safe_w}x{safe_h})"
                             else:
                                 raise
@@ -512,6 +528,7 @@ class NarralumeWorkerAgent:
                             start_img_name = upload_image_to_comfyui(comfy["url"], kf_out[0]["filename"], kf_out[0]["bytes"])
 
                         if params.get("motion_track_coords") and start_img_name and comfy.get("has_wan_move_track"):
+                            video_builder = "motion_track"
                             wf, model_used = build_wan_motion_track_workflow(
                                 prompt=prompt_text,
                                 catalog=comfy,
@@ -525,6 +542,7 @@ class NarralumeWorkerAgent:
                             )
                         elif requested_engine == "minimax_h3" and comfy.get("has_minimax_h3"):
                             ref_names = ref_img_names or ([start_img_name] if (start_img_name and params.get("character_ref")) else None)
+                            video_builder = "minimax_h3"
                             wf, model_used = build_minimax_h3_video_workflow(
                                 prompt=prompt_text,
                                 catalog=comfy,
@@ -537,6 +555,7 @@ class NarralumeWorkerAgent:
                                 seed=seed,
                             )
                         else:
+                            video_builder = "live"
                             wf, model_used = build_live_video_workflow(
                                 prompt=prompt_text,
                                 catalog=comfy,
@@ -558,25 +577,29 @@ class NarralumeWorkerAgent:
                             artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
                         except RuntimeError as oom_exc:
                             if any(tok in str(oom_exc).lower() for tok in ("out of memory", "oom", "allocation on device")):
-                                # Automatic OOM Recovery: free VRAM, step down dimensions/frames & retry once (A18-10)
+                                # Honest OOM Recovery: SAME model family, SAME LoRA/camera, SAME frame count; only spatial resolution steps down
                                 interrupt_and_free_comfyui(comfy["url"])
+                                if video_builder != "live":
+                                    raise RuntimeError(f"显存不足 (OOM)：{video_builder} 引擎不支持同模型自动降档，已终止以避免擅自更换模型；请降低分辨率或释放显存后重试") from oom_exc
                                 safe_w = max(384, (int(params.get("width", 832)) * 3 // 4) // 16 * 16)
                                 safe_h = max(256, (int(params.get("height", 480)) * 3 // 4) // 16 * 16)
-                                safe_f = max(17, min(int(params.get("frames", 33)), 33))
-                                _progress(0.2, f"检测到显存不足 (OOM)，自动释放显存并降档至 {safe_w}x{safe_h} ({safe_f}f) 重试...")
+                                keep_f = int(params.get("frames", 33))
+                                _progress(0.2, f"检测到显存不足 (OOM)，同模型同时长仅降分辨率至 {safe_w}x{safe_h}（保持 {keep_f} 帧）重试...")
                                 wf_retry, model_used = build_live_video_workflow(
                                     prompt=prompt_text,
                                     catalog=comfy,
                                     start_image_name=start_img_name,
                                     end_image_name=end_img_name,
                                     camera=params.get("camera"),
+                                    lora_name=params.get("lora_name"),
                                     width=safe_w,
                                     height=safe_h,
-                                    frames=safe_f,
+                                    frames=keep_f,
                                     fps=float(params.get("fps", 16.0)),
                                     seed=seed,
                                 )
                                 artifacts = submit_and_wait_comfyui(comfy["url"], wf_retry, on_progress=_progress)
+                                oom_downscale = {"width": safe_w, "height": safe_h, "frames": keep_f}
                                 model_used = f"{model_used}:oom_recovered({safe_w}x{safe_h})"
                             else:
                                 raise
@@ -612,6 +635,8 @@ class NarralumeWorkerAgent:
 
                 uploaded_ids: list[str] = []
                 uploaded_hashes: list[str] = []
+                if not artifacts:
+                    raise RuntimeError("推理流程结束但没有产出任何文件，按失败上报（绝不以空结果标记成功）")
                 for art in artifacts:
                     saved = self._upload_output_asset(client, project_id, art)
                     uploaded_ids.append(saved["id"])
@@ -629,7 +654,7 @@ class NarralumeWorkerAgent:
                         "fence": lease["fence"],
                         "output_asset_ids": uploaded_ids,
                         "output_hashes": uploaded_hashes,
-                        "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids), "telemetry": probe_live_gpu_telemetry()},
+                        "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids), "oom_resolution_downscale": oom_downscale or None, "telemetry": probe_live_gpu_telemetry()},
                     },
                 )
                 commit.raise_for_status()
