@@ -131,7 +131,9 @@
     "emptyTrash": "回收站是空的。",
     "floor": "制作现场",
     "importingBundle": "正在导入…",
-    "openImported": "打开项目"
+    "openImported": "打开项目",
+    "batchExportConfigTitle": "批量导出配置（已选 {{count}} 个项目）",
+    "batchExportOverride": "单项目单独覆写"
   },
   "modes": {
     "guided": "引导制作",
@@ -157,7 +159,8 @@
     "namingTemplate": "自定义交付命名模板",
     "noDeliveries": "还没有已交付的版本。",
     "noOverwriteHint": "自动递增版本号，不覆盖已有交付",
-    "wholeFilm": "整条成片"
+    "wholeFilm": "整条成片",
+    "autoReframe": "导出多画幅字幕版时自动智能重构图"
   },
   "shortcuts": {
     "title": "快捷键设置",
@@ -253,7 +256,15 @@
     "defaultFps": "默认帧率",
     "opsStorage": "存储与运维",
     "customizeShortcuts": "自定义快捷键",
-    "layout": "工作区布局"
+    "layout": "工作区布局",
+    "ai": "写内容的 AI",
+    "stages": "各环节的模型和方法",
+    "machines": "电脑和显卡",
+    "models": "模型",
+    "defaults": "新项目默认",
+    "backup": "备份和恢复",
+    "governance": "审计与基准",
+    "governanceHint": "查看脱敏后的助手日志、各环节耗时统计、视觉模型与人工盲评分离台账、精度与显卡预检、项目外发授权和发行前全项自检。"
   },
   "plainHint": {
     "recommended": "推荐",
@@ -437,16 +448,94 @@
     "bundleRolledBack": "已回滚至所选快照",
     "manifestParseError": "插件配置清单格式有误，请检查括号与引号",
     "pluginRegistered": "插件已登记",
-    "pluginRemoved": "插件已卸载，旧项目信息已保留"
+    "pluginRemoved": "插件已卸载，旧项目信息已保留",
+    "hotCache": "热缓存路径与上限",
+    "prefetch": "提前预取策略",
+    "gcRetention": "垃圾回收保留天数",
+    "backpressure": "存储主机网口与磁盘背压阈值"
   },
   "cluster": {
     "tabs": "集群与连接分区",
-    "benchDone": "节点双向网络测速已完成"
+    "benchDone": "节点双向网络测速已完成",
+    "probeBtn": "探测实际可用能力",
+    "handoffCopy": "复制交接包",
+    "handoffDownload": "下载交接文件"
   },
   "modelCache": {
     "title": "模型缓存配额与自动淘汰",
     "hint": "按最久未用原则自动淘汰冷模型，正在执行中的模型会受保护不被清理。",
-    "quotaSaved": "模型缓存配额已更新"
+    "quotaSaved": "模型缓存配额已更新",
+    "sourcesHeading": "已占用空间模型明细",
+    "customQuotaEvict": "自定义瘦身目标上限"
+  },
+  "backup": {
+    "dailyHour": "每日自动备份钟点",
+    "verifyLog": "最近备份校验记录",
+    "pendingConfirm": "恢复后待人工核实任务",
+    "confirmContinue": "确认继续执行",
+    "skipCancel": "取消并跳过"
+  },
+  "egress": {
+    "title": "项目外发数据授权",
+    "projectTitle": "《{{title}}》外发数据授权",
+    "topbarTitle": "外发数据授权",
+    "dialogTitle": "外发数据授权设置",
+    "modeLabel": "数据处理范围",
+    "modeLocal": "仅本机处理（严禁外发）",
+    "modeTextFrames": "仅允许文字与关键帧",
+    "modeFullMedia": "仅允许下方勾选的指定素材",
+    "badgeLocal": "默认严格：仅本机处理",
+    "badgeTextFrames": "已授权：仅文字与关键帧",
+    "badgeFullMedia": "已授权：指定素材可外发",
+    "pickProviders": "勾选允许接收数据的已登记服务商（必选）",
+    "pickAssets": "勾选允许外发的指定素材（已选 {{count}} 项）",
+    "noAssets": "该项目暂无可选素材，请先上传或关联素材。",
+    "reasonLabel": "授权备注",
+    "reasonPlaceholder": "授权说明或审计备注（可选）",
+    "auditHint": "所有变更均记入脱敏审计台账",
+    "saveBtn": "保存外发授权",
+    "savedExternal": "已保存该项目外发数据授权",
+    "savedLocal": "已锁定为严格仅本机处理"
+  },
+  "governance": {
+    "tabs": "审计与基准分区",
+    "tabLogs": "助手日志与脱敏",
+    "tabTimings": "环节耗时统计",
+    "tabBenchmarks": "评委对比台账",
+    "tabQuant": "精度预检与离线包",
+    "tabEgress": "外发数据授权",
+    "tabRelease": "发行前自检",
+    "logsSummary": "已展示最近 {{count}} 条脱敏后的助手与外发审计记录。",
+    "runAudit": "一键执行脱敏泄露自检",
+    "auditPass": "脱敏自检通过：零敏感泄露",
+    "auditWarn": "脱敏自检发现疑似泄露项，请核查",
+    "benchmarkSaved": "基准评测记录已写入台账",
+    "validateQuant": "执行兼容性预检",
+    "planOffline": "生成离线分发清单",
+    "releaseVerify": "重新执行发行前全项自检"
+  },
+  "publish": {
+    "perPlatformCopy": "分平台独立微调文案",
+    "backfillReceipt": "回填平台回执",
+    "receiptSaved": "平台发布回执已保存"
+  },
+  "production": {
+    "advancedMetrics": "高级指标（仅自有数据）",
+    "variantComparison": "同条件版本对照表",
+    "promotionEligible": "达到晋升门禁标准",
+    "promotionBlocked": "暂未达到晋升门禁",
+    "unavailableReason": "数据不可用原因"
+  },
+  "flows": {
+    "portableTools": "可移植迁移、回归检查与事件触发",
+    "exportPortable": "导出无密可移植包",
+    "importPortable": "导入可移植包",
+    "regressionCheck": "节点兼容性回归检查",
+    "triggerEvent": "手动触发事件测试"
+  },
+  "director": {
+    "previewPlan": "预览执行计划",
+    "importProjectFiles": "导入导演工程文件"
   },
   "makeStudio": {
     "backToRadar": "回到灵感",

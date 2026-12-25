@@ -102,6 +102,16 @@ def _pairing_code_file() -> str:
     return Path(file).read_text(encoding="utf-8").strip() if file else ""
 
 
+def _parse_checkpoint_step(filename: str, fallback: int) -> int:
+    """Extract numeric training step from LoRA checkpoint filename (e.g. `_000500` -> 500)."""
+    stem = Path(filename).stem
+    for pat in (r"(?:step|steps|iter)[_-]?(\d+)", r"[_-](\d{2,})$", r"(\d{3,})"):
+        m = re.search(pat, stem, re.IGNORECASE)
+        if m:
+            return int(m.group(1))
+    return fallback
+
+
 class NarralumeWorkerAgent:
     def __init__(self, controller_url: str, worker_id: str | None = None, pairing_code: str | None = None) -> None:
         self.controller_url = controller_url.rstrip("/")
@@ -118,6 +128,7 @@ class NarralumeWorkerAgent:
         self.second = self.engines.get("wangp")
         self.resting: threading.Timer | None = None  # 主引擎与第二引擎统一闲置卸显存计时器
         self._resident_key: tuple[str, str] | None = None
+        self._last_model_dirs: list[str] = []
         self._idle_power = json.loads(config_path("device_pools.json").read_text(encoding="utf-8")).get("idle_power") or {"unload_after_minutes": 10, "action": "unload_models", "sleep_enabled": False}
         self._cache_scan: tuple[float, dict[str, Any]] = (0.0, {})
         self._input_cache_dir = engines_root() / "asset-cache"
@@ -273,6 +284,17 @@ class NarralumeWorkerAgent:
             )
         return reg
 
+    def sync_model_dirs(self, model_dirs: list[str] | None) -> Path | None:
+        """Write ComfyUI extra_model_paths.yaml into the exact directory read by local_engine.py when model_dirs change."""
+        cleaned = [str(d).strip() for d in (model_dirs or []) if str(d).strip()]
+        if not cleaned or cleaned == self._last_model_dirs:
+            return None
+        comfy_eng = self.engines.get("comfyui")
+        base_dir = comfy_eng.dir if comfy_eng is not None else (engines_root() / "comfyui")
+        yaml_path = model_trust.sync_extra_model_paths([Path(d) for d in cleaned], base_dir / "extra_model_paths.yaml")
+        self._last_model_dirs = cleaned
+        return yaml_path
+
     def heartbeat(self) -> dict[str, Any]:
         now = time.monotonic()
         if now - self._cache_scan[0] > 60:
@@ -282,7 +304,10 @@ class NarralumeWorkerAgent:
                 log.warning("model_cache.scan_all failed during heartbeat: %s", exc)
                 self._cache_scan = (now, {"total_bytes": 0, "error": str(exc)[:300]})
         metrics = {**vitals(), "cache": self._cache_scan[1]}
-        return self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": metrics, "available_models": []})
+        resp = self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": metrics, "available_models": []})
+        if isinstance(resp, dict) and resp.get("model_dirs"):
+            self.sync_model_dirs(resp.get("model_dirs"))
+        return resp
 
     def ask_queue(self, slot: int, now: str | None) -> str | None:
         return self._post(f"/api/v1/workers/{self.worker_id}/watch", {"slot": slot, "now": now})["queue"]
@@ -534,11 +559,10 @@ class NarralumeWorkerAgent:
                         engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, safe_params, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
                         if kind == "lora.train":
                             cps = []
-                            for p in outputs:
-                                if p.suffix.lower() == ".safetensors":
-                                    model_trust.validate_safetensors_header(p)
-                                    with p.open("rb") as fh:
-                                        cps.append({"filename": p.name, "sha256": hashlib.file_digest(fh, "sha256").hexdigest()})
+                            for idx, p in enumerate((x for x in outputs if x.suffix.lower() == ".safetensors"), start=1):
+                                model_trust.validate_safetensors_header(p)
+                                with p.open("rb") as fh:
+                                    cps.append({"filename": p.name, "step": _parse_checkpoint_step(p.name, idx), "sha256": hashlib.file_digest(fh, "sha256").hexdigest()})
                             extra |= {"checkpoints": cps, "base_model_hash": str(params.get("base_model_hash") or "")}
                     except Exception:
                         if kind == "lora.train":
@@ -577,9 +601,13 @@ class NarralumeWorkerAgent:
         async def beat() -> None:
             while True:
                 try:
-                    token = (await asyncio.to_thread(self.heartbeat))["temporal_token"]
-                    for client in clients:
-                        client.api_key = token
+                    hb = await asyncio.to_thread(self.heartbeat)
+                    if isinstance(hb, dict):
+                        if hb.get("model_dirs"):
+                            await asyncio.to_thread(self.sync_model_dirs, hb["model_dirs"])
+                        if token := hb.get("temporal_token"):
+                            for client in clients:
+                                client.api_key = token
                 except Exception:
                     log.exception("心跳没送到主控，稍后再试")
                 await asyncio.sleep(10)
@@ -606,10 +634,13 @@ def main() -> None:
     ap.add_argument("--register-only", action="store_true", help="登记后退出")
     args = ap.parse_args()
 
-    controller_url = args.controller_url
-    if args.discover and (discovered := discover_controller()):
+    controller_url = (args.controller_url or "").strip()
+    unconfigured = not controller_url or controller_url.startswith("@")
+    if (args.discover or unconfigured) and (discovered := discover_controller()):
         log.info("mDNS 发现局域网主控：%s", discovered)
         controller_url = discovered
+    elif unconfigured:
+        controller_url = "http://127.0.0.1:8000"
     agent = NarralumeWorkerAgent(controller_url, worker_id=args.worker_id, pairing_code=args.pairing_code)
     if args.probe_only:
         print(json.dumps({"hardware": agent.hardware, "live_engines": agent.probe_live_engines()}, ensure_ascii=False, indent=2))

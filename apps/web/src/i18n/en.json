@@ -131,7 +131,9 @@
     "emptyTrash": "Trash is empty.",
     "floor": "Production Floor",
     "importingBundle": "Importing…",
-    "openImported": "Open project"
+    "openImported": "Open project",
+    "batchExportConfigTitle": "Batch Export Settings ({{count}} selected)",
+    "batchExportOverride": "Per-project overrides"
   },
   "modes": {
     "guided": "Guided",
@@ -157,7 +159,8 @@
     "namingTemplate": "Custom delivery naming template",
     "noDeliveries": "No delivered versions yet.",
     "noOverwriteHint": "Auto-increments versions without overwriting previous deliveries",
-    "wholeFilm": "Full film"
+    "wholeFilm": "Full film",
+    "autoReframe": "Auto smart-reframe when exporting multi-aspect subtitled cuts"
   },
   "shortcuts": {
     "title": "Keyboard Shortcuts",
@@ -253,7 +256,15 @@
     "defaultFps": "Default frame rate",
     "opsStorage": "Storage & Ops",
     "customizeShortcuts": "Customize shortcuts",
-    "layout": "Workspace layout"
+    "layout": "Workspace layout",
+    "ai": "AI Writer",
+    "stages": "Stage Models & Workflows",
+    "machines": "Compute & GPUs",
+    "models": "Models",
+    "defaults": "Project Defaults",
+    "backup": "Backup & Restore",
+    "governance": "Audit & Benchmarks",
+    "governanceHint": "Inspect redacted assistant logs, stage timing P50/P95 metrics, separated visual-model and human blind review ledgers, precision compatibility checks, project egress consent, and release verification."
   },
   "plainHint": {
     "recommended": "Recommended",
@@ -437,16 +448,94 @@
     "bundleRolledBack": "Rolled back to selected snapshot",
     "manifestParseError": "Invalid plugin manifest syntax; check braces and quotes",
     "pluginRegistered": "Plugin registered",
-    "pluginRemoved": "Plugin removed; existing project data preserved"
+    "pluginRemoved": "Plugin removed; existing project data preserved",
+    "hotCache": "Hot cache path & limit",
+    "prefetch": "Prefetch policy",
+    "gcRetention": "Garbage collection retention days",
+    "backpressure": "Storage host network & disk backpressure thresholds"
   },
   "cluster": {
     "tabs": "Cluster & provider sections",
-    "benchDone": "Node network benchmark completed"
+    "benchDone": "Node network benchmark completed",
+    "probeBtn": "Probe live capabilities",
+    "handoffCopy": "Copy handoff bundle",
+    "handoffDownload": "Download handoff file"
   },
   "modelCache": {
     "title": "Model cache quota & auto eviction",
     "hint": "Evicts least-recently-used models automatically while protecting models in active jobs.",
-    "quotaSaved": "Model cache quota updated"
+    "quotaSaved": "Model cache quota updated",
+    "sourcesHeading": "Cached models breakdown",
+    "customQuotaEvict": "Custom target quota cleanup"
+  },
+  "backup": {
+    "dailyHour": "Daily automatic backup hour",
+    "verifyLog": "Recent backup verification log",
+    "pendingConfirm": "Restored tasks awaiting confirmation",
+    "confirmContinue": "Confirm & continue",
+    "skipCancel": "Cancel & skip"
+  },
+  "egress": {
+    "title": "Project External Data Consent",
+    "projectTitle": "External Data Consent for \"{{title}}\"",
+    "topbarTitle": "External data consent",
+    "dialogTitle": "External Data Consent Settings",
+    "modeLabel": "Data processing boundary",
+    "modeLocal": "Local machine only (strictly no egress)",
+    "modeTextFrames": "Allow text and keyframes only",
+    "modeFullMedia": "Allow selected assets listed below only",
+    "badgeLocal": "Strict default: Local only",
+    "badgeTextFrames": "Approved: Text & keyframes only",
+    "badgeFullMedia": "Approved: Selected assets only",
+    "pickProviders": "Select registered providers allowed to receive data (required)",
+    "pickAssets": "Select specific assets allowed for external send ({{count}} selected)",
+    "noAssets": "No assets linked to this project yet.",
+    "reasonLabel": "Authorization note",
+    "reasonPlaceholder": "Optional audit or authorization reason",
+    "auditHint": "Every change is recorded in the redacted audit ledger",
+    "saveBtn": "Save consent",
+    "savedExternal": "Project external data consent saved",
+    "savedLocal": "Locked strictly to local processing"
+  },
+  "governance": {
+    "tabs": "Audit & benchmark sections",
+    "tabLogs": "Assistant Logs & Audit",
+    "tabTimings": "Stage Timings",
+    "tabBenchmarks": "Review Benchmarks",
+    "tabQuant": "Precision & Offline Plan",
+    "tabEgress": "External Data Consent",
+    "tabRelease": "Release Verification",
+    "logsSummary": "Showing the latest {{count}} redacted assistant and egress audit entries.",
+    "runAudit": "Run redaction leak self-check",
+    "auditPass": "Redaction audit passed: zero leaks detected",
+    "auditWarn": "Potential unredacted items found; please review",
+    "benchmarkSaved": "Benchmark evaluation saved to ledger",
+    "validateQuant": "Run compatibility preflight",
+    "planOffline": "Build offline distribution plan",
+    "releaseVerify": "Re-run release verification"
+  },
+  "publish": {
+    "perPlatformCopy": "Customize copy per platform",
+    "backfillReceipt": "Record platform receipt",
+    "receiptSaved": "Platform publication receipt saved"
+  },
+  "production": {
+    "advancedMetrics": "Advanced metrics (owner data only)",
+    "variantComparison": "Same-condition variant comparison",
+    "promotionEligible": "Promotion gate met",
+    "promotionBlocked": "Promotion gate not yet met",
+    "unavailableReason": "Data unavailability reason"
+  },
+  "flows": {
+    "portableTools": "Portable export/import, regression check & event trigger",
+    "exportPortable": "Export secret-free portable bundle",
+    "importPortable": "Import portable bundle",
+    "regressionCheck": "Node compatibility regression check",
+    "triggerEvent": "Test manual event trigger"
+  },
+  "director": {
+    "previewPlan": "Preview execution plan",
+    "importProjectFiles": "Import director project files"
   },
   "makeStudio": {
     "backToRadar": "Back to Radar",

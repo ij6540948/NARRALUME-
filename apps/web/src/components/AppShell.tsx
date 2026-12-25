@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
+import * as Tabs from '@radix-ui/react-tabs';
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Box, Clapperboard, FolderOpen, History, Home, Layers, LayoutGrid, Monitor, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings, SlidersHorizontal, Sparkles, Upload, Waypoints, X } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 
 import { BrandLogo } from './BrandLogo';
+import { EgressConsentButton } from './EgressConsentDialog';
 import { ExportModal } from './ExportModal';
 import { ResizableGroup, ResizableHandle, ResizablePanel, usePanelRef } from './ResizableShell';
 import { RevisionList } from './RevisionList';
@@ -171,33 +173,35 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* Workspace creation mode switcher */}
         {isStudioRoute ? (
-          <div
-            role="tablist"
-            aria-label={t('topbar.modeSwitch')}
-            className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1"
+          <Tabs.Root
+            value={/\/(canvas|stage)$/.test(location.pathname) ? '' : currentModeFromPath}
+            onValueChange={(v) => v && handleModeSwitch(v as CreationMode)}
+            className="shrink-0"
           >
-            {MODE_TABS.map((tab) => {
-              const isAct = currentModeFromPath === tab.id && !/\/(canvas|stage)$/.test(location.pathname);
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isAct}
-                  data-testid={tab.testId}
-                  onClick={() => handleModeSwitch(tab.id)}
-                  className={`flex items-center gap-1.5 rounded-full px-2.5 2xl:px-3.5 py-1.5 text-[12.5px] 2xl:text-[13px] font-medium whitespace-nowrap transition-colors ${
-                    isAct
-                      ? 'btn-iris text-white'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{t(tab.labelKey)}</span>
-                </button>
-              );
-            })}
-          </div>
+            <Tabs.List
+              aria-label={t('topbar.modeSwitch')}
+              className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1"
+            >
+              {MODE_TABS.map((tab) => {
+                const isAct = currentModeFromPath === tab.id && !/\/(canvas|stage)$/.test(location.pathname);
+                return (
+                  <Tabs.Trigger
+                    key={tab.id}
+                    value={tab.id}
+                    data-testid={tab.testId}
+                    className={`flex items-center gap-1.5 rounded-full px-2.5 2xl:px-3.5 py-1.5 text-[12.5px] 2xl:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      isAct
+                        ? 'btn-iris text-white'
+                        : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {tab.icon}
+                    <span>{t(tab.labelKey)}</span>
+                  </Tabs.Trigger>
+                );
+              })}
+            </Tabs.List>
+          </Tabs.Root>
         ) : null}
 
         {/* Right Action Controls */}
@@ -254,6 +258,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 <Monitor className="h-4 w-4 shrink-0" />
                 <span className="hidden 2xl:inline">{t('topbar.previewWindow')}</span>
               </button>
+
+              <EgressConsentButton projectId={currentProject.id} projectTitle={currentProject.title} />
 
               <button
                 type="button"

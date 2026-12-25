@@ -2,9 +2,9 @@ import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, u
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { AlertTriangle, Check, Download as DownloadIcon, Eye, FilePlus2, FolderInput, Import, LayoutGrid, List, Music, Pencil, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Download as DownloadIcon, Eye, FilePlus2, FolderInput, GitBranch, Import, LayoutGrid, List, Music, Pencil, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -83,6 +83,13 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
   const previewZoneRef = useRef<HTMLDivElement>(null);
   const [extOpen, setExtOpen] = useState(false);
   const [ext, setExt] = useState({ provider: '', url: '', consent: false, file: null as File | null });
+  const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
+  const [lineageAsset, setLineageAsset] = useState<AssetRecord | null>(null);
+  const depsQuery = useQuery({
+    queryKey: ['asset-deps', lineageAsset?.id ?? ''],
+    queryFn: () => narralumeApi.assetDependencies(lineageAsset!.id),
+    enabled: Boolean(lineageAsset),
+  });
 
   const now = useDeferredValue(query.trim());
   const wanted: LibraryFind = { ...filter, kind, query: now, trashed: bin };
@@ -121,10 +128,23 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
   const importExternal = useMutation({
     mutationFn: async () => {
       const localIds = [...chosen];
-      if (ext.file) localIds.push((await narralumeApi.uploadAssetFile(ext.file)).id);
-      return narralumeApi.importProviderOutput({ provider_name: ext.provider.trim(), local_asset_ids: Array.from(new Set(localIds)), source_url: ext.url.trim() || null, consent: ext.consent, confirmation_token: crypto.randomUUID(), idempotency_key: crypto.randomUUID() });
+      let uploadedId = '';
+      if (ext.file) {
+        uploadedId = (await narralumeApi.uploadAssetFile(ext.file)).id;
+        localIds.push(uploadedId);
+      }
+      const res = await narralumeApi.importProviderOutput({ provider_name: ext.provider.trim(), local_asset_ids: Array.from(new Set(localIds)), source_url: ext.url.trim() || null, consent: ext.consent, confirmation_token: crypto.randomUUID(), idempotency_key: crypto.randomUUID() });
+      return { ...res, uploadedId };
     },
-    onSuccess: (res) => { setExtOpen(false); setExt({ provider: '', url: '', consent: false, file: null }); void cache.invalidateQueries({ queryKey: ['assets'] }); setToast(`已导入来自“${res.provider}”的外部产出`); },
+    onSuccess: (res) => {
+      const freshIds = Array.from(new Set([...(res.asset_refs ?? []), ...(res.uploadedId ? [res.uploadedId] : [])]));
+      if (freshIds.length) setHighlightedIds(freshIds);
+      setExtOpen(false);
+      setExt({ provider: '', url: '', consent: false, file: null });
+      void cache.invalidateQueries({ queryKey: ['assets'] });
+      void cache.refetchQueries({ queryKey: ['assets', 'wall'] });
+      setToast(`已导入来自“${res.provider}”的外部产出${freshIds.length ? `（已高亮 ${freshIds.length} 项新入库素材）` : ''}`);
+    },
     onError: (err: Error) => setToast(err.message),
   });
 
@@ -235,6 +255,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
         ]
       : [
           { label: '处理', icon: SlidersHorizontal, run: () => touch([a]) },
+          { label: '查看引用关系', icon: GitBranch, run: () => setLineageAsset(a) },
           { label: '到画布上改', icon: WandSparkles, off: isKind(a, 'audio/'), run: () => void retouch([a]) },
           ...(isKind(a, 'video/') ? [{ label: '逐镜拆解', icon: ScanSearch, run: () => void study(a) }] : []),
           ...(isKind(a, 'video/') ? [{ label: '发布到平台', icon: Send, run: () => setPublishing({ title: a.original_name.replace(/\.\w+$/, ''), assetId: a.id, projectId: projects.find((p) => p.id === a.project_id)?.id }) }] : []),
@@ -332,12 +353,13 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
         {virtual.getVirtualItems().map((v) => {
           const a = shown[v.index];
           const on = chosen.includes(a.id);
+          const fresh = highlightedIds.includes(a.id);
           const size = a.media_info.video;
           const staleReason = staleReasonOf(a);
           if (!grid)
             return (
               <RightClick key={v.key} actions={actionsOf(a)}>
-                <li ref={virtual.measureElement} data-index={v.index} className={`group absolute left-0 top-0 flex h-[60px] w-full items-center gap-4 border-b border-[var(--border-subtle)] px-2 ${on ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--surface)]'}`} style={{ transform: `translateY(${v.start - box.top}px)` }}>
+                <li ref={virtual.measureElement} data-index={v.index} className={`group absolute left-0 top-0 flex h-[60px] w-full items-center gap-4 border-b border-[var(--border-subtle)] px-2 ${on || fresh ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--surface)]'}`} style={{ transform: `translateY(${v.start - box.top}px)` }}>
                   <input type="checkbox" checked={on} aria-label={`选中 ${a.original_name}`} onChange={() => toggle(a)} className="h-4 w-4 accent-[var(--accent)]" />
                   <DraggableAssetWrap asset={a} className="shrink-0">
                     <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => !isKind(a, 'audio/') && setViewing(pictures.indexOf(a))} className="h-11 w-[78px] shrink-0 overflow-hidden rounded-lg bg-[var(--surface-raised)]">
@@ -359,7 +381,8 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           return (
             <RightClick key={v.key} actions={actionsOf(a)}>
             <li ref={virtual.measureElement} data-index={v.index} className="group absolute left-0 top-0" style={{ width, transform: `translate(${v.lane * (width + GAP)}px, ${v.start - box.top}px)` }}>
-              <DraggableAssetWrap asset={a} className={`relative overflow-hidden rounded-2xl border ${on ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
+              <DraggableAssetWrap asset={a} className={`relative overflow-hidden rounded-2xl border ${on || fresh ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
+                {fresh && <span data-testid="fresh-import-badge" className="absolute right-10 top-2 z-10 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-medium text-white">新导入</span>}
                 {isKind(a, 'audio/') ? <Sound asset={a} /> : (
                   <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => (chosen.length ? toggle(a) : setViewing(pictures.indexOf(a)))} className="block w-full">
                     {size ? <div style={{ aspectRatio: `${size.width} / ${size.height}` }}><HoverMedia asset={a} className="h-full w-full" /></div> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" className="w-full" />}
@@ -519,6 +542,58 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
             <label className="block space-y-1 text-[12.5px] text-[var(--muted)]"><span>附带本地文件（可选，已选素材 {chosen.length} 个将一并登记）</span><input type="file" accept="video/*,image/*,audio/*" onChange={(e) => setExt({ ...ext, file: e.target.files?.[0] ?? null })} className="block w-full text-[12.5px]" /></label>
             <label className="flex items-start gap-2 text-[12.5px]"><input type="checkbox" checked={ext.consent} onChange={(e) => setExt({ ...ext, consent: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" /><span>我已确认拥有该外部产出的合法使用授权与隐私同意。</span></label>
             <div className="flex justify-end gap-2 pt-1"><Dialog.Close className={PILL}>取消</Dialog.Close><button type="button" disabled={!ext.provider.trim() || !ext.consent || importExternal.isPending} onClick={() => importExternal.mutate()} className={PRIMARY}>{importExternal.isPending && <Spin />}确认导入</button></div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+      <Dialog.Root open={Boolean(lineageAsset)} onOpenChange={(open) => !open && setLineageAsset(null)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/60" />
+          <Dialog.Content data-testid="asset-dependencies-dialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[81] flex max-h-[82vh] w-[min(560px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[13px] text-[var(--text)] shadow-2xl">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <Dialog.Title className="flex items-center gap-1.5 truncate text-[16px] font-semibold">
+                <GitBranch className="h-4 w-4 text-[var(--accent)]" />
+                引用与血缘关系：{lineageAsset?.original_name}
+              </Dialog.Title>
+              <Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)] hover:text-[var(--text)]"><X className="h-4 w-4" /></Dialog.Close>
+            </div>
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+              {depsQuery.isLoading && <Spin />}
+              {depsQuery.error && <p role="alert" className="text-[var(--error)]">{(depsQuery.error as Error).message}</p>}
+              {depsQuery.data && (
+                <>
+                  <section className="space-y-1.5">
+                    <h4 className="font-medium text-[var(--muted)]">上游来源素材（{depsQuery.data.upstreams.length}）</h4>
+                    {depsQuery.data.upstreams.length === 0 ? (
+                      <p className="text-[12.5px] text-[var(--muted)]">无上游派生依赖（原始上传或独立生成素材）。</p>
+                    ) : (
+                      <ul className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3">
+                        {depsQuery.data.upstreams.map((e) => (
+                          <li key={e.edge_id} className="flex items-center justify-between gap-2 py-2 text-[12.5px]">
+                            <span className="truncate">{e.asset?.original_name ?? '未知素材'}</span>
+                            <span className="shrink-0 text-[11.5px] text-[var(--muted)]">{e.relation}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                  <section className="space-y-1.5">
+                    <h4 className="font-medium text-[var(--muted)]">下游派生与引用（{depsQuery.data.downstreams.length}，累计影响 {depsQuery.data.all_downstream_ids.length} 项）</h4>
+                    {depsQuery.data.downstreams.length === 0 ? (
+                      <p className="text-[12.5px] text-[var(--muted)]">目前还没有其他派生素材依赖它。</p>
+                    ) : (
+                      <ul className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3">
+                        {depsQuery.data.downstreams.map((e) => (
+                          <li key={e.edge_id} className="flex items-center justify-between gap-2 py-2 text-[12.5px]">
+                            <span className="truncate">{e.asset?.original_name ?? '未知素材'}</span>
+                            <span className="shrink-0 text-[11.5px] text-[var(--muted)]">{e.relation}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, KeyRound, Pencil, Plus, Sparkles } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowUpRight, CheckCircle2, Download, KeyRound, Pencil, Play, Plus, ShieldCheck, Sparkles, Upload, Zap } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { NowWriting } from '@/components/LiveStage';
+import { StudioSelect } from '@/components/StudioControls';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import type { FlowDraft } from '@/lib/types';
 import { useWriting } from '@/lib/useActivity';
 import { editedAgo, useStudioStore } from '@/store/useStudioStore';
 import { PILL, PRIMARY, Spin } from './media/ui';
+
+const FIELD = 'w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 
 /** 编辑器整个是 n8n，单独开一页：连线、分支、循环、试跑、版本、导入导出都在里面。先占住新页，免得被浏览器当成弹窗拦掉。 */
 const inNewTab = async (flow: () => Promise<string>) => {
@@ -27,13 +30,77 @@ const inNewTab = async (flow: () => Promise<string>) => {
 /** 工作流：说一句话、挑个现成的，或者自己连。定好以后不用守着，它自己跑。 */
 export const FlowsPage: React.FC = () => {
   const cache = useQueryClient();
-  const setToast = useStudioStore((s) => s.setToast);
+  const { projects, setToast } = useStudioStore();
   const { data, error, isPending, refetch } = useQuery({ queryKey: ['flows'], queryFn: narralumeApi.listFlows, retry: 1 });
   const [want, setWant] = useState('');
   const [target, setTarget] = useState<{ id: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<FlowDraft | null>(null);
+  const [exportWfId, setExportWfId] = useState('');
+  const [portableText, setPortableText] = useState('');
+  const [portableOut, setPortableOut] = useState<string>('');
+  const [regWorkflowText, setRegWorkflowText] = useState('');
+  const [regNodesText, setRegNodesText] = useState('');
+  const [regOut, setRegOut] = useState<string>('');
+  const [evtId, setEvtId] = useState(() => `evt-${Date.now()}`);
+  const [evtTz, setEvtTz] = useState('Asia/Shanghai');
+  const [evtSource, setEvtSource] = useState('inbox');
+  const [evtOut, setEvtOut] = useState<string>('');
+  const [wfDefText, setWfDefText] = useState('');
+  const [wfRunProject, setWfRunProject] = useState(projects[0]?.id ?? '');
+  const [wfIdInput, setWfIdInput] = useState('');
+  const [runIdInput, setRunIdInput] = useState('');
+  const [runStatusOut, setRunStatusOut] = useState<string>('');
   const writing = useWriting(busy ? 'flows' : '');
+
+  const parseObj = (raw: string, label: string): Record<string, unknown> => {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      return parsed as Record<string, unknown>;
+    } catch {
+      throw new Error(`${label}格式有误，请检查结构化内容`);
+    }
+  };
+  const doPortableExport = useMutation({
+    mutationFn: () => narralumeApi.exportPortableFlow({ workflow_id: exportWfId.trim() || undefined }),
+    onSuccess: (res) => { const txt = JSON.stringify(res, null, 2); setPortableText(txt); setPortableOut('已生成去密可移植工作流包（已自动剔除密钥与本机路径）'); setToast('可移植工作流已导出'); },
+    onError: (err: Error) => setToast(err.message),
+  });
+  const doPortableImport = useMutation({
+    mutationFn: (dryRun: boolean) => narralumeApi.importPortableFlow(parseObj(portableText, '工作流包'), dryRun),
+    onSuccess: (res, dryRun) => { setPortableOut(`${dryRun ? '试运行预检' : '正式导入'}完成：${JSON.stringify(res)}`); setToast(dryRun ? '预检完成' : '工作流包已导入'); },
+    onError: (err: Error) => setToast(err.message),
+  });
+  const doRegression = useMutation({
+    mutationFn: () => {
+      const wf = parseObj(regWorkflowText || '{}', '工作流定义');
+      const info = parseObj(regNodesText || '{}', '节点清单');
+      return narralumeApi.checkWorkflowRegression({ workflows: [wf], object_info: info });
+    },
+    onSuccess: (res) => { setRegOut(`回归检查完成：${res.ok ? '全部节点兼容' : '存在缺失或不兼容节点'} · ${JSON.stringify(res)}`); setToast('节点回归检查已完成'); },
+    onError: (err: Error) => setToast(err.message),
+  });
+  const doTriggerEvent = useMutation({
+    mutationFn: () => narralumeApi.triggerFlowEvent({ event_id: evtId.trim() || `evt-${Date.now()}`, timezone: evtTz.trim() || 'UTC', source: evtSource.trim() || 'inbox', payload: { manual_test: true } }),
+    onSuccess: (res) => { setEvtOut(`触发结果：${res.deduplicated ? '已去重忽略重复事件' : '已接收新事件'} · 时间 ${String(res.triggered_at ?? '')}`); setToast('事件触发测试已完成'); },
+    onError: (err: Error) => setToast(err.message),
+  });
+  const doRegisterWf = useMutation({
+    mutationFn: () => narralumeApi.createWorkflow({ schema: parseObj(wfDefText || '{}', '自定义流程定义'), idempotency_key: crypto.randomUUID() }),
+    onSuccess: (res) => { setWfIdInput(res.id); setRunStatusOut(`已登记工作流定义：${res.id}（版本 ${res.version}）`); setToast('工作流定义已登记'); },
+    onError: (err: Error) => setToast(err.message),
+  });
+  const doRunWf = useMutation({
+    mutationFn: () => narralumeApi.startCustomWorkflowRun(wfIdInput.trim() || 'film', { project_id: wfRunProject || projects[0]?.id || 'desk' }),
+    onSuccess: (res) => { setRunIdInput(res.id); setRunStatusOut(`运行已启动：${res.id} · 状态 ${res.state}`); setToast('工作流运行已启动'); },
+    onError: (err: Error) => setToast(err.message),
+  });
+  const doInspectRun = useMutation({
+    mutationFn: () => narralumeApi.getWorkflowRun(runIdInput.trim()),
+    onSuccess: (res) => setRunStatusOut(`实例 ${res.id} · 状态 ${res.state} · 步骤 ${res.steps.length} 项`),
+    onError: (err: Error) => setToast(err.message),
+  });
 
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -176,6 +243,60 @@ export const FlowsPage: React.FC = () => {
             </ul>
           </section>
         )}
+
+        <details data-testid="flows-portable-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[13px]">
+          <summary className="cursor-pointer font-semibold text-[var(--text)]">高级运维：去密可移植导出/导入、节点回归检查、手动事件触发与运行查询</summary>
+          <div className="mt-4 grid grid-cols-1 gap-4 border-t border-[var(--border-subtle)] pt-4 lg:grid-cols-2">
+            <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
+              <h3 className="flex items-center gap-1.5 font-medium"><Download className="h-4 w-4 text-[var(--accent)]" />去密可移植工作流导出与导入</h3>
+              <div className="flex flex-wrap gap-2">
+                <input value={exportWfId} onChange={(e) => setExportWfId(e.target.value)} aria-label="要导出的工作流编号" placeholder="工作流编号（留空导出示例）" className={`${FIELD} flex-1`} />
+                <button type="button" data-testid="flow-portable-export" disabled={doPortableExport.isPending} onClick={() => doPortableExport.mutate()} className={PILL}>去密导出</button>
+              </div>
+              <textarea rows={3} value={portableText} onChange={(e) => setPortableText(e.target.value)} aria-label="可移植工作流包内容" placeholder="粘贴可移植工作流包内容用于试运行或导入" className={FIELD} />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" data-testid="flow-portable-dryrun" disabled={!portableText.trim() || doPortableImport.isPending} onClick={() => doPortableImport.mutate(true)} className={PILL}><Upload className="h-3.5 w-3.5" />试运行校验</button>
+                <button type="button" data-testid="flow-portable-import" disabled={!portableText.trim() || doPortableImport.isPending} onClick={() => doPortableImport.mutate(false)} className={PILL}>正式导入</button>
+              </div>
+              {portableOut && <p role="status" className="break-all text-[12px] text-[var(--muted)]">{portableOut}</p>}
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
+              <h3 className="flex items-center gap-1.5 font-medium"><ShieldCheck className="h-4 w-4 text-[var(--accent)]" />工作流节点回归检查</h3>
+              <textarea rows={2} value={regWorkflowText} onChange={(e) => setRegWorkflowText(e.target.value)} aria-label="待检工作流定义" placeholder="粘贴待检查的工作流定义内容" className={FIELD} />
+              <textarea rows={2} value={regNodesText} onChange={(e) => setRegNodesText(e.target.value)} aria-label="当前节点清单" placeholder="粘贴当前执行机节点能力清单（可选，留空按空表检查）" className={FIELD} />
+              <button type="button" data-testid="flow-regression-check" disabled={doRegression.isPending} onClick={() => doRegression.mutate()} className={PILL}><CheckCircle2 className="h-3.5 w-3.5" />执行节点回归检查</button>
+              {regOut && <p role="status" className="break-all text-[12px] text-[var(--muted)]">{regOut}</p>}
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
+              <h3 className="flex items-center gap-1.5 font-medium"><Zap className="h-4 w-4 text-[var(--accent)]" />手动事件触发测试（时区与去重）</h3>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input value={evtId} onChange={(e) => setEvtId(e.target.value)} aria-label="事件去重编号" placeholder="事件编号" className={FIELD} />
+                <input value={evtTz} onChange={(e) => setEvtTz(e.target.value)} aria-label="时区" placeholder="时区（Asia/Shanghai）" className={FIELD} />
+                <input value={evtSource} onChange={(e) => setEvtSource(e.target.value)} aria-label="事件来源" placeholder="来源（inbox）" className={FIELD} />
+              </div>
+              <button type="button" data-testid="flow-trigger-event" disabled={doTriggerEvent.isPending} onClick={() => doTriggerEvent.mutate()} className={PILL}>发送测试事件</button>
+              {evtOut && <p role="status" className="text-[12px] text-[var(--muted)]">{evtOut}</p>}
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
+              <h3 className="flex items-center gap-1.5 font-medium"><Play className="h-4 w-4 text-[var(--accent)]" />工作流定义登记与运行状态查询</h3>
+              <textarea rows={2} value={wfDefText} onChange={(e) => setWfDefText(e.target.value)} aria-label="流程定义" placeholder="可选：粘贴自定义流程结构登记新版本" className={FIELD} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={doRegisterWf.isPending} onClick={() => doRegisterWf.mutate()} className={PILL}>登记定义</button>
+                <input value={wfIdInput} onChange={(e) => setWfIdInput(e.target.value)} aria-label="工作流标识" placeholder="工作流 ID（默认 film）" className={`${FIELD} max-w-[160px]`} />
+                {projects.length > 0 && <StudioSelect ariaLabel="运行所属项目" value={wfRunProject || projects[0].id} onValueChange={setWfRunProject} options={projects.map((p) => ({ value: p.id, label: p.title }))} />}
+                <button type="button" disabled={doRunWf.isPending} onClick={() => doRunWf.mutate()} className={PILL}>启动运行</button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input value={runIdInput} onChange={(e) => setRunIdInput(e.target.value)} aria-label="运行实例编号" placeholder="运行实例编号" className={`${FIELD} flex-1`} />
+                <button type="button" disabled={!runIdInput.trim() || doInspectRun.isPending} onClick={() => doInspectRun.mutate()} className={PILL}>查询运行状态</button>
+              </div>
+              {runStatusOut && <p role="status" className="text-[12px] text-[var(--muted)]">{runStatusOut}</p>}
+            </div>
+          </div>
+        </details>
       </div>
     </AppShell>
   );

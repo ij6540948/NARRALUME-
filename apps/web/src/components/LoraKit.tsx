@@ -15,8 +15,8 @@ const RIGHTS: Record<string, string> = { self_created: '本人原创素材', lic
 interface TrainOpts {
   engine?: { min_vram_gb?: number };
   consent?: { allowed_rights_basis?: string[] };
-  limits?: { min_samples?: number; max_samples?: number; min_steps?: number; max_steps?: number; min_rank?: number; max_rank?: number };
-  defaults?: { network_rank?: number };
+  limits?: { min_samples?: number; max_samples?: number; min_steps?: number; max_steps?: number; min_rank?: number; max_rank?: number; min_lr?: number; max_lr?: number };
+  defaults?: { network_rank?: number; learning_rate?: number };
   families?: Array<{ id: string; name: string; default_steps: number }>;
   ready_workers?: Array<{ id: string }>;
   gpu_16gb_ready?: boolean;
@@ -45,6 +45,7 @@ export const LoraTrainDialog: React.FC<LoraTrainDialogProps> = ({ open, onOpenCh
   const [family, setFamily] = useState('');
   const [steps, setSteps] = useState('');
   const [rank, setRank] = useState('');
+  const [learningRate, setLearningRate] = useState('');
   const [strength, setStrength] = useState(0.85);
   const [selectedIds, setSelectedIds] = useState<string[]>(initialAssetIds);
   const [ownerConfirmed, setOwnerConfirmed] = useState(false);
@@ -78,7 +79,7 @@ export const LoraTrainDialog: React.FC<LoraTrainDialogProps> = ({ open, onOpenCh
     onError: (err: Error) => setToast(err.message),
   });
   const startTrain = useMutation({
-    mutationFn: (resumeFrom?: string) => narralumeApi.startLoraTraining({ name: name.trim(), family: famId, trigger_word: triggerWord.trim(), asset_ids: selectedIds, consent: { owner_confirmed: ownerConfirmed, rights_basis: rightsBasis, note: rightsNote.trim() }, cast_id: castId || undefined, character_id: characterId || undefined, project_id: projectId || undefined, steps: steps ? Number(steps) : fam?.default_steps ?? null, rank: rank ? Number(rank) : opts?.defaults?.network_rank ?? null, strength, existing_lora_item_id: existingLoraItemId || undefined, resume_from_job_id: resumeFrom || undefined }),
+    mutationFn: (resumeFrom?: string) => narralumeApi.startLoraTraining({ name: name.trim(), family: famId, trigger_word: triggerWord.trim(), asset_ids: selectedIds, consent: { owner_confirmed: ownerConfirmed, rights_basis: rightsBasis, note: rightsNote.trim() }, cast_id: castId || undefined, character_id: characterId || undefined, project_id: projectId || undefined, steps: steps ? Number(steps) : fam?.default_steps ?? null, learning_rate: learningRate ? Number(learningRate) : opts?.defaults?.learning_rate ?? null, rank: rank ? Number(rank) : opts?.defaults?.network_rank ?? null, strength, existing_lora_item_id: existingLoraItemId || undefined, resume_from_job_id: resumeFrom || undefined }),
     onSuccess: (res) => { setJobId(res.job.id); window.sessionStorage.setItem(key, res.job.id); void cache.invalidateQueries({ queryKey: ['cast-item', castId] }); setToast('训练任务已提交'); },
     onError: (err: Error) => setToast(err.message),
   });
@@ -116,16 +117,37 @@ export const LoraTrainDialog: React.FC<LoraTrainDialogProps> = ({ open, onOpenCh
                 {st.job.progress != null && <progress max={1} value={st.job.progress} className="block h-1.5 w-full accent-[var(--accent)]" />}
                 {st.job.wait_reason && <p className="text-[12px] text-[var(--warning)]">{st.job.wait_reason}</p>}
                 {st.lora_item_id && <button type="button" onClick={() => { onDone?.(st.lora_item_id); onOpenChange(false); }} className="text-[12.5px] text-[var(--success)] underline">训练完成并已入库，去查看</button>}
-                {st.checkpoints.length > 0 && <div className="text-[12px] text-[var(--muted)]">检查点（{st.checkpoints.length}）：{st.checkpoints.map((cp, i) => `第 ${String(cp.step ?? i + 1)} 步`).join('、')}</div>}
+                {st.checkpoints.length > 0 && (
+                  <div data-testid="train-checkpoints" className="space-y-1 text-[12px] text-[var(--muted)]">
+                    <p>检查点（{st.checkpoints.length}）：</p>
+                    <ul className="space-y-1">
+                      {st.checkpoints.map((cp, i) => {
+                        const filename = cp.filename ? String(cp.filename) : '';
+                        const stepText = cp.step != null && cp.step !== '' ? `第 ${String(cp.step)} 步` : `检查点 #${i + 1}`;
+                        const sha = cp.sha256 ? String(cp.sha256).slice(0, 12) : '';
+                        return (
+                          <li key={filename || sha || i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface)] px-2.5 py-1">
+                            <span className="truncate text-[var(--text)]">{filename || stepText}</span>
+                            <span className="flex shrink-0 items-center gap-2 font-mono text-[11.5px] text-[var(--muted)]">
+                              <span>{stepText}</span>
+                              {sha && <span title={String(cp.sha256)}>校验 {sha}</span>}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <input value={name} onChange={(e) => setName(e.target.value)} aria-label="模型名称" placeholder="模型名称，如：主角阿青" className={FIELD} />
+              <input value={name} onChange={(e) => setName(e.target.value)} aria-label="画风/人物模型名称" placeholder="画风/人物模型名称，如：主角阿青" className={FIELD} />
               <input value={triggerWord} onChange={(e) => setTriggerWord(e.target.value)} aria-label="触发词" placeholder="触发词（2–48 字符）" className={FIELD} />
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {families.length > 0 && <StudioSelect ariaLabel="底模族" value={famId} onValueChange={setFamily} options={families.map((f) => ({ value: f.id, label: `${f.name}（${f.default_steps} 步）` }))} />}
               <input type="number" min={opts?.limits?.min_steps ?? 100} max={opts?.limits?.max_steps ?? 6000} value={steps} onChange={(e) => setSteps(e.target.value)} aria-label="训练步数" placeholder={`步数（推荐 ${fam?.default_steps ?? 1000}）`} className={FIELD} />
+              <input type="number" min={opts?.limits?.min_lr ?? 0.00001} max={opts?.limits?.max_lr ?? 0.01} step="0.0001" data-testid="train-learning-rate" value={learningRate} onChange={(e) => setLearningRate(e.target.value)} aria-label="学习率" placeholder={`学习率（推荐 ${opts?.defaults?.learning_rate ?? 0.0001}）`} className={FIELD} />
               <input type="number" min={opts?.limits?.min_rank ?? 4} max={opts?.limits?.max_rank ?? 64} value={rank} onChange={(e) => setRank(e.target.value)} aria-label="模型维度" placeholder={`维度（推荐 ${opts?.defaults?.network_rank ?? 16}）`} className={FIELD} />
             </div>
             <Strength value={strength} onChange={setStrength} />

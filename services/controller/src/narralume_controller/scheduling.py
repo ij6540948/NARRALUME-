@@ -12,12 +12,12 @@ from typing import Any
 
 from adapters.route_admission import allowed_pools_for_task, check_compatibility, load_device_pools
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
-from . import production, toolbox
+from . import production, quant_policy, toolbox
 from .helpers import load_config
-from .models import JobModel, ProjectModel, QualificationModel, WorkerModel
+from .models import ClusterPolicyModel, JobModel, ProjectModel, QualificationModel, WorkerModel
 
 WAITING = ("queued", "WAITING_DEVICE", "retry_wait")
 FRESH = 6.0  # 闲着的电脑每两秒来问一次，超过这么久没来的就是正在干活
@@ -116,19 +116,71 @@ def required_vram_gb(job: JobModel) -> float:
     return max(reqs, default=0.0)
 
 
-def throttle_reason(worker: WorkerModel) -> str | None:
+def _field(obj: Any, name: str, default: Any = None) -> Any:
+    return obj.get(name, default) if isinstance(obj, dict) else getattr(obj, name, default)
+
+
+def applied_cluster_policy(db: Session) -> dict[str, Any]:
+    """Read the latest applied ClusterPolicyModel policy_data from the database."""
+    rec = db.scalar(
+        select(ClusterPolicyModel)
+        .where(ClusterPolicyModel.applied.is_(True))
+        .order_by(desc(ClusterPolicyModel.revision), desc(ClusterPolicyModel.created_at))
+        .limit(1)
+    )
+    return dict(rec.policy_data or {}) if rec is not None else {}
+
+
+def max_parallel_per_gpu(db: Session, pool: str | None = None) -> int:
+    """Resolve effective max_parallel_per_gpu for a pool from the latest applied ClusterPolicyModel."""
+    data = applied_cluster_policy(db)
+    raw = None
+    if pool:
+        pool_block = data.get(pool) if isinstance(data.get(pool), dict) else (data.get("pools") or {}).get(pool) if isinstance(data.get("pools"), dict) else None
+        if isinstance(pool_block, dict) and pool_block.get("max_parallel_per_gpu") is not None:
+            raw = pool_block["max_parallel_per_gpu"]
+    if raw is None:
+        raw = data.get("max_parallel_per_gpu")
+    try:
+        return max(1, int(raw)) if raw is not None else 1
+    except (TypeError, ValueError):
+        return 1
+
+
+def validate_quant_loader_for_dispatch(capability: str, params: dict[str, Any], model_ids: list[str] | None = None) -> None:
+    """Enforce quant_policy.validate_quant_loader before dispatching quant/loader-annotated generation jobs."""
+    quant = str(params.get("quant_format") or params.get("quant") or "").strip()
+    loader = str(params.get("loader") or params.get("quant_loader") or "").strip()
+    if not quant or not loader:
+        return
+    backend = str(params.get("backend") or (model_ids[0].partition("@")[2] if model_ids else "") or "comfyui").strip()
+    gpu_arch = params.get("gpu_arch")
+    vram_gb = params.get("vram_gb")
+    res = quant_policy.validate_quant_loader(
+        quant,
+        backend,
+        loader,
+        gpu_arch=str(gpu_arch) if gpu_arch is not None else None,
+        vram_gb=float(vram_gb) if vram_gb is not None else None,
+    )
+    if not res["valid"]:
+        raise HTTPException(status_code=422, detail=res)
+
+
+def throttle_reason(worker: Any, *, pool_cfg: dict[str, Any] | None = None) -> str | None:
     """Check GPU thermal hysteresis, power, RAM, and disk thresholds from device_pools.json (A22-14)."""
-    budget = load_device_pools().get("thermal_and_budget") or {}
-    vitals = worker.metrics or {}
+    budget = (pool_cfg if pool_cfg is not None else load_device_pools()).get("thermal_and_budget") or {}
+    wid = str(_field(worker, "id", "") or "worker")
+    vitals = _field(worker, "metrics") or {}
     temp = vitals.get("heat") if vitals.get("heat") is not None else vitals.get("gpu_temp_c")
     max_temp, resume_temp = budget.get("max_gpu_temp_c"), budget.get("resume_gpu_temp_c")
     if temp is not None and max_temp is not None:
         tval = float(temp)
         if tval >= float(max_temp):
-            _thermal_latched.add(worker.id)
+            _thermal_latched.add(wid)
         elif resume_temp is not None and tval <= float(resume_temp) or resume_temp is None:
-            _thermal_latched.discard(worker.id)
-        if worker.id in _thermal_latched:
+            _thermal_latched.discard(wid)
+        if wid in _thermal_latched:
             return f"显卡温度 {tval:.0f}°C 触发温控限流，等待降温至 {resume_temp or max_temp}°C"
     watts, max_watts = vitals.get("watts"), budget.get("max_gpu_watts")
     if watts is not None and max_watts is not None and float(watts) > float(max_watts):
@@ -137,6 +189,8 @@ def throttle_reason(worker: WorkerModel) -> str | None:
     if ram_pct is not None and max_ram is not None and float(ram_pct) >= float(max_ram):
         return f"内存占用 {float(ram_pct):.0f}% 达到限流阈值 {max_ram}%"
     disk_free = vitals.get("engines_disk_free", vitals.get("disk_free"))
+    if disk_free is None:
+        disk_free = _field(worker, "disk_free_bytes")
     min_disk = budget.get("min_disk_free_gb")
     if disk_free is not None and min_disk is not None and float(disk_free) > 0:
         free_gb = float(disk_free) / (1024**3) if float(disk_free) > 10_000 else float(disk_free)
@@ -145,15 +199,16 @@ def throttle_reason(worker: WorkerModel) -> str | None:
     return None
 
 
-def _io_backpressure_penalty(worker: WorkerModel) -> int:
+def _io_backpressure_penalty(worker: Any, *, storage_cfg: dict[str, Any] | None = None) -> int:
     """Deprioritize file-server worker when network or disk I/O is saturated (提17)."""
     try:
-        cfg = (load_config("storage.json") or {}).get("storage_host_backpressure") or {}
+        cfg = ((storage_cfg if storage_cfg is not None else load_config("storage.json")) or {}).get("storage_host_backpressure") or {}
     except FileNotFoundError:
         return 0
-    if worker.id not in (cfg.get("worker_ids") or []):
+    wid = str(_field(worker, "id", "") or "")
+    if wid not in (cfg.get("worker_ids") or []):
         return 0
-    vitals = worker.metrics or {}
+    vitals = _field(worker, "metrics") or {}
     net_busy = float(vitals.get("net_mbps") or 0) >= float(cfg.get("net_mbps_threshold") or float("inf"))
     disk_busy = float(vitals.get("disk_io_mbps") or 0) >= float(cfg.get("disk_busy_mbps_threshold") or float("inf"))
     return int(cfg.get("penalty_weight", 5)) if (net_busy or disk_busy) else 0
@@ -178,6 +233,15 @@ def able(worker: WorkerModel, job: JobModel, abilities: dict[str, set[tuple[str,
     compat_ok, _why = check_compatibility(worker, job)
     if not compat_ok:
         return False
+    params = job.params or {}
+    quant = str(params.get("quant_format") or params.get("quant") or "").strip()
+    loader = str(params.get("loader") or params.get("quant_loader") or "").strip()
+    if quant and loader:
+        backend = str(params.get("backend") or model_key.partition("@")[2] or "comfyui")
+        arch = ((worker.capability_manifest or {}).get("acceleration") or {}).get("arch")
+        vram_gb = (worker.vram_bytes / (1024**3)) if worker.vram_bytes else None
+        if not quant_policy.validate_quant_loader(quant, backend, loader, gpu_arch=arch, vram_gb=vram_gb)["valid"]:
+            return False
     if not _vram_ok(worker, required_vram_gb(job)):
         return False
     return throttle_reason(worker) is None
@@ -215,7 +279,18 @@ def lines(db: Session) -> dict[str, list[JobModel]]:
 
 
 def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> str | None:
-    """闲下来的电脑来问该守哪条队；没有更该去的就回答空，继续守着现在这条，模型不卸。"""
+    """闲下来的电脑来问该守哪条队；按已应用的 ClusterPolicyModel 限制单卡并发上限。"""
+    parallel_limit = max_parallel_per_gpu(db, worker.pool)
+    active_on_worker = int(
+        db.scalar(
+            select(func.count())
+            .select_from(JobModel)
+            .where(JobModel.worker_id == worker.id, JobModel.state.in_(("leased", "running")))
+        )
+        or 0
+    )
+    if active_on_worker >= parallel_limit or slot >= parallel_limit:
+        return None
     rules, asked = load_device_pools()["scheduling"], time.monotonic()
     me, abilities = (worker.id, slot), _abilities(db)
     workers = {w.id: w for w in db.scalars(select(WorkerModel)) if production.is_online(w)}

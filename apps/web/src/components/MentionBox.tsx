@@ -42,9 +42,40 @@ const List: React.FC<SuggestionProps<Mentioned, Mentioned> & { ref?: React.Ref<L
   );
 };
 
-const lines = (text: string) => ({ type: 'doc', content: text.split('\n').map((l) => ({ type: 'paragraph', content: l ? [{ type: 'text', text: l }] : [] })) });
+/** Hydrate plain text into a TipTap doc with structured Mention nodes for known sheet/character labels (no regex). */
+function hydrateDoc(text: string, options: Mentioned[] = []) {
+  const candidates = options.filter((o) => o.kind !== 'asset' && o.name.length > 0).sort((a, b) => b.name.length - a.name.length);
+  return {
+    type: 'doc',
+    content: text.split('\n').map((line) => {
+      if (!line) return { type: 'paragraph', content: [] };
+      if (!candidates.length) return { type: 'paragraph', content: [{ type: 'text', text: line }] };
+      const content: Array<Record<string, unknown>> = [];
+      let cursor = 0;
+      while (cursor < line.length) {
+        let bestIdx = -1;
+        let bestMatch: Mentioned | null = null;
+        for (const m of candidates) {
+          const idx = line.indexOf(m.name, cursor);
+          if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
+            bestIdx = idx;
+            bestMatch = m;
+          }
+        }
+        if (bestIdx === -1 || !bestMatch) {
+          content.push({ type: 'text', text: line.slice(cursor) });
+          break;
+        }
+        if (bestIdx > cursor) content.push({ type: 'text', text: line.slice(cursor, bestIdx) });
+        content.push({ type: 'mention', attrs: { id: bestMatch.id, label: bestMatch.name, kind: bestMatch.kind } });
+        cursor = bestIdx + bestMatch.name.length;
+      }
+      return { type: 'paragraph', content };
+    }),
+  };
+}
 
-const picked = (editor: Editor): Mentioned[] => {
+export const extractMentions = (editor: Editor): Mentioned[] => {
   const out: Mentioned[] = [];
   editor.state.doc.descendants((n) => {
     if (n.type.name === 'mention') out.push({ kind: n.attrs.kind, id: n.attrs.id, name: n.attrs.label });
@@ -52,21 +83,40 @@ const picked = (editor: Editor): Mentioned[] => {
   return out;
 };
 
-/** 打 @ 弹出名单。onPick 有的话，框里只写名字，点了谁交给外面记。 */
-const mentions = (all: React.RefObject<Mentioned[]>, choosing: React.RefObject<boolean>, onPick?: React.RefObject<(m: Mentioned) => void>) =>
+/** 打 @ 弹出名单，始终保留 TipTap 结构化 mention 节点（id/label/kind）。 */
+const mentions = (
+  all: React.RefObject<Mentioned[]>,
+  choosing: React.RefObject<boolean>,
+  opts?: { plainText?: boolean; onPick?: React.RefObject<(m: Mentioned) => void> },
+) =>
   Mention.extend({ addAttributes: () => ({ id: {}, label: {}, kind: {} }) }).configure({
     HTMLAttributes: { class: 'mention' },
+    renderText: ({ options, node }) => {
+      if (opts?.plainText) return node.attrs.kind === 'asset' ? '' : String(node.attrs.label ?? '');
+      return `${options.suggestion.char ?? '@'}${node.attrs.label ?? ''}`;
+    },
+    renderHTML: ({ options, node }) => [
+      'span',
+      {
+        ...options.HTMLAttributes,
+        'data-type': 'mention',
+        'data-id': String(node.attrs.id ?? ''),
+        'data-kind': String(node.attrs.kind ?? ''),
+        'data-label': String(node.attrs.label ?? ''),
+      },
+      opts?.plainText && node.attrs.kind !== 'asset' ? String(node.attrs.label ?? '') : `${options.suggestion.char ?? '@'}${node.attrs.label ?? ''}`,
+    ],
     suggestion: {
       allowedPrefixes: null,
       placement: 'top-start',
       items: ({ query }) => all.current.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())).slice(0, 40),
       command: ({ editor: e, range, props }) => {
         const m = props as unknown as Mentioned;
-          if (onPick) {
-            e.chain().focus().insertContentAt(range, m.kind === 'asset' ? '' : m.name).run();
-            return onPick.current(m);
-          }
-        e.chain().focus().insertContentAt(range, [{ type: 'mention', attrs: { id: m.id, label: m.name, kind: m.kind } }, { type: 'text', text: ' ' }]).run();
+        e.chain()
+          .focus()
+          .insertContentAt(range, [{ type: 'mention', attrs: { id: m.id, label: m.name, kind: m.kind } }, { type: 'text', text: ' ' }])
+          .run();
+        opts?.onPick?.current(m);
       },
       render: () => {
         let list: ReactRenderer<ListHandle>;
@@ -110,7 +160,7 @@ export const MentionBox: React.FC<{ options: Mentioned[]; placeholder: string; d
   });
   send.current = () => {
     if (editor && !disabled && editor.getText().trim()) {
-      onSend(editor.getText({ blockSeparator: '\n' }).trim(), picked(editor));
+      onSend(editor.getText({ blockSeparator: '\n' }).trim(), extractMentions(editor));
       editor.commands.clearContent(true);
     }
     return true;
@@ -135,23 +185,36 @@ export const MentionBox: React.FC<{ options: Mentioned[]; placeholder: string; d
   );
 };
 
-/** 一直开着写的框：打 @ 点名，文字里只留名字。 */
-export const MentionField: React.FC<{ value: string; options: Mentioned[]; label: string; placeholder: string; onChange: (text: string) => void; onPick: (m: Mentioned) => void }> = ({ value, options, label, placeholder, onChange, onPick }) => {
+/** 一直开着写的框：打 @ 点名，保留结构化 TipTap Mention 节点并通过 onMentionsChange 回传真实 ID 与标签。 */
+export const MentionField: React.FC<{
+  value: string;
+  options: Mentioned[];
+  label: string;
+  placeholder: string;
+  onChange: (text: string) => void;
+  onPick: (m: Mentioned) => void;
+  onMentionsChange?: (mentions: Mentioned[]) => void;
+}> = ({ value, options, label, placeholder, onChange, onPick, onMentionsChange }) => {
   const all = useRef(options);
   all.current = options;
   const pick = useRef(onPick);
   pick.current = onPick;
   const write = useRef(onChange);
   write.current = onChange;
+  const mentionsCb = useRef(onMentionsChange);
+  mentionsCb.current = onMentionsChange;
   const choosing = useRef(false);
   const editor = useEditor({
-    extensions: [StarterKit.configure(PLAIN), Placeholder.configure({ placeholder }), mentions(all, choosing, pick)],
-    content: lines(value),
+    extensions: [StarterKit.configure(PLAIN), Placeholder.configure({ placeholder }), mentions(all, choosing, { plainText: true, onPick: pick })],
+    content: hydrateDoc(value, options),
     editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, class: 'max-h-[220px] min-h-[84px] overflow-y-auto whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--text)] outline-none' } },
-    onUpdate: ({ editor: e }) => write.current(e.getText({ blockSeparator: '\n' })),
+    onUpdate: ({ editor: e }) => {
+      mentionsCb.current?.(extractMentions(e));
+      write.current(e.getText({ blockSeparator: '\n' }));
+    },
   });
   useEffect(() => {
-    if (editor && editor.getText({ blockSeparator: '\n' }) !== value) editor.commands.setContent(lines(value));
+    if (editor && editor.getText({ blockSeparator: '\n' }) !== value) editor.commands.setContent(hydrateDoc(value, all.current));
   }, [editor, value]);
   return (
     <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 focus-within:border-[var(--accent)]">

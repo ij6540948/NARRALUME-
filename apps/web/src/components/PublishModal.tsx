@@ -74,6 +74,9 @@ export const PublishModal: React.FC = () => {
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
   const [tags, setTags] = useState('');
+  const [perAccount, setPerAccount] = useState<Record<string, { title?: string; desc?: string; tags?: string; locale?: string; subtitle_language?: string }>>({});
+  const [receiptJobId, setReceiptJobId] = useState('');
+  const [receiptDraft, setReceiptDraft] = useState({ platform_post_id: '', locale: '', subtitle_language: '', receipt_note: '' });
   const [cover, setCover] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [when, setWhen] = useState('');
@@ -85,9 +88,33 @@ export const PublishModal: React.FC = () => {
 
   const platformOf = (id: string) => data!.platforms.find((p) => p.id === id)!;
   const chosen = (data?.accounts ?? []).filter((a) => picked.includes(a.id) && a.state === 'ready');
-  const limit = Math.min(...chosen.map((a) => platformOf(a.platform).title).filter((n): n is number => n !== null)); // null 是配置里写明没有上限的平台
+  const postDraftOf = (accountId: string) => {
+    const custom = perAccount[accountId] ?? {};
+    return {
+      title: custom.title !== undefined ? custom.title : title,
+      desc: custom.desc !== undefined ? custom.desc : desc,
+      tags: custom.tags !== undefined ? custom.tags : tags,
+      locale: custom.locale ?? '',
+      subtitle_language: custom.subtitle_language ?? '',
+    };
+  };
+  const setAccountPatch = (accountId: string, patch: Partial<{ title: string; desc: string; tags: string; locale: string; subtitle_language: string }>) =>
+    setPerAccount((prev) => ({ ...prev, [accountId]: { ...prev[accountId], ...patch } }));
+  const tooLongAccount = chosen.find((a) => {
+    const lim = platformOf(a.platform).title;
+    return lim !== null && postDraftOf(a.id).title.trim().length > lim;
+  });
+  const missingTitleAccount = chosen.find((a) => !postDraftOf(a.id).title.trim());
   const untimed = when ? chosen.filter((a) => !platformOf(a.platform).schedule) : [];
-  const wrong = !title.trim() ? '还没有标题' : !chosen.length ? '还没有选发到哪里' : title.trim().length > limit ? `标题最多 ${limit} 个字，现在 ${title.trim().length} 个` : untimed.length ? `${untimed.map((a) => platformOf(a.platform).name).join('、')}不能定时` : '';
+  const wrong = !chosen.length
+    ? '还没有选发到哪里'
+    : missingTitleAccount
+      ? `${platformOf(missingTitleAccount.platform).name}还没有标题`
+      : tooLongAccount
+        ? `${platformOf(tooLongAccount.platform).name}标题最多 ${platformOf(tooLongAccount.platform).title} 个字`
+        : untimed.length
+          ? `${untimed.map((a) => platformOf(a.platform).name).join('、')}不能定时`
+          : '';
 
   const write = useMutation({
     mutationFn: () => narralumeApi.publishCopy({ project_id: publishing!.projectId!, account_ids: chosen.map((a) => a.id) }),
@@ -110,6 +137,21 @@ export const PublishModal: React.FC = () => {
   });
   const [agreed, setAgreed] = useState<Record<string, true>>({});
   const [doubt, setDoubt] = useState<ApiError | null>(null); // 主控拿不准、要用户自己看一眼的
+  const saveReceipt = useMutation({
+    mutationFn: () =>
+      narralumeApi.updatePublishReceipt(receiptJobId, {
+        platform_post_id: receiptDraft.platform_post_id.trim() || null,
+        locale: receiptDraft.locale.trim() || null,
+        subtitle_language: receiptDraft.subtitle_language.trim() || null,
+        receipt_note: receiptDraft.receipt_note.trim(),
+      }),
+    onSuccess: async () => {
+      setReceiptJobId('');
+      setToast('平台发布回执已回填，可供效果回流精确绑定');
+      await refresh();
+    },
+    ...failed,
+  });
   const send = useMutation({
     mutationFn: (more: Record<string, true>) =>
       narralumeApi.publish({
@@ -118,7 +160,17 @@ export const PublishModal: React.FC = () => {
         project_id: publishing!.projectId ?? '',
         cover_id: cover,
         schedule: when || null,
-        posts: chosen.map((a) => ({ account_id: a.id, title, desc, tags: tags.split(/[\s,，#]+/).filter(Boolean) })),
+        posts: chosen.map((a) => {
+          const d = postDraftOf(a.id);
+          return {
+            account_id: a.id,
+            title: d.title,
+            desc: d.desc,
+            tags: d.tags.split(/[\s,，#]+/).filter(Boolean),
+            ...(d.locale.trim() ? { locale: d.locale.trim() } : {}),
+            ...(d.subtitle_language.trim() ? { subtitle_language: d.subtitle_language.trim() } : {}),
+          };
+        }),
       }),
     onSuccess: () => {
       stopAsking();
@@ -146,6 +198,8 @@ export const PublishModal: React.FC = () => {
     setTitle('');
     setDesc('');
     setTags('');
+    setPerAccount({});
+    setReceiptJobId('');
     setCover('');
     setWhen('');
     stopAsking();
@@ -175,19 +229,57 @@ export const PublishModal: React.FC = () => {
             </div>
             {sent.length > 0 && (
               <ul data-testid="sent" className="divide-y divide-[var(--border-subtle)] text-[13px]">
-                {sent.map((p) => (
-                  <li key={p.id} className="py-2.5">
-                    <p className="flex items-center gap-2">
-                      {!JOB_ENDED.includes(p.state) && <Spin className="h-3.5 w-3.5" />}
-                      <span className="flex-1 truncate">
-                        {platformOf(p.platform).name}
-                        <span className="ml-2 text-[var(--muted)]">{p.account_name}</span>
-                      </span>
-                      <span className="text-[var(--muted)]">{p.state === 'succeeded' ? (p.schedule ? `定在 ${p.schedule}` : '已提交给平台') : p.state === 'failed' ? '没有发成' : p.state === 'cancelled' ? '取消了' : '正在上传'}</span>
-                    </p>
-                    {p.state === 'failed' && <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--muted)]">先到{platformOf(p.platform).name}里看看有没有发出去，没有再重发。</p>}
-                  </li>
-                ))}
+                {sent.map((p) => {
+                  const params = (p.params ?? {}) as Record<string, unknown>;
+                  const existingReceipt = String(params.platform_post_id ?? '');
+                  const editingThis = receiptJobId === p.id;
+                  return (
+                    <li key={p.id} className="space-y-2 py-2.5">
+                      <p className="flex items-center gap-2">
+                        {!JOB_ENDED.includes(p.state) && <Spin className="h-3.5 w-3.5" />}
+                        <span className="flex-1 truncate">
+                          {platformOf(p.platform).name}
+                          <span className="ml-2 text-[var(--muted)]">{p.account_name}</span>
+                        </span>
+                        <span className="text-[var(--muted)]">{p.state === 'succeeded' ? (p.schedule ? `定在 ${p.schedule}` : '已提交给平台') : p.state === 'failed' ? '没有发成' : p.state === 'cancelled' ? '取消了' : '正在上传'}</span>
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--muted)]">
+                        <span>{existingReceipt ? `平台回执：${existingReceipt}` : '尚未回填平台作品链接/编号'}</span>
+                        <button
+                          type="button"
+                          data-testid={`publish-receipt-btn-${p.id}`}
+                          onClick={() => {
+                            if (editingThis) return setReceiptJobId('');
+                            setReceiptJobId(p.id);
+                            setReceiptDraft({
+                              platform_post_id: existingReceipt,
+                              locale: String(params.locale ?? ''),
+                              subtitle_language: String(params.subtitle_language ?? ''),
+                              receipt_note: String(params.receipt_note ?? ''),
+                            });
+                          }}
+                          className="text-[var(--accent)] hover:underline"
+                        >
+                          {editingThis ? '收起回执' : '回填平台回执'}
+                        </button>
+                      </div>
+                      {editingThis && (
+                        <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-[12.5px]">
+                          <input value={receiptDraft.platform_post_id} onChange={(e) => setReceiptDraft((r) => ({ ...r, platform_post_id: e.target.value }))} aria-label="平台作品链接或编号" placeholder="平台作品链接或作品编号" className={FIELD} />
+                          <div className="grid grid-cols-2 gap-2">
+                            <input value={receiptDraft.locale} onChange={(e) => setReceiptDraft((r) => ({ ...r, locale: e.target.value }))} aria-label="发布语种" placeholder="发布语种（如 zh-CN）" className={FIELD} />
+                            <input value={receiptDraft.subtitle_language} onChange={(e) => setReceiptDraft((r) => ({ ...r, subtitle_language: e.target.value }))} aria-label="字幕语种" placeholder="字幕语种（可选）" className={FIELD} />
+                          </div>
+                          <input value={receiptDraft.receipt_note} onChange={(e) => setReceiptDraft((r) => ({ ...r, receipt_note: e.target.value }))} aria-label="回执备注" placeholder="回执说明（可选）" className={FIELD} />
+                          <button type="button" disabled={saveReceipt.isPending} onClick={() => saveReceipt.mutate()} className={PILL}>
+                            {saveReceipt.isPending ? <Spin className="h-3.5 w-3.5" /> : null}保存回执
+                          </button>
+                        </div>
+                      )}
+                      {p.state === 'failed' && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">先到{platformOf(p.platform).name}里看看有没有发出去，没有再重发。</p>}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -204,9 +296,35 @@ export const PublishModal: React.FC = () => {
                     </button>
                   )}
                 </div>
-                <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="标题" placeholder="标题" className={FIELD} />
+                <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="标题" placeholder="标题（默认同步到全部勾选平台）" className={FIELD} />
                 <textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} aria-label="正文" placeholder="正文" className={`${FIELD} resize-none`} />
                 <input value={tags} onChange={(e) => setTags(e.target.value)} aria-label="话题" placeholder="话题，用空格隔开" className={FIELD} />
+                {chosen.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    {chosen.map((acc) => {
+                      const plat = platformOf(acc.platform);
+                      const d = postDraftOf(acc.id);
+                      const customized = Boolean(perAccount[acc.id]);
+                      return (
+                        <details key={acc.id} data-testid={`publish-override-${acc.id}`} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-2 text-[12.5px]">
+                          <summary className="flex cursor-pointer items-center justify-between gap-2">
+                            <span className="font-medium">{plat.name} · {acc.name} 独立文案</span>
+                            <span className="text-[11.5px] text-[var(--muted)]">{customized ? '已单独改写' : '同步主文案'}{plat.title ? `（上限 ${plat.title} 字）` : ''}</span>
+                          </summary>
+                          <div className="mt-2.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                            <input value={d.title} onChange={(e) => setAccountPatch(acc.id, { title: e.target.value })} aria-label={`${plat.name} 独立标题`} placeholder="该平台独立标题" className={FIELD} />
+                            <textarea rows={2} value={d.desc} onChange={(e) => setAccountPatch(acc.id, { desc: e.target.value })} aria-label={`${plat.name} 独立简介`} placeholder="该平台独立简介" className={`${FIELD} resize-none`} />
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                              <input value={d.tags} onChange={(e) => setAccountPatch(acc.id, { tags: e.target.value })} aria-label={`${plat.name} 独立话题`} placeholder="独立话题" className={FIELD} />
+                              <input value={d.locale} onChange={(e) => setAccountPatch(acc.id, { locale: e.target.value })} aria-label={`${plat.name} 语种`} placeholder="语种（可选）" className={FIELD} />
+                              <input value={d.subtitle_language} onChange={(e) => setAccountPatch(acc.id, { subtitle_language: e.target.value })} aria-label={`${plat.name} 字幕语种`} placeholder="字幕语种（可选）" className={FIELD} />
+                            </div>
+                          </div>
+                        </details>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
               <section>
                 <div className="flex items-center justify-between">

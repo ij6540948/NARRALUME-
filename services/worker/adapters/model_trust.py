@@ -97,8 +97,9 @@ def verify_model_trust(
     allowed_roots: list[Path] | None = None,
     *,
     allow_non_safetensors: bool = False,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """Enforce path whitelist (no symlink escape), SHA-256 check, and safetensors/gguf/modelscan trust gate."""
+    """Enforce path whitelist (no symlink escape), SHA-256 check (strict blocks empty digest), and safetensors/gguf/modelscan trust gate."""
     if not file_path.exists() or not file_path.is_file():
         raise ModelTrustError(f"模型文件不存在：{file_path}")
     if file_path.is_symlink():
@@ -108,10 +109,14 @@ def verify_model_trust(
         roots = [r.resolve() for r in allowed_roots]
         if not any(resolved.is_relative_to(r) for r in roots):
             raise ModelTrustError(f"模型文件路径越出白名单目录：{file_path.name}")
+    strict_mode = strict or os.getenv("NARRALUME_STRICT_MODEL_SHA256") == "1"
+    cleaned_expected = (expected_sha256 or "").strip().lower()
+    if strict_mode and (len(cleaned_expected) != 64 or any(c not in "0123456789abcdef" for c in cleaned_expected)):
+        raise ModelTrustError(f"strict 模式拒绝空或未锁定的 SHA-256 放行：{file_path.name}（请先在 model_manifest.json 钉死官方 SHA-256）")
     with resolved.open("rb") as fh:
         digest = hashlib.file_digest(fh, "sha256").hexdigest()
-    if expected_sha256 and digest.lower() != expected_sha256.lower():
-        raise ModelTrustError(f"{file_path.name} SHA-256 校验失败（期望 {expected_sha256}，实际 {digest}）")
+    if cleaned_expected and digest.lower() != cleaned_expected:
+        raise ModelTrustError(f"{file_path.name} SHA-256 校验失败（期望 {cleaned_expected}，实际 {digest}）")
 
     ext = resolved.suffix.lower()
     metadata: dict[str, str] = {}

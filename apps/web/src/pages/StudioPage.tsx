@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowLeft, Box, ImagePlus, Info, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, Trash2, WandSparkles, Workflow, X } from 'lucide-react';
@@ -128,13 +129,20 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
       className={`rounded-3xl border bg-[var(--surface)] p-5 focus-within:border-[var(--accent)] ${drop.isDragActive ? 'border-[var(--accent)]' : 'border-[var(--border)]'}`}
     >
       <input {...drop.getInputProps()} />
-      <div role="tablist" aria-label="做什么" className="mb-3 flex gap-6 text-[15px]">
-        {kinds.map((k) => (
-          <button key={k.id} type="button" role="tab" data-testid={`make-${k.id}`} aria-selected={k.id === id} onClick={() => (setId(k.id), setFiles([]), setMore(''), setChoice(null))} className={`border-b-2 pb-2 ${k.id === id ? 'border-[var(--accent)] text-[var(--text)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--text)]'}`}>
-            {k.name}
-          </button>
-        ))}
-      </div>
+      <Tabs.Root value={id} onValueChange={(next) => (setId(next as MakeKind['id']), setFiles([]), setMore(''), setChoice(null))}>
+        <Tabs.List aria-label="做什么" className="mb-3 flex gap-6 text-[15px]">
+          {kinds.map((k) => (
+            <Tabs.Trigger
+              key={k.id}
+              value={k.id}
+              data-testid={`make-${k.id}`}
+              className="border-b-2 border-transparent pb-2 text-[var(--muted)] hover:text-[var(--text)] data-[state=active]:border-[var(--accent)] data-[state=active]:text-[var(--text)]"
+            >
+              {k.name}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+      </Tabs.Root>
       <textarea data-testid="make-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={kind.hint} placeholder={kind.hint} className="w-full resize-none bg-transparent text-[15.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
       {(kind.id === 'video' || kind.id === 'image') && <Better key={kind.id} kind={kind.id === 'video' ? 'video' : files.length ? 'edit' : 'image'} text={text} onChange={setText} />}
       {directExtra && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={directExtra} placeholder={directExtra} className="mb-3 w-full border-t border-[var(--border-subtle)] bg-transparent pt-3 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />}

@@ -13,6 +13,8 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from fastapi import HTTPException
+from jinja2 import TemplateError, meta as jinja_meta
+from jinja2.sandbox import SandboxedEnvironment
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,6 +23,31 @@ from .models import JobModel, ProjectModel, ToolboxItemModel
 
 PACKAGE = "narralume-toolbox/1"
 WHOLE = "{prompt}"
+_JINJA_SANDBOX = SandboxedEnvironment(autoescape=False)
+_SIMPLE_BRACE_VAR_RE = re.compile(r"(?<!\{)\{([a-z][a-z0-9_]*)\}(?!\})")
+
+
+def _to_jinja_source(template: str) -> str:
+    """Normalize legacy `{var}` placeholders into Jinja2 `{{ var }}` syntax for sandboxed evaluation."""
+    return _SIMPLE_BRACE_VAR_RE.sub(r"{{ \1 }}", template)
+
+
+def _template_vars(template: str) -> set[str]:
+    """Extract undeclared variable names via Jinja2 SandboxedEnvironment AST."""
+    src = _to_jinja_source(template)
+    try:
+        return set(jinja_meta.find_undeclared_variables(_JINJA_SANDBOX.parse(src)))
+    except TemplateError as exc:
+        raise _refuse("invalid_template", f"提示词模板语法有误：{exc}") from exc
+
+
+def render_prompt_template(template: str, variables: dict[str, Any]) -> str:
+    """Safely render prompt template via Jinja2 SandboxedEnvironment."""
+    src = _to_jinja_source(template)
+    try:
+        return _JINJA_SANDBOX.from_string(src).render(**variables)
+    except TemplateError as exc:
+        raise _refuse("invalid_template", f"提示词模板渲染失败：{exc}") from exc
 
 
 def _refuse(code: str, message: str, status: int = 422) -> HTTPException:
@@ -221,7 +248,7 @@ def dress(
     automatic = (model_ids == ["default"]) if explicit_model is None else (not explicit_model)
     frame = _body(db, picked.get("prompt"))
     if frame and params.get("prompt"):
-        params = {**params, "original_prompt": params["prompt"], "prompt": frame.replace(WHOLE, params["prompt"])}
+        params = {**params, "original_prompt": params["prompt"], "prompt": render_prompt_template(frame, {"prompt": params["prompt"]})}
     flow = db.get(ToolboxItemModel, picked["workflow"]) if picked.get("workflow") else None
     if flow and automatic and not params.get("workflow"):
         return {**params, "workflow": {"id": flow.id, "version": picked.get("workflow_version", flow.current)}}, model_ids
@@ -295,9 +322,9 @@ def _check_body(spec: dict[str, Any], kind: str, body: Any) -> None:
     if not isinstance(body, str) or not body.strip():
         raise _refuse("empty", "内容是空的")
     if kind == "prompt":
-        lost = sorted(set(re.findall(r"\{[a-z_]+\}", default_prompt(spec))) - set(re.findall(r"\{[a-z_]+\}", body)))
+        lost = sorted(_template_vars(default_prompt(spec)) - _template_vars(body))
         if lost:
-            raise _refuse("lost_blanks", f"这几处要原样留着，系统会把实际内容填进去：{'、'.join(lost)}")
+            raise _refuse("lost_blanks", f"这几处要原样留着，系统会把实际内容填进去：{'、'.join('{' + k + '}' for k in lost)}")
 
 
 def _version(body: Any, note: str, **more: Any) -> dict[str, Any]:

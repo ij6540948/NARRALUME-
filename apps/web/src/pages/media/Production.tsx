@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle2, Clapperboard, Lock, Pause, Play, RotateCcw, Scissors, Square, TrendingUp, X } from 'lucide-react';
@@ -79,14 +79,38 @@ const Controls: React.FC<{ run: RunOverview }> = ({ run }) => {
 
 /** 几个版本并排同时播，一起停，看哪个好；满意可直接锁定并进入统一时间线。 */
 const Compare: React.FC<{ batch: Batch; onClose: () => void }> = ({ batch, onClose }) => {
-  const setToast = useStudioStore((s) => s.setToast);
+  const { projects, setToast } = useStudioStore();
   const cache = useQueryClient();
   const done = batch.items.filter((i) => i.outputs[0]);
   const players = useRef<HTMLVideoElement[]>([]);
   const [on, setOn] = useState(false);
   const [heard, setHeard] = useState(0);
   const [lockingId, setLockingId] = useState('');
-  const [lockedIds, setLockedIds] = useState<string[]>([]);
+  const [lockedIds, setLockedIds] = useState<string[]>(() =>
+    done
+      .filter((item) => {
+        const proj = projects.find((p) => p.id === item.project_id);
+        const s = proj?.settings;
+        const lockedList = Array.isArray(s?.locked_variant_ids) ? (s.locked_variant_ids as string[]) : [];
+        return Boolean(s?.selected_variant_locked || (item.variant_id && lockedList.includes(item.variant_id)));
+      })
+      .map((i) => i.project_id),
+  );
+  useEffect(() => {
+    let alive = true;
+    void Promise.all(done.map((item) => narralumeApi.getProject(item.project_id).catch(() => null))).then((loaded) => {
+      if (!alive) return;
+      const persisted = done
+        .filter((item, idx) => {
+          const s = loaded[idx]?.settings;
+          const lockedList = Array.isArray(s?.locked_variant_ids) ? (s.locked_variant_ids as string[]) : [];
+          return Boolean(s?.selected_variant_locked || (item.variant_id && lockedList.includes(item.variant_id)));
+        })
+        .map((i) => i.project_id);
+      if (persisted.length) setLockedIds((prev) => Array.from(new Set([...prev, ...persisted])));
+    });
+    return () => { alive = false; };
+  }, [batch.run_id]);
   const all = (action: (v: HTMLVideoElement) => void) => players.current.filter(Boolean).forEach(action);
 
   const selectAndLock = async (item: Batch['items'][number]) => {
@@ -95,9 +119,11 @@ const Compare: React.FC<{ batch: Batch; onClose: () => void }> = ({ batch, onClo
       const { shots } = await narralumeApi.batchShots(batch.run_id);
       const targets = shots.filter((s) => s.project_id === item.project_id && !s.locked);
       for (const s of targets) await narralumeApi.batchCommand(batch.run_id, 'lock-shot', s.shot_id);
+      const existing = projects.find((p) => p.id === item.project_id)?.settings.locked_variant_ids;
+      const nextLockedVariants = Array.from(new Set([...(Array.isArray(existing) ? (existing as string[]) : []), ...(item.variant_id ? [item.variant_id] : [])]));
       await narralumeApi.projectCommand(item.project_id, {
         command: 'update_meta',
-        payload: { settings: { selected_variant_locked: true, selected_batch_run_id: batch.run_id, selected_variant_id: item.variant_id } },
+        payload: { settings: { selected_variant_locked: true, locked_variant_ids: nextLockedVariants, selected_batch_run_id: batch.run_id, selected_variant_id: item.variant_id } },
       });
       setLockedIds((prev) => (prev.includes(item.project_id) ? prev : [...prev, item.project_id]));
       await Promise.all([
@@ -176,6 +202,7 @@ const WINDOWS = [
 const SOURCES = [
   { id: 'owner_verified', label: '创作者本人核验', scope: 'owner_authorized' as const },
   { id: 'public_estimate', label: '公开页面估算', scope: 'public_only' as const },
+  { id: 'data_unavailable', label: '数据暂不可用', scope: 'unavailable' as const },
 ] as const;
 
 /** 发布以后的真实效果回流（F09）：绑定批次与版本，记录观测窗口与指标。 */
@@ -230,14 +257,22 @@ const Results: React.FC<{ batch: Batch }> = ({ batch }) => {
       setFeedbackNotice({ ok: false, text: '请先选择一个已完成出片的版本' });
       return;
     }
-    const snapshot: Record<string, number | null> = {
-      views: Number(v.views),
-      likes: optNum(v.likes),
-      comments: optNum(v.comments),
-      shares: optNum(v.shares),
-    };
-    if (activeSource.scope === 'owner_authorized' && v.completion_rate?.trim()) {
-      snapshot.completion_rate = Number(v.completion_rate);
+    const isUnavail = activeSource.scope === 'unavailable';
+    const snapshot: Record<string, number | null> = isUnavail
+      ? { views: null }
+      : {
+          views: Number(v.views),
+          likes: optNum(v.likes),
+          comments: optNum(v.comments),
+          shares: optNum(v.shares),
+          saves: optNum(v.saves),
+        };
+    if (activeSource.scope === 'owner_authorized') {
+      const ownFields = ['completion_rate', 'impressions', 'clicks', 'ctr', 'retention', 'avg_watch_seconds', 'revenue'] as const;
+      for (const k of ownFields) {
+        const val = optNum(v[k]);
+        if (val !== null) snapshot[k] = val;
+      }
     }
     setSubmitting(true);
     setFeedbackNotice(null);
@@ -249,6 +284,13 @@ const Results: React.FC<{ batch: Batch }> = ({ batch }) => {
         source: activeSource.id,
         permission_scope: activeSource.scope,
         exposure_hours: activeWindow.hours,
+        platform: v.platform?.trim() || '',
+        language: v.language?.trim() || '',
+        account_id: v.account_id?.trim() || null,
+        window_start: v.window_start ? new Date(v.window_start).toISOString() : null,
+        window_end: v.window_end ? new Date(v.window_end).toISOString() : null,
+        unavailable_reason: isUnavail ? (v.unavailable_reason?.trim() || '平台未提供观测指标') : null,
+        idempotency_key: v.idempotency_key?.trim() || crypto.randomUUID(),
         paid_promotion: v.paid === 'on',
         data_class: 'actual',
         actual_metric_snapshot: snapshot,
@@ -293,6 +335,21 @@ const Results: React.FC<{ batch: Batch }> = ({ batch }) => {
             ))}
           </div>
           <input required type="text" name="publication_id" aria-label="发布任务编号或作品链接" placeholder="填写发布任务编号或作品链接" className={FIELD} />
+          <div className="grid grid-cols-3 gap-2">
+            <input type="text" name="platform" aria-label="发布平台" placeholder="平台（如抖音）" className={FIELD} />
+            <input type="text" name="language" aria-label="语种" placeholder="语种（如 zh-CN）" className={FIELD} />
+            <input type="text" name="account_id" aria-label="账号标识" placeholder="账号标识" className={FIELD} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1 text-[11.5px] text-[var(--muted)]">
+              <span>统计起</span>
+              <input type="datetime-local" name="window_start" aria-label="统计开始时间" className={FIELD} />
+            </label>
+            <label className="space-y-1 text-[11.5px] text-[var(--muted)]">
+              <span>统计止</span>
+              <input type="datetime-local" name="window_end" aria-label="统计结束时间" className={FIELD} />
+            </label>
+          </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[12px] text-[var(--muted)]">观测窗：</span>
             {WINDOWS.map((w) => (
@@ -309,25 +366,34 @@ const Results: React.FC<{ batch: Batch }> = ({ batch }) => {
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <input required type="number" min={0} name="views" aria-label="播放量" placeholder="播放量 *" className={FIELD} />
-            <input
-              type="number"
-              min={0}
-              max={100}
-              step="0.1"
-              name="completion_rate"
-              disabled={activeSource.scope !== 'owner_authorized'}
-              aria-label="完播率百分比"
-              placeholder={activeSource.scope === 'owner_authorized' ? '完播率 %（可选）' : '仅本人核验可填完播率'}
-              className={`${FIELD} disabled:opacity-50`}
-            />
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <input type="number" min={0} name="likes" aria-label="点赞数" placeholder="点赞" className={FIELD} />
-            <input type="number" min={0} name="comments" aria-label="评论数" placeholder="评论" className={FIELD} />
-            <input type="number" min={0} name="shares" aria-label="转发数" placeholder="转发" className={FIELD} />
-          </div>
+          {activeSource.scope === 'unavailable' ? (
+            <input required type="text" name="unavailable_reason" aria-label="数据不可用原因" placeholder="请说明数据不可用原因（如：平台后台暂未开放导出）" className={FIELD} />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <input required type="number" min={0} name="views" aria-label="播放量" placeholder="播放量 *" className={FIELD} />
+                <input type="number" min={0} name="saves" aria-label="收藏数" placeholder="收藏" className={FIELD} />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <input type="number" min={0} name="likes" aria-label="点赞数" placeholder="点赞" className={FIELD} />
+                <input type="number" min={0} name="comments" aria-label="评论数" placeholder="评论" className={FIELD} />
+                <input type="number" min={0} name="shares" aria-label="转发数" placeholder="转发" className={FIELD} />
+              </div>
+              <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3 py-2 text-[12px]">
+                <summary className="cursor-pointer font-medium text-[var(--muted)]">高级指标（仅本人核验可填）与防重键</summary>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <input type="number" min={0} name="impressions" disabled={activeSource.scope !== 'owner_authorized'} aria-label="曝光量" placeholder="曝光" className={`${FIELD} disabled:opacity-50`} />
+                  <input type="number" min={0} name="clicks" disabled={activeSource.scope !== 'owner_authorized'} aria-label="点击数" placeholder="点击" className={`${FIELD} disabled:opacity-50`} />
+                  <input type="number" min={0} max={100} step="0.01" name="ctr" disabled={activeSource.scope !== 'owner_authorized'} aria-label="点击率" placeholder="点击率 %" className={`${FIELD} disabled:opacity-50`} />
+                  <input type="number" min={0} max={100} step="0.1" name="completion_rate" disabled={activeSource.scope !== 'owner_authorized'} aria-label="完播率" placeholder="完播率 %" className={`${FIELD} disabled:opacity-50`} />
+                  <input type="number" min={0} max={100} step="0.1" name="retention" disabled={activeSource.scope !== 'owner_authorized'} aria-label="留存率" placeholder="留存率 %" className={`${FIELD} disabled:opacity-50`} />
+                  <input type="number" min={0} step="0.1" name="avg_watch_seconds" disabled={activeSource.scope !== 'owner_authorized'} aria-label="平均观看秒数" placeholder="均播秒数" className={`${FIELD} disabled:opacity-50`} />
+                  <input type="number" min={0} step="0.01" name="revenue" disabled={activeSource.scope !== 'owner_authorized'} aria-label="收益" placeholder="收益金额" className={`${FIELD} disabled:opacity-50`} />
+                  <input type="text" name="idempotency_key" aria-label="防重复提交键" placeholder="幂等防重键（留空自动生成）" className={FIELD} />
+                </div>
+              </details>
+            </>
+          )}
           {feedbackNotice && (
             <p role={feedbackNotice.ok ? 'status' : 'alert'} className={`text-[12.5px] ${feedbackNotice.ok ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}>
               {feedbackNotice.text}
@@ -346,9 +412,43 @@ const Results: React.FC<{ batch: Batch }> = ({ batch }) => {
         <div className="space-y-4">
           {fbQuery.isError && <p role="alert" className="text-[12.5px] text-[var(--error)]">{(fbQuery.error as Error).message}</p>}
           {fbQuery.data && (
-            <p className="text-[12.5px] text-[var(--muted)]">
-              {fbQuery.data.reason}（同条件至少需要 {fbQuery.data.min_samples_required} 组样本）
-            </p>
+            <div data-testid="feedback-promotion-gate" className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+              <span className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${fbQuery.data.promotion_eligible ? 'bg-[#65A983]/20 text-[var(--success)]' : 'bg-[var(--accent-soft)] text-[var(--warning)]'}`}>
+                {fbQuery.data.promotion_eligible ? '满足晋升门禁' : '暂不可自动晋升'}
+              </span>
+              <span className="text-[var(--muted)]">
+                {fbQuery.data.reason}（同条件至少 {fbQuery.data.min_samples_required} 组样本）
+              </span>
+            </div>
+          )}
+          {(fbQuery.data?.variant_comparison?.length ?? 0) > 0 && (
+            <div data-testid="feedback-variant-comparison" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[12px]">
+              <p className="font-medium text-[var(--text)]">同条件版本对照表</p>
+              {fbQuery.data!.variant_comparison.map((grp, idx) => (
+                <div key={idx} className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2 first:border-t-0 first:pt-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--muted)]">
+                    <span>
+                      {grp.condition.platform || '未标平台'} / {grp.condition.language || '未标语种'} / {grp.condition.exposure_bucket_hours}h 窗
+                    </span>
+                    <span className={grp.promotion_eligible ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{grp.reason}</span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                    {grp.variants.map((v) => {
+                      const title = done.find((d) => d.variant_id === v.variant_id)?.title ?? v.variant_id;
+                      return (
+                        <div key={v.variant_id} className="flex items-center justify-between rounded-lg bg-[var(--surface)] px-2.5 py-1.5">
+                          <span className="truncate font-medium text-[var(--text)]">{title}</span>
+                          <span className="shrink-0 tabular-nums text-[var(--muted)]">
+                            样本 {v.sample_count} · 均播 {v.avg_views != null ? compact(v.avg_views) : '-'}
+                            {v.relative_index != null ? ` · 指数 ${v.relative_index.toFixed(2)}` : ''}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
           {rows.length > 0 && (
             <div className="h-[200px]">

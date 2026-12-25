@@ -402,6 +402,7 @@ def check_film(
     path: Path | str, *, files: dict[str, str] | None = None,
     source_widths: list[int] | None = None, source_heights: list[int] | None = None,
     target_frames: int | None = None, fps: dict[str, int] | None = None,
+    reference_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Deterministic ffprobe/FFmpeg/PyAV technical QC: fps, duration_s, has_audio, black/freeze frames & decode_ok (A24-04)."""
     target = Path(path)
@@ -465,4 +466,8 @@ def check_film(
         out["error"] = decode_error
     if width and height:
         out.update(classify_resolution_source(width, height, source_widths, source_heights) if source_widths is not None and source_heights is not None else {"is_4k": max(width, height) >= 3840, "resolution_source": "unknown"})
+    if reference_path is not None and decode_ok:
+        from adapters.quality import compute_vmaf
+
+        out["vmaf"] = compute_vmaf(target, reference_path)
     return out

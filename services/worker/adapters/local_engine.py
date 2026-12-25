@@ -124,26 +124,53 @@ class LocalEngine:
         if code:
             raise EngineError(f"{self.name}没有装完：{last[-400:]}")
 
+    @staticmethod
+    def _locate_aria2c() -> str | None:
+        exe = "aria2c.exe" if os.name == "nt" else "aria2c"
+        repo_cand = Path(__file__).resolve().parents[3] / "runtime" / "aria2" / exe
+        if repo_cand.is_file():
+            return str(repo_cand)
+        return shutil.which("aria2c")
+
     def _download(self, url: str, dest: Path, on_event: OnEvent, stop: threading.Event) -> None:
-        """用系统自带的 curl 下载，断了接着下；离线模式禁止访问外网。"""
+        """优先调用已锁定 aria2c 多线程断点续传下载；未装 aria2c 时回退 httpx 流式下载。"""
         if is_offline_mode():
             raise EngineError("offline_mode_enabled: 离线模式下禁止外网下载引擎，请使用离线安装包")
         about = httpx.head(url, follow_redirects=True, timeout=60).headers
         size = int(about.get("content-length") or 0)
-        if about.get("accept-ranges") != "bytes":  # 这种地址不能接着下，上次剩的半截不能用
+        resumable = about.get("accept-ranges") == "bytes"
+        if not resumable:
             dest.unlink(missing_ok=True)
         if size and dest.is_file() and dest.stat().st_size == size:
             return
-        curl = Path(os.environ.get("SystemRoot", "")) / "System32" / "curl.exe"
-        proc = subprocess.Popen([str(curl) if curl.is_file() else "curl", "-sSfL", "-C", "-", "--retry", "20", "--retry-all-errors", "--retry-delay", "5", "-o", str(dest), url], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        while proc.poll() is None:
-            if stop.wait(2):
-                self._end(proc.pid)
-                raise EngineError("停下了，已经下好的部分留着，下次接着下")
-            got = dest.stat().st_size if dest.is_file() else 0
-            on_event(got / size if size else None, f"正在下载{self.name}（{got >> 20} MB）")
-        if proc.returncode:
-            raise EngineError(f"下载没有完成：{(proc.stderr.read() if proc.stderr else '')[-300:]}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if aria2c := self._locate_aria2c():
+            cmd = [aria2c, "--continue=true", "--allow-overwrite=true", "--auto-file-renaming=false", "-x", "8", "-s", "8", "-k", "1M", "-d", str(dest.parent), "-o", dest.name, url]
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
+            while proc.poll() is None:
+                if stop.wait(2):
+                    self._end(proc.pid)
+                    raise EngineError("停下了，已经下好的部分留着，下次接着下")
+                got = dest.stat().st_size if dest.is_file() else 0
+                on_event(got / size if size else None, f"正在通过 aria2c 下载{self.name}（{got >> 20} MB）")
+            if proc.returncode:
+                raise EngineError(f"aria2c 下载没有完成：{(proc.stderr.read() if proc.stderr else '')[-300:]}")
+            return
+        existing = dest.stat().st_size if (resumable and dest.is_file()) else 0
+        headers = {"Range": f"bytes={existing}-"} if existing > 0 else {}
+        with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=60) as r:
+            if existing > 0 and r.status_code != 206:
+                existing = 0
+            r.raise_for_status()
+            mode = "ab" if existing > 0 else "wb"
+            got = existing
+            with dest.open(mode) as fh:
+                for chunk in r.iter_bytes(chunk_size=1024 * 1024):
+                    if stop.is_set():
+                        raise EngineError("停下了，已经下好的部分留着，下次接着下")
+                    fh.write(chunk)
+                    got += len(chunk)
+                    on_event(got / size if size else None, f"正在下载{self.name}（{got >> 20} MB）")
 
     def _fetch(self, source: dict[str, str], on_event: OnEvent, stop: threading.Event) -> Path:
         url = source["url"].format(**source)

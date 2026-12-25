@@ -18,7 +18,7 @@ from adapters.ai_director import DirectorError
 
 from .. import production
 from ..db import get_db
-from ..helpers import _rows, assert_expected_revision, drop_shot, record_revision, sync_timeline
+from ..helpers import _rows, assert_expected_revision, drop_shot, emit_event, record_revision, sync_timeline
 from ..models import AgentPlanModel, AgentSessionModel, AssetModel, CastModel, JobModel, ProjectModel, ShotModel, TakeModel
 from .cast import _brief as cast_brief
 from .core_v1 import TakeCreateReq, _serialize_shot, create_shot_take
@@ -169,6 +169,19 @@ async def send_agent_message(session_id: str, req: AgentMessageReq, db: Session 
         "conversation": [{"role": m["role"], "text": m["text"]} for m in (sess.messages or [])[-12:]],
     }
     d = production.director(proj.id)
+    ok_egress, egress_reason = production.egress_allowed(proj, d.cfg["active"])
+    if not ok_egress:
+        emit_event(db, "egress.blocked", {"entry": "assist", "provider_id": d.cfg["active"], "reason": egress_reason}, project_id=proj.id)
+        db.commit()
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "egress_blocked",
+                "message": egress_reason,
+                "route": "manual_handoff",
+                "handoff_endpoint": f"/api/v1/projects/{proj.id}/director/handoff",
+            },
+        )
     try:
         answer = await asyncio.to_thread(d.consult, "assist", d.question("assist", context, req.text), production.director_dir(proj))
     except (DirectorError, ValueError) as exc:

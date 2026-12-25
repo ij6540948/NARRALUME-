@@ -11,6 +11,8 @@ import secrets
 import subprocess
 from pathlib import Path
 
+from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_fixed
+
 log = logging.getLogger("narralume.database")
 
 USER = "narralume"
@@ -91,13 +93,15 @@ class LocalDatabase:
             self._run(self.tool, "--db", name, "create-database", env=env)
             if schema:
                 self._run(self.tool, "--db", name, "setup-schema", "-v", "0.0", env=env)
-                for left in range(9, -1, -1):  # 它的升级记录按时刻排，Windows 时钟粗，两步撞在同一刻会停下；再叫一次就从停的地方接着升
-                    try:
+                retrying = Retrying(
+                    stop=stop_after_attempt(10),
+                    wait=wait_fixed(0.05),
+                    retry=retry_if_exception(lambda exc: isinstance(exc, RuntimeError) and "schema_update_history_pkey" in str(exc)),
+                    reraise=True,
+                )
+                for attempt in retrying:
+                    with attempt:
                         self._run(self.tool, "--db", name, "update-schema", "--schema-name", schema, env=env)
-                        break
-                    except RuntimeError as exc:
-                        if not left or "schema_update_history_pkey" not in str(exc):
-                            raise
 
     def up(self) -> None:
         self.create()

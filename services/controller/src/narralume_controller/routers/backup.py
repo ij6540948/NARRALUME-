@@ -5,11 +5,13 @@ import asyncio
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from .. import backup, production
 from ..db import get_db
 from ..helpers import load_config, save_preference
+from ..models import JobModel
 
 router = APIRouter(prefix="/api/v1/platform/backup", tags=["platform"])
 
@@ -82,6 +84,30 @@ async def restore(req: RestoreReq, later: BackgroundTasks):
 class ConfirmJobReq(BaseModel):
     decision: str
     confirmation_token: str
+
+
+@router.get("/pending-confirm")
+def pending_confirm_jobs(db: Session = Depends(get_db)):
+    """返回所有恢复后处于 WAITING_HUMAN_VERIFY 的待人工核实任务列表。"""
+    rows = db.scalars(
+        select(JobModel)
+        .where(JobModel.state == backup.WAITING_HUMAN_VERIFY)
+        .order_by(desc(JobModel.updated_at))
+    ).all()
+    items = [
+        {
+            "job_id": j.id,
+            "project_id": j.project_id,
+            "kind": j.kind,
+            "state": j.state,
+            "fence": j.fence,
+            "wait_reason": j.wait_reason,
+            "created_at": j.created_at.isoformat() if j.created_at else None,
+            "updated_at": j.updated_at.isoformat() if j.updated_at else None,
+        }
+        for j in rows
+    ]
+    return {"items": items, "count": len(items)}
 
 
 @router.post("/confirm-job/{job_id}")

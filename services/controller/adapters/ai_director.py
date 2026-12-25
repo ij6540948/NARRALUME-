@@ -17,10 +17,15 @@ from pathlib import Path
 from typing import Any, Callable
 
 import jsonschema
+from tenacity import Retrying, retry_if_exception_type, stop_after_attempt
 
 from .ai_client import DirectorError, ask
 from .director_output import DirectorOutput
 from .script_runner import script_runner
+
+
+class _StageValidationFailed(DirectorError):
+    pass
 
 
 def _json_part(text: str) -> str:
@@ -167,13 +172,18 @@ class Director(DirectorOutput):
 
     def run_stage(self, name: str, cwd: Path, stop: threading.Event | None = None) -> None:
         stage, prompt = self.stages(cwd)[name], self.prompt(name, cwd)
-        for _ in range(self.cfg["repair_rounds"] + 1):
-            problems = self.accept(name, cwd, self._ask(prompt, cwd, stop, stage["title"], stage.get("model", "")))
-            if not problems:
+        retrying = Retrying(
+            stop=stop_after_attempt(int(self.cfg["repair_rounds"]) + 1),
+            retry=retry_if_exception_type(_StageValidationFailed),
+            reraise=True,
+        )
+        for attempt in retrying:
+            with attempt:
+                problems = self.accept(name, cwd, self._ask(prompt, cwd, stop, stage["title"], stage.get("model", "")))
+                if problems:
+                    prompt = self.repair(name, cwd, problems)
+                    raise _StageValidationFailed(f"{stage['title']}没有通过方法库检查：{problems[:1200]}")
                 (cwd / f"{name}.back.md").unlink(missing_ok=True)
-                return
-            prompt = self.repair(name, cwd, problems)
-        raise DirectorError(f"{stage['title']}没有通过方法库检查：{problems[:1200]}")
 
     def chief(self, step: str, wrote: list[str], said: list[dict[str, Any]], cwd: Path, pictures: list[Path] | None = None, stop: threading.Event | None = None, facts: list[str] | None = None) -> dict[str, Any]:
         """总导演对照用户最初的要求验收这一关。wrote 是这一轮 AI 写的、可以退回重写的岗位。"""

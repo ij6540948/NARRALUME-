@@ -5,7 +5,6 @@ import logging
 import os
 import shutil
 import subprocess
-import time
 from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +18,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from .config import settings
 from .paths import find_alembic_dir
@@ -44,26 +44,17 @@ def migrations() -> Config:
     return config
 
 
-def _db_ready() -> tuple[bool, OperationalError | None]:
-    try:
-        with engine.connect() as conn:
-            conn.execute(text("select 1"))
-        return True, None
-    except OperationalError as exc:
-        return False, exc
-
-
 def wait_for_db(patience: float = 60) -> None:
-    deadline = time.monotonic() + patience
-    while True:
-        ok, err = _db_ready()
-        if ok:
-            return
-        if time.monotonic() > deadline:
-            if err is not None:
-                raise err
-            raise OperationalError("select 1", {}, RuntimeError("database unavailable"))
-        time.sleep(1)
+    retrying = Retrying(
+        stop=stop_after_delay(max(0.0, float(patience))),
+        wait=wait_fixed(1),
+        retry=retry_if_exception_type(OperationalError),
+        reraise=True,
+    )
+    for attempt in retrying:
+        with attempt:
+            with engine.connect() as conn:
+                conn.execute(text("select 1"))
 
 
 def current_revision() -> str | None:

@@ -2,7 +2,15 @@ import { create } from 'zustand';
 import { toast } from 'sonner';
 import i18n, { getInitialLocale, LOCALE_STORAGE_KEY, normalizeLocale, setDocumentLocale, type SupportedLocale } from '@/i18n';
 import { ApiError, narralumeApi } from '@/lib/api';
+import { queryClient } from '@/lib/queryClient';
 import { loadShortcuts, resetShortcutsToDefault, saveShortcutsToStorage, type ShortcutMap } from '@/lib/shortcuts';
+import {
+  computeRunFingerprint,
+  JOB_ENDED_STATES,
+  observeProjectProgress,
+  RUN_ENDED_STATES,
+  studioKeys,
+} from '@/lib/studioQueries';
 import { formatRelativeTime } from '@/lib/time';
 import type {
   CapabilitiesResponse,
@@ -19,19 +27,8 @@ import type {
 
 const THEME_KEY = 'narralume-theme';
 export const LAYOUT_STORAGE_PREFIXES = ['react-resizable-panels:', 'narralume-layout:', 'narralume-sidebar'];
-export const RUN_ENDED = ['SUCCEEDED', 'FAILED', 'CANCELED'];
-export const JOB_ENDED = ['succeeded', 'failed', 'cancelled'];
-
-function runFingerprint(run: WorkflowRunState | undefined, jobs: JobRecord[] | undefined): string {
-  const runPart = run ? `${run.id}:${run.state}:${run.steps.map((s) => `${s.step_id}=${s.state}`).join(',')}` : 'none';
-  const jobPart = (jobs ?? [])
-    .map((j) => {
-      const updated = (j as JobRecord & { updated_at?: string }).updated_at ?? j.created_at ?? '';
-      return `${j.id}=${j.state}:${j.progress ?? ''}:${updated}:${j.outputs?.length ?? 0}`;
-    })
-    .join(',');
-  return `${runPart}|${jobPart}`;
-}
+export const RUN_ENDED = RUN_ENDED_STATES;
+export const JOB_ENDED = JOB_ENDED_STATES;
 
 function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
@@ -115,10 +112,16 @@ interface StudioState {
 
 export const useStudioStore = create<StudioState>((set, get) => {
   const find = (id: string) => get().projects.find((p) => p.id === id);
-  const put = (project: ProjectRecord) =>
-    set((s) => ({
-      projects: s.projects.some((p) => p.id === project.id) ? s.projects.map((p) => (p.id === project.id ? project : p)) : [project, ...s.projects],
-    }));
+  const put = (project: ProjectRecord) => {
+    queryClient.setQueryData(studioKeys.project(project.id), project);
+    set((s) => {
+      const next = s.projects.some((p) => p.id === project.id)
+        ? s.projects.map((p) => (p.id === project.id ? project : p))
+        : [project, ...s.projects];
+      queryClient.setQueryData(studioKeys.projects(''), { items: next, total: next.length });
+      return { projects: next };
+    });
+  };
   const patch = (id: string, change: Partial<ProjectRecord>) =>
     set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...change } : p)) }));
 
@@ -136,7 +139,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
   }
 
   async function refresh(projectId: string): Promise<ProjectRecord | undefined> {
-    const project = await narralumeApi.getProject(projectId).catch(() => undefined);
+    const project = await queryClient
+      .fetchQuery({ queryKey: studioKeys.project(projectId), queryFn: () => narralumeApi.getProject(projectId), staleTime: 0 })
+      .catch(() => undefined);
     if (project) put(project);
     return project;
   }
@@ -161,8 +166,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
       projectId,
     );
 
-  const putRun = (projectId: string, run: WorkflowRunState) => set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: run } }));
-  const watching = new Set<string>();
+  const putRun = (projectId: string, run: WorkflowRunState) => {
+    queryClient.setQueryData(studioKeys.latestRun(projectId), run);
+    set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: run } }));
+  };
+  const watchers = new Map<string, () => void>();
   async function controlRun(projectId: string, what: string, action: (runId: string) => Promise<WorkflowRunState>): Promise<void> {
     const run = get().workflowRuns[projectId];
     if (!run) return;
@@ -245,7 +253,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
     loadCapabilities: async () => {
       try {
-        const caps = await narralumeApi.getCapabilities();
+        const caps = await queryClient.fetchQuery({
+          queryKey: studioKeys.capabilities,
+          queryFn: () => narralumeApi.getCapabilities(),
+          staleTime: 0,
+        });
         set({ capabilities: caps });
         return caps;
       } catch (err) {
@@ -260,9 +272,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
       setDocumentLocale(get().locale);
       try {
         const [health, page, caps] = await Promise.all([
-          narralumeApi.getHealth(),
-          narralumeApi.listProjects(),
-          narralumeApi.getCapabilities().catch(() => null),
+          queryClient.fetchQuery({ queryKey: studioKeys.health, queryFn: narralumeApi.getHealth, staleTime: 0 }),
+          queryClient.fetchQuery({ queryKey: studioKeys.projects(''), queryFn: () => narralumeApi.listProjects(), staleTime: 0 }),
+          queryClient.fetchQuery({ queryKey: studioKeys.capabilities, queryFn: narralumeApi.getCapabilities, staleTime: 0 }).catch(() => null),
         ]);
         const hw = (health.hardware_honesty ?? {}) as Record<string, unknown>;
         set((s) => ({
@@ -400,27 +412,41 @@ export const useStudioStore = create<StudioState>((set, get) => {
       void get().watchRun(projectId);
       return true;
     },
-    /** Poll active workflow and job progress using a lightweight state fingerprint (A29-14). */
+    /** Subscribe to workflow and job progress via TanStack Query's QueryObserver & refetchInterval. */
     watchRun: async (projectId) => {
-      if (watching.has(projectId)) return;
-      watching.add(projectId);
-      try {
-        for (;;) {
-          const prevFingerprint = runFingerprint(get().workflowRuns[projectId], get().jobs[projectId]);
-          const [run, page] = await Promise.all([narralumeApi.latestRun(projectId), narralumeApi.listJobs(projectId)]);
-          if (run) putRun(projectId, run);
-          set((s) => ({ jobs: { ...s.jobs, [projectId]: page.items } }));
-          const nextFingerprint = runFingerprint(run ?? undefined, page.items);
-          if (prevFingerprint !== nextFingerprint) await refresh(projectId);
-          if ((!run || RUN_ENDED.includes(run.state)) && page.items.every((j) => JOB_ENDED.includes(j.state))) return;
-          const waitMs = typeof document !== 'undefined' && document.hidden ? 6000 : 2500;
-          await new Promise((done) => window.setTimeout(done, waitMs));
-        }
-      } catch {
-        set({ backendOnline: false });
-      } finally {
-        watching.delete(projectId);
+      if (watchers.has(projectId)) {
+        void queryClient.invalidateQueries({ queryKey: studioKeys.progress(projectId) });
+        return;
       }
+      await new Promise<void>((resolve) => {
+        let resolved = false;
+        const finishFirst = () => {
+          if (!resolved) {
+            resolved = true;
+            resolve();
+          }
+        };
+        const stop = observeProjectProgress(projectId, {
+          onData: (snapshot) => {
+            const prevFp = computeRunFingerprint(get().workflowRuns[projectId], get().jobs[projectId]);
+            if (snapshot.run) putRun(projectId, snapshot.run);
+            set((s) => ({ jobs: { ...s.jobs, [projectId]: snapshot.jobs } }));
+            if (prevFp !== snapshot.fingerprint) {
+              void refresh(projectId);
+            }
+            finishFirst();
+          },
+          onError: () => {
+            set({ backendOnline: false });
+            finishFirst();
+          },
+          onSettled: () => {
+            watchers.delete(projectId);
+            finishFirst();
+          },
+        });
+        watchers.set(projectId, stop);
+      });
     },
     pauseRun: (projectId) => controlRun(projectId, '暂停', (id) => narralumeApi.pauseRun(id)),
     resumeRun: (projectId) => controlRun(projectId, '继续', (id) => narralumeApi.resumeRun(id)),

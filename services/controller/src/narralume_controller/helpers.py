@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import socket
 import threading
 import uuid
@@ -14,11 +13,13 @@ from pathlib import Path
 from typing import Any
 
 import jsonschema
+import structlog
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from zeroconf import ServiceInfo, Zeroconf
 
+from . import plugins, quant_policy
 from .config import settings
 from .models import (
     EventLogModel,
@@ -30,40 +31,55 @@ from .models import (
 )
 from .paths import find_resource
 
-_SECRET_KEYS = {"token", "worker_token", "access_token", "refresh_token", "password", "passwd", "secret", "api_key", "apikey", "cookie", "cookies", "authorization", "x-narralume-key", "pairing_code", "credentials", "httpheaderauth"}
-_SECRET_RES = (
-    (re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}", re.IGNORECASE), r"\1***REDACTED***"),
-    (re.compile(r"\bnrlm_[A-Za-z0-9_-]{8,}\b"), "***REDACTED***"),
-    (re.compile(r"((?:token|password|passwd|secret|api[_-]?key|cookie|pairing[_-]?code|x-narralume-key)\s*[:=]\s*['\"]?)([^\s'\",;}{]+)", re.IGNORECASE), r"\1***REDACTED***"),
-)
+_STRUCTLOG_CONFIGURED = False
 
 
 def redact_text(text: str) -> str:
-    """Mask tokens, passwords, cookies & pairing codes in logs/strings (A26-08)."""
-    for pat, repl in _SECRET_RES:
-        text = pat.sub(repl, text)
-    return text
+    """Delegate text redaction to the single-source quant_policy module (A26-08)."""
+    return quant_policy.redact_text(text)
 
 
 def strip_secrets(obj: Any) -> Any:
-    """Recursively strip secret/credential keys from exported dicts/lists (A26-08 / A27-14)."""
-    if isinstance(obj, dict):
-        return {k: strip_secrets(v) for k, v in obj.items() if str(k).lower() not in _SECRET_KEYS and not any(t in str(k).lower() for t in ("password", "secret", "api_key", "apikey", "bearer", "cookie", "credential"))}
-    if isinstance(obj, list):
-        return [strip_secrets(x) for x in obj]
-    return redact_text(obj) if isinstance(obj, str) else obj
+    """Delegate recursive secret stripping to quant_policy (A26-08 / A27-14)."""
+    return quant_policy.strip_secrets(obj)
+
+
+def _redact_structlog_event(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    return quant_policy.redact_sensitive(event_dict)
+
+
+def configure_logging() -> structlog.stdlib.BoundLogger:
+    """Configure structlog structured logging with mandatory quant_policy secret redaction."""
+    global _STRUCTLOG_CONFIGURED
+    if not _STRUCTLOG_CONFIGURED:
+        structlog.configure(
+            processors=[
+                structlog.processors.TimeStamper(fmt="iso", utc=True),
+                structlog.processors.add_log_level,
+                _redact_structlog_event,
+                structlog.processors.JSONRenderer(ensure_ascii=False),
+            ],
+            wrapper_class=structlog.stdlib.BoundLogger,
+            logger_factory=structlog.stdlib.LoggerFactory(),
+            cache_logger_on_first_use=True,
+        )
+        root_logger = logging.getLogger()
+        if not any(isinstance(f, RedactSecretsFilter) for f in root_logger.filters):
+            root_logger.addFilter(RedactSecretsFilter())
+        _STRUCTLOG_CONFIGURED = True
+    return structlog.get_logger("narralume.controller")
 
 
 class RedactSecretsFilter(logging.Filter):
-    """Logging filter blocking credentials from entering log files."""
+    """Logging filter blocking credentials from entering log files via quant_policy."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
-            record.msg = redact_text(record.msg)
+            record.msg = quant_policy.redact_text(record.msg)
         if isinstance(record.args, dict):
-            record.args = {k: redact_text(v) if isinstance(v, str) else v for k, v in record.args.items()}
+            record.args = {k: quant_policy.redact_text(v) if isinstance(v, str) else v for k, v in record.args.items()}
         elif isinstance(record.args, tuple):
-            record.args = tuple(redact_text(a) if isinstance(a, str) else a for a in record.args)
+            record.args = tuple(quant_policy.redact_text(a) if isinstance(a, str) else a for a in record.args)
         return True
 
 
@@ -136,9 +152,14 @@ def record_human_action_result(db: Session, action_key: str, confirmation_token:
 
 
 def emit_event(db: Session, event_type: str, payload: dict[str, Any], project_id: str | None = None) -> EventLogModel:
-    ev = EventLogModel(event_type=event_type, project_id=project_id, payload=payload)
+    clean_payload = quant_policy.redact_sensitive(payload or {})
+    ev = EventLogModel(event_type=event_type, project_id=project_id, payload=clean_payload)
     db.add(ev)
     db.flush()
+    try:
+        plugins.dispatch_event(event_type, clean_payload, project_id)
+    except Exception as exc:
+        logging.getLogger("narralume.plugins").warning("plugin on_event hook error: %s", exc)
     return ev
 
 
@@ -461,11 +482,86 @@ def _load_domain_schema() -> dict[str, Any]:
 
 _DOMAIN_SCHEMA = _load_domain_schema()
 
+_COGNITION_ROLE_SCHEMAS: dict[str, dict[str, Any]] = {
+    "ShotList": {
+        "type": "object",
+        "required": ["shots"],
+        "properties": {
+            "project_id": {"type": "string"},
+            "logline": {"type": "string"},
+            "shots": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "anyOf": [
+                        {"required": ["shot_id"]},
+                        {"required": ["title"]},
+                        {"required": ["prompt"]},
+                    ],
+                },
+            },
+        },
+    },
+    "SceneAnalysis": {
+        "anyOf": [
+            {"$ref": "#/$defs/Analysis"},
+            {
+                "type": "object",
+                "required": ["scenes"],
+                "properties": {
+                    "summary": {"type": "string"},
+                    "scenes": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {"type": "object"},
+                    },
+                },
+            },
+        ],
+    },
+    "MarketBrief": {
+        "anyOf": [
+            {"$ref": "#/$defs/AdaptationBrief"},
+            {
+                "type": "object",
+                "required": ["target_market", "summary"],
+                "properties": {
+                    "target_market": {"type": "string", "minLength": 1},
+                    "summary": {"type": "string", "minLength": 1},
+                    "insights": {"type": "array", "items": {"type": "string"}},
+                    "audience": {"type": "string"},
+                },
+            },
+        ],
+    },
+    "QualityReport": {
+        "anyOf": [
+            {"$ref": "#/$defs/QualityFinding"},
+            {
+                "type": "object",
+                "required": ["findings"],
+                "properties": {
+                    "overall_pass": {"type": "boolean"},
+                    "score": {"type": "number"},
+                    "summary": {"type": "string"},
+                    "findings": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {"type": "object"},
+                    },
+                },
+            },
+        ],
+    },
+}
+
 
 def validate_domain_def(def_name: str, instance: dict[str, Any]) -> list[str]:
-    """Validate an instance against spec/验收基线/specialist/domain.schema.json $defs."""
-    if def_name not in _DOMAIN_SCHEMA.get("$defs", {}):
+    """Validate an instance against spec/验收基线/specialist/domain.schema.json $defs or cognition role schemas."""
+    defs = {**(_DOMAIN_SCHEMA.get("$defs") or {}), **_COGNITION_ROLE_SCHEMAS}
+    if def_name not in defs:
         return [f"unknown schema definition: {def_name}"]
-    schema = {"$schema": _DOMAIN_SCHEMA.get("$schema"), "$defs": _DOMAIN_SCHEMA["$defs"], "$ref": f"#/$defs/{def_name}"}
+    schema = {"$schema": _DOMAIN_SCHEMA.get("$schema") or "https://json-schema.org/draft/2020-12/schema", "$defs": defs, "$ref": f"#/$defs/{def_name}"}
     validator = jsonschema.Draft202012Validator(schema)
     return [f"{'.'.join(str(p) for p in err.path) or '<root>'}: {err.message}" for err in validator.iter_errors(instance)]

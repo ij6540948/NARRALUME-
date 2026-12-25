@@ -12,12 +12,11 @@ from typing import Any
 
 import psutil
 from adapters.asset_vault import AssetVault
-from adapters.route_admission import load_device_pools
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .helpers import load_config
+from .helpers import emit_event, load_config
 from .models import (
     AssetModel,
     CastModel,
@@ -33,7 +32,6 @@ from .models import (
     UploadSessionModel,
 )
 
-_THERMAL_LATCHED: dict[str, bool] = {}
 _UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _SHA_RE = re.compile(r"\b[0-9a-f]{64}\b", re.IGNORECASE)
 
@@ -67,60 +65,30 @@ def check_disk_quota(path: Path | str | None = None, *, storage_cfg: dict[str, A
     return ok, detail
 
 
-def _field(obj: Any, name: str, default: Any = None) -> Any:
-    return obj.get(name, default) if isinstance(obj, dict) else getattr(obj, name, default)
-
-
 def storage_backpressure_penalty(worker: Any, *, storage_cfg: dict[str, Any] | None = None) -> int:
-    """Return scheduling penalty weight when a file-server worker has high network/disk I/O (提17)."""
-    cfg = storage_cfg if storage_cfg is not None else load_config("storage.json")
-    bp = cfg.get("storage_host_backpressure") or {}
-    wid = str(_field(worker, "id", "") or "")
-    host_ids = set(bp.get("worker_ids") or [])
-    if wid not in host_ids:
-        return 0
-    metrics = _field(worker, "metrics") or {}
-    net_mbps = float(metrics.get("net_mbps") or 0.0)
-    disk_mbps = float(metrics.get("disk_io_mbps") or 0.0)
-    if net_mbps >= float(bp.get("net_mbps_threshold", 180)) or disk_mbps >= float(bp.get("disk_busy_mbps_threshold", 250)):
-        return int(bp.get("penalty_weight", 5))
-    return 0
+    """Thin delegation to single-source scheduling._io_backpressure_penalty (no duplicate implementation)."""
+    from .scheduling import _io_backpressure_penalty
+
+    return _io_backpressure_penalty(worker, storage_cfg=storage_cfg)
 
 
 def thermal_throttle_reason(worker: Any, *, pool_cfg: dict[str, Any] | None = None) -> str | None:
-    """Check GPU temperature (with hysteresis), watts, RAM & disk thresholds (A22-14)."""
-    cfg = pool_cfg if pool_cfg is not None else load_device_pools()
-    tb = cfg.get("thermal_and_budget")
-    if not isinstance(tb, dict):
-        return None
-    wid = str(_field(worker, "id", "") or "worker")
-    metrics = _field(worker, "metrics") or {}
-    heat = metrics.get("heat")
-    max_temp = tb.get("max_gpu_temp_c")
-    resume_temp = tb.get("resume_gpu_temp_c", (max_temp - 8) if max_temp is not None else None)
-    if heat is not None and max_temp is not None:
-        if float(heat) >= float(max_temp):
-            _THERMAL_LATCHED[wid] = True
-            return f"显卡温度 {heat}°C 达到上限 {max_temp}°C，已暂停派活等待降温至 {resume_temp}°C"
-        if _THERMAL_LATCHED.get(wid):
-            if resume_temp is not None and float(heat) > float(resume_temp):
-                return f"显卡温度 {heat}°C 尚未回落至恢复线 {resume_temp}°C，继续限流"
-            _THERMAL_LATCHED[wid] = False
-    max_watts = tb.get("max_gpu_watts")
-    if max_watts is not None and metrics.get("watts") is not None and float(metrics["watts"]) > float(max_watts):
-        return f"显卡功耗 {metrics['watts']}W 超过预算上限 {max_watts}W"
-    max_ram = tb.get("max_ram_percent")
-    if max_ram is not None and metrics.get("ram") is not None and float(metrics["ram"]) >= float(max_ram):
-        return f"内存占用 {metrics['ram']}% 达到上限 {max_ram}%"
-    min_disk = tb.get("min_disk_free_gb")
-    free_bytes = metrics.get("engines_disk_free")
-    if free_bytes is None:
-        free_bytes = metrics.get("disk_free")
-    if free_bytes is None:
-        free_bytes = _field(worker, "disk_free_bytes")
-    if min_disk is not None and free_bytes is not None and float(free_bytes) / (1024**3) < float(min_disk):
-        return f"节点磁盘剩余 {round(float(free_bytes) / (1024**3), 2)} GB 低于阈值 {min_disk} GB"
-    return None
+    """Thin delegation to single-source scheduling.throttle_reason (no duplicate implementation)."""
+    from .scheduling import throttle_reason
+
+    return throttle_reason(worker, pool_cfg=pool_cfg)
+
+
+def run_periodic_disk_check(db: Session, *, path: Path | str | None = None, storage_cfg: dict[str, Any] | None = None, vault: AssetVault | None = None) -> dict[str, Any]:
+    """Periodic disk quota check: automatically reclaim rebuildable cache and emit audit event when below warn_free_gb."""
+    cfg = storage_cfg if storage_cfg is not None else load_config("storage.json")
+    ok, detail = check_disk_quota(path, storage_cfg=cfg)
+    reclaimed: dict[str, Any] | None = None
+    if detail["free_gb"] < detail["warn_free_gb"] or not ok:
+        reclaimed = reclaim_rebuildable_cache(db, vault=vault or configured_vault(cfg))
+        emit_event(db, "storage.gc.auto_reclaim", {"quota": detail, "reclaimed": reclaimed})
+        db.commit()
+    return {"ok": ok, "quota": detail, "reclaimed": reclaimed}
 
 
 def _extract_refs(blob: Any, ids: set[str], shas: set[str]) -> None:

@@ -4,12 +4,13 @@ import { HotkeysProvider } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 import { Toaster } from 'sonner';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 
 import { Notice, ProjectRoute } from './components/ProjectRoute';
 import { PublishModal } from './components/PublishModal';
 import { Touchup } from './components/Touchup';
 import { VoiceLayer } from './components/Voice';
+import { queryClient } from './lib/queryClient';
 import { AssistedPage } from './pages/AssistedPage';
 import { AutoProducePage } from './pages/AutoProducePage';
 import { GuidedPage } from './pages/GuidedPage';
@@ -27,8 +28,6 @@ const FlowsPage = lazy(() => import('./pages/FlowsPage').then((m) => ({ default:
 const FloorPage = lazy(() => import('./pages/FloorPage').then((m) => ({ default: m.FloorPage })));
 const SoundPage = lazy(() => import('./pages/SoundPage').then((m) => ({ default: m.SoundPage })));
 const PreviewWindowPage = lazy(() => import('./pages/PreviewWindowPage').then((m) => ({ default: m.PreviewWindowPage })));
-
-const queryClient = new QueryClient();
 
 const RouteFallback: React.FC = () => {
   const { t } = useTranslation();

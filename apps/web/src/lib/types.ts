@@ -346,6 +346,7 @@ export interface BlindTest {
 export interface BackupState {
   place: string;
   hour: number;
+  keep?: Record<string, number>;
   doing: string;
   error: string;
   items: Array<{ id: string; at: string; bytes: number | null; added: number | null }>;
@@ -697,6 +698,11 @@ export interface ClusterWorker {
   role: string;
   ram_bytes: number;
   disk_free_bytes: number;
+  driver?: string;
+  version?: string;
+  compat_status?: string;
+  incompatible_reason?: string;
+  throttle_reason?: string;
   models: Array<{ id: string; templates: string[]; name: string; stages: string[]; missing: Array<MissingFile & { error?: string }>; files: number }>;
   engines: Array<EngineInfo & { installed: boolean; problem: string }>;
 }
@@ -1176,6 +1182,9 @@ export interface CapabilityEntry {
   schema_version: string;
   allowed_pools: string[];
   offline: boolean;
+  ready?: boolean;
+  ready_reason?: string;
+  qualified_workers?: number;
 }
 
 export interface CapabilitiesResponse {
@@ -1279,9 +1288,11 @@ export interface ProvidersOverview {
 export interface FeedbackOverview {
   run_id: string;
   observations: Array<Record<string, unknown>>;
-  variant_comparison: Array<Record<string, unknown>>;
+  variant_comparison: import('./governanceTypes').VariantComparisonGroup[];
   min_samples_required: number;
   promotion_eligible: boolean;
   reason: string;
   unknown_fields_policy: string;
 }
+
+export * from './governanceTypes';

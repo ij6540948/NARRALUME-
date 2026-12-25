@@ -10,6 +10,7 @@ import { useConfirm } from '@/components/ConfirmDialog';
 import { ModelShelf } from '@/components/ModelShelf';
 import { PlainHint } from '@/components/PlainHint';
 import { ClusterProvidersPanel } from '@/components/settings/ClusterProvidersPanel';
+import { GovernanceAuditPanel } from '@/components/settings/GovernanceAuditPanel';
 import { ModelCachePanel } from '@/components/settings/ModelCachePanel';
 import { OpsStoragePanel } from '@/components/settings/OpsStoragePanel';
 import { ShortcutsDialog } from '@/components/ShortcutsDialog';
@@ -47,6 +48,7 @@ const PLACES = [
   ['defaults', 'settings.defaults', '新项目默认'],
   ['backup', 'settings.backup', '备份和恢复'],
   ['ops', 'settings.opsStorage', '存储与运维'],
+  ['governance', 'settings.governance', '审计与基准'],
   ['capabilities', 'settings.capabilities', '能力状态'],
   ['look', 'settings.appearanceAndLanguage', '外观与语言'],
 ] as const;
@@ -127,6 +129,16 @@ const Machine: React.FC<{ worker: ClusterWorker; job?: JobRecord }> = ({ worker,
     <p className="mt-3 text-[12.5px] text-[var(--muted)]">
       {[worker.vram_bytes > 0 && `显存 ${Math.round(worker.vram_bytes / 2 ** 30)} G`, worker.ram_bytes > 0 && `内存 ${Math.round(worker.ram_bytes / 2 ** 30)} G`, worker.disk_free_bytes > 0 && `硬盘还空 ${Math.round(worker.disk_free_bytes / 2 ** 30)} G`].filter(Boolean).join('，')}
     </p>
+    {worker.compat_status && worker.compat_status !== 'compatible' && (
+      <p role="alert" data-testid={`worker-compat-${worker.id}`} className="mt-2 rounded-lg border border-[var(--error)]/50 bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--error)]">
+        版本或驱动不兼容：{worker.incompatible_reason || '请升级该节点客户端与驱动'}
+      </p>
+    )}
+    {worker.throttle_reason && (
+      <p role="status" data-testid={`worker-throttle-${worker.id}`} className="mt-2 rounded-lg border border-[var(--warning)]/50 bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--warning)]">
+        已触发限流保护：{worker.throttle_reason}
+      </p>
+    )}
     {job && (
       <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
         <JobLine name={JOB_NAMES[job.kind] ?? job.kind} job={job} />
@@ -445,6 +457,12 @@ export const SettingsComputePage: React.FC = () => {
           </Section>
         )}
 
+        {at === 'governance' && (
+          <Section title={t('settings.governance', { defaultValue: '审计与基准' })} hint={t('settings.governanceHint', { defaultValue: '助手日志脱敏自检、各环节耗时统计、视觉模型与人工盲评对比台账、精度与显卡预检、外发授权与发行前自检。' })}>
+            <GovernanceAuditPanel />
+          </Section>
+        )}
+
         {at === 'capabilities' && (
           <Section title={t('settings.capabilities', { defaultValue: '能力状态' })} hint="按当前真实在线硬件与主控连接状态列明每项能力的就绪情况，不会虚报可用。">
             {capsQuery.error && <p role="alert" className="text-[13px] text-[var(--error)]">{(capsQuery.error as Error).message}</p>}
@@ -480,14 +498,17 @@ export const SettingsComputePage: React.FC = () => {
                   };
                   const label = JOB_NAMES[cap.id] ?? EXTRA_CAP_LABELS[cap.id] ?? cap.id.replace(/lora/gi, '专属模型');
                   const localOnly = cap.engine_id === 'controller_cpu';
-                  const ready = backendOnline && (localOnly || cap.allowed_pools.some((p) => onlinePools.has(p)));
+                  const hasBackendReady = typeof cap.ready === 'boolean';
+                  const ready = backendOnline && (hasBackendReady ? Boolean(cap.ready) : localOnly || cap.allowed_pools.some((p) => onlinePools.has(p)));
                   const reason = !backendOnline
                     ? '主控离线'
-                    : ready
-                      ? localOnly
-                        ? '已就绪（主控本机执行）'
-                        : `已就绪（在线节点池：${cap.allowed_pools.filter((p) => onlinePools.has(p)).join('、')}）`
-                      : `离线（需接入 ${cap.allowed_pools.join(' / ')} 节点池）`;
+                    : hasBackendReady && cap.ready_reason
+                      ? cap.ready_reason
+                      : ready
+                        ? localOnly
+                          ? '已就绪（主控本机执行）'
+                          : `已就绪（在线节点池：${cap.allowed_pools.filter((p) => onlinePools.has(p)).join('、')}）`
+                        : `未就绪（需接入并认证 ${cap.allowed_pools.join(' / ')} 节点池）`;
                   return (
                     <li key={cap.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
                       <div className="min-w-0">

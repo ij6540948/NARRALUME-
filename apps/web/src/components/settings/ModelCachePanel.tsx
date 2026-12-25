@@ -22,6 +22,19 @@ const hitRate = (hits: number, misses: number) => {
   return total > 0 ? `${Math.round((hits / total) * 100)}%（${hits}/${total}）` : '暂无统计';
 };
 
+const fmtSourceItems = (sources: Record<string, unknown>): Array<{ name: string; bytes: number | null; count?: number }> =>
+  Object.entries(sources ?? {}).flatMap(([key, val]) => {
+    if (typeof val === 'number') return [{ name: key, bytes: val }];
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      const obj = val as Record<string, unknown>;
+      if ('bytes' in obj || 'total_bytes' in obj) {
+        return [{ name: String(obj.path ?? key), bytes: Number(obj.bytes ?? obj.total_bytes ?? 0), count: obj.count != null ? Number(obj.count) : undefined }];
+      }
+      return Object.entries(obj).map(([k, v]) => ({ name: `${key}/${k}`, bytes: typeof v === 'number' ? v : null }));
+    }
+    return [{ name: key, bytes: null }];
+  });
+
 /** 模型缓存占用概览、配额管理与手动/试运行淘汰面板（A17-13）。 */
 export const ModelCachePanel: React.FC = () => {
   const { t } = useTranslation();
@@ -33,6 +46,7 @@ export const ModelCachePanel: React.FC = () => {
   const [targetWorker, setTargetWorker] = useState('all');
   const [quotaGb, setQuotaGb] = useState('');
   const [warnRatio, setWarnRatio] = useState('0.85');
+  const [evictQuotaByWorker, setEvictQuotaByWorker] = useState<Record<string, string>>({});
 
   const onError = (err: Error) => setToast(err.message);
   const saveQuota = useMutation({
@@ -50,8 +64,8 @@ export const ModelCachePanel: React.FC = () => {
   });
 
   const evict = useMutation({
-    mutationFn: ({ workerId, dryRun }: { workerId: string; dryRun: boolean }) =>
-      narralumeApi.triggerCacheEviction({ worker_id: workerId, dry_run: dryRun }),
+    mutationFn: ({ workerId, dryRun, targetQuotaGb }: { workerId: string; dryRun: boolean; targetQuotaGb?: number }) =>
+      narralumeApi.triggerCacheEviction({ worker_id: workerId, dry_run: dryRun, ...(targetQuotaGb !== undefined && Number.isFinite(targetQuotaGb) && targetQuotaGb > 0 ? { quota_gb: targetQuotaGb } : {}) }),
     onSuccess: (job, vars) => {
       void cache.invalidateQueries({ queryKey: ['model-cache'] });
       setToast(vars.dryRun ? `已派发试运行清理（状态：${job.state}）` : `已派发缓存淘汰任务（状态：${job.state}）`);
@@ -122,14 +136,64 @@ export const ModelCachePanel: React.FC = () => {
               <p className="text-[12px] text-[var(--muted)]">
                 显存命中：{hitRate(w.stats.vram_hits, w.stats.vram_misses)} · 磁盘命中：{hitRate(w.stats.disk_hits, w.stats.disk_misses)}
               </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={evict.isPending} onClick={() => evict.mutate({ workerId: w.worker_id, dryRun: true })} className={BTN}>
+              {(() => {
+                const sourceRows = fmtSourceItems(w.sources);
+                return sourceRows.length > 0 ? (
+                  <details data-testid={`cache-sources-${w.worker_id}`} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-2 text-[12px]">
+                    <summary className="cursor-pointer font-medium text-[var(--text)]">
+                      {t('modelCache.sourceDetails', { count: sourceRows.length, defaultValue: '占空间模型明细（{{count}} 项）' })}
+                    </summary>
+                    <ul className="mt-2 divide-y divide-[var(--border-subtle)]">
+                      {sourceRows.map((row) => (
+                        <li key={row.name} className="flex items-center justify-between gap-2 py-1 text-[var(--muted)]">
+                          <span className="min-w-0 truncate text-[var(--text)]" title={row.name}>{row.name}</span>
+                          <span className="shrink-0 tabular-nums">
+                            {row.bytes != null ? fmtBytes(row.bytes) : '-'}
+                            {row.count != null ? `（${row.count} 个文件）` : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null;
+              })()}
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  step={5}
+                  value={evictQuotaByWorker[w.worker_id] ?? ''}
+                  onChange={(e) => setEvictQuotaByWorker((prev) => ({ ...prev, [w.worker_id]: e.target.value }))}
+                  aria-label={t('modelCache.targetQuotaGb', { defaultValue: '定向瘦身目标上限 GB' })}
+                  placeholder={t('modelCache.targetQuotaPlaceholder', { defaultValue: '定向瘦身目标 GB（可选）' })}
+                  className={`${FIELD} max-w-[190px]`}
+                />
+                <button
+                  type="button"
+                  disabled={evict.isPending}
+                  onClick={() => {
+                    const custom = evictQuotaByWorker[w.worker_id]?.trim();
+                    evict.mutate({ workerId: w.worker_id, dryRun: true, targetQuotaGb: custom ? Number(custom) : undefined });
+                  }}
+                  className={BTN}
+                >
                   试运行淘汰
                 </button>
                 <button
                   type="button"
                   disabled={evict.isPending}
-                  onClick={() => void confirm({ title: '手动清理模型缓存', description: `立即对节点 ${w.worker_id} 执行冷模型清理？活跃任务正在使用的模型会自动保留。`, confirmLabel: '立即清理', danger: true }).then((ok) => { if (ok) evict.mutate({ workerId: w.worker_id, dryRun: false }); })}
+                  onClick={() => {
+                    const custom = evictQuotaByWorker[w.worker_id]?.trim();
+                    const qv = custom ? Number(custom) : undefined;
+                    void confirm({
+                      title: '手动清理模型缓存',
+                      description: `立即对节点 ${w.worker_id} 执行冷模型清理${qv ? `（目标瘦身至 ${qv} GB 以内）` : ''}？活跃任务正在使用的模型会自动保留。`,
+                      confirmLabel: '立即清理',
+                      danger: true,
+                    }).then((ok) => {
+                      if (ok) evict.mutate({ workerId: w.worker_id, dryRun: false, targetQuotaGb: qv });
+                    });
+                  }}
                   className={BTN}
                 >
                   <Trash2 className="h-3.5 w-3.5" />

@@ -43,6 +43,12 @@ dependencies = [
   "safetensors==0.8.0",
   "networkx==3.7",
   "pluggy==1.7.0",
+  "jinja2==3.1.6",
+  "tenacity==9.2.1",
+  "python-slugify==9.2.1",
+  "cachetools==8.0.5",
+  "deepdiff==9.3.0",
+  "structlog==26.1.0",
 ]
 
 [project.optional-dependencies]

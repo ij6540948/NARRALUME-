@@ -16,6 +16,7 @@ from typing import Any
 
 import jsonschema
 from fastapi import HTTPException
+from slugify import slugify
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 from temporalio import activity
@@ -129,6 +130,7 @@ def add_job(
     if capability.startswith("image.") and params.get("aspect_ratio") and not params.get("width"):  # 有的出图模型只认宽高
         params = {**params, **{k: v for k, v in frame(params["aspect_ratio"], params.get("megapixels") or load_config("platform.json")["sheet_megapixels"]).items() if k in {"width", "height"}}}
     scheduling.validate_resolution_for_hardware(capability, params, model_ids)
+    scheduling.validate_quant_loader_for_dispatch(capability, params, model_ids)
     quota_reason = ""
     if not is_maintenance({"kind": capability, "params": params}, str(params.get("worker_id") or "")):
         quota_ok, quota_detail = storage_gc.check_disk_quota()
@@ -169,24 +171,65 @@ def project_setting(db: Session, project_id: str, key: str) -> Any:
 
 
 def _safe_file_token(text: str, fallback: str = "untitled") -> str:
-    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", (text or "").strip()).strip(" .")
-    return cleaned[:80] or fallback
+    """Sanitize filename tokens via python-slugify (allow_unicode=True) and prevent path traversal."""
+    raw = (text or "").replace("/", " ").replace("\\", " ").replace("..", " ").strip()
+    cleaned = slugify(raw, allow_unicode=True, separator="_", max_length=80)
+    return cleaned.strip("._") or fallback
 
 
-def _delivery_filename(db: Session, project: ProjectModel, aspect: str, preset: str, ext: str, chapter_name: str = "") -> str:
-    """Generate a versioned, overwrite-safe delivery filename scoped to project revision, aspect, and preset."""
+def render_naming_template(
+    project: ProjectModel,
+    aspect: str,
+    preset: str,
+    naming_template: str | None,
+    default_stem: str,
+) -> str:
+    """Render optional delivery naming_template with python-slugify sanitization (zero path traversal)."""
+    if not naming_template or not naming_template.strip():
+        return default_stem
+    title = _safe_file_token(project.title)
+    rev = f"v{project.current_revision[:8]}" if project.current_revision else "v0"
+    rendered = naming_template.strip()
+    for placeholder, val in (
+        ("{project}", title),
+        ("{version}", rev),
+        ("{aspect}", aspect.replace(":", "x")),
+        ("{preset}", _safe_file_token(preset, "export")),
+        ("{date}", datetime.now(timezone.utc).strftime("%Y%m%d")),
+    ):
+        rendered = rendered.replace(placeholder, val)
+    return _safe_file_token(rendered, default_stem)
+
+
+def _delivery_filename(
+    db: Session,
+    project: ProjectModel,
+    aspect: str,
+    preset: str,
+    ext: str,
+    chapter_name: str = "",
+    naming_template: str | None = None,
+) -> str:
+    """Generate a versioned, overwrite-safe delivery filename supporting optional naming_template."""
     title = _safe_file_token(project.title)
     rev = f"v{project.current_revision[:8]}" if project.current_revision else "v0"
     chapter_part = f"_{_safe_file_token(chapter_name, 'chapter')}" if chapter_name else ""
-    stem = f"{title}_{rev}{chapter_part}_{aspect.replace(':', 'x')}_{preset}"
+    default_stem = f"{title}_{rev}{chapter_part}_{aspect.replace(':', 'x')}_{_safe_file_token(preset, 'export')}"
+    stem = render_naming_template(project, aspect, preset, naming_template, default_stem)
     existing = set(db.scalars(select(AssetModel.original_name).where(AssetModel.project_id == project.id)))
     for prev in db.scalars(select(JobModel).where(JobModel.project_id == project.id, JobModel.kind == "render.final")):
         if name := (prev.params or {}).get("delivery_filename"):
             existing.add(str(name))
+    exports_dir = vault().exports_dir
+    if exports_dir.is_dir():
+        existing.update(p.name for p in exports_dir.iterdir() if p.is_file())
     candidate = f"{stem}.{ext}"
-    if candidate in existing:
-        candidate = f"{stem}_{uuid.uuid4().hex[:6]}.{ext}"
-    return candidate
+    if candidate not in existing:
+        return candidate
+    seq = 2
+    while f"{stem}_v{seq:03d}.{ext}" in existing:
+        seq += 1
+    return f"{stem}_v{seq:03d}.{ext}"
 
 
 def add_render_job(
@@ -199,6 +242,7 @@ def add_render_job(
     fast: bool = False,
     at: float | None = None,
     chapter_shot_id: str | None = None,
+    naming_template: str | None = None,
 ) -> JobModel:
     project = db.get(ProjectModel, project_id)
     config = load_config("render.json")
@@ -238,7 +282,7 @@ def add_render_job(
         plan["frame"] = min(max(0, round((at or 0) * project_fps(project))), max(0, plan["total_frames"] - 1))
     elif fast:
         plan["faster"] = config["faster"].get(chosen["consumer"].get("vcodec"), [])
-    delivery_filename = _delivery_filename(db, project, aspect, preset, plan["ext"], chapter_name)
+    delivery_filename = _delivery_filename(db, project, aspect, preset, plan["ext"], chapter_name, naming_template=naming_template)
     fps_val = project_fps(project)
     params: dict[str, Any] = {
         "preset": preset,
@@ -787,9 +831,48 @@ def review_error(project: ProjectModel) -> str:
     return (project.settings.get("review") or {}).get("error", "")
 
 
+def egress_allowed(
+    project: ProjectModel | None,
+    provider_id: str | None = None,
+    *,
+    asset_ids: list[str] | None = None,
+    require_full_media: bool = False,
+    strict_opt_in: bool = False,
+) -> tuple[bool, str]:
+    """Check project-level external egress consent (X02-08 / A23-05).
+
+    - Offline mode always blocks external egress.
+    - Full-media transfer or strict_opt_in (e.g. V3 cognition auto-dispatch) always requires explicit allow_external=True.
+    - Once project.settings['egress_consent'] is explicitly configured, it is strictly enforced across all V1/V3 AI entries.
+    """
+    if settings.is_offline_mode():
+        return False, "当前处于完全离线模式，已阻断外部 AI 外发并走本地或人工交接"
+    proj_settings = (project.settings or {}) if project is not None else {}
+    has_explicit = "egress_consent" in proj_settings and isinstance(proj_settings.get("egress_consent"), dict)
+    if not has_explicit and not strict_opt_in and not require_full_media:
+        return True, ""
+    consent = proj_settings.get("egress_consent") or {}
+    mode = str(consent.get("mode") or "local_only")
+    if not consent.get("allow_external") or mode == "local_only":
+        return False, "项目未开启外部 AI 数据出境授权（默认 local_only），已阻断外发并走本地或人工交接"
+    approved_providers = set(consent.get("approved_providers") or [])
+    if provider_id and provider_id not in approved_providers:
+        return False, f"项目出境授权未包含服务商 {provider_id}，已阻断外发并走人工交接"
+    if require_full_media and mode != "full_media":
+        return False, f"项目出境模式为 {mode}，不允许外发完整媒体素材，请走本地或人工交接"
+    if mode == "full_media" and asset_ids:
+        approved_assets = set(consent.get("approved_asset_ids") or [])
+        unapproved = [aid for aid in asset_ids if aid not in approved_assets]
+        if unapproved:
+            return False, f"素材 {unapproved[:3]} 未在项目出境授权白名单中，已阻断外发"
+    return True, ""
+
+
 def judged_by_ai(db: Session, project: ProjectModel) -> bool:
-    """合不合格是不是由外接 AI 来判：没关掉，客户端也装了。"""
-    return bool(project_setting(db, project.id, "auto_review")) and any(c["active"] and c["installed"] for c in director(project.id).clients())
+    """合不合格是不是由外接 AI 来判：没关掉、客户端装了且项目明确允许出境给该服务商。"""
+    d = director(project.id)
+    ok_egress, _ = egress_allowed(project, d.cfg["active"])
+    return ok_egress and bool(project_setting(db, project.id, "auto_review")) and any(c["active"] and c["installed"] for c in d.clients())
 
 
 def has_film(db: Session, project_id: str) -> bool:
@@ -832,6 +915,13 @@ async def run_ai_stage(run_id: str, stage: str) -> bool:
         await _alive(asyncio.to_thread(review.in_run, run_id, project_id, stop), stop)
         return False
     d = director(project_id)
+    with dbm.SessionLocal() as db:
+        proj = db.get(ProjectModel, project_id)
+        ok_egress, egress_reason = egress_allowed(proj, d.cfg["active"])
+        if not ok_egress:
+            emit_event(db, "egress.blocked", {"entry": "run_ai_stage", "stage": stage, "provider_id": d.cfg["active"], "reason": egress_reason}, project_id=project_id)
+            db.commit()
+            raise DirectorError(f"egress_blocked: {egress_reason}")
     output = cwd / d.stages(cwd)[stage]["output"]
     if output.is_file() and not await asyncio.to_thread(d.problems, stage, cwd):
         return False  # 已有且通过检查的成果不重写
@@ -853,6 +943,12 @@ async def chief_check(run_id: str, step_id: str, wrote: list[str]) -> list[str]:
     if not rounds or not (wrote or film):
         return []
     d, stop, again = director(project_id), threading.Event(), []
+    with dbm.SessionLocal() as db:
+        ok_egress, egress_reason = egress_allowed(db.get(ProjectModel, project_id), d.cfg["active"])
+        if not ok_egress:
+            emit_event(db, "egress.blocked", {"entry": "chief_check", "step_id": step_id, "provider_id": d.cfg["active"], "reason": egress_reason}, project_id=project_id)
+            db.commit()
+            return []
     with tempfile.TemporaryDirectory(prefix="narralume-chief-") as tmp:
         try:
             pictures = [await asyncio.to_thread(review.moments, film, Path(tmp) / "film.jpg", d.cfg["chief"])] if film else None

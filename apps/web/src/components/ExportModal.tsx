@@ -59,6 +59,7 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
   const [loudness, setLoudness] = useState('');
   const [chapterShotId, setChapterShotId] = useState(ALL_CHAPTERS);
   const [namingTemplate, setNamingTemplate] = useState('');
+  const [reframe, setReframe] = useState(false);
   const [fast, setFast] = useState(false);
   const [at, setAt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -116,7 +117,7 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
   const sendSubtitled = async (mine: Order[]) => {
     mine.forEach((o) => change(o.key, { said: '', failed: false, jobId: undefined }));
     try {
-      const { items } = await narralumeApi.subtitled({ project_id: project.id, language: mine[0].subtitle!.language, aspects: mine.map((o) => o.subtitle!.aspect) });
+      const { items } = await narralumeApi.subtitled({ project_id: project.id, language: mine[0].subtitle!.language, aspects: mine.map((o) => o.subtitle!.aspect), reframe });
       items.forEach((job, i) => change(mine[i].key, { jobId: job.id }));
       void watchRun(project.id);
     } catch (err) {
@@ -143,6 +144,7 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
     }
   };
   const start = async () => {
+    const customTemplate = namingTemplate.trim() || undefined;
     let seqOffset = 0;
     const made: Order[] = [
       ...rendered.flatMap((p) =>
@@ -159,10 +161,11 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
             fast,
             at: p.kind === 'picture' ? at : undefined,
             ...(activeChapter ? { chapter_shot_id: activeChapter.shot_id } : {}),
+            ...(customTemplate ? { naming_template: customTemplate } : {}),
           },
         })),
       ),
-      ...FILES.filter((f) => chosen.includes(f.id)).map((f) => ({ key: f.id, label: f.name, file: '', film: false, body: { format: f.id } })),
+      ...FILES.filter((f) => chosen.includes(f.id)).map((f) => ({ key: f.id, label: f.name, file: '', film: false, body: { format: f.id, ...(customTemplate ? { naming_template: customTemplate } : {}) } })),
     ];
     const subtitled = languages.map((language) =>
       aspects.map((aspect): Order => ({
@@ -232,12 +235,23 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
               <fieldset data-testid="export-subtitled" className="text-[13px]">
                 <legend className="pb-1.5 text-[var(--muted)]">给上次导出的成片配别的语言的字幕，每种语言、每个画幅各出一个文件</legend>
                 {words.data.lines.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {words.data.languages.map((name) => (
-                      <button key={name} type="button" aria-pressed={languages.includes(name)} onClick={() => setLanguages(languages.includes(name) ? languages.filter((x) => x !== name) : [...languages, name])} className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--text)]">
-                        {name}
-                      </button>
-                    ))}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {words.data.languages.map((name) => (
+                        <button key={name} type="button" aria-pressed={languages.includes(name)} onClick={() => setLanguages(languages.includes(name) ? languages.filter((x) => x !== name) : [...languages, name])} className="rounded-md border border-[var(--border)] px-2.5 py-1 text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--text)]">
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                    {languages.length > 0 && (
+                      <label className="flex items-center justify-between gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3 py-2">
+                        <span>
+                          <span className="text-[var(--text)]">{t('export.subtitledReframe', { defaultValue: '自动重构图（追踪画面主体）' })}</span>
+                          <span className="block text-[12px] text-[var(--muted)]">{t('export.subtitledReframeHint', { defaultValue: '横竖屏换画幅导出多语言字幕版时，自动把主角留在画面中心。' })}</span>
+                        </span>
+                        <StudioSwitch testId="export-subtitled-reframe" ariaLabel={t('export.subtitledReframe', { defaultValue: '自动重构图' })} checked={reframe} onCheckedChange={setReframe} />
+                      </label>
+                    )}
                   </div>
                 ) : (
                   <p className="flex items-center justify-between gap-4">

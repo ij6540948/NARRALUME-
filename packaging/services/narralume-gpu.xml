@@ -3,7 +3,7 @@
   <name>叙光 算力机</name>
   <description>接到主控，用这台电脑的显卡出图、出片、配音、合成</description>
   <executable>%BASE%\..\NarralumeWorker.exe</executable>
-  <arguments>--controller-url @主控地址@</arguments>
+  <arguments>--discover --controller-url @主控地址@</arguments>
   <env name="NARRALUME_PAIRING_CODE" value="@配对码@"/>
   <env name="NARRALUME_CLEAR_PAIRING_AFTER_REDEEM" value="1"/>
   <env name="NARRALUME_SERVICE_XML" value="%BASE%\narralume-gpu.xml"/>

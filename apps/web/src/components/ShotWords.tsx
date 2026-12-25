@@ -62,16 +62,15 @@ export const PickPicture: React.FC<{ projectId: string; label: string; onPick: (
   );
 };
 
-/** 镜头描述：写到谁的名字、或者 @ 谁，就带上谁的参考图；不想要的点叉拿掉。 */
+/** 镜头描述：打 @ 点名保留 TipTap 结构化节点并自动带上对应参考图；不想要的点叉拿掉。 */
 export const ShotWords: React.FC<{ project: ProjectRecord; prompt: string; references: string[]; onChange: (prompt: string, references: string[]) => void }> = ({ project, onChange, ...given }) => {
   const now = useRef(given); // 点名时文字和参考图在同一下里先后变，都从最新的往下改
   now.current = given;
+  const seenMentionIds = useRef<Set<string>>(new Set(given.references));
   const { prompt, references } = given;
   const most = usePlatformOptions().data?.most_pictures;
   const sheets = project.script_data?.sheets ?? {};
   const assets = useQuery({ queryKey: ['assets', project.id], queryFn: () => narralumeApi.listAssets(project.id) }).data?.items ?? [];
-  const names = Object.keys(sheets).sort((a, b) => b.length - a.length);
-  const said = (text: string) => (names.length ? [...new Set(text.match(new RegExp(names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g')) ?? [])] : []);
   const options: Mentioned[] = [
     ...Object.entries(sheets).map(([name, s]) => ({ kind: 'sheet' as const, id: name, name, picture: small(s.asset_id) })),
     ...assets.filter((a) => a.mime.startsWith('image/')).map((a) => ({ kind: 'asset' as const, id: a.id, name: a.original_name, picture: small(a.id) })),
@@ -80,12 +79,14 @@ export const ShotWords: React.FC<{ project: ProjectRecord; prompt: string; refer
     now.current = { prompt: text, references: refs };
     onChange(text, refs);
   };
-  const write = (text: string) => {
-    const { prompt: old, references: refs } = now.current;
-    const before = said(old);
-    change(text, [...refs, ...said(text).filter((n) => !before.includes(n) && !refs.includes(n))]);
-  };
+  const write = (text: string) => change(text, now.current.references);
   const add = (id: string) => !now.current.references.includes(id) && change(now.current.prompt, [...now.current.references, id]);
+  const syncMentions = (mentions: Mentioned[]) => {
+    const nextIds = new Set(mentions.map((m) => m.id));
+    const added = [...nextIds].filter((id) => !seenMentionIds.current.has(id) && !now.current.references.includes(id));
+    seenMentionIds.current = nextIds;
+    if (added.length) change(now.current.prompt, [...now.current.references, ...added]);
+  };
   /** 拿掉一张，后面的往前挪，描述里写的“第几张图”跟着改。 */
   const drop = (at: number) =>
     change(
@@ -94,7 +95,7 @@ export const ShotWords: React.FC<{ project: ProjectRecord; prompt: string; refer
     );
   return (
     <div className="space-y-2">
-      <MentionField value={prompt} options={options} label="画面描述" placeholder="这个镜头拍什么。写到名字就带上他的样子，也可以打 @ 来选" onChange={write} onPick={(m) => add(m.id)} />
+      <MentionField value={prompt} options={options} label="画面描述" placeholder="这个镜头拍什么。打 @ 点名角色或素材，会自动带上参考图" onChange={write} onPick={(m) => add(m.id)} onMentionsChange={syncMentions} />
       <div data-testid="shot-references" className="flex flex-wrap items-center gap-2">
         {references.map((r, i) => {
           const name = r in sheets ? r : (assets.find((a) => a.id === r)?.original_name ?? '参考图');

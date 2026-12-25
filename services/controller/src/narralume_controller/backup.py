@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import shutil
 import subprocess
 import time
@@ -13,9 +14,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import keyring
 import psycopg
 from adapters.local_database import USER
 from fastapi import HTTPException
+from keyring.errors import KeyringError
 from psycopg import sql
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -32,6 +35,7 @@ from .models import AssetModel, JobModel, WorkflowRunModel
 from .paths import find_resource
 
 log = logging.getLogger("narralume.backup")
+_KEYRING_RESTIC_SERVICE = "narralume-restic-repo"
 KEPT = ("narralume", "flows")
 SIDE_EFFECT_KINDS = {"publish.video", "cognition.handoff"}
 WAITING_HUMAN_VERIFY = "WAITING_HUMAN_VERIFY"
@@ -42,9 +46,9 @@ class BackupError(RuntimeError):
     pass
 
 
-def _run(exe: Path | str, *args: str, ok: tuple[int, ...] = (0,)) -> str:
+def _run(exe: Path | str, *args: str, ok: tuple[int, ...] = (0,), extra_env: dict[str, str] | None = None) -> str:
     base = settings.database()
-    env = {**os.environ, "PGPASSWORD": base.key_file.read_text(encoding="ascii"), "PGHOST": "127.0.0.1", "PGPORT": str(base.port), "PGUSER": USER}
+    env = {**os.environ, "PGPASSWORD": base.key_file.read_text(encoding="ascii") if base.key_file.is_file() else "", "PGHOST": "127.0.0.1", "PGPORT": str(base.port), "PGUSER": USER, **(extra_env or {})}
     done = subprocess.run([str(exe), *args], check=False, cwd=base.root.parent, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if done.returncode not in ok:
         raise BackupError((done.stderr or done.stdout).strip()[-600:])
@@ -55,8 +59,33 @@ def _pg(name: str, *args: str) -> str:
     return _run(settings.database().bin / name, *args)
 
 
-def _restic(place: str, *args: str, ok: tuple[int, ...] = (0,)) -> str:
+def _restic_repo_key(place: str) -> str:
+    return f"repo:{hashlib.sha256(str(Path(place).resolve()).lower().encode('utf-8')).hexdigest()[:32]}"
+
+
+def _restic_password(place: str, *, create_if_missing: bool = False) -> str | None:
+    """Resolve managed restic repository password from OS keyring; fallback to None only in legacy/no-keyring mode."""
+    if os.getenv("NARRALUME_RESTIC_INSECURE_NO_PASSWORD") == "1":
+        return None
+    account = _restic_repo_key(place)
+    try:
+        pwd = keyring.get_password(_KEYRING_RESTIC_SERVICE, account)
+        if pwd:
+            return pwd
+        if create_if_missing:
+            pwd = secrets.token_urlsafe(32)
+            keyring.set_password(_KEYRING_RESTIC_SERVICE, account, pwd)
+            return pwd
+    except KeyringError as exc:
+        log.warning("keyring unavailable for restic repo password, falling back to legacy mode: %s", exc)
+    return None
+
+
+def _restic(place: str, *args: str, ok: tuple[int, ...] = (0,), create_password: bool = False) -> str:
     exe = settings.restic or find_resource("restic", "restic.exe") or "restic"
+    pwd = _restic_password(place, create_if_missing=create_password)
+    if pwd:
+        return _run(exe, "-r", place, "--json", *args, ok=ok, extra_env={"RESTIC_PASSWORD": pwd})
     return _run(exe, "-r", place, "--insecure-no-password", "--json", *args, ok=ok)
 
 
@@ -66,7 +95,7 @@ def choose(place: str) -> None:
     if settings.resolved_data_dir().resolve() in [Path(place).resolve(), *Path(place).resolve().parents]:
         raise BackupError("不能存在叙光自己的数据文件夹里，那样坏了会一起没")
     if not Path(place, "config").is_file():
-        _restic(place, "init")
+        _restic(place, "init", create_password=True)
 
 
 def history(place: str) -> list[dict[str, Any]]:

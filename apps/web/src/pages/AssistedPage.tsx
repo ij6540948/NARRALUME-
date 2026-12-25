@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { monitorForExternal } from '@atlaskit/pragmatic-drag-and-drop/external/adapter';
@@ -529,28 +530,30 @@ export const AssistedPage: React.FC = () => {
 
           <ResizablePanel id="assisted-right" panelRef={rightPanelRef} collapsible collapsedSize={0} defaultSize={386} minSize={280} maxSize={560} onResize={(s) => setRightCollapsed(s.inPixels <= 24)} className="pl-1.5">
             <aside className="surface-card flex h-full min-h-0 flex-col overflow-hidden p-4">
-              <div role="tablist" className="mb-3 flex gap-1 rounded-xl bg-[var(--bg)] p-1 text-[13px]">
-                {TABS.map(({ id, label, icon: Icon }) => (
-                  <button key={id} type="button" role="tab" data-testid={`ai-right-tab-${id}`} aria-selected={tab === id} onClick={() => setTab(id)} className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium ${tab === id ? 'bg-[var(--accent-soft)] text-[var(--text)]' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}>
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-              {tab === 'chat' && <Director project={project} shot={shot} fps={fps} writing={activity?.writing ?? null} />}
-              {tab === 'people' && <Characters project={project} />}
-              {tab === 'match' && <Continuity project={project} />}
-              {tab === 'assets' && (
-                <>
-                  <p className="mb-3 text-[12.5px] text-[var(--muted)]">拖到中间预览区，可选“仅预览”或“替换当前镜头”。</p>
-                  <AssetTray projectId={project.id} className="flex-1" />
-                </>
-              )}
-              {tab === 'history' && (
-                <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-                  <RevisionList project={project} />
-                </div>
-              )}
+              <Tabs.Root value={tab} onValueChange={(v) => setTab(v as (typeof TABS)[number]['id'])} className="flex min-h-0 flex-1 flex-col">
+                <Tabs.List className="mb-3 flex shrink-0 gap-1 rounded-xl bg-[var(--bg)] p-1 text-[13px]">
+                  {TABS.map(({ id, label, icon: Icon }) => (
+                    <Tabs.Trigger key={id} value={id} data-testid={`ai-right-tab-${id}`} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium text-[var(--muted)] hover:text-[var(--text)] data-[state=active]:bg-[var(--accent-soft)] data-[state=active]:text-[var(--text)]">
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{label}</span>
+                    </Tabs.Trigger>
+                  ))}
+                </Tabs.List>
+                {tab === 'chat' && <Director project={project} shot={shot} fps={fps} writing={activity?.writing ?? null} />}
+                {tab === 'people' && <Characters project={project} />}
+                {tab === 'match' && <Continuity project={project} />}
+                {tab === 'assets' && (
+                  <>
+                    <p className="mb-3 text-[12.5px] text-[var(--muted)]">拖到中间预览区，可选“仅预览”或“替换当前镜头”。</p>
+                    <AssetTray projectId={project.id} className="flex-1" />
+                  </>
+                )}
+                {tab === 'history' && (
+                  <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                    <RevisionList project={project} />
+                  </div>
+                )}
+              </Tabs.Root>
             </aside>
           </ResizablePanel>
         </ResizableGroup>

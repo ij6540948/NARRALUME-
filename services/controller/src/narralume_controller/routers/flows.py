@@ -281,22 +281,34 @@ class TriggerEventReq(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+def accept_trigger_event(
+    db: Session,
+    event_id: str,
+    *,
+    timezone: str = "UTC",
+    source: str = "inbox",
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Unified idempotent event trigger shared by REST endpoint and inbox_watch background task (A27-12)."""
+    try:
+        tz = ZoneInfo(timezone)
+    except ZoneInfoNotFoundError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_timezone", "message": f"不支持的时区：{timezone}"}) from exc
+    body = {"event_id": event_id, "timezone": timezone, "source": source, "payload": payload or {}}
+    if (cached := check_idempotency(db, "flow_trigger_event", event_id, body)) is not None:
+        return {**cached, "deduplicated": True}
+    now_local = datetime.now(tz).isoformat()
+    ev = emit_event(db, "flow.trigger.accepted", {"event_id": event_id, "source": source, "timezone": timezone, "triggered_at": now_local, "payload": strip_secrets(payload or {})})
+    resp = {"event_id": event_id, "event_log_id": ev.id, "source": source, "timezone": timezone, "triggered_at": now_local, "deduplicated": False}
+    save_idempotency(db, "flow_trigger_event", event_id, body, resp)
+    db.commit()
+    return resp
+
+
 @router.post("/trigger-event")
 def trigger_event(req: TriggerEventReq, db: Session = Depends(get_db)):
     """Unified idempotent event trigger with timezone validation & event_id dedup (A27-12)."""
-    try:
-        tz = ZoneInfo(req.timezone)
-    except ZoneInfoNotFoundError as exc:
-        raise HTTPException(status_code=422, detail={"code": "invalid_timezone", "message": f"不支持的时区：{req.timezone}"}) from exc
-    body = req.model_dump()
-    if (cached := check_idempotency(db, "flow_trigger_event", req.event_id, body)) is not None:
-        return {**cached, "deduplicated": True}
-    now_local = datetime.now(tz).isoformat()
-    ev = emit_event(db, "flow.trigger.accepted", {"event_id": req.event_id, "source": req.source, "timezone": req.timezone, "triggered_at": now_local, "payload": strip_secrets(req.payload)})
-    resp = {"event_id": req.event_id, "event_log_id": ev.id, "source": req.source, "timezone": req.timezone, "triggered_at": now_local, "deduplicated": False}
-    save_idempotency(db, "flow_trigger_event", req.event_id, body, resp)
-    db.commit()
-    return resp
+    return accept_trigger_event(db, req.event_id, timezone=req.timezone, source=req.source, payload=req.payload)
 
 
 class PortableExportReq(BaseModel):

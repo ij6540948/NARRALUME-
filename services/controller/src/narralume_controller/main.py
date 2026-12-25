@@ -10,27 +10,91 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import production, viral
+from . import db as dbm
+from . import inbox_watch, production, storage_gc, viral
 from .config import settings
 from .db import init_db
-from .helpers import load_config, start_mdns_advertiser, stop_mdns_advertiser
+from .helpers import configure_logging, load_config, start_mdns_advertiser, stop_mdns_advertiser
 from .routers import assist, backup, blind, canvas, cast, chapters, clips, continuity, core_v1, desk, flows, library, models_ops, ops, publish, rough, shelf, sound, toolbox, touchup, v3_cluster_cognition, v3_viral_factory, voice, wave3_ops
 from .worker_auth import lan_guard
+
+log = configure_logging()
+
+
+async def _on_inbox_file(event_id: str, path: Path) -> dict[str, object]:
+    def _record() -> dict[str, object]:
+        size = path.stat().st_size if path.is_file() else 0
+        with dbm.SessionLocal() as db:
+            return flows.accept_trigger_event(
+                db,
+                event_id,
+                source="inbox",
+                payload={"filename": path.name, "path": str(path), "size": size},
+            )
+
+    return await asyncio.to_thread(_record)
+
+
+async def _bg_storage_gc_loop(stop_event: asyncio.Event) -> None:
+    """Periodic disk quota monitor that triggers rebuildable cache reclaim below warn_free_gb."""
+    cfg = load_config("storage.json")
+    default_minutes = float((cfg.get("gc") or {}).get("interval_minutes") or 60)
+    interval_s = float(os.getenv("NARRALUME_BG_GC_INTERVAL_SECONDS") or (default_minutes * 60.0))
+    interval_s = max(0.05, interval_s)
+    while not stop_event.is_set():
+        try:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop_event.wait(), timeout=interval_s)
+            if stop_event.is_set():
+                break
+
+            def _check_once() -> None:
+                with dbm.SessionLocal() as db:
+                    storage_gc.run_periodic_disk_check(db)
+
+            await asyncio.to_thread(_check_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("storage_gc_periodic_check_failed", error=str(exc))
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    configure_logging()
     init_db()
     settings.current_pairing_code()  # 同一台电脑上的执行服务一启动就要读它
     if os.getenv("NARRALUME_DISABLE_MDNS", "") != "1":
         with suppress(OSError):
             start_mdns_advertiser(settings.port, "1.0.0")
     temporal = asyncio.create_task(production.orchestrator.serve([*production.ACTIVITIES, viral.watch_trends, touchup.translate_film, touchup.hand_words], load_config("backup.json")["hour"], load_config("viral.json")["watch"]))
-    yield
-    stop_mdns_advertiser()
-    temporal.cancel()
-    with suppress(asyncio.CancelledError):
-        await temporal
+    inbox_stop = asyncio.Event()
+    inbox_task: asyncio.Task | None = None
+    if os.getenv("NARRALUME_DISABLE_INBOX_WATCH", "") != "1":
+        inbox_dir = settings.resolved_data_dir() / "inbox"
+        inbox_task = asyncio.create_task(
+            inbox_watch.collect_stable_inbox_events(
+                inbox_dir,
+                stop_event=inbox_stop,
+                on_event=_on_inbox_file,
+                force_polling=os.getenv("NARRALUME_INBOX_FORCE_POLLING", "") == "1",
+            )
+        )
+    gc_stop = asyncio.Event()
+    gc_task: asyncio.Task | None = None
+    if os.getenv("NARRALUME_DISABLE_BG_GC", "") != "1":
+        gc_task = asyncio.create_task(_bg_storage_gc_loop(gc_stop))
+    try:
+        yield
+    finally:
+        stop_mdns_advertiser()
+        inbox_stop.set()
+        gc_stop.set()
+        for task in (inbox_task, gc_task, temporal):
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
 
 def create_app() -> FastAPI:

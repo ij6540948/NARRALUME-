@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Download, History, Loader2, Plus, SlidersHorizontal, Trash2, Upload, WandSparkles, X } from 'lucide-react';
+import { Check, Download, Eye, History, Loader2, Plus, SlidersHorizontal, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 
 import { useConfirm } from '@/components/ConfirmDialog';
 import { LoraImport, LoraTune } from '@/components/LoraKit';
@@ -19,30 +20,62 @@ const NONE = 'none';
 
 type Attempt = (action: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
-/** 旧版本：看得到什么时候改的，点一下就回到那一版。 */
-const Versions: React.FC<{ item: KitItem; onRestore: (version: number) => void }> = ({ item, onRestore }) => (
-  <details className="border-t border-[var(--border-subtle)] pt-3 text-[13px]">
-    <summary className="flex cursor-pointer list-none items-center gap-2 text-[var(--muted)] hover:text-[var(--text)]">
-      <History className="h-4 w-4" />
-      改过的每一版（{item.history.length}）
-    </summary>
-    <ul className="mt-2 max-h-[180px] overflow-y-auto">
-      {[...item.history].reverse().map((h) => (
-        <li key={h.version} className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[var(--surface-hover)]">
-          <span className="text-[var(--text)]">{h.note}</span>
-          <span className="flex items-center gap-3 text-[12px] text-[var(--muted)]">
-            {new Date(h.at).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })}
-            {h.version === item.current ? '现在用的' : (
-              <button type="button" onClick={() => onRestore(h.version)} className="text-[var(--accent)]">
-                回到这版
-              </button>
+/** 旧版本：看得到什么时候改的，支持先预览该版内容再决定是否回滚。 */
+const Versions: React.FC<{ item: KitItem; onRestore: (version: number) => void }> = ({ item, onRestore }) => {
+  const setToast = useStudioStore((s) => s.setToast);
+  const [previewVer, setPreviewVer] = useState<number | null>(null);
+  const [previewBody, setPreviewBody] = useState('');
+  const [loadingVer, setLoadingVer] = useState<number | null>(null);
+  const openPreview = async (version: number) => {
+    if (previewVer === version) return setPreviewVer(null);
+    setLoadingVer(version);
+    try {
+      const res = await narralumeApi.getKitItemVersion(item.id, version);
+      setPreviewVer(version);
+      setPreviewBody(res.body);
+    } catch (err) {
+      setToast((err as Error).message);
+    } finally {
+      setLoadingVer(null);
+    }
+  };
+  return (
+    <details className="border-t border-[var(--border-subtle)] pt-3 text-[13px]">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-[var(--muted)] hover:text-[var(--text)]">
+        <History className="h-4 w-4" />
+        改过的每一版（{item.history.length}）
+      </summary>
+      <ul className="mt-2 max-h-[220px] space-y-1 overflow-y-auto">
+        {[...item.history].reverse().map((h) => (
+          <li key={h.version} className="space-y-1.5 rounded-lg px-2 py-1.5 hover:bg-[var(--surface-hover)]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[var(--text)]">{h.note}</span>
+              <span className="flex items-center gap-3 text-[12px] text-[var(--muted)]">
+                {new Date(h.at).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })}
+                {item.kind !== 'workflow' && (
+                  <button type="button" data-testid={`kit-preview-ver-${h.version}`} disabled={loadingVer === h.version} onClick={() => void openPreview(h.version)} className="inline-flex items-center gap-1 text-[var(--muted)] hover:text-[var(--text)]">
+                    <Eye className="h-3.5 w-3.5" />
+                    {previewVer === h.version ? '收起预览' : '预览此版内容'}
+                  </button>
+                )}
+                {h.version === item.current ? '现在用的' : (
+                  <button type="button" onClick={() => onRestore(h.version)} className="text-[var(--accent)]">
+                    回到这版
+                  </button>
+                )}
+              </span>
+            </div>
+            {previewVer === h.version && (
+              <pre data-testid="kit-version-preview" className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-2.5 font-[inherit] text-[12px] leading-relaxed text-[var(--text)]">
+                {previewBody || '（空内容）'}
+              </pre>
             )}
-          </span>
-        </li>
-      ))}
-    </ul>
-  </details>
-);
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+};
 
 /** 改文字的地方：能直接改，也能说一句让 AI 改，改完先给你看。 */
 const Words: React.FC<{ stage: string; item: KitItem; attempt: Attempt; reload: () => void }> = ({ stage, item, attempt, reload }) => {
@@ -252,14 +285,14 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
           </header>
           {error && <p role="alert" className="px-6">{(error as Error).message}</p>}
           {view && (
-            <>
-              <div role="tablist" className="flex shrink-0 gap-6 border-b border-[var(--border-subtle)] px-6 text-[14px]">
+            <Tabs.Root value={tab} onValueChange={(v) => { setTab(v as KitKind); setOpen(''); }} className="flex min-h-0 flex-1 flex-col">
+              <Tabs.List className="flex shrink-0 gap-6 border-b border-[var(--border-subtle)] px-6 text-[14px]">
                 {view.kinds.map((k) => (
-                  <button key={k} type="button" role="tab" data-testid={`kit-tab-${k}`} aria-selected={tab === k} onClick={() => (setTab(k), setOpen(''))} className={`-mb-px border-b-2 py-2.5 ${tab === k ? 'border-[var(--accent)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--text)]'}`}>
+                  <Tabs.Trigger key={k} value={k} data-testid={`kit-tab-${k}`} className="-mb-px border-b-2 border-transparent py-2.5 text-[var(--muted)] hover:text-[var(--text)] data-[state=active]:border-[var(--accent)] data-[state=active]:text-[var(--text)]">
                     {TAB[k]}
-                  </button>
+                  </Tabs.Trigger>
                 ))}
-              </div>
+              </Tabs.List>
               {tab === 'model' ? (
                 <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-6 py-5">
                   {view.engines.length > 1 && (
@@ -377,7 +410,7 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
                       </>
                     ) : (
                       <>
-                        <p className="text-[13.5px] text-[var(--muted)]">自带的都是 ComfyUI 官方工作流，按你给的素材自动挑一份。想改，就复制一份成自己的。</p>
+                        <p className="text-[13.5px] text-[var(--muted)]">自带的都是官方默认工作流，按你给的素材自动挑一份。想改，就复制一份成自己的。</p>
                         <ul className="space-y-2">
                           {view.builtin.workflows.map((w) => (
                             <li key={w.template} className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] px-4 py-3 text-[13.5px]">
@@ -397,7 +430,7 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
                   </div>
                 </div>
               )}
-            </>
+            </Tabs.Root>
           )}
         </Dialog.Content>
       </Dialog.Portal>

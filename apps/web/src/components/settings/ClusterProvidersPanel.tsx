@@ -1,16 +1,40 @@
 import React, { useState } from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cpu, FolderCog, Gauge, Handshake, Loader2, Plug, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Copy, Cpu, Download, FolderCog, Gauge, Handshake, Loader2, Plug, Radar, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
-import type { ClusterWorker } from '@/lib/types';
+import type { ClusterWorker, ProviderProbeResponse } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const BTN = 'inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
 const SCOPES = ['director.plan', 'script.adapt', 'vision.deep', 'market.interpret', 'quality.semantic'] as const;
+const SCOPE_LABELS: Record<string, string> = {
+  'director.plan': '导演统筹',
+  'script.adapt': '剧本改编',
+  'vision.deep': '深度看图',
+  'market.interpret': '市场解读',
+  'quality.semantic': '画面质检',
+};
+const ROLE_SCHEMA: Record<string, string> = {
+  'director.plan': 'ShotList',
+  'script.adapt': 'Script',
+  'vision.deep': 'SceneAnalysis',
+  'market.interpret': 'MarketBrief',
+  'quality.semantic': 'QualityReport',
+};
+const CAP_LABELS: Record<string, string> = {
+  text: '文本生成',
+  image: '视觉看图',
+  video: '视频理解',
+  audio: '语音理解',
+  web_search: '联网检索',
+  structured_output: '结构化输出',
+  tools: '工具权限',
+};
 
 /** 集群资源池、路由策略、节点测速、模型目录切换、单订阅管理与人工交接面板。 */
 export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ workers }) => {
@@ -30,9 +54,11 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
   const [approved, setApproved] = useState(false);
   const [providerId, setProviderId] = useState('');
+  const [drainMode, setDrainMode] = useState<'drain' | 'cancel'>('drain');
   const [scopes, setScopes] = useState<string[]>(['director.plan', 'script.adapt']);
+  const [probeOut, setProbeOut] = useState<ProviderProbeResponse | null>(null);
   const [cogProject, setCogProject] = useState(projects[0]?.id ?? '');
-  const [cogRole, setCogRole] = useState('director.plan');
+  const [cogRole, setCogRole] = useState<string>('director.plan');
   const [cogPrompt, setCogPrompt] = useState('');
   const [taskId, setTaskId] = useState('');
   const [taskInfo, setTaskInfo] = useState<Record<string, unknown> | null>(null);
@@ -70,18 +96,36 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
     onError,
   });
   const switchProv = useMutation({
-    mutationFn: (target: string | null) => narralumeApi.switchProvider({ target_provider_or_null: target, idempotency_key: crypto.randomUUID() }),
-    onSuccess: () => { void cache.invalidateQueries({ queryKey: ['v3-providers'] }); setToast('已切换外部单订阅'); },
+    mutationFn: (target: string | null) =>
+      narralumeApi.switchProvider({
+        target_provider_or_null: target,
+        consent_scope: scopes,
+        drain_or_cancel: drainMode,
+        idempotency_key: crypto.randomUUID(),
+      }),
+    onSuccess: () => { void cache.invalidateQueries({ queryKey: ['v3-providers'] }); setToast(t('cluster.switched', { defaultValue: '已切换外部单订阅并保留授权范围' })); },
     onError,
   });
   const disconnect = useMutation({
-    mutationFn: (connectionId: string) => narralumeApi.disconnectProvider({ connection_id: connectionId }),
-    onSuccess: () => { void cache.invalidateQueries({ queryKey: ['v3-providers'] }); setToast('已断开外部订阅连接'); },
+    mutationFn: (connectionId: string) => narralumeApi.disconnectProvider({ connection_id: connectionId, drain_or_cancel: drainMode }),
+    onSuccess: () => { void cache.invalidateQueries({ queryKey: ['v3-providers'] }); setToast(t('cluster.disconnected', { defaultValue: '已断开外部订阅连接' })); },
+    onError,
+  });
+  const probeProv = useMutation({
+    mutationFn: (pid: string) => narralumeApi.probeProvider(pid),
+    onSuccess: (res) => { setProbeOut(res); setToast(res.available ? t('cluster.probeReady', { defaultValue: '能力探测完成：服务商可用' }) : t('cluster.probeUnavailable', { defaultValue: '能力探测完成：当前不可用，可改用本地或人工交接' })); },
     onError,
   });
   const createCog = useMutation({
-    mutationFn: () => narralumeApi.createCognitionTask({ project_id: cogProject || projects[0]?.id || 'desk', role: cogRole, prompt: cogPrompt.trim(), idempotency_key: crypto.randomUUID() }),
-    onSuccess: (res) => { setTaskId(res.task_id); setTaskInfo(res); setHandoffExport(null); setToast('已创建认知协作任务'); },
+    mutationFn: () =>
+      narralumeApi.createCognitionTask({
+        project_id: cogProject || projects[0]?.id || 'desk',
+        role: cogRole,
+        schema_id: ROLE_SCHEMA[cogRole] ?? 'Script',
+        prompt: cogPrompt.trim(),
+        idempotency_key: crypto.randomUUID(),
+      }),
+    onSuccess: (res) => { setTaskId(res.task_id); setTaskInfo(res); setHandoffExport(null); setToast(t('cluster.cognitionCreated', { defaultValue: '已创建认知协作任务' })); },
     onError,
   });
   const inspectCog = useMutation({ mutationFn: () => narralumeApi.getCognitionTask(taskId.trim()), onSuccess: setTaskInfo, onError });
@@ -92,29 +136,47 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
       try {
         parsed = JSON.parse(handoffInput) as Record<string, unknown>;
       } catch {
-        throw new Error('回传内容格式有误，请粘贴完整结构化内容');
+        throw new Error(t('cluster.handoffFormatError', { defaultValue: '回传内容格式有误，请粘贴完整结构化内容' }));
       }
-      return narralumeApi.cognitionHandoff(taskId.trim(), { action: 'import', payload: parsed, handoff_id: String(taskInfo?.handoff_id ?? handoffExport?.handoff_bundle_id ?? '') || undefined, confirmation_token: crypto.randomUUID(), idempotency_key: crypto.randomUUID() });
+      return narralumeApi.cognitionHandoff(taskId.trim(), {
+        action: 'import',
+        expected_schema: ROLE_SCHEMA[cogRole] ?? undefined,
+        payload: parsed,
+        handoff_id: String(taskInfo?.handoff_id ?? handoffExport?.handoff_bundle_id ?? '') || undefined,
+        confirmation_token: crypto.randomUUID(),
+        idempotency_key: crypto.randomUUID(),
+      });
     },
-    onSuccess: (res) => { setTaskInfo(res); setHandoffInput(''); setToast('人工交接结果已校验入库'); },
+    onSuccess: (res) => { setTaskInfo(res); setHandoffInput(''); setToast(t('cluster.handoffImported', { defaultValue: '人工交接结果已校验入库' })); },
     onError,
   });
 
   const activeConn = providers.data?.active_provider_or_null ?? null;
   const activeWorkerId = dirWorker || workers[0]?.id || '';
+  const selectedProviderId = providerId || providers.data?.clients[0]?.id || '';
+  const envelopeText = handoffExport?.envelope ? JSON.stringify(handoffExport.envelope, null, 2) : '';
+  const downloadEnvelope = () => {
+    if (!envelopeText) return;
+    const blob = new Blob([envelopeText], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${String(handoffExport?.handoff_bundle_id ?? 'handoff-bundle')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <div data-testid="cluster-providers-panel" className="space-y-5 text-[13px] text-[var(--text)]">
-      <div role="tablist" aria-label={t('cluster.tabs', { defaultValue: '集群与连接分区' })} className="flex flex-wrap gap-2">
-        {([['pools', '资源池与测速', Cpu], ['policy', '目录与调度策略', FolderCog], ['providers', '单订阅与人工交接', Plug]] as const).map(([id, label, Icon]) => (
-          <button key={id} type="button" role="tab" aria-selected={sub === id} onClick={() => setSub(id)} className={`${BTN} ${sub === id ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : ''}`}>
+    <Tabs.Root value={sub} onValueChange={(v) => setSub(v as 'pools' | 'policy' | 'providers')} data-testid="cluster-providers-panel" className="space-y-5 text-[13px] text-[var(--text)]">
+      <Tabs.List aria-label={t('cluster.tabs', { defaultValue: '集群与连接分区' })} className="flex flex-wrap gap-2">
+        {([['pools', t('cluster.tabPools', { defaultValue: '资源池与测速' }), Cpu], ['policy', t('cluster.tabPolicy', { defaultValue: '目录与调度策略' }), FolderCog], ['providers', t('cluster.tabProviders', { defaultValue: '单订阅与人工交接' }), Plug]] as const).map(([id, label, Icon]) => (
+          <Tabs.Trigger key={id} value={id} data-testid={`cluster-tab-${id}`} className={`${BTN} data-[state=active]:border-[var(--accent)] data-[state=active]:bg-[var(--accent-soft)]`}>
             <Icon className="h-3.5 w-3.5" />{label}
-          </button>
+          </Tabs.Trigger>
         ))}
-      </div>
+      </Tabs.List>
 
-      {sub === 'pools' && (
-        <div className="space-y-4">
+      <Tabs.Content value="pools" className="space-y-4">
           {pools.error && <p role="alert" className="text-[var(--error)]">{(pools.error as Error).message}</p>}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {(pools.data?.pools ?? []).map((p) => (
@@ -142,19 +204,25 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
             </button>
             <ul className="divide-y divide-[var(--border-subtle)] text-[12.5px]">
               {(bench.data?.items ?? []).slice(0, 5).map((item, idx) => (
-                <li key={String(item.id ?? idx)} className="flex flex-wrap justify-between gap-2 py-1.5">
-                  <span>{String(item.target_host ?? '本机')} · 上行 {String(item.tx_mbps ?? item.send_mbps ?? '-')} / 下行 {String(item.rx_mbps ?? item.recv_mbps ?? '-')} Mbps</span>
-                  <span className="text-[var(--muted)]">{item.recorded_at ? new Date(String(item.recorded_at)).toLocaleString('zh-CN') : ''}</span>
+                <li key={String(item.id ?? idx)} className="space-y-1 py-2">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="font-medium">
+                      {String(item.target_host ?? '本机')} · 上行 {String(item.send_mbps ?? '-')} Mbps（{String(item.send_MBps ?? '-')} MB/s） / 下行 {String(item.recv_mbps ?? '-')} Mbps（{String(item.recv_MBps ?? '-')} MB/s）
+                    </span>
+                    <span className="text-[var(--muted)]">{item.recorded_at ? new Date(String(item.recorded_at)).toLocaleString('zh-CN') : ''}</span>
+                  </div>
+                  <p className="text-[12px] text-[var(--muted)]">
+                    延迟 {item.rtt_ms != null ? `${String(item.rtt_ms)} ms` : '未上报'} · 重传 {String(item.retransmits ?? 0)} 次 · 理论上限 {String(item.theoretical_max_MBps ?? '-')} MB/s
+                    {item.unit_note ? `（${String(item.unit_note)}）` : ''}
+                  </p>
                 </li>
               ))}
               {bench.data && bench.data.items.length === 0 && <li className="py-1.5 text-[var(--muted)]">还没有测速记录。</li>}
             </ul>
           </div>
-        </div>
-      )}
+      </Tabs.Content>
 
-      {sub === 'policy' && (
-        <div className="space-y-4">
+      <Tabs.Content value="policy" className="space-y-4">
           <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <h3 className="font-medium">节点模型目录切换（免重下）</h3>
             {workers.length > 0 ? (
@@ -181,38 +249,74 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
               </div>
             )}
           </div>
-        </div>
-      )}
+      </Tabs.Content>
 
-      {sub === 'providers' && (
-        <div className="space-y-4">
+      <Tabs.Content value="providers" className="space-y-4">
           {providers.error && <p role="alert" className="text-[var(--error)]">{(providers.error as Error).message}</p>}
           <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-medium">外部单订阅连接管理</h3>
-              <span className="text-[12px] text-[var(--muted)]">{activeConn ? `当前激活：${activeConn.provider_id}` : '当前未激活外部单订阅'}</span>
+              <h3 className="font-medium">{t('cluster.providerTitle', { defaultValue: '外部单订阅连接管理' })}</h3>
+              <span className="text-[12px] text-[var(--muted)]">{activeConn ? `当前激活：${activeConn.provider_id}（已授权 ${activeConn.consent_scope.length} 项）` : '当前未激活外部单订阅'}</span>
             </div>
             <div className="flex flex-wrap gap-2">
               {SCOPES.map((sc) => (
-                <label key={sc} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[12px]">
-                  <input type="checkbox" checked={scopes.includes(sc)} onChange={() => setScopes((prev) => (prev.includes(sc) ? prev.filter((x) => x !== sc) : [...prev, sc]))} className="accent-[var(--accent)]" />{sc}
+                <label key={sc} title={sc} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[12px]">
+                  <input type="checkbox" checked={scopes.includes(sc)} onChange={() => setScopes((prev) => (prev.includes(sc) ? prev.filter((x) => x !== sc) : [...prev, sc]))} className="accent-[var(--accent)]" />{SCOPE_LABELS[sc] ?? sc}
                 </label>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {(providers.data?.clients?.length ?? 0) > 0 && (
-                <StudioSelect ariaLabel="选择外部订阅" value={providerId || providers.data!.clients[0].id} onValueChange={setProviderId} options={providers.data!.clients.map((c) => ({ value: c.id, label: `${c.name}${c.installed ? '' : '（未安装）'}` }))} />
+                <StudioSelect ariaLabel="选择外部订阅" value={selectedProviderId} onValueChange={setProviderId} options={providers.data!.clients.map((c) => ({ value: c.id, label: `${c.name}${c.installed ? '' : '（未安装）'}` }))} />
               )}
-              {!activeConn && <button type="button" disabled={connect.isPending || scopes.length === 0} onClick={() => connect.mutate()} className={BTN}>建立连接</button>}
-              {activeConn && <button type="button" disabled={switchProv.isPending} onClick={() => switchProv.mutate(providerId || providers.data?.clients[0]?.id || null)} className={BTN}>切换订阅</button>}
+              <StudioSelect
+                ariaLabel="切换时处理方式"
+                value={drainMode}
+                onValueChange={(v) => setDrainMode(v as 'drain' | 'cancel')}
+                options={[
+                  { value: 'drain', label: '等在跑任务完成再切换' },
+                  { value: 'cancel', label: '立即取消在跑任务' },
+                ]}
+              />
+              {!activeConn && <button type="button" disabled={connect.isPending || scopes.length === 0 || !selectedProviderId} onClick={() => connect.mutate()} className={BTN}>建立连接</button>}
+              {activeConn && <button type="button" disabled={switchProv.isPending || scopes.length === 0 || !selectedProviderId} onClick={() => switchProv.mutate(selectedProviderId)} className={BTN}>切换订阅</button>}
               {activeConn && <button type="button" disabled={disconnect.isPending} onClick={() => disconnect.mutate(activeConn.connection_id)} className={BTN}>断开连接</button>}
+              {selectedProviderId && (
+                <button type="button" data-testid="probe-provider-btn" disabled={probeProv.isPending} onClick={() => probeProv.mutate(selectedProviderId)} className={BTN}>
+                  {probeProv.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}探测实际可用能力
+                </button>
+              )}
             </div>
+            {probeOut && (
+              <div data-testid="provider-probe-result" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[12px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={probeOut.available ? 'font-medium text-[var(--success)]' : 'font-medium text-[var(--warning)]'}>
+                    {probeOut.available ? '已探测可用' : `不可用：${probeOut.reason || probeOut.status}`}
+                  </span>
+                  <span className="text-[var(--muted)]">探测有效至：{new Date(probeOut.expires_at).toLocaleString('zh-CN')}</span>
+                </div>
+                <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {Object.entries(probeOut.capabilities).map(([cap, info]) => (
+                    <li key={cap} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface)] px-2.5 py-1.5">
+                      <span title={cap}>{CAP_LABELS[cap] ?? cap}</span>
+                      <span className={info.supported ? 'text-[var(--success)]' : 'text-[var(--muted)]'} title={info.reason}>{info.supported ? '支持' : '不支持'}</span>
+                    </li>
+                  ))}
+                </ul>
+                {probeOut.local_or_manual_alternatives.length > 0 && (
+                  <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2 text-[var(--muted)]">
+                    <p className="font-medium text-[var(--text)]">本地或人工替代方案：</p>
+                    {probeOut.local_or_manual_alternatives.map((alt) => <p key={alt.mode}>• {alt.note}</p>)}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <h3 className="flex items-center gap-1.5 font-medium"><Handshake className="h-4 w-4 text-[var(--accent)]" />认知任务与人工交接</h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <StudioSelect ariaLabel="关联项目" value={cogProject || projects[0]?.id || 'desk'} onValueChange={setCogProject} options={[{ value: 'desk', label: '工作台默认' }, ...projects.map((p) => ({ value: p.id, label: p.title }))]} />
-              <StudioSelect ariaLabel="认知分工" value={cogRole} onValueChange={setCogRole} options={SCOPES.map((s) => ({ value: s, label: s }))} />
+              <StudioSelect ariaLabel="认知分工" value={cogRole} onValueChange={setCogRole} options={SCOPES.map((s) => ({ value: s, label: SCOPE_LABELS[s] ?? s }))} />
             </div>
             <input value={cogPrompt} onChange={(e) => setCogPrompt(e.target.value)} aria-label="任务要求" placeholder="填写希望外部 AI 完成的要求" className={FIELD} />
             <div className="flex flex-wrap items-center gap-2">
@@ -222,12 +326,22 @@ export const ClusterProvidersPanel: React.FC<{ workers: ClusterWorker[] }> = ({ 
               <button type="button" disabled={!taskId.trim() || exportHandoff.isPending} onClick={() => exportHandoff.mutate()} className={BTN}>导出交接包</button>
             </div>
             {taskInfo && <p role="status" className="text-[12.5px] text-[var(--muted)]">状态：{String(taskInfo.state ?? '')} · {String(taskInfo.route_reason ?? taskInfo.reason ?? '')}</p>}
-            {handoffExport && <p className="text-[12px] text-[var(--accent)]">交接包：{String(handoffExport.handoff_bundle_id ?? '')}（已生成，可在下方回传结果）</p>}
+            {handoffExport && (
+              <div data-testid="handoff-envelope-preview" className="space-y-2 rounded-xl border border-[var(--accent)]/50 bg-[var(--bg)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-medium text-[var(--accent)]">交接包：{String(handoffExport.handoff_bundle_id ?? '')}</span>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => void navigator.clipboard.writeText(envelopeText).then(() => setToast('交接包内容已复制'))} className={BTN}><Copy className="h-3.5 w-3.5" />复制交接包</button>
+                    <button type="button" onClick={downloadEnvelope} className={BTN}><Download className="h-3.5 w-3.5" />下载交接文件</button>
+                  </div>
+                </div>
+                {envelopeText && <pre className="max-h-[200px] overflow-auto rounded-lg bg-[var(--surface)] p-2.5 text-[11.5px] leading-relaxed text-[var(--text)]">{envelopeText}</pre>}
+              </div>
+            )}
             <textarea rows={2} value={handoffInput} onChange={(e) => setHandoffInput(e.target.value)} aria-label="人工交接回传内容" placeholder="粘贴外部完成后的结构化结果" className={FIELD} />
             <button type="button" disabled={!taskId.trim() || !handoffInput.trim() || importHandoff.isPending} onClick={() => importHandoff.mutate()} className={BTN}>校验并回传结果</button>
           </div>
-        </div>
-      )}
-    </div>
+      </Tabs.Content>
+    </Tabs.Root>
   );
 };

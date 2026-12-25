@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { diffChars } from 'diff';
-import { ArrowRight, Check, Loader2, MessageSquarePlus, RotateCcw, SlidersHorizontal, Trash2, Undo2, User, X } from 'lucide-react';
+import { ArrowRight, Check, Eye, Loader2, MessageSquarePlus, RotateCcw, SlidersHorizontal, Trash2, Undo2, User, X } from 'lucide-react';
 
 import { FlowingNMark } from '@/components/BrandLogo';
 import { Frame } from '@/components/Frame';
@@ -11,7 +11,7 @@ import { MentionBox } from '@/components/MentionBox';
 import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/time';
-import type { DirectorMessage, LiveWriting, Mentioned, PlanItem, ProjectRecord, ShotItem } from '@/lib/types';
+import type { AgentPlanPreviewResponse, DirectorMessage, LiveWriting, Mentioned, PlanItem, ProjectRecord, ShotItem } from '@/lib/types';
 import { Choice, Option, PILL } from '@/pages/media/ui';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 
@@ -141,22 +141,38 @@ const Proposal: React.FC<{ project: ProjectRecord; planId: string; item: PlanIte
   );
 };
 
-/** 话里点到名的东西亮出来，指着能看到当时说的是哪张。 */
+/** 按结构化 mentions 列表确定性扫描高亮（无正则反查），附带真实节点 ID 与类别属性。 */
 const Said: React.FC<{ message: DirectorMessage }> = ({ message }) => {
-  const names = (message.mentions ?? []).map((m) => m.name).sort((a, b) => b.length - a.length);
-  if (!names.length) return message.text;
-  const safe = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  return message.text.split(new RegExp(`(@(?:${safe}))`)).map((part, i) => {
-    const m = message.mentions!.find((x) => `@${x.name}` === part);
-    return m ? (
-      <span key={i} className="mention">
-        {m.asset && <img src={small(m.asset)!} alt="" className="mr-1 inline h-5 w-7 rounded object-cover align-text-bottom" />}
-        {part}
-      </span>
-    ) : (
-      part
+  const list = [...(message.mentions ?? [])].filter((m) => m.name).sort((a, b) => b.name.length - a.name.length);
+  if (!list.length) return message.text;
+  const out: React.ReactNode[] = [];
+  let cursor = 0;
+  let key = 0;
+  while (cursor < message.text.length) {
+    let bestIdx = -1;
+    let bestMention: (typeof list)[number] | null = null;
+    for (const m of list) {
+      const idx = message.text.indexOf(`@${m.name}`, cursor);
+      if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
+        bestIdx = idx;
+        bestMention = m;
+      }
+    }
+    if (bestIdx === -1 || !bestMention) {
+      out.push(message.text.slice(cursor));
+      break;
+    }
+    if (bestIdx > cursor) out.push(message.text.slice(cursor, bestIdx));
+    const token = `@${bestMention.name}`;
+    out.push(
+      <span key={key++} className="mention" data-mention-id={bestMention.id} data-mention-kind={bestMention.kind}>
+        {bestMention.asset && <img src={small(bestMention.asset)!} alt="" className="mr-1 inline h-5 w-7 rounded object-cover align-text-bottom" />}
+        {token}
+      </span>,
     );
-  });
+    cursor = bestIdx + token.length;
+  }
+  return <>{out}</>;
 };
 
 /** 想得多深、改动要不要先给我看、这部片子一直要守的规矩。 */
@@ -205,6 +221,8 @@ export const Director: React.FC<{ project: ProjectRecord; shot?: ShotItem; fps: 
   const [open, setOpen] = useState('');
   const [picked, setPicked] = useState('');
   const [deciding, setDeciding] = useState(false);
+  const [previewingPlan, setPreviewingPlan] = useState<string | null>(null);
+  const [planPreviews, setPlanPreviews] = useState<Record<string, AgentPlanPreviewResponse>>({});
   const [unsent, setUnsent] = useState<{ talk: string; text: string; mentions: Mentioned[] } | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const talks = useQuery({ queryKey: ['talks', project.id], queryFn: () => narralumeApi.listTalks(project.id) }).data?.items ?? [];
@@ -252,6 +270,20 @@ export const Director: React.FC<{ project: ProjectRecord; shot?: ShotItem; fps: 
     setOpen(made.id);
     await reload();
   };
+  const previewPlan = async (planId: string, optionId?: string) => {
+    setPreviewingPlan(planId);
+    try {
+      const res = await narralumeApi.previewAgentPlan(planId, {
+        expected_revision: project.current_revision,
+        ...(optionId ? { option_id: optionId } : {}),
+      });
+      setPlanPreviews((prev) => ({ ...prev, [planId]: res }));
+    } catch (err) {
+      setToast((err as Error).message);
+    } finally {
+      setPreviewingPlan(null);
+    }
+  };
 
   return (
     <>
@@ -290,6 +322,31 @@ export const Director: React.FC<{ project: ProjectRecord; shot?: ShotItem; fps: 
             {m.proposals?.map((p, n) => (
               <Proposal key={p.option_id} project={project} planId={m.plan_id!} item={p} index={n} fps={fps} active={m === latest && p === choice} onPick={() => m === latest && setPicked(p.option_id)} onUndo={() => void decide(m.plan_id!, [p], 'undo')} />
             ))}
+            {m.plan_id && Boolean(m.proposals?.length || m.changes?.length) && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  data-testid="director-preview-plan"
+                  disabled={previewingPlan === m.plan_id}
+                  onClick={() => void previewPlan(m.plan_id!, m === latest ? choice?.option_id : undefined)}
+                  className={SMALL}
+                >
+                  {previewingPlan === m.plan_id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />}
+                  预览执行计划
+                </button>
+                {planPreviews[m.plan_id] && (
+                  <div data-testid="director-plan-preview-card" className="space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/70 p-2.5 text-[12px] text-[var(--muted)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--text)]">
+                      <span>预计改动 {planPreviews[m.plan_id].diff.length} 项 · 触发渲染 {planPreviews[m.plan_id].estimates.renders} 次</span>
+                      <span>{planPreviews[m.plan_id].estimates.requires_human_approval ? '需你确认后执行' : '可直接执行'}</span>
+                    </div>
+                    {planPreviews[m.plan_id].diff.slice(0, 5).map((d, idx) => (
+                      <p key={idx} className="truncate">· {titleOf(d)}</p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {Boolean(m.changes?.length) && (
               <>
                 {m.changes!.filter((c) => c.state === 'pending').length > 1 && (

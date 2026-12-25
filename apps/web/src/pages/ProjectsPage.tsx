@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Check, Clapperboard, Download, FolderPlus, LayoutGrid, List, Loader2, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
@@ -10,8 +11,10 @@ import { MoreButton, RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { Frame } from '@/components/Frame';
+import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
-import type { ProjectRecord } from '@/lib/types';
+import type { BatchExportItemReq, ProjectRecord } from '@/lib/types';
+import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { useProjectActions } from '@/lib/useProjectActions';
 import { editedAgo, useStudioStore } from '@/store/useStudioStore';
 import { Choice, clock, Option, PILL, PRIMARY } from './media/ui';
@@ -54,7 +57,14 @@ export const ProjectsPage: React.FC = () => {
   const [renaming, setRenaming] = useState('');
   const [naming, setNaming] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchPreset, setBatchPreset] = useState('__project__');
+  const [batchAspects, setBatchAspects] = useState<string[]>([]);
+  const [batchLoudness, setBatchLoudness] = useState('__default__');
+  const [batchFast, setBatchFast] = useState(false);
+  const [batchOverrides, setBatchOverrides] = useState<Record<string, { preset?: string; aspect?: string; chapter_shot_id?: string }>>({});
   const [batchExporting, setBatchExporting] = useState(false);
+  const platformOpts = usePlatformOptions().data;
   const [gridCols, setGridCols] = useState(5);
   const importRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -113,16 +123,31 @@ export const ProjectsPage: React.FC = () => {
     if (!chosen.length || batchExporting) return;
     setBatchExporting(true);
     try {
-      const res = await narralumeApi.batchExport(chosen.map((project_id) => ({ project_id })));
+      const specs: BatchExportItemReq[] = chosen.map((project_id) => {
+        const ov = batchOverrides[project_id] ?? {};
+        const presetVal = ov.preset && ov.preset !== '__project__' ? ov.preset : batchPreset !== '__project__' ? batchPreset : undefined;
+        const aspectList = ov.aspect && ov.aspect !== '__global__' ? [ov.aspect] : batchAspects;
+        return {
+          project_id,
+          ...(presetVal ? { preset: presetVal } : {}),
+          ...(aspectList.length ? { aspects: aspectList } : {}),
+          ...(batchLoudness !== '__default__' ? { loudness: batchLoudness } : {}),
+          fast: batchFast,
+          ...(ov.chapter_shot_id && ov.chapter_shot_id !== '__all__' ? { chapter_shot_id: ov.chapter_shot_id } : {}),
+        };
+      });
+      const res = await narralumeApi.batchExport(specs);
       const okItems = res.items.filter((x) => x.state !== 'failed');
       const failItems = res.items.filter((x) => x.state === 'failed');
       okItems.forEach((item) => void watchRun(item.project_id));
       if (okItems.length > 0 && failItems.length === 0) {
         toast(t('projects.batchExportSubmitted', { count: okItems.length, defaultValue: '已提交 {{count}} 个项目的批量导出任务' }));
         setPicked([]);
+        setBatchOpen(false);
       } else if (okItems.length > 0) {
         toast(t('projects.batchExportPartial', { ok: okItems.length, fail: failItems.length, reason: failItems[0]?.error || '', defaultValue: '已提交 {{ok}} 个导出任务，{{fail}} 个未提交：{{reason}}' }), { duration: 9000 });
         setPicked([]);
+        setBatchOpen(false);
       } else {
         setToast(t('projects.batchExportFailed', { reason: failItems[0]?.error || '没有可导出的项目', defaultValue: '批量导出未能提交：{{reason}}' }));
       }
@@ -337,7 +362,7 @@ export const ProjectsPage: React.FC = () => {
             </>
           ) : (
             <>
-              <button type="button" data-testid="batch-export-btn" disabled={batchExporting} onClick={() => void handleBatchExport()} className={PILL}>
+              <button type="button" data-testid="batch-export-btn" disabled={batchExporting} onClick={() => setBatchOpen(true)} className={PILL}>
                 {batchExporting ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <Download className="h-3.5 w-3.5" />}
                 {batchExporting ? t('projects.batchExporting', { defaultValue: '正在提交…' }) : t('projects.batchExport', { defaultValue: '批量导出' })}
               </button>
@@ -357,6 +382,85 @@ export const ProjectsPage: React.FC = () => {
           </button>
         </div>
       )}
+      <Dialog.Root open={batchOpen} onOpenChange={setBatchOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65" />
+          <Dialog.Content data-testid="batch-export-modal" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[88vh] w-[min(640px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl">
+            <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
+              <Dialog.Title className="text-[16px] font-semibold">{t('projects.batchExportTitle', { count: chosen.length, defaultValue: '批量导出配置（已选 {{count}} 个项目）' })}</Dialog.Title>
+              <Dialog.Close aria-label={t('common.close', { defaultValue: '关闭' })} className="rounded-full p-1 text-[var(--muted)] hover:text-[var(--text)]"><X className="h-4 w-4" /></Dialog.Close>
+            </header>
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4 text-[13px]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[var(--muted)]">{t('projects.batchPreset', { defaultValue: '清晰度与成片规格' })}</span>
+                <StudioSelect
+                  testId="batch-export-preset"
+                  ariaLabel="批量清晰度预设"
+                  value={batchPreset}
+                  onValueChange={setBatchPreset}
+                  options={[{ value: '__project__', label: '沿用各项目默认' }, ...(platformOpts?.render_presets.filter((p) => p.kind === 'film') ?? []).map((p) => ({ value: p.id, label: p.name }))]}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <span className="block text-[var(--muted)]">{t('projects.batchAspects', { defaultValue: '导出画幅（可多选，不选则沿用各项目默认）' })}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(platformOpts?.aspects ?? []).map((a) => {
+                    const active = batchAspects.includes(a.id);
+                    return (
+                      <button key={a.id} type="button" aria-pressed={active} onClick={() => setBatchAspects(active ? batchAspects.filter((x) => x !== a.id) : [...batchAspects, a.id])} className="rounded-md border border-[var(--border)] px-2.5 py-1 tabular-nums text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--text)]">
+                        {a.id}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[var(--muted)]">{t('projects.batchLoudness', { defaultValue: '声音响度标准' })}</span>
+                <StudioSelect
+                  ariaLabel="批量声音响度"
+                  value={batchLoudness}
+                  onValueChange={setBatchLoudness}
+                  options={[{ value: '__default__', label: '使用默认标准' }, ...(platformOpts?.loudness_targets ?? []).map((l) => ({ value: l.id, label: l.name }))]}
+                />
+              </div>
+              <label className="flex items-center justify-between gap-3">
+                <span className="text-[var(--muted)]">{t('projects.batchFast', { defaultValue: '用显卡加快合成（快速模式）' })}</span>
+                <StudioSwitch ariaLabel="批量快速模式" checked={batchFast} onCheckedChange={setBatchFast} />
+              </label>
+              <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-3.5 py-2.5">
+                <summary className="cursor-pointer font-medium">{t('projects.batchPerProject', { defaultValue: '各项目单独覆写（可选）' })}</summary>
+                <ul className="mt-2.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                  {chosen.map((pid) => {
+                    const proj = shown.find((p) => p.id === pid);
+                    if (!proj) return null;
+                    const ov = batchOverrides[pid] ?? {};
+                    const chapters = proj.settings.chapters ?? [];
+                    return (
+                      <li key={pid} className="space-y-1.5 rounded-lg bg-[var(--surface)] p-2.5">
+                        <span className="block truncate font-medium">{proj.title}</span>
+                        <div className="flex flex-wrap gap-2">
+                          <StudioSelect ariaLabel={`${proj.title} 规格`} value={ov.preset ?? '__project__'} onValueChange={(v) => setBatchOverrides((prev) => ({ ...prev, [pid]: { ...prev[pid], preset: v } }))} options={[{ value: '__project__', label: '跟随批量规格' }, ...(platformOpts?.render_presets.filter((p) => p.kind === 'film') ?? []).map((p) => ({ value: p.id, label: p.name }))]} />
+                          <StudioSelect ariaLabel={`${proj.title} 画幅`} value={ov.aspect ?? '__global__'} onValueChange={(v) => setBatchOverrides((prev) => ({ ...prev, [pid]: { ...prev[pid], aspect: v } }))} options={[{ value: '__global__', label: '跟随批量画幅' }, ...(platformOpts?.aspects ?? []).map((a) => ({ value: a.id, label: a.id }))]} />
+                          {chapters.length > 0 && (
+                            <StudioSelect ariaLabel={`${proj.title} 章节`} value={ov.chapter_shot_id ?? '__all__'} onValueChange={(v) => setBatchOverrides((prev) => ({ ...prev, [pid]: { ...prev[pid], chapter_shot_id: v } }))} options={[{ value: '__all__', label: '整条成片' }, ...chapters.map((c) => ({ value: c.shot_id, label: c.name }))]} />
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            </div>
+            <footer className="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-3.5">
+              <Dialog.Close className={PILL}>{t('common.cancel', { defaultValue: '取消' })}</Dialog.Close>
+              <button type="button" data-testid="batch-export-submit" disabled={batchExporting} onClick={() => void handleBatchExport()} className={PRIMARY}>
+                {batchExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                {t('projects.batchExportConfirm', { defaultValue: '开始批量导出' })}
+              </button>
+            </footer>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
       {confirmDialog}
     </AppShell>
   );

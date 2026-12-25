@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -231,13 +232,15 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
       </div>
       <Swaps item={item} />
       {data.to_check.length > 0 && <ToCheck items={data.to_check} fps={fps} onSeek={seek} onSure={sure} />}
-      <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)]">
-        {PARTS.filter(([, , f]) => !f || data.assets[f]).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={part === id} data-testid={`breakdown-${id}`} onClick={() => setPart(id)} className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-[13.5px] ${part === id ? 'border-[var(--accent)] font-medium text-[var(--text)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--text)]'}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs.Root value={part} onValueChange={(v) => setPart(v as (typeof PARTS)[number][0])}>
+        <Tabs.List className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)]">
+          {PARTS.filter(([, , f]) => !f || data.assets[f]).map(([id, label]) => (
+            <Tabs.Trigger key={id} value={id} data-testid={`breakdown-${id}`} className="-mb-px whitespace-nowrap border-b-2 border-transparent px-3 pb-2.5 pt-1 text-[13.5px] text-[var(--muted)] hover:text-[var(--text)] data-[state=active]:border-[var(--accent)] data-[state=active]:font-medium data-[state=active]:text-[var(--text)]">
+              {label}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+      </Tabs.Root>
       {part === 'shots' && shot && (
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -298,12 +301,9 @@ export const Breakdown: React.FC<{ item: ReferenceVideo }> = ({ item }) => {
           )
             .filter(([f]) => data.assets[f])
             .map(([f, label]) => (
-              <figure key={f} className="space-y-2">
+              <figure key={f} className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
                 <figcaption className="text-[12.5px] text-[var(--muted)]">单独听{label}</figcaption>
-                <audio controls src={`/api/v1/assets/${data.assets[f]}/content`} className="h-9 w-full" />
-                <div className="h-14">
-                  <Waveform url={`/api/v1/assets/${data.assets[f]}/content`} color="#7f8fd8" label={label} />
-                </div>
+                <Waveform url={`/api/v1/assets/${data.assets[f]}/content`} color="#7f8fd8" label={label} height={56} />
               </figure>
             ))}
         </div>

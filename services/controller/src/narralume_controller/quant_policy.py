@@ -1,35 +1,42 @@
-"""Quantization format/loader validation, recursive secret redaction & offline model bundle planning."""
+"""Quantization format/loader validation, unified secret redaction (with optional gitleaks) & offline model bundle planning."""
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
+import tempfile
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from .helpers import canonical_sha256, load_config, redact_text
+from .paths import find_resource
 
 REDACTED = "***REDACTED***"
 _KEY_TOKENS = (
     "token", "authorization", "cookie", "api_key", "apikey", "api-key", "secret",
     "password", "passwd", "bearer", "credential", "pairing_code", "x-narralume-key",
-    "private_key", "access_key",
+    "private_key", "access_key", "httpheaderauth",
 )
+_STRIP_EXACT = {
+    "token", "worker_token", "access_token", "refresh_token", "password", "passwd",
+    "secret", "api_key", "apikey", "cookie", "cookies", "authorization",
+    "x-narralume-key", "pairing_code", "credentials", "httpheaderauth",
+}
+_STRIP_TOKENS = ("password", "secret", "api_key", "apikey", "bearer", "cookie", "credential")
 _PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("bearer_token", re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}", re.I), rf"\1{REDACTED}"),
     ("basic_auth", re.compile(r"(Basic\s+)[A-Za-z0-9+/=]{6,}", re.I), rf"\1{REDACTED}"),
     ("narralume_token", re.compile(r"\bnrlm_[A-Za-z0-9_-]{8,}\b"), REDACTED),
     ("provider_api_key", re.compile(r"\b(?:sk-[A-Za-z0-9_-]{8,}|sk_(?:live|test)_[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{12,}|AIza[0-9A-Za-z_-]{16,})\b"), REDACTED),
-    (
-        "kv_secret",
-        re.compile(r"((?:authorization|token|access_token|refresh_token|worker_token|password|passwd|secret|api[_-]?key|cookie|cookies|pairing[_-]?code|x-narralume-key)\s*[:=]\s*['\"]?)([^\s'\",;}{]+)", re.I),
-        rf"\1{REDACTED}",
-    ),
+    ("kv_secret", re.compile(r"((?:authorization|token|access_token|refresh_token|worker_token|password|passwd|secret|api[_-]?key|cookie|cookies|pairing[_-]?code|x-narralume-key)\s*[:=]\s*['\"]?)([^\s'\",;}{]+)", re.I), rf"\1{REDACTED}"),
 )
 _SM_RE = re.compile(r"sm[_-]?(\d{2,3})", re.I)
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$", re.I)
 
 
 def load_quant_policy() -> dict[str, Any]:
-    """Load externalized quantization/loader compatibility & OOM recovery policy."""
+    from .helpers import load_config
     return load_config("quant_loaders.json")
 
 
@@ -116,11 +123,19 @@ def _sensitive_key(key: str) -> bool:
     return any(tok in low for tok in _KEY_TOKENS)
 
 
-def _scrub(text: str) -> str:
-    out = redact_text(text)
+def redact_text(text: str) -> str:
+    out = text
     for _, pat, repl in _PATTERNS:
         out = pat.sub(repl, out)
     return out
+
+
+def strip_secrets(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: strip_secrets(v) for k, v in obj.items() if str(k).lower() not in _STRIP_EXACT and not any(t in str(k).lower() for t in _STRIP_TOKENS)}
+    if isinstance(obj, list):
+        return [strip_secrets(x) for x in obj]
+    return redact_text(obj) if isinstance(obj, str) else obj
 
 
 def redact_sensitive(obj: Any) -> Any:
@@ -129,11 +144,10 @@ def redact_sensitive(obj: Any) -> Any:
         return {str(k): REDACTED if _sensitive_key(str(k)) else redact_sensitive(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [redact_sensitive(x) for x in obj]
-    return _scrub(obj) if isinstance(obj, str) else obj
+    return redact_text(obj) if isinstance(obj, str) else obj
 
 
 def detect_unredacted_secrets(obj: Any, path: str = "$") -> list[dict[str, str]]:
-    """Scan a payload for any unredacted secret key value or token pattern."""
     leaks: list[dict[str, str]] = []
     if isinstance(obj, dict):
         for k, v in obj.items():
@@ -152,19 +166,48 @@ def detect_unredacted_secrets(obj: Any, path: str = "$") -> list[dict[str, str]]
     return leaks
 
 
+def locate_gitleaks() -> str | None:
+    for cand in (find_resource("runtime", "gitleaks", "gitleaks.exe"), find_resource("runtime", "gitleaks", "gitleaks"), find_resource("gitleaks", "gitleaks.exe")):
+        if cand and cand.is_file():
+            return str(cand)
+    return shutil.which("gitleaks")
+
+
+def _gitleaks_scan(redacted_records: list[Any]) -> tuple[bool, list[dict[str, str]]]:
+    exe = locate_gitleaks()
+    if not exe:
+        return False, []
+    with tempfile.TemporaryDirectory(prefix="narralume-gitleaks-") as tmp:
+        src, rep = Path(tmp) / "records.json", Path(tmp) / "report.json"
+        src.write_text(json.dumps(redacted_records, ensure_ascii=False, default=str), encoding="utf-8")
+        proc = subprocess.run([exe, "detect", "--no-git", "--source", str(src), "--report-format", "json", "--report-path", str(rep)], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        findings: list[dict[str, str]] = []
+        if proc.returncode != 0 and rep.is_file():
+            try:
+                findings = [{"path": str(it.get("File") or "records.json"), "rule": f"gitleaks:{it.get('RuleID', 'secret')}"} for it in (json.loads(rep.read_text(encoding="utf-8")) or []) if isinstance(it, dict)]
+            except ValueError:
+                pass
+        return True, findings
+
+
 def audit_redaction_leak(records: list[Any]) -> dict[str, Any]:
-    """Verify redaction rules eliminate all sensitive patterns across records."""
+    """Verify redaction rules eliminate all sensitive patterns, collaborating with gitleaks when available."""
     raw_hits = sum(1 for i, r in enumerate(records) if detect_unredacted_secrets(r, f"records[{i}]"))
-    leaks = [lk for i, r in enumerate(records) for lk in detect_unredacted_secrets(redact_sensitive(r), f"records[{i}]")]
+    redacted_list = [redact_sensitive(r) for r in records]
+    leaks = [lk for i, r in enumerate(redacted_list) for lk in detect_unredacted_secrets(r, f"records[{i}]")]
+    gitleaks_used, gl_findings = _gitleaks_scan(redacted_list)
+    all_leaks = [*leaks, *gl_findings]
     return {
-        "ok": not leaks, "checked_events": len(records), "raw_sensitive_detected": raw_hits,
-        "redacted_leaks": len(leaks), "leaks": leaks,
-        "rules_verified": ["sensitive_key_value", *(n for n, _, _ in _PATTERNS)],
+        "ok": not all_leaks, "checked_events": len(records), "raw_sensitive_detected": raw_hits,
+        "redacted_leaks": len(all_leaks), "leaks": all_leaks, "gitleaks_used": gitleaks_used,
+        "rules_verified": ["sensitive_key_value", *(n for n, _, _ in _PATTERNS), *(["gitleaks"] if gitleaks_used else [])],
     }
 
 
 def plan_offline_model_bundle(manifest_cfg: dict[str, Any], worker_caches: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Build an offline model distribution manifest with SHA-256 digests and deployment steps (A23-08)."""
+    from .helpers import canonical_sha256
+
     caches = worker_caches or []
     worker_ids = [str(w.get("worker_id") or "") for w in caches if w.get("worker_id")]
     lookup: dict[str, dict[str, Any]] = {}
@@ -198,7 +241,7 @@ def plan_offline_model_bundle(manifest_cfg: dict[str, Any], worker_caches: list[
             "quant": str(m.get("quant") or ""), "backend": str(m.get("backend") or ""),
             "min_vram_gb": int(m.get("min_vram_gb") or 0), "trust_remote_code": bool(m.get("trust_remote_code", False)),
             "file_sha256": file_sha, "sha256_verified": is_verified,
-            "sha256_status": "verified" if is_verified else "pending_online_seed",
+            "sha256_status": "verified" if is_verified else str(m.get("sha256_policy") or "pending_online_seed"),
             "size_bytes": int(hit.get("size_bytes") or 0),
             "present_on_workers": present, "missing_on_workers": [w for w in worker_ids if w not in present],
         }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Box, Check, Download, Eye, Film, Images, Loader2, Lock, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Sparkles, Unlock, Upload, Waypoints } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Check, Download, Eye, FileUp, Film, Images, Loader2, Lock, PanelRightClose, PanelRightOpen, Play, Plus, RotateCcw, Sparkles, Unlock, Upload, Waypoints, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
@@ -250,6 +251,78 @@ const ScriptStep: React.FC<{ project: ProjectRecord; edits: Record<string, strin
   );
 };
 
+const DirectorImportDialog: React.FC<{ project: ProjectRecord }> = ({ project }) => {
+  const { selectProject, setToast } = useStudioStore();
+  const types = useQuery({ queryKey: ['production-types'], queryFn: narralumeApi.listProductionTypes });
+  const [open, setOpen] = useState(false);
+  const [prodType, setProdType] = useState(String(project.settings.production_type ?? 'drama'));
+  const [rawText, setRawText] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const loadFile = async (file?: File) => {
+    if (!file) return;
+    setRawText(await file.text());
+  };
+  const submit = async () => {
+    let files: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(rawText) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      files = parsed as Record<string, unknown>;
+    } catch {
+      setToast('导演工程文件内容格式有误，请导入有效的结构化文件');
+      return;
+    }
+    setBusy(true);
+    try {
+      await narralumeApi.importDirectorFiles(project.id, { production_type: prodType === 'auto' ? '' : prodType, files });
+      await selectProject(project.id);
+      setOpen(false);
+      setRawText('');
+      setToast('导演工程文件已通过校验并写入分镜');
+    } catch (err) {
+      setToast((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <button type="button" data-testid="director-import-btn" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
+          <FileUp className="h-4 w-4" />
+          <span>导入导演工程文件</span>
+        </button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65" />
+        <Dialog.Content data-testid="director-import-dialog" aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 w-[min(560px,92vw)] -translate-x-1/2 -translate-y-1/2 space-y-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[13px] text-[var(--text)] shadow-2xl">
+          <div className="flex items-center justify-between">
+            <Dialog.Title className="text-[16px] font-semibold">导入导演工程文件</Dialog.Title>
+            <Dialog.Close aria-label="关闭" className="rounded-full p-1 text-[var(--muted)]"><X className="h-4 w-4" /></Dialog.Close>
+          </div>
+          <p className="text-[12.5px] text-[var(--muted)]">把外部写好的故事、大纲、角色、场景、剧本与分镜打包导进来，通过同一套校验后自动写入本项目。</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[var(--muted)]">影片类型</span>
+            <StudioSelect ariaLabel="影片类型" value={prodType} onValueChange={setProdType} options={[{ value: 'drama', label: '剧情片' }, ...(types.data?.items ?? []).filter((x) => x.id !== 'drama').map((x) => ({ value: x.id, label: x.name }))]} />
+            <label className="cursor-pointer rounded-full border border-[var(--border)] px-3 py-1 text-[12px] hover:border-[var(--accent)]">
+              从文件读取
+              <input type="file" hidden accept=".json,.txt" onChange={(e) => { void loadFile(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          </div>
+          <textarea rows={7} value={rawText} onChange={(e) => setRawText(e.target.value)} aria-label="导演工程内容" placeholder="粘贴各阶段映射对象，或点击上方“从文件读取”" className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-[12.5px] text-[var(--text)]" />
+          <div className="flex justify-end gap-2">
+            <Dialog.Close className="rounded-full border border-[var(--border)] px-4 py-1.5">取消</Dialog.Close>
+            <button type="button" disabled={busy || !rawText.trim()} onClick={() => void submit()} className="btn-iris rounded-full px-5 py-1.5 font-medium disabled:opacity-50">
+              {busy ? '正在校验导入…' : '校验并导入'}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+};
+
 const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ project, fps }) => {
   const { t } = useTranslation();
   const { workflowRuns, addShot, updateShot, setToast } = useStudioStore();
@@ -320,6 +393,7 @@ const StoryboardStep: React.FC<{ project: ProjectRecord; fps: number }> = ({ pro
         <Plus className="h-4 w-4" />
         <span>添加镜头</span>
       </button>
+      <DirectorImportDialog project={project} />
       <button type="button" data-testid="open-tray" aria-expanded={tray} onClick={() => setTray(!tray)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2.5 text-[13.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]">
         <Images className="h-4 w-4" />
         <span>{tray ? '收起素材' : '拖素材到镜头上'}</span>
@@ -448,12 +522,25 @@ const GenerateStep: React.FC<{ project: ProjectRecord }> = ({ project }) => {
 
 const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ project, onExport }) => {
   const navigate = useNavigate();
-  const jobs = useStudioStore((s) => s.jobs[project.id]);
-  const run = useStudioStore((s) => s.workflowRuns[project.id]);
-  const restartFromStep = useStudioStore((s) => s.restartFromStep);
+  const { jobs: allJobs, workflowRuns, restartFromStep, watchRun, setToast } = useStudioStore();
+  const jobs = allJobs[project.id];
+  const run = workflowRuns[project.id];
+  const [rendering, setRendering] = useState(false);
   const film = jobs?.find((j) => j.kind === 'render.final');
   const mixing = Boolean((run && !RUN_ENDED.includes(run.state)) || (film && !JOB_ENDED.includes(film.state)));
   const output = jobs?.find((j) => j.kind === 'render.final' && j.state === 'succeeded')?.outputs?.[0];
+  const triggerRender = async () => {
+    setRendering(true);
+    try {
+      await narralumeApi.createRender(project.id, { idempotency_key: crypto.randomUUID() });
+      void watchRun(project.id);
+      setToast('已提交整片渲染任务');
+    } catch (err) {
+      setToast((err as Error).message);
+    } finally {
+      setRendering(false);
+    }
+  };
   return (
     <div className="space-y-5">
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -467,10 +554,15 @@ const FilmStep: React.FC<{ project: ProjectRecord; onExport: () => void }> = ({ 
       <div className="surface-card flex h-fit flex-col gap-3 p-6">
         <h2 className="text-[18px] font-semibold text-[var(--text)]">{output ? '成片做好了' : '成片'}</h2>
         <p className="text-[13px] leading-relaxed text-[var(--muted)]">下面能改对白、音效和配乐，改完重新合成一次。想细剪就进专业剪辑。</p>
-        {run && (
+        {run ? (
           <button type="button" data-testid="remix" disabled={mixing} onClick={() => void restartFromStep(project.id, 'export')} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
             {mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <RotateCcw className="h-4 w-4" />}
             <span>{mixing ? '正在合成' : '重新合成'}</span>
+          </button>
+        ) : (
+          <button type="button" data-testid="direct-render-btn" disabled={rendering || mixing} onClick={() => void triggerRender()} className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50">
+            {rendering || mixing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Play className="h-4 w-4" />}
+            <span>{rendering || mixing ? '正在渲染' : '立即渲染成片'}</span>
           </button>
         )}
         <button type="button" onClick={onExport} className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium">

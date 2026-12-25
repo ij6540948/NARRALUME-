@@ -56,6 +56,12 @@ def unseen(db: Session, project_id: str) -> list[str]:
 def watch(project_id: str, stop: threading.Event | None = None, only_new: bool = False) -> dict[str, Any]:
     """看一遍，逐个镜头记下行不行、为什么、怎么改。用户锁定的和自己定过的也看，但只说不改。"""
     d = production.director(project_id)
+    with dbm.SessionLocal() as db:
+        ok_egress, egress_reason = production.egress_allowed(db.get(ProjectModel, project_id), d.cfg["active"])
+        if not ok_egress:
+            emit_event(db, "egress.blocked", {"entry": "review", "provider_id": d.cfg["active"], "reason": egress_reason}, project_id=project_id)
+            db.commit()
+            raise DirectorError(f"egress_blocked: {egress_reason}")
     cfg, found, said = d.cfg[STEP], {}, []
     with tempfile.TemporaryDirectory(prefix="narralume-review-") as tmp:
         with dbm.SessionLocal() as db:

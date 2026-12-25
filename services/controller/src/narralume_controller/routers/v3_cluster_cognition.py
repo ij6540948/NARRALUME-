@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import production
+from .. import production, scheduling
 from ..config import settings
 from ..db import get_db
 from ..helpers import (
@@ -28,6 +28,7 @@ from ..helpers import (
 from ..models import (
     ClusterPolicyModel,
     CognitionTaskModel,
+    ProjectModel,
     ProviderConnectionModel,
     QualificationModel,
     WorkerModel,
@@ -36,17 +37,28 @@ from ..worker_auth import WORKER, local_only, paired_worker
 
 router = APIRouter(prefix="/api/v3", tags=["v3-cluster-cognition"])
 
+ROLE_SCHEMA_MAP: dict[str, str] = {
+    "director.plan": "ShotList",
+    "script.adapt": "Script",
+    "vision.deep": "SceneAnalysis",
+    "market.interpret": "MarketBrief",
+    "quality.semantic": "QualityReport",
+}
+
 
 # 50. GET /api/v3/cluster/pools
 @router.get("/cluster/pools")
 def get_cluster_pools(db: Session = Depends(get_db)):
     policy = load_route_policy()
+    applied_policy = scheduling.applied_cluster_policy(db)
     workers = db.scalars(select(WorkerModel)).all()
     quals = db.scalars(select(QualificationModel).where(QualificationModel.enabled.is_(True))).all()
     pools_out = []
     for p in policy.get("device_pools", []):
         pid = p["id"]
         pool_workers = [w for w in workers if w.pool == pid]
+        pool_parallel = scheduling.max_parallel_per_gpu(db, pid)
+        pool_override = applied_policy.get(pid) if isinstance(applied_policy.get(pid), dict) else {}
         pools_out.append(
             {
                 "pool_id": pid,
@@ -63,11 +75,11 @@ def get_cluster_pools(db: Session = Depends(get_db)):
                     for q in quals
                     if q.pool == pid
                 ],
-                "resource_budget": {"max_parallel_per_gpu": 1},
+                "resource_budget": {"max_parallel_per_gpu": pool_parallel, **{k: v for k, v in pool_override.items() if k != "max_parallel_per_gpu"}},
                 "hold_reason": None if pool_workers else f"WAITING_DEVICE: 尚未连入 {pid} 硬件节点",
             }
         )
-    return {"version": policy.get("version"), "pools": pools_out}
+    return {"version": policy.get("version"), "applied_policy": applied_policy, "pools": pools_out}
 
 
 # 51. POST /api/v3/cluster/qualifications
@@ -232,6 +244,7 @@ def connect_provider(req: ProviderConnectReq, db: Session = Depends(get_db)):
 # 56. POST /api/v3/providers/switch
 class ProviderSwitchReq(BaseModel):
     target_provider_or_null: str | None = None
+    consent_scope: list[str] | None = None
     drain_or_cancel: str = "drain"
     expected_revision: int | None = None
     idempotency_key: str | None = None
@@ -242,14 +255,17 @@ def switch_provider(req: ProviderSwitchReq, db: Session = Depends(get_db)):
     if req.target_provider_or_null:
         _use_client(req.target_provider_or_null)
     active_list = db.scalars(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True))).all()
+    inherited_scope = next((list(c.consent_scope or []) for c in active_list if c.consent_scope), None)
     for c in active_list:
         c.active = False
         c.state = "disconnected"
     new_active = None
+    chosen_scope: list[str] = []
     if req.target_provider_or_null:
+        chosen_scope = list(req.consent_scope) if req.consent_scope else (inherited_scope or ["director.plan", "script.adapt"])
         new_conn = ProviderConnectionModel(
             provider_id=req.target_provider_or_null,
-            consent_scope=["director.plan", "script.adapt"],
+            consent_scope=chosen_scope,
             state="ready",
             active=True,
         )
@@ -257,7 +273,7 @@ def switch_provider(req: ProviderSwitchReq, db: Session = Depends(get_db)):
         db.flush()
         new_active = new_conn.provider_id
     db.commit()
-    return {"switch_state": "completed", "pending_jobs": 0, "active_provider": new_active}
+    return {"switch_state": "completed", "pending_jobs": 0, "active_provider": new_active, "consent_scope": chosen_scope}
 
 
 # 57. POST /api/v3/providers/disconnect
@@ -283,7 +299,7 @@ class CognitionTaskReq(BaseModel):
     role: str
     input_asset_ids: list[str] = Field(default_factory=list)
     context_version: str = "1"
-    schema_id: str = "Script"
+    schema_id: str | None = None
     consent_id: str | None = None
     deadline: str | None = None
     prompt: str = ""
@@ -295,32 +311,52 @@ def create_cognition_task(req: CognitionTaskReq, db: Session = Depends(get_db)):
     cached = check_idempotency(db, "cognition_task", req.idempotency_key, req.model_dump())
     if cached is not None:
         return cached
+    resolved_schema = (req.schema_id or "").strip() or ROLE_SCHEMA_MAP.get(req.role, "Script")
+    proj = db.get(ProjectModel, req.project_id)
     active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
     task_id = str(uuid.uuid4())
     handoff_id = f"hoff-{task_id[:8]}"
-    envelope = build_handoff_envelope(task_id, req.role, req.schema_id, req.prompt or f"Execute {req.role}", req.input_asset_ids)
-    route_reason = (
-        f"已激活单订阅 {active_conn.provider_id}，等待合规 CLI/SDK 或用户交接回传"
-        if active_conn
-        else "未配置外部单订阅自动化接口，按合规红线进入 WAITING_MANUAL 人工交接模式（handoff_envelope.v1）"
-    )
+    envelope = build_handoff_envelope(task_id, req.role, resolved_schema, req.prompt or f"Execute {req.role}", req.input_asset_ids)
+
+    route = "manual_handoff"
+    state = "WAITING_MANUAL"
+    if active_conn is None:
+        route_reason = "未配置外部单订阅自动化接口，按合规红线进入 WAITING_MANUAL 人工交接模式（handoff_envelope.v1）"
+    elif req.role not in set(active_conn.consent_scope or []):
+        route_reason = f"单订阅 {active_conn.provider_id} 未授权角色 `{req.role}`（已授权：{list(active_conn.consent_scope or [])}），转入人工交接模式"
+    else:
+        egress_ok, egress_why = production.egress_allowed(proj, active_conn.provider_id, asset_ids=req.input_asset_ids, strict_opt_in=True)
+        if not egress_ok:
+            route_reason = egress_why
+        else:
+            route = "official_cli"
+            state = "READY_FOR_CLI"
+            route_reason = f"已激活单订阅 {active_conn.provider_id}，角色 `{req.role}` 已授权且项目允许出境，可通过官方 CLI 执行"
+
     task = CognitionTaskModel(
         id=task_id,
         project_id=req.project_id,
         role=req.role,
         input_asset_ids=req.input_asset_ids,
         context_version=req.context_version,
-        schema_id=req.schema_id,
+        schema_id=resolved_schema,
         consent_id=req.consent_id,
-        state="WAITING_MANUAL",
-        route="manual_handoff",
+        state=state,
+        route=route,
         route_reason=route_reason,
         handoff_id=handoff_id,
         handoff_envelope=envelope,
     )
     db.add(task)
     db.flush()
-    resp = {"task_id": task.id, "state": task.state, "route_reason": task.route_reason, "handoff_id": task.handoff_id}
+    resp = {
+        "task_id": task.id,
+        "state": task.state,
+        "route": task.route,
+        "schema_id": task.schema_id,
+        "route_reason": task.route_reason,
+        "handoff_id": task.handoff_id,
+    }
     save_idempotency(db, "cognition_task", req.idempotency_key, req.model_dump(), resp)
     db.commit()
     return resp
@@ -365,7 +401,7 @@ def cognition_handoff(task_id: str, req: HandoffReq, db: Session = Depends(get_d
     if req.action == "import":
         if req.handoff_id and req.handoff_id != task.handoff_id:
             raise HTTPException(status_code=409, detail={"code": "handoff_mismatch", "message": "交接 ID 不匹配，拒绝覆盖"})
-        schema_name = req.expected_schema or task.schema_id
+        schema_name = req.expected_schema or task.schema_id or ROLE_SCHEMA_MAP.get(task.role, "Script")
         data = req.payload or {}
         token = req.confirmation_token or req.idempotency_key
         action_key = f"cognition.handoff.import:{task.id}"

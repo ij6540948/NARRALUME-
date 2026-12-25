@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { autoUpdate, flip, FloatingPortal, offset, shift, useFloating } from '@floating-ui/react';
 import * as Popover from '@radix-ui/react-popover';
 import { Loader2, Mic as MicIcon, Square } from 'lucide-react';
 import WaveSurfer from 'wavesurfer.js';
@@ -182,10 +182,9 @@ export const Mic: React.FC<{ label?: string }> = ({ label }) => {
   );
 };
 
-/** 其余写字的框，光标点进去，右下角就出现麦克风。 */
+/** 其余写字的框，光标点进去，右下角就出现麦克风（由 @floating-ui/react 自动追踪位置与防遮挡）。 */
 export const VoiceLayer: React.FC = () => {
   const [box, setBox] = useState<HTMLElement | null>(null);
-  const [place, setPlace] = useState({ left: 0, top: 0 });
   const dialog = box?.closest<HTMLElement>('[role="dialog"]') ?? null; // 弹窗里的跟着弹窗走，点它不会把弹窗关掉
 
   useEffect(() => {
@@ -210,30 +209,22 @@ export const VoiceLayer: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    if (!box) return;
-    const follow = () => {
-      const r = box.getBoundingClientRect();
-      const h = dialog?.getBoundingClientRect() ?? { left: 0, top: 0 };
-      setPlace({ left: r.right - h.left + (dialog?.scrollLeft ?? 0) - 38, top: r.bottom - h.top + (dialog?.scrollTop ?? 0) - 38 });
-    };
-    follow();
-    const size = new ResizeObserver(follow);
-    size.observe(box);
-    window.addEventListener('scroll', follow, true);
-    window.addEventListener('resize', follow);
-    return () => {
-      size.disconnect();
-      window.removeEventListener('scroll', follow, true);
-      window.removeEventListener('resize', follow);
-    };
-  }, [box, dialog]);
+  const open = Boolean(box?.isConnected);
+  const { refs, floatingStyles } = useFloating({
+    open,
+    strategy: dialog ? 'absolute' : 'fixed',
+    placement: 'bottom-end',
+    elements: { reference: open ? box : null },
+    whileElementsMounted: autoUpdate,
+    middleware: [offset({ mainAxis: -38, crossAxis: -6 }), flip({ padding: 8 }), shift({ padding: 8 })],
+  });
 
-  if (!box?.isConnected) return null;
-  return createPortal(
-    <span style={{ position: dialog ? 'absolute' : 'fixed', ...place, zIndex: 60 }}>
-      <VoiceButton find={() => box} />
-    </span>,
-    dialog ?? document.body,
+  if (!open || !box) return null;
+  return (
+    <FloatingPortal root={dialog ?? undefined}>
+      <span ref={refs.setFloating} style={{ ...floatingStyles, zIndex: 60 }}>
+        <VoiceButton find={() => box} />
+      </span>
+    </FloatingPortal>
   );
 };

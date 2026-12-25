@@ -194,8 +194,10 @@ def verify_model_trust(
     expected_sha256: str | None,
     allowed_roots: list[Path],
     manifest: dict[str, Any] | None = None,
+    *,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """Enforce symlink/root jail, SHA-256 integrity, remote-code ban & ModelScan pickle inspection (A26-14)."""
+    """Enforce symlink/root jail, SHA-256 integrity (strict blocks empty digest), remote-code ban & ModelScan (A26-14)."""
     man = manifest if manifest is not None else load_model_manifest()
     policy = man.get("trust_policy") or {}
     if not file_path.exists():
@@ -205,10 +207,13 @@ def verify_model_trust(
     resolved = file_path.resolve()
     if not any(resolved.is_relative_to(r.resolve()) for r in allowed_roots):
         raise ValueError(f"安全拦截：模型路径越出白名单目录 {resolved}")
+    cleaned_expected = (expected_sha256 or "").strip().lower()
+    if strict and (len(cleaned_expected) != 64 or any(c not in "0123456789abcdef" for c in cleaned_expected)):
+        raise ValueError(f"strict 模式禁止空或未钉死的 SHA-256 放行：{resolved.name}")
     with resolved.open("rb") as fh:
         actual_sha = hashlib.file_digest(fh, "sha256").hexdigest()
-    if expected_sha256 and actual_sha != expected_sha256.lower():
-        raise ValueError(f"模型校验值不匹配：期望 {expected_sha256}，实际 {actual_sha}")
+    if cleaned_expected and actual_sha != cleaned_expected:
+        raise ValueError(f"模型校验值不匹配：期望 {cleaned_expected}，实际 {actual_sha}")
     entry = next((m for m in man.get("models", []) if m.get("filename") == resolved.name), None)
     if entry and entry.get("trust_remote_code") and not policy.get("allow_trust_remote_code", False):
         raise ValueError(f"安全拦截：禁止加载需要 trust_remote_code 的模型 {resolved.name}")

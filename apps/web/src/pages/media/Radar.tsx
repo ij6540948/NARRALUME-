@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bookmark, Check, EyeOff, Flame, Link2, Play, Plus, RefreshCw, Search, ScrollText, Upload, X } from 'lucide-react';
+import { ArrowRight, Bookmark, Camera, Check, EyeOff, Flame, Link2, Play, Plus, RefreshCw, Search, ScrollText, Upload, X } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
 import { narralumeApi } from '@/lib/api';
@@ -222,6 +222,17 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
       await narralumeApi.markTrend(c.id, action);
       await cache.invalidateQueries({ queryKey: ['trends'] });
     });
+  const saveSnapshot = (c: TrendCandidate) =>
+    attempt(async () => {
+      const res = await narralumeApi.createTrendSnapshot({
+        candidate_id: c.id,
+        observed_at: new Date().toISOString(),
+        metrics: c.metrics as Record<string, unknown>,
+        source_receipt: c.provenance.source_receipt,
+      });
+      await cache.invalidateQueries({ queryKey: ['trends'] });
+      setToast(res.quality_flags.length ? `已保存趋势快照（提示：${res.quality_flags.join('、')}）` : '已保存趋势快照，稍后可对比播放涨速');
+    });
   /** 几条融在一起：先把还没拆的都拆上，再一起进工作室。 */
   const blend = () =>
     attempt(async () => {
@@ -366,6 +377,9 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
                     </button>
                     <button type="button" title="收藏" aria-label={`收藏 ${c.title}`} aria-pressed={c.disposition === 'saved'} onClick={() => void mark(c, 'save')} className={`flex h-8 w-8 items-center justify-center rounded-full text-white ${c.disposition === 'saved' ? 'bg-[var(--accent)]' : 'bg-black/60'}`}>
                       <Bookmark className="h-4 w-4" />
+                    </button>
+                    <button type="button" data-testid="radar-save-snapshot" title="保存趋势快照" aria-label={`保存趋势快照 ${c.title}`} onClick={() => void saveSnapshot(c)} className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-[var(--accent)]">
+                      <Camera className="h-4 w-4" />
                     </button>
                     <button type="button" title="不再显示" aria-label={`不再显示 ${c.title}`} onClick={() => void mark(c, 'exclude')} className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white">
                       <EyeOff className="h-4 w-4" />

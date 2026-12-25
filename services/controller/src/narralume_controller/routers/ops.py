@@ -193,6 +193,22 @@ def delete_plugin(plugin_id: str):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": str(exc)}) from exc
 
 
+class PluginTestHookReq(BaseModel):
+    hook: str = "on_event"
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/plugins/{plugin_id}/test-hook", dependencies=[Depends(local_only)])
+def post_plugin_test_hook(plugin_id: str, req: PluginTestHookReq):
+    """Execute a real Pluggy hook (`on_event`, `validate_asset`, `transform_params`) and return receipts."""
+    try:
+        return plugins.test_plugin_hook(plugin_id, req.hook, req.payload)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_hook", "message": str(exc)}) from exc
+
+
 class ModelDirsReq(BaseModel):
     model_dirs: list[str] = Field(min_length=1, max_length=16)
 
@@ -219,20 +235,23 @@ class ConfirmRestoreReq(BaseModel):
     confirmation_token: str
 
 
-@router.post("/jobs/{job_id}/confirm-after-restore", dependencies=[Depends(local_only)])
+@router.post("/jobs/{job_id}/confirm-after-restore", dependencies=[Depends(local_only)], include_in_schema=False)
 def post_confirm_after_restore(job_id: str, req: ConfirmRestoreReq, db: Session = Depends(get_db)):
+    """Compatibility alias delegating to canonical POST /api/v1/platform/backup/confirm-job/{job_id}."""
     return backup.confirm_after_restore(db, job_id, req.decision, req.confirmation_token)
 
 
-@router.post("/workflows/portable/export", dependencies=[Depends(local_only)])
+@router.post("/workflows/portable/export", dependencies=[Depends(local_only)], include_in_schema=False)
 def workflows_portable_export(req: dict[str, Any], db: Session = Depends(get_db)):
+    """Compatibility alias delegating to canonical POST /api/v1/flows/portable/export."""
     from .flows import PortableExportReq, export_portable_workflow
 
     return export_portable_workflow(PortableExportReq(**req), db)
 
 
-@router.post("/workflows/portable/import", dependencies=[Depends(local_only)])
+@router.post("/workflows/portable/import", dependencies=[Depends(local_only)], include_in_schema=False)
 def workflows_portable_import(bundle: dict[str, Any], dry_run: bool = Query(default=True), db: Session = Depends(get_db)):
+    """Compatibility alias delegating to canonical POST /api/v1/flows/portable/import."""
     from .flows import import_portable_workflow
 
     return import_portable_workflow(bundle, db, dry_run=dry_run)

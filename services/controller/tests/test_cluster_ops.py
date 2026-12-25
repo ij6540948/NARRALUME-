@@ -84,7 +84,9 @@ def test_a22_14_thermal_power_ram_disk_thresholds_throttle_and_recover():
         }
     }
     wid = "node-thermal-check"
-    storage_gc._THERMAL_LATCHED.pop(wid, None)
+    from narralume_controller import scheduling as _sched
+
+    _sched._thermal_latched.discard(wid)
 
     hot = SimpleNamespace(id=wid, metrics={"heat": 85, "watts": 250, "ram": 50, "engines_disk_free": 100 << 30})
     cooling = SimpleNamespace(id=wid, metrics={"heat": 78, "watts": 200, "ram": 50, "engines_disk_free": 100 << 30})

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     NARRALUME Controller unified lifecycle control script (start, stop, restart, status, rollback).
 .DESCRIPTION
@@ -10,12 +10,16 @@ param(
     [ValidateSet("start", "stop", "restart", "status", "rollback")]
     [string]$Action,
 
-    [string]$AppDir = (Split-Path -Parent $PSScriptRoot),
+    [string]$AppDir = "",
     [int]$Port = 8000,
     [int]$GraceSeconds = 10
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $AppDir) {
+    $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+    $AppDir = Split-Path -Parent $scriptDir
+}
 $ServicesDir = Join-Path $AppDir "services"
 $ControllerExe = Join-Path $AppDir "NarralumeController.exe"
 $WinSwServices = @("narralume-worker", "narralume-canvas", "narralume-flows", "narralume-temporal")
@@ -25,6 +29,8 @@ function Invoke-WinSw {
     $exe = Join-Path $ServicesDir "$Name.exe"
     if (Test-Path $exe) {
         & $exe $Verb --no-elevate 2>$null | Out-Null
+    } else {
+        Write-Host "[narralume-ctl] 提示：未找到打包服务文件 $exe（当前为开发态或尚未安装 WinSW 服务，已跳过 $Verb；开发态请使用 uv/pnpm 启动）"
     }
 }
 
@@ -79,6 +85,8 @@ function Start-NarralumeStack {
         if (-not $running) {
             Start-Process -FilePath $ControllerExe -ArgumentList "--no-browser", "--port", "$Port" -WindowStyle Hidden
         }
+    } else {
+        Write-Host "[narralume-ctl] 提示：未找到主控程序 $ControllerExe（开发态请运行 services\controller\.venv\Scripts\uvicorn.exe narralume_controller.main:app --port $Port）"
     }
     Write-Host "[narralume-ctl] Start commands issued. Checking health..."
     Start-Sleep -Seconds 2
@@ -93,6 +101,8 @@ function Show-NarralumeStatus {
         if (Test-Path $exe) {
             $st = (& $exe status 2>$null) -join " "
             Write-Host ("{0}: {1}" -f $svc, $st)
+        } else {
+            Write-Host ("{0}: 未安装（开发态缺少 {1}）" -f $svc, $exe)
         }
     }
     try {

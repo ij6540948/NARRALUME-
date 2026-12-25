@@ -13,6 +13,7 @@ from adapters.route_admission import (
     load_custom_nodes_lock,
     load_model_manifest,
 )
+from deepdiff import DeepDiff
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -76,12 +77,23 @@ def list_bundles() -> list[dict[str, Any]]:
     return items
 
 
+def diff_configs(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Compute structured config/bundle diff using DeepDiff (zero hand-written dict comparison)."""
+    diff = DeepDiff(before, after, ignore_order=True)
+    return json.loads(diff.to_json()) if diff else {}
+
+
 def rollback_bundle(db: Session, bundle_id: str) -> dict[str, Any]:
     """Roll back workflows, custom node locks & model manifest to a snapshotted bundle and verify projects open."""
     fp = _bundles_dir() / f"{bundle_id}.json"
     if not fp.is_file():
         raise FileNotFoundError(f"版本集 {bundle_id} 不存在")
     snap = json.loads(fp.read_text(encoding="utf-8"))
+    before_state = {
+        "custom_nodes_lock": load_custom_nodes_lock(),
+        "model_manifest": load_model_manifest(),
+        "workflows": {w.id: {"version": w.version, "digest": w.digest} for w in db.scalars(select(WorkflowDefModel))},
+    }
     restored_workflows = 0
     for wf in snap.get("workflows") or []:
         existing = db.get(WorkflowDefModel, wf["id"])
@@ -97,6 +109,11 @@ def rollback_bundle(db: Session, bundle_id: str) -> dict[str, Any]:
         save_preference("custom_nodes_lock.json", snap["custom_nodes_lock"])
     if snap.get("model_manifest"):
         save_preference("model_manifest.json", snap["model_manifest"])
+    after_state = {
+        "custom_nodes_lock": snap.get("custom_nodes_lock") or before_state["custom_nodes_lock"],
+        "model_manifest": snap.get("model_manifest") or before_state["model_manifest"],
+        "workflows": {w.id: {"version": w.version, "digest": w.digest} for w in db.scalars(select(WorkflowDefModel))},
+    }
     projects = list(db.scalars(select(ProjectModel)))
     readable = sum(1 for p in projects if isinstance(p.settings, dict) and isinstance(p.timeline_data, dict))
     return {
@@ -106,6 +123,7 @@ def rollback_bundle(db: Session, bundle_id: str) -> dict[str, Any]:
         "restored_workflows": restored_workflows,
         "legacy_projects_checked": len(projects),
         "legacy_projects_readable": readable,
+        "config_diff": diff_configs(before_state, after_state),
     }
 
 

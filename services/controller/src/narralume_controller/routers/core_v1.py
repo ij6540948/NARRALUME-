@@ -5,16 +5,19 @@ import asyncio
 import hashlib
 import io
 import json
+import mimetypes
 import secrets
 import subprocess
 import tempfile
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, AsyncIterable, Literal
+from urllib.parse import unquote, urlparse
 
+import httpx
+from cachetools import TTLCache
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -217,8 +220,8 @@ class PairingRedeemReq(BaseModel):
 
 
 _NO_OUTPUT_JOB_KINDS = {"workflow.check", "model.download", "model.remove", "model.cache_evict", "engine.install", "publish.video", "network.benchmark"}
-_PAIRING_NONCES: dict[tuple[str, str], float] = {}
 _PAIRING_NONCE_TTL_S = 900.0
+_PAIRING_NONCES: TTLCache[tuple[str, str], bool] = TTLCache(maxsize=4096, ttl=_PAIRING_NONCE_TTL_S)
 
 
 @router.post("/pairing/redeem")
@@ -227,14 +230,10 @@ def pairing_redeem(req: PairingRedeemReq, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail={"code": "invalid_nonce", "message": "配对请求缺少一次性随机串"})
     if not secrets.compare_digest(req.pairing_code.strip().upper(), settings.current_pairing_code().upper()):
         raise HTTPException(status_code=401, detail={"code": "unauthenticated", "message": "配对码不对，请到主控的设置页查看"})
-    now_mono = time.monotonic()
-    for k, ts in list(_PAIRING_NONCES.items()):
-        if now_mono - ts > _PAIRING_NONCE_TTL_S:
-            _PAIRING_NONCES.pop(k, None)
     nonce_key = (req.worker_public_id, req.nonce.strip())
     if nonce_key in _PAIRING_NONCES:
         raise HTTPException(status_code=409, detail={"code": "nonce_reused", "message": "该配对请求已被使用，请生成新的随机串"})
-    _PAIRING_NONCES[nonce_key] = now_mono
+    _PAIRING_NONCES[nonce_key] = True
     for old in db.scalars(select(PairingTokenModel).where(PairingTokenModel.worker_public_id == req.worker_public_id)):
         old.revoked = True
     raw_token = f"nrlm_{secrets.token_urlsafe(24)}"
@@ -862,25 +861,32 @@ async def create_proxy(asset_id: str, req: ProxyReq, db: Session = Depends(get_d
 
 # 15. GET /api/v1/capabilities
 @router.get("/capabilities")
-def list_capabilities(engine: str | None = None, device: str | None = None, quality: str | None = None):
-    policy = load_route_policy()
+def list_capabilities(engine: str | None = None, device: str | None = None, quality: str | None = None, db: Session = Depends(get_db)):
+    policy, now = load_route_policy(), datetime.now(timezone.utc)
+    workers = db.scalars(select(WorkerModel)).all()
+    quals = db.scalars(select(QualificationModel).where(QualificationModel.enabled.is_(True), QualificationModel.expiry.is_(None) | (QualificationModel.expiry > now))).all()
+    qual_by_cap: dict[str, set[str]] = {}
+    for q in quals:
+        qual_by_cap.setdefault(q.task_type, set()).add(q.device_uuid)
     items = []
     for cap_id, pools in policy.get("concrete_task_routes", {}).items():
         eng = "comfyui_wangp" if "video" in pools else ("aux_media_audio" if "aux_cuda" in pools else "controller_cpu")
-        if engine and engine != eng:
+        if (engine and engine != eng) or (device and device not in pools):
             continue
-        if device and device not in pools:
-            continue
-        items.append(
-            {
-                "id": cap_id,
-                "engine_id": eng,
-                "engine_lock": "2026-12-22-locked-mature-oss",
-                "schema_version": settings.schema_version,
-                "allowed_pools": pools,
-                "offline": True,
-            }
-        )
+        online = [w for w in workers if w.pool in pools and production.is_online(w) and w.health == "online"]
+        compatible = [w for w in online if check_compatibility(w)[0]]
+        qualified = [w for w in compatible if w.gpu_uuid in qual_by_cap.get(cap_id, set())]
+        if bool(pools) and set(pools) <= {"controller"}:
+            ready, reason = True, "主控本地直接就绪"
+        elif not online:
+            ready, reason = False, f"无在线节点（所需设备池：{', '.join(pools)}）"
+        elif not compatible:
+            ready, reason = False, "在线节点版本或架构不兼容"
+        elif not qualified:
+            ready, reason = False, f"在线节点尚未通过 {cap_id} 引擎与资格校验"
+        else:
+            ready, reason = True, f"{len(qualified)} 台兼容且已校验节点就绪"
+        items.append({"id": cap_id, "engine_id": eng, "engine_lock": "2026-12-22-locked-mature-oss", "schema_version": settings.schema_version, "allowed_pools": pools, "offline": True, "ready": ready, "ready_reason": reason, "online_workers": len(online), "qualified_workers": len(qualified)})
     return {"items": items, "total": len(items)}
 
 
@@ -1116,6 +1122,7 @@ def worker_heartbeat(worker_id: str, req: WorkerHeartbeatReq, db: Session = Depe
     return {
         "lease_renewals": [req.active_attempt] if req.active_attempt else [],
         "temporal_token": production.orchestrator.worker_token(w.id),
+        "model_dirs": list((w.capability_manifest or {}).get("model_dirs") or []),
         "commands": [],
         "lease_seconds": settings.lease_seconds,
     }
@@ -1172,9 +1179,8 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
             if throttled := scheduling.throttle_reason(w):
                 raise HTTPException(status_code=409, detail={"code": "worker_throttled", "message": throttled})
         model_sha = job.model_ids[0] if job.model_ids else "default"
-        busy_other = w.pool == "video" and db.scalar(
-            select(JobModel.id).where(JobModel.worker_id == w.id, JobModel.id != job.id, JobModel.state.in_(("leased", "running"))).limit(1)
-        ) is not None
+        active_cnt = int(db.scalar(select(func.count()).select_from(JobModel).where(JobModel.worker_id == w.id, JobModel.id != job.id, JobModel.state.in_(("leased", "running")))) or 0)
+        busy_other = w.pool == "video" and active_cnt >= scheduling.max_parallel_per_gpu(db, w.pool)
         active_leases = {w.gpu_uuid} if busy_other else set()
         try:
             maint or check_admission(
@@ -1821,6 +1827,7 @@ class RenderReq(BaseModel):
     fast: bool = False  # 能用显卡编码就用，不行自动用处理器
     at: float | None = Field(default=None, ge=0)  # 只要一张画面时，第几秒
     chapter_shot_id: str | None = None
+    naming_template: str | None = None
     idempotency_key: str | None = None
 
 
@@ -1828,7 +1835,7 @@ class RenderReq(BaseModel):
 async def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)):
     if not db.get(ProjectModel, project_id):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    job = production.add_render_job(db, project_id, req.preset or production.project_setting(db, project_id, "render_preset"), req.idempotency_key, req.aspect, req.loudness, req.fast, req.at, chapter_shot_id=req.chapter_shot_id)
+    job = production.add_render_job(db, project_id, req.preset or production.project_setting(db, project_id, "render_preset"), req.idempotency_key, req.aspect, req.loudness, req.fast, req.at, chapter_shot_id=req.chapter_shot_id, naming_template=req.naming_template)
     db.commit()
     await production.launch_job(db, job)
     return _serialize_job(job)
@@ -1843,17 +1850,22 @@ class ExportReq(BaseModel):
     fast: bool = False
     at: float | None = Field(default=None, ge=0)
     chapter_shot_id: str | None = None
+    naming_template: str | None = None
     idempotency_key: str | None = None
 
 
-def _versioned_export_path(proj: ProjectModel, fmt: str, suffix: str) -> tuple[str, Path]:
+def _versioned_export_path(proj: ProjectModel, fmt: str, suffix: str, *, naming_template: str | None = None, aspect: str | None = None, preset: str | None = None) -> tuple[str, Path]:
     exports_dir = _vault().exports_dir
     exports_dir.mkdir(parents=True, exist_ok=True)
     rev = f"v{proj.current_revision[:8]}" if proj.current_revision else "v0"
-    stem = f"{production._safe_file_token(proj.title)}_{rev}_{fmt}"
+    default_stem = f"{production._safe_file_token(proj.title)}_{rev}_{fmt}"
+    stem = production.render_naming_template(proj, aspect or (proj.settings or {}).get("aspect") or "", preset or fmt, naming_template, default_stem)
     name = f"{stem}{suffix}"
     if (exports_dir / name).exists():
-        name = f"{stem}_{uuid.uuid4().hex[:6]}{suffix}"
+        seq = 2
+        while (exports_dir / f"{stem}_v{seq:03d}{suffix}").exists():
+            seq += 1
+        name = f"{stem}_v{seq:03d}{suffix}"
     return name, exports_dir / name
 
 
@@ -1864,7 +1876,7 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     if req.format == "mp4":
-        job = await create_render(project_id, RenderReq(preset=req.preset, aspect=req.aspect, loudness=req.loudness, fast=req.fast, at=req.at, chapter_shot_id=req.chapter_shot_id, idempotency_key=req.idempotency_key), db=db)
+        job = await create_render(project_id, RenderReq(preset=req.preset, aspect=req.aspect, loudness=req.loudness, fast=req.fast, at=req.at, chapter_shot_id=req.chapter_shot_id, naming_template=req.naming_template, idempotency_key=req.idempotency_key), db=db)
         return {**job, "delivery_filename": (job.get("params") or {}).get("delivery_filename")}
     if req.format not in {*EXPORTERS, "jianying"}:
         raise HTTPException(status_code=422, detail={"code": "unknown_format", "message": f"不支持导出这种格式：{req.format}"})
@@ -1879,7 +1891,7 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
             size = tuple(cfg["aspects"][production.project_setting(db, project_id, "aspect")])
             return {"state": "succeeded", **await asyncio.to_thread(export_jianying, proj.title, proj.timeline_data or {}, media, folder, size)}
         suffix, build = EXPORTERS[req.format]
-        filename, out = _versioned_export_path(proj, req.format, suffix)
+        filename, out = _versioned_export_path(proj, req.format, suffix, naming_template=req.naming_template, aspect=req.aspect, preset=req.preset)
         info = await asyncio.to_thread(build, proj.title, proj.timeline_data or {}, media, out)
         (_vault().exports_dir / f"{project_id}{suffix}").write_bytes(out.read_bytes())
     except ValueError as exc:
@@ -2029,6 +2041,11 @@ def director_tip(project_id: str, req: DirectorTipReq, db: Session = Depends(get
     if not proj or not shots:
         raise HTTPException(status_code=409, detail={"code": "no_shots", "message": "先有分镜，导演才能提建议"})
     d = production.director(project_id)
+    ok_egress, egress_reason = production.egress_allowed(proj, d.cfg["active"])
+    if not ok_egress:
+        emit_event(db, "egress.blocked", {"entry": "director_tip", "provider_id": d.cfg["active"], "reason": egress_reason}, project_id=proj.id)
+        db.commit()
+        raise HTTPException(status_code=403, detail={"code": "egress_blocked", "message": egress_reason, "route": "manual_handoff", "handoff_endpoint": f"/api/v1/projects/{proj.id}/director/handoff"})
     spec, wanted = d.cfg["tip"], next((s for s in shots if s.id == req.shot_id), None)
     message = spec["request"].replace("{number}", str(wanted.order_index)).replace("{request}", req.request) if wanted else spec["pick"]
     context = production.director_context(db, proj)
@@ -2472,9 +2489,47 @@ class ProviderImportReq(BaseModel):
     provider_name: str
     local_asset_ids: list[str] = Field(default_factory=list)
     source_url: str | None = None
+    project_id: str | None = None
+    kind: str = "video"
+    title: str | None = None
     consent: bool = False
     confirmation_token: str | None = None
     idempotency_key: str | None = None
+
+
+_KIND_DEFAULT_MIME = {"video": "video/mp4", "image": "image/png", "audio": "audio/wav", "text": "text/plain"}
+
+
+def _ingest_external_source(source_url: str | None, kind: str, title: str | None, provider_name: str) -> tuple[str, int, str, dict[str, Any], str, bool]:
+    default_mime = _KIND_DEFAULT_MIME.get((kind or "video").lower(), "application/octet-stream")
+    src = (source_url or "").strip()
+    local_cand: Path | None = None
+    if src.startswith("file://"):
+        parsed = urlparse(src)
+        local_cand = Path(unquote(parsed.path.lstrip("/") if parsed.path.startswith("/") and len(parsed.path) > 2 and parsed.path[2] == ":" else parsed.path))
+    elif src and not src.startswith(("http://", "https://")):
+        local_cand = Path(src)
+    if local_cand is not None and local_cand.exists() and local_cand.is_file() and not local_cand.is_symlink():
+        obj_path, size, sha = _vault().store_bytes(local_cand.read_bytes())
+        mime = mimetypes.guess_type(local_cand.name)[0] or default_mime
+        media_info = probe_media(obj_path) if mime.startswith(("video/", "audio/")) else {"bytes": size}
+        return sha, size, mime, media_info, (title or local_cand.name).strip() or local_cand.name, True
+    if src.startswith(("http://", "https://")) and not settings.is_offline_mode():
+        try:
+            with httpx.Client(follow_redirects=True, timeout=15.0, trust_env=False) as hc:
+                r = hc.get(src)
+                if r.is_success and 0 < len(r.content) <= 50 * 1024 * 1024:
+                    obj_path, size, sha = _vault().store_bytes(r.content)
+                    ct = (r.headers.get("content-type") or "").split(";")[0].strip()
+                    mime = ct if ct and ct != "application/octet-stream" else (mimetypes.guess_type(urlparse(src).path)[0] or default_mime)
+                    media_info = probe_media(obj_path) if mime.startswith(("video/", "audio/")) else {"bytes": size}
+                    fallback = Path(urlparse(src).path).name or f"{production._safe_file_token(provider_name)}_import"
+                    return sha, size, mime, media_info, (title or fallback).strip(), True
+        except httpx.HTTPError:
+            pass
+    ref_sha = canonical_sha256({"provider_name": provider_name, "source_url": src, "kind": kind, "title": title or ""})
+    fallback = (title or Path(urlparse(src).path).name or f"{production._safe_file_token(provider_name)}_asset{mimetypes.guess_extension(default_mime) or ''}").strip()
+    return ref_sha, 0, default_mime, {"external_reference": True}, fallback, False
 
 
 @router.post("/providers/import")
@@ -2483,13 +2538,19 @@ def provider_import(req: ProviderImportReq, db: Session = Depends(get_db)):
         raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "必须确认素材授权与隐私同意"})
     token = req.confirmation_token or req.idempotency_key
     action_key = f"provider.import:{req.provider_name}"
-    payload = {"provider_name": req.provider_name, "local_asset_ids": req.local_asset_ids, "source_url": req.source_url, "consent": req.consent}
-    if token:
-        cached = enforce_idempotent_human_action(db, action_key, token, payload, require_token=True)
-        if cached is not None:
-            return cached
-    emit_event(db, "provider.imported", {"provider": req.provider_name, "asset_ids": req.local_asset_ids})
-    resp = {"provider": req.provider_name, "asset_refs": req.local_asset_ids, "source_url": req.source_url}
+    payload = req.model_dump(exclude={"confirmation_token", "idempotency_key"})
+    if token and (cached := enforce_idempotent_human_action(db, action_key, token, payload, require_token=True)) is not None:
+        return cached
+    sha, size, mime, media_info, orig_name, stored = _ingest_external_source(req.source_url, req.kind, req.title, req.provider_name)
+    asset = AssetModel(
+        project_id=req.project_id, sha256=sha, size=size, mime=mime, media_info=media_info, immutable=True, original_name=orig_name,
+        source={"provider_name": req.provider_name, "source_url": req.source_url, "imported_via": "external_provider", "title": req.title or orig_name, "kind": req.kind, "stored_locally": stored, "external_reference": not stored},
+    )
+    db.add(asset)
+    db.flush()
+    refs = list(dict.fromkeys([*req.local_asset_ids, asset.id]))
+    emit_event(db, "provider.imported", {"provider": req.provider_name, "asset_id": asset.id, "asset_ids": refs, "source_url": req.source_url, "stored_locally": stored}, project_id=req.project_id)
+    resp = {"provider": req.provider_name, "asset_id": asset.id, "asset": asset_row(asset), "stored_locally": stored, "asset_refs": refs, "source_url": req.source_url}
     if token:
         record_human_action_result(db, action_key, token, payload, resp)
     db.commit()

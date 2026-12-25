@@ -1,7 +1,6 @@
 """主控与 Temporal 的接线。只有 Temporal 一种调度，连不上就如实报错，没有后备。"""
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +12,7 @@ from zoneinfo import ZoneInfo
 import temporalio.service
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.field_mask_pb2 import FieldMask
+from tenacity import AsyncRetrying, retry_if_exception, retry_if_exception_type, stop_after_attempt, wait_exponential, wait_fixed
 from temporalio.api.activity.v1 import ActivityOptions
 from temporalio.api.common.v1 import Priority, WorkflowExecution
 from temporalio.api.workflowservice.v1 import (
@@ -138,9 +138,15 @@ class Orchestrator:
         await self.client.get_schedule_handle(BACKUP).trigger()
 
     async def serve(self, activities: list[Callable[..., Any]], backup_hour: int, watch: dict[str, Any]) -> None:
-        """连上后常驻处理主控自己的流程；断线由 SDK 自动重连，启动时服务未就绪则等待。"""
-        while True:
-            try:
+        """连上后常驻处理主控自己的流程；启动时服务未就绪由 tenacity 固定退避重连。"""
+        retrying = AsyncRetrying(
+            wait=wait_fixed(3),
+            retry=retry_if_exception_type((RPCError, RuntimeError)),
+            before_sleep=lambda rs: log.warning("Temporal 未就绪，3 秒后再连：%s", rs.outcome.exception() if rs.outcome else ""),
+            reraise=True,
+        )
+        async for attempt in retrying:
+            with attempt:
                 client = await self.connect()
                 await self.every_day(client, BACKUP, BackupWorkflow.run, backup_hour, overlap=ScheduleOverlapPolicy.SKIP)
                 await self.every_day(
@@ -153,9 +159,6 @@ class Orchestrator:
                     timezone_name=watch.get("timezone"),
                 )
                 await Worker(client, task_queue=CONTROL_QUEUE, workflows=[BackupWorkflow, BatchWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
-            except (RPCError, RuntimeError) as exc:
-                log.warning("Temporal 未就绪，3 秒后再连：%s", exc)
-                await asyncio.sleep(3)
 
     async def _start(self, workflow: Any, args: list[Any], workflow_id: str, reuse_policy: WorkflowIDReusePolicy = WorkflowIDReusePolicy.ALLOW_DUPLICATE) -> None:
         await self.client.start_workflow(workflow, args=args, id=workflow_id, task_queue=CONTROL_QUEUE, id_reuse_policy=reuse_policy)
@@ -214,15 +217,16 @@ class Orchestrator:
         return self.tokens.issue(worker_id, [f"{self.namespace}:write"], timedelta(days=1))
 
     async def _on_job(self, call: Callable[..., Any], request: Any) -> None:
-        """刚提交的活可能还差一瞬间才进队，这时说找不到就等一下再发。"""
-        for wait in (0.3, 0.6, 1.2, 0):
-            try:
+        """刚提交的活可能还差一瞬间才进队，NOT_FOUND 由 tenacity 指数退避重试。"""
+        retrying = AsyncRetrying(
+            stop=stop_after_attempt(4),
+            wait=wait_exponential(multiplier=0.3, max=1.2),
+            retry=retry_if_exception(lambda exc: isinstance(exc, RPCError) and exc.status == RPCStatusCode.NOT_FOUND),
+            reraise=True,
+        )
+        async for attempt in retrying:
+            with attempt:
                 await call(request)
-                return
-            except RPCError as exc:
-                if exc.status != RPCStatusCode.NOT_FOUND or not wait:
-                    raise
-                await asyncio.sleep(wait)
 
     async def set_urgency(self, job_id: str, priority_key: int) -> None:
         """已经排上队的也跟着提前或让后。"""
