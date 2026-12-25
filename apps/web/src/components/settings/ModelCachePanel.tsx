@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Database, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { useConfirm } from '@/components/ConfirmDialog';
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -24,6 +25,7 @@ const hitRate = (hits: number, misses: number) => {
 /** 模型缓存占用概览、配额管理与手动/试运行淘汰面板（A17-13）。 */
 export const ModelCachePanel: React.FC = () => {
   const { t } = useTranslation();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const setToast = useStudioStore((s) => s.setToast);
   const cache = useQueryClient();
   const overview = useQuery({ queryKey: ['model-cache'], queryFn: narralumeApi.modelCacheOverview });
@@ -127,7 +129,7 @@ export const ModelCachePanel: React.FC = () => {
                 <button
                   type="button"
                   disabled={evict.isPending}
-                  onClick={() => window.confirm(`立即对节点 ${w.worker_id} 执行冷模型清理？活跃任务正在使用的模型会自动保留。`) && evict.mutate({ workerId: w.worker_id, dryRun: false })}
+                  onClick={() => void confirm({ title: '手动清理模型缓存', description: `立即对节点 ${w.worker_id} 执行冷模型清理？活跃任务正在使用的模型会自动保留。`, confirmLabel: '立即清理', danger: true }).then((ok) => { if (ok) evict.mutate({ workerId: w.worker_id, dryRun: false }); })}
                   className={BTN}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -156,6 +158,7 @@ export const ModelCachePanel: React.FC = () => {
           </ul>
         </details>
       )}
+      {confirmDialog}
     </section>
   );
 };

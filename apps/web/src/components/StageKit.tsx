@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Download, History, Loader2, Plus, SlidersHorizontal, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 
+import { useConfirm } from '@/components/ConfirmDialog';
 import { LoraImport, LoraTune } from '@/components/LoraKit';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -227,6 +228,7 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
     else pick({ [tab]: used(id) ? '' : id });
   };
   const line = 'flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13.5px] hover:bg-[var(--surface-hover)] aria-[current=true]:bg-[var(--accent-soft)]';
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
   return (
     <Dialog.Root open onOpenChange={(v) => !v && onClose()}>
@@ -335,7 +337,13 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
                             <a href={`/api/v1/toolbox/items/${item.id}/export`} download aria-label="导出" title="导出" className="rounded-full p-2 text-[var(--muted)] hover:text-[var(--text)]">
                               <Download className="h-4 w-4" />
                             </a>
-                            <button type="button" aria-label="删掉" title="删掉" onClick={() => window.confirm(`删掉“${item.name}”？连同改过的每一版都会删掉，找不回来。`) && void attempt(() => narralumeApi.deleteKitItem(item.id)).then((ok) => ok && (setOpen(''), reload()))} className="rounded-full p-2 text-[var(--muted)] hover:text-[var(--error)]">
+                            <button
+                              type="button"
+                              aria-label="删掉"
+                              title="删掉"
+                              onClick={() => void confirm({ title: '删掉配置项', description: `删掉“${item.name}”？连同改过的每一版都会删掉，找不回来。`, confirmLabel: '删掉', danger: true }).then((ok) => { if (ok) void attempt(() => narralumeApi.deleteKitItem(item.id)).then((done) => done && (setOpen(''), reload())); })}
+                              className="rounded-full p-2 text-[var(--muted)] hover:text-[var(--error)]"
+                            >
                               <Trash2 className="h-4 w-4" />
                             </button>
                             <button type="button" data-testid="kit-use" aria-pressed={used(item.id)} disabled={item.kind === 'workflow' && !item.recognized} onClick={() => use(item.id)} className={used(item.id) ? BUTTON : MAIN}>
@@ -393,6 +401,7 @@ const Kit: React.FC<{ stage: string; projectId?: string; title?: string; onClose
           )}
         </Dialog.Content>
       </Dialog.Portal>
+      {confirmDialog}
     </Dialog.Root>
   );
 };

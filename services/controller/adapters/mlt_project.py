@@ -12,6 +12,7 @@ from math import gcd
 from typing import Any
 
 import budoux
+import pysubs2
 
 
 class TimelineNotReady(ValueError):
@@ -189,17 +190,16 @@ class MltProject:
         return max(4.0, (box_px / font_px) * scale)
 
     def _srt(self, clips: list[dict[str, Any]]) -> str:
-        def stamp(frames: int) -> str:
-            ms = round(frames * 1000 / self.fps)
-            return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
-
         capacity = self._subtitle_capacity()
-        rows = []
-        for i, c in enumerate(clips, 1):
+        subs = pysubs2.SSAFile()
+        for c in clips:
             begin = int(c["timeline_start_frame"])
+            end = begin + int(c["timeline_duration_frames"])
+            start_ms = round(begin * 1000 / self.fps)
+            end_ms = round(end * 1000 / self.fps)
             body = _wrap_burnin_text(str(c["text"]), capacity)
-            rows.append(f"{i}\n{stamp(begin)} --> {stamp(begin + int(c['timeline_duration_frames']))}\n{body}\n")
-        return "\n".join(rows)
+            subs.append(pysubs2.SSAEvent(start=start_ms, end=end_ms, text=body.replace("\n", r"\N")))
+        return subs.to_string("srt") if subs else ""
 
     def build(self) -> dict[str, Any]:
         tracks = [t for t in sorted(self.tl["tracks"], key=lambda t: t.get("order", 0), reverse=True) if not t.get("muted")]

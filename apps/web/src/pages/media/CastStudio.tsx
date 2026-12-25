@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Clapperboard, MessageSquareShare, Play, RotateCcw, Sparkles, Square, Trash2, Volume2, WandSparkles } from 'lucide-react';
+import { ArrowLeft, Check, Clapperboard, MessageSquareShare, RotateCcw, Sparkles, Trash2, Volume2, WandSparkles } from 'lucide-react';
 
+import { useConfirm } from '@/components/ConfirmDialog';
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { NowWriting } from '@/components/LiveStage';
 import { LoraTrainDialog } from '@/components/LoraKit';
@@ -80,6 +81,7 @@ const Join: React.FC<{ item: CastItem }> = ({ item }) => {
 /** 一个角色、场景或道具从一句话做到能上场的全过程。 */
 export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: () => void }> = ({ id, options, onClose }) => {
   const setToast = useStudioStore((s) => s.setToast);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const cache = useQueryClient();
   const key = ['cast-item', id];
   const { data: item, error } = useQuery({ queryKey: key, queryFn: () => narralumeApi.getCast(id) });
@@ -91,10 +93,8 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
   const [redo, setRedo] = useState<string | null>(null);
   const [elsewhere, setElsewhere] = useState('');
   const [looking, setLooking] = useState('');
-  const [playing, setPlaying] = useState('');
   const [trainOpen, setTrainOpen] = useState(false);
   const [trainJobId, setTrainJobId] = useState('');
-  const player = useRef<HTMLAudioElement>(null);
   const writing = useWriting(busy === 'design' ? id : '');
 
   // 画好一张、排到了、画到多少，主控一有变化就推过来
@@ -144,12 +144,6 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
   const outdated = item.views.filter((v) => v.stale.length && v.current);
   const choosing = Boolean(anchor && view === anchor && !anchor.current);
   const retry = (job: JobRecord) => void narralumeApi.retryJob(job.id).then(() => cache.invalidateQueries({ queryKey: key }), (err: Error) => setToast(err.message));
-  const hear = (asset: string) => {
-    if (playing === asset) return player.current!.pause();
-    player.current!.src = content(asset);
-    void player.current!.play();
-    setPlaying(asset);
-  };
 
   return (
     <Dialog.Root open onOpenChange={(v) => !v && onClose()}>
@@ -163,7 +157,13 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
             <Dialog.Title className="sr-only">{item.name || '新的造型'}</Dialog.Title>
             <input key={item.name} defaultValue={item.name} aria-label="名字" placeholder="起个名字" onBlur={(e) => e.target.value.trim() && e.target.value !== item.name && void narralumeApi.editCast(id, { name: e.target.value.trim() }).then((next) => cache.setQueryData(key, next), (err: Error) => setToast(err.message))} className="w-[220px] rounded-lg bg-transparent px-2 py-1 text-[17px] font-semibold hover:bg-[var(--surface-hover)]" />
             <div className="ml-auto flex items-center gap-2.5">
-              <button type="button" aria-label="从造型室拿掉" title="从造型室拿掉" onClick={() => window.confirm(`把“${item.name}”从造型室拿掉？已经用到片子里的不受影响。`) && void narralumeApi.deleteCast(id).then(onClose, (err: Error) => setToast(err.message))} className="p-2 text-[var(--muted)] hover:text-[var(--error)]">
+              <button
+                type="button"
+                aria-label="从造型室拿掉"
+                title="从造型室拿掉"
+                onClick={() => void confirm({ title: '移出造型室', description: `把“${item.name}”从造型室拿掉？已经用到片子里的不受影响。`, confirmLabel: '拿掉', danger: true }).then((ok) => { if (ok) void narralumeApi.deleteCast(id).then(onClose, (err: Error) => setToast(err.message)); })}
+                className="p-2 text-[var(--muted)] hover:text-[var(--error)]"
+              >
                 <Trash2 className="h-4 w-4" />
               </button>
               <Join item={item} />
@@ -343,13 +343,8 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
                     </div>
                     {(item.voice.all ?? []).map((a, i) => (
                       <div key={a} className={`flex items-center gap-3 rounded-2xl border p-2.5 ${item.voice.current === a ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}>
-                        <button type="button" aria-label={playing === a ? '停下' : `听第 ${i + 1} 个声音`} onClick={() => hear(a)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white">
-                          {playing === a ? <Square className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-4 w-4" />}
-                        </button>
-                        <div className="h-9 min-w-0 flex-1">
-                          <Waveform url={content(a)} color="#8295e8" label={`第 ${i + 1} 个声音`} />
-                        </div>
-                        {item.voice.current === a ? <span className="px-2 text-[12px] text-[var(--accent)]">在用</span> : <button type="button" onClick={() => void step('pick', { view: 'voice', asset_id: a })} className={PILL}>用这个</button>}
+                        <Waveform url={content(a)} color="#8295e8" label={`第 ${i + 1} 个声音`} height={36} className="min-w-0 flex-1" />
+                        {item.voice.current === a ? <span className="shrink-0 px-2 text-[12px] text-[var(--accent)]">在用</span> : <button type="button" onClick={() => void step('pick', { view: 'voice', asset_id: a })} className={PILL}>用这个</button>}
                       </div>
                     ))}
                     {voiceJobs.map((j) => (
@@ -365,7 +360,6 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
                       <Volume2 className="h-4 w-4" />
                       说一句听听
                     </button>
-                    <audio ref={player} hidden onPause={() => setPlaying('')} />
                   </section>
                 )}
 
@@ -404,6 +398,7 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
             initialJobId={trainJobId}
             onDone={() => void cache.invalidateQueries({ queryKey: key })}
           />
+          {confirmDialog}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -73,16 +74,19 @@ def discover_controller(timeout_s: float = 5.0) -> str | None:
 
 
 def _scrub_service_xml_pairing_code(xml_path: Path | None = None) -> bool:
-    """Erase plaintext NARRALUME_PAIRING_CODE from service XML once token is safely stored in keyring (A26-08)."""
+    """Erase plaintext NARRALUME_PAIRING_CODE from service XML via ElementTree once token is stored in keyring (A26-08)."""
     target = xml_path or (Path(p) if (p := os.getenv("NARRALUME_SERVICE_XML")) else None)
     if target is None or not target.is_file():
         return False
-    raw = target.read_text(encoding="utf-8")
-    cleaned = re.sub(r'(<env\s+name="NARRALUME_PAIRING_CODE"\s+value=")[^"]*(")', r"\1PAIRED_IN_KEYRING\2", raw)
-    if cleaned != raw:
-        target.write_text(cleaned, encoding="utf-8")
-        return True
-    return False
+    tree = ET.parse(target)
+    changed = False
+    for elem in tree.getroot().iter("env"):
+        if elem.attrib.get("name") == "NARRALUME_PAIRING_CODE" and elem.attrib.get("value") != "PAIRED_IN_KEYRING":
+            elem.attrib["value"] = "PAIRED_IN_KEYRING"
+            changed = True
+    if changed:
+        tree.write(target, encoding="utf-8", xml_declaration=False)
+    return changed
 
 
 def is_task_permitted_on_hardware(hardware: dict[str, Any], task_kind: str) -> bool:
@@ -283,9 +287,50 @@ class NarralumeWorkerAgent:
     def ask_queue(self, slot: int, now: str | None) -> str | None:
         return self._post(f"/api/v1/workers/{self.worker_id}/watch", {"slot": slot, "now": now})["queue"]
 
+    def _prune_evicted_blobs(self, keep_shas: set[str] | None = None) -> int:
+        """Delete blob files evicted from diskcache and enforce total blob byte quota (prevents blobs/ disk leak)."""
+        blobs = self._input_cache_dir / "blobs"
+        if not blobs.is_dir():
+            return 0
+        pinned = set(keep_shas or ())
+        live: dict[str, list[str]] = {}
+        for key in list(self._input_cache.iterkeys()):
+            meta = self._input_cache.get(key)
+            if isinstance(meta, dict) and (sha := meta.get("sha256")):
+                live.setdefault(str(sha), []).append(str(key))
+        removed = 0
+        surviving: list[tuple[float, int, str, Path]] = []
+        for fp in list(blobs.rglob("*")):
+            if not fp.is_file() or fp.suffix == ".part":
+                continue
+            sha = fp.name
+            if sha not in live and sha not in pinned:
+                fp.unlink(missing_ok=True)
+                removed += 1
+            else:
+                try:
+                    st = fp.stat()
+                    surviving.append((float(st.st_atime or st.st_mtime or 0.0), int(st.st_size), sha, fp))
+                except OSError:
+                    continue
+        limit = int(self._input_cache.size_limit or 0)
+        total = sum(sz for _, sz, _, _ in surviving)
+        if limit > 0 and total > limit:
+            for _, sz, sha, fp in sorted(surviving, key=lambda row: row[0]):
+                if total <= limit:
+                    break
+                if sha in pinned:
+                    continue
+                fp.unlink(missing_ok=True)
+                for ref_key in live.get(sha, ()):
+                    self._input_cache.delete(ref_key)
+                total -= sz
+                removed += 1
+        return removed
+
     def _download_inputs(self, refs: list[str], work_dir: Path) -> list[Path]:
-        """Content-addressed node-local input cache backed by diskcache LRU (A22-04 / X01-06)."""
-        files, blobs = [], self._input_cache_dir / "blobs"
+        """Content-addressed node-local input cache backed by diskcache LRU with synchronized blob eviction (A22-04 / X01-06)."""
+        files, blobs, active_shas = [], self._input_cache_dir / "blobs", set()
         blobs.mkdir(parents=True, exist_ok=True)
         for ref in refs:
             cached_meta = self._input_cache.get(ref)
@@ -294,6 +339,7 @@ class NarralumeWorkerAgent:
                 if blob.is_file():
                     with blob.open("rb") as fh:
                         if hashlib.file_digest(fh, "sha256").hexdigest() == sha:
+                            active_shas.add(sha)
                             dest = work_dir / f"{ref.split('/')[-2]}{cached_meta.get('ext', '.bin')}"
                             shutil.copy2(blob, dest)
                             files.append(dest)
@@ -308,10 +354,12 @@ class NarralumeWorkerAgent:
                 tmp = blob.with_suffix(".part")
                 tmp.write_bytes(r.content)
                 tmp.replace(blob)
-            self._input_cache.set(ref, {"sha256": sha, "ext": ext})
+            self._input_cache.set(ref, {"sha256": sha, "ext": ext, "size": len(r.content)})
+            active_shas.add(sha)
             path = work_dir / f"{ref.split('/')[-2]}{ext}"
             shutil.copy2(blob, path)
             files.append(path)
+        self._prune_evicted_blobs(keep_shas=active_shas)
         return files
 
     def _bring(self, asset_id: str, dest: Path) -> None:
@@ -419,7 +467,7 @@ class NarralumeWorkerAgent:
                             self.resting.cancel()
                             self.resting = None
                             comfy.release_memory(url)
-                        outputs = self.second.run(entry, params, media, work_dir, lease["attempt_id"], lambda p, line: emit("running", p, line), stop)
+                        outputs = self.second.run(entry, params, media, work_dir, lease["attempt_id"], lambda p, line: emit("running", p, line), stop, bring=self._bring)
                         self._resident_key = res_key
                         extra |= {"engine_revision": self.catalog["engines"]["wangp"]["source"]["revision"], "cache": {"vram_cache_hit": vram_hit, "disk_cache_hit": True}}
                     else:
@@ -468,6 +516,20 @@ class NarralumeWorkerAgent:
                     safe_params = {**params, "model": model, "gpu": self.hardware.get("vulkan_index", 0), "job_id": job_id, "controller": self.controller_url}
                     if kind == "lora.train":
                         safe_params.setdefault("models_path", str(engines_root() / "comfyui" / "ComfyUI_windows_portable" / "ComfyUI" / "models"))
+                        manifest = params.get("manifest") if isinstance(params.get("manifest"), dict) else {}
+                        if manifest.get("trigger_word"):
+                            safe_params.setdefault("trigger_word", manifest["trigger_word"])
+                        caps = {**(manifest.get("sample_captions") or {}), **(manifest.get("sample_asset_captions") or {})}
+                        if caps:
+                            safe_params.setdefault("sample_captions", caps)
+                        resume_cp = manifest.get("resume_checkpoint") if isinstance(manifest.get("resume_checkpoint"), dict) else None
+                        if resume_cp and resume_cp.get("asset_id") and resume_cp.get("filename"):
+                            safe_name = str(manifest.get("safe_name") or "character_lora")
+                            cp_dir = work_dir / "out" / "output" / safe_name
+                            cp_dir.mkdir(parents=True, exist_ok=True)
+                            cp_dst = cp_dir / Path(str(resume_cp["filename"])).name
+                            self._bring(str(resume_cp["asset_id"]), cp_dst)
+                            model_trust.verify_model_trust(cp_dst, expected_sha256=str(resume_cp.get("sha256") or ""), allowed_roots=[cp_dir])
                     try:
                         engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, safe_params, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
                         if kind == "lora.train":

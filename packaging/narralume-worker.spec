@@ -4,8 +4,17 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH).parent
+VENDOR_DIR = ROOT / "vendor"
 
 datas = [(str(ROOT / "config" / n), "config") for n in ("generation_workflows.json", "device_pools.json", "tools.json", "trendradar.yaml")]
+for sub in ("tools", "lib"):
+    vp = VENDOR_DIR / "openmontage" / sub
+    if vp.is_dir():
+        datas.append((str(vp), f"vendor/openmontage/{sub}"))
+if (VENDOR_DIR / "rea-video" / "rea_video").is_dir():
+    datas.append((str(VENDOR_DIR / "rea-video" / "rea_video"), "vendor/rea-video/rea_video"))
+if (VENDOR_DIR / "rea-video" / "pyproject.toml").is_file():
+    datas.append((str(VENDOR_DIR / "rea-video" / "pyproject.toml"), "vendor/rea-video"))
 binaries = []
 from uv import find_uv_bin
 
@@ -19,6 +28,7 @@ hiddenimports = [
     "psutil",
     "httpx",
     "huggingface_hub",
+    "yaml",
     "adapters.gpu_discovery",
     "adapters.comfy_cli_bridge",
     "adapters.mlt_render",

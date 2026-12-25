@@ -1,4 +1,4 @@
-"""Strict Draft 2020-12 plugin manifest validation, API range gating & non-destructive registry (A27-13)."""
+"""Strict Draft 2020-12 plugin manifest validation, API range gating & Pluggy lifecycle manager (A27-13)."""
 from __future__ import annotations
 
 import json
@@ -7,11 +7,57 @@ from pathlib import Path
 from typing import Any
 
 import jsonschema
+import pluggy
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from .config import settings
 from .paths import find_resource
+
+hookspec = pluggy.HookspecMarker("narralume")
+hookimpl = pluggy.HookimplMarker("narralume")
+
+
+class NarralumePluginSpec:
+    """Pluggy hook specification for NARRALUME plugin lifecycle and manifest discovery."""
+
+    @hookspec
+    def narralume_manifest(self) -> dict[str, Any]:
+        """Return the plugin's registered manifest dictionary."""
+
+    @hookspec
+    def narralume_on_register(self, manifest: dict[str, Any]) -> dict[str, Any]:
+        """Lifecycle hook called when a plugin is registered."""
+
+    @hookspec
+    def narralume_on_unregister(self, manifest: dict[str, Any]) -> dict[str, Any]:
+        """Lifecycle hook called on uninstall; returns preserved legacy project metadata."""
+
+
+class _ManifestPlugin:
+    """Pluggy plugin object backing a validated NARRALUME manifest."""
+
+    def __init__(self, entry: dict[str, Any]) -> None:
+        self.entry = dict(entry)
+
+    @hookimpl
+    def narralume_manifest(self) -> dict[str, Any]:
+        return dict(self.entry)
+
+    @hookimpl
+    def narralume_on_register(self, manifest: dict[str, Any]) -> dict[str, Any]:
+        return dict(self.entry)
+
+    @hookimpl
+    def narralume_on_unregister(self, manifest: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": self.entry["id"],
+            "name": self.entry["name"],
+            "version": self.entry["version"],
+            "legacy_project_metadata": self.entry.get("legacy_project_metadata")
+            or {"schema_version": self.entry["version"], "fallback_label": self.entry["name"]},
+            "uninstalled_at": datetime.now(UTC).isoformat(),
+        }
 
 
 def _schema() -> dict[str, Any]:
@@ -38,6 +84,17 @@ def _save_registry(reg: dict[str, Any]) -> None:
     _registry_path().write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def get_plugin_manager() -> pluggy.PluginManager:
+    """Create a Pluggy PluginManager hydrated with all persisted active NARRALUME plugins."""
+    pm = pluggy.PluginManager("narralume")
+    pm.add_hookspecs(NarralumePluginSpec)
+    reg = _load_registry()
+    for pid, entry in (reg.get("active") or {}).items():
+        if isinstance(entry, dict):
+            pm.register(_ManifestPlugin(entry), name=str(pid))
+    return pm
+
+
 def validate_plugin_manifest(manifest: dict[str, Any], *, controller_api_version: str | None = None) -> dict[str, Any]:
     """Validate manifest against strict Draft 2020-12 schema (rejects unknown fields) & API range."""
     validator = jsonschema.Draft202012Validator(_schema())
@@ -60,8 +117,10 @@ def validate_plugin_manifest(manifest: dict[str, Any], *, controller_api_version
 
 def list_plugins() -> dict[str, Any]:
     reg = _load_registry()
+    pm = get_plugin_manager()
+    active_list = list(reversed(pm.hook.narralume_manifest()))
     return {
-        "plugins": list((reg.get("active") or {}).values()),
+        "plugins": active_list,
         "uninstalled_metadata": reg.get("uninstalled_metadata") or {},
     }
 
@@ -71,27 +130,28 @@ def register_plugin(manifest: dict[str, Any], *, controller_api_version: str | N
     if not check["valid"]:
         raise ValueError("；".join(check["errors"]))
     reg = _load_registry()
+    pm = get_plugin_manager()
     pid = str(manifest["id"])
     entry = {**manifest, "registered_at": datetime.now(UTC).isoformat(), "status": "active"}
-    reg.setdefault("active", {})[pid] = entry
+    if pm.has_plugin(pid):
+        pm.unregister(name=pid)
+    pm.register(_ManifestPlugin(entry), name=pid)
+    pm.hook.narralume_on_register(manifest=entry)
+    reg["active"] = {str(m["id"]): m for m in reversed(pm.hook.narralume_manifest())}
     _save_registry(reg)
     return entry
 
 
 def unregister_plugin(plugin_id: str) -> dict[str, Any]:
-    """Uninstall plugin while preserving readable metadata for legacy projects (A27-13)."""
+    """Uninstall plugin via Pluggy while preserving readable metadata for legacy projects (A27-13)."""
     reg = _load_registry()
-    active = reg.setdefault("active", {})
-    if plugin_id not in active:
+    pm = get_plugin_manager()
+    plugin = pm.get_plugin(plugin_id)
+    if plugin is None:
         raise KeyError(f"插件 {plugin_id} 未安装")
-    removed = active.pop(plugin_id)
-    legacy_meta = {
-        "id": removed["id"],
-        "name": removed["name"],
-        "version": removed["version"],
-        "legacy_project_metadata": removed.get("legacy_project_metadata") or {"schema_version": removed["version"], "fallback_label": removed["name"]},
-        "uninstalled_at": datetime.now(UTC).isoformat(),
-    }
+    legacy_meta = plugin.narralume_on_unregister(plugin.entry)
+    pm.unregister(name=plugin_id)
+    reg["active"] = {str(m["id"]): m for m in reversed(pm.hook.narralume_manifest())}
     reg.setdefault("uninstalled_metadata", {})[plugin_id] = legacy_meta
     _save_registry(reg)
     return {"uninstalled": plugin_id, "preserved_metadata": legacy_meta}

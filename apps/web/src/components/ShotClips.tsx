@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Film, X } from 'lucide-react';
 
+import { MediaVideoPlayer } from '@/components/ShotPlayer';
 import { PartPicker, PickAsset, usePart } from '@/components/Touchup';
 import { narralumeApi } from '@/lib/api';
 import type { PlatformOptions, ShotClip, ShotItem } from '@/lib/types';
@@ -18,7 +19,16 @@ const Choose: React.FC<{ film: string; rule: PlatformOptions['clip_rule']; busy:
   const fits = long !== null && long >= rule.least;
   return (
     <>
-      <video ref={player} src={`/api/v1/assets/${film}/content`} controls muted playsInline onTimeUpdate={stopAt} onLoadedMetadata={(e) => setLong(e.currentTarget.duration)} className="max-h-[220px] w-full rounded-lg bg-black" />
+      <MediaVideoPlayer
+        videoRef={player}
+        src={`/api/v1/assets/${film}/content`}
+        muted
+        playsInline
+        showFullscreen={false}
+        onTimeUpdate={stopAt}
+        onLoadedMetadata={(e) => setLong(e.currentTarget.duration)}
+        className="max-h-[220px] w-full rounded-lg"
+      />
       {fits && <PartPicker long={long} rule={rule} value={part} onChange={setPart} onLook={look} onPlay={() => seek(...part)} />}
       {long !== null && !fits && <p className="text-[12.5px]">这段太短，至少要 {rule.least} 秒。</p>}
       <div className="flex justify-end">

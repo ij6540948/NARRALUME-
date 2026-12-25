@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 
 import { Frame } from '@/components/Frame';
+import { MediaVideoPlayer } from '@/components/ShotPlayer';
 import { narralumeApi } from '@/lib/api';
 import { openPreviewChannel, type PreviewSyncMessage } from '@/lib/previewChannel';
 
@@ -209,15 +210,16 @@ export const PreviewWindowPage: React.FC = () => {
       <main id="main-content" tabIndex={-1} data-testid="preview-stage" className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
         {mediaSource ? (
           mediaSource.isVideo ? (
-            <video
-              ref={videoRef}
-              key={mediaSource.url}
-              data-testid="preview-video"
+            <MediaVideoPlayer
+              videoRef={videoRef}
               src={mediaSource.url}
-              controls
+              testId="preview-video"
+              ariaLabel={mediaSource.label || project.title}
               playsInline
               onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-              className="max-h-full max-w-full rounded-lg bg-black object-contain"
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              className="h-full max-h-full w-full max-w-full rounded-lg"
             />
           ) : (
             <img data-testid="preview-image" src={mediaSource.url} alt={mediaSource.label || project.title} className="max-h-full max-w-full rounded-lg object-contain" />

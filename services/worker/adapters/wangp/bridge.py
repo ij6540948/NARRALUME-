@@ -6,12 +6,14 @@ import hashlib
 import json
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import httpx
 from mcp import Client
 
+from adapters import model_trust
 from adapters.local_engine import EngineError, LocalEngine, OnEvent
 
 
@@ -35,14 +37,28 @@ def settings_for(entry: dict[str, Any], params: dict[str, Any], media: dict[str,
             raise EngineError(f"这种做法最多接受 {len(keys)} 个{kind}素材，现在有 {len(files)} 个")
         for i, key in enumerate(keys):
             out[key.removesuffix("[]")] = files[i:] if key.endswith("[]") else files[i]
-    if worn := [x for x in params.get("loras", []) if _takes(x)]:  # 它自己会下载，不用先放好
-        out |= {"activated_loras": [x["url"] for x in worn], "loras_multipliers": " ".join(str(x["strength"]) for x in worn)}
+    if worn := [x for x in params.get("loras", []) if _lora_source(x)]:
+        out |= {"activated_loras": [_lora_source(x) for x in worn], "loras_multipliers": " ".join(str(x.get("strength", 1.0)) for x in worn)}
     return out
 
 
+def _lora_source(lora: dict[str, Any]) -> str:
+    """Resolve remote URL or local/staged .safetensors path accepted by WanGP."""
+    for key in ("local_path", "path"):
+        val = str(lora.get(key) or "").strip()
+        if val.lower().endswith(".safetensors"):
+            return val
+    url = str(lora.get("url") or "").strip()
+    if url.lower().endswith(".safetensors"):
+        return url
+    return ""
+
+
 def _takes(lora: dict[str, Any]) -> bool:
-    """它只认直接指到文件的地址。"""
-    return str(lora.get("url", "")).endswith(".safetensors")
+    """支持远端直链、本地/工作目录 .safetensors 路径以及可从主控拉取的上传/自训 LoRA。"""
+    if _lora_source(lora):
+        return True
+    return bool(lora.get("asset_id")) and str(lora.get("filename") or "").lower().endswith(".safetensors")
 
 
 class WanGP(LocalEngine):
@@ -53,16 +69,40 @@ class WanGP(LocalEngine):
             self.idle.cancel()
         super().close()
 
-    def run(self, entry: dict[str, Any], params: dict[str, Any], media: dict[str, list[Path]], work_dir: Path, request_id: str, on_event: OnEvent, stop: threading.Event) -> list[Path]:
+    def _stage_loras(self, params: dict[str, Any], work_dir: Path, bring: Callable[[str, Path], None] | None, on_event: OnEvent) -> dict[str, Any]:
+        raw_loras = params.get("loras") or []
+        if not raw_loras:
+            return params
+        staged: list[dict[str, Any]] = []
+        loras_dir = work_dir / "loras"
+        for lora in raw_loras:
+            if not isinstance(lora, dict) or not _takes(lora):
+                on_event(None, f"第二引擎不支持 {lora.get('filename', '未知 LoRA') if isinstance(lora, dict) else lora}，这次没用上它")
+                continue
+            src = _lora_source(lora)
+            if src:
+                local_file = Path(src)
+                if not src.lower().startswith(("http://", "https://")) and local_file.is_file():
+                    model_trust.verify_model_trust(local_file, expected_sha256=str(lora.get("sha256") or ""))
+                staged.append(lora)
+            elif bring is not None and lora.get("asset_id"):
+                loras_dir.mkdir(parents=True, exist_ok=True)
+                dest = loras_dir / Path(str(lora["filename"])).name
+                bring(str(lora["asset_id"]), dest)
+                model_trust.verify_model_trust(dest, expected_sha256=str(lora.get("sha256") or ""), allowed_roots=[loras_dir])
+                staged.append({**lora, "local_path": dest.as_posix()})
+            else:
+                on_event(None, f"第二引擎缺少本地拉取通道，未能加载 {lora.get('filename', '')}")
+        return {**params, "loras": staged}
+
+    def run(self, entry: dict[str, Any], params: dict[str, Any], media: dict[str, list[Path]], work_dir: Path, request_id: str, on_event: OnEvent, stop: threading.Event, bring: Callable[[str, Path], None] | None = None) -> list[Path]:
         if self.idle:
             self.idle.cancel()
         on_event(None, "正在启动第二引擎")
         self.start(stop)
-        for lora in params.get("loras", []):
-            if not _takes(lora):
-                on_event(None, f"第二引擎下不了 {lora['filename']}，这次没用上它")
+        prepared = self._stage_loras(params, work_dir, bring, on_event)
         try:
-            made = asyncio.run(self._make(settings_for(entry, params, media), work_dir, request_id, on_event, stop))
+            made = asyncio.run(self._make(settings_for(entry, prepared, media), work_dir, request_id, on_event, stop))
         finally:
             self.idle = threading.Timer(self.spec["keep_minutes"] * 60, self.close)  # 连着做的镜头不用重新装模型
             self.idle.daemon = True

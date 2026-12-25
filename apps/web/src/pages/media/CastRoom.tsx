@@ -5,6 +5,7 @@ import { useDropzone } from 'react-dropzone';
 
 import { Frame } from '@/components/Frame';
 import { StageKit } from '@/components/StageKit';
+import { StudioSlider } from '@/components/StudioControls';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import type { CastKind, CastOptions } from '@/lib/types';
@@ -95,10 +96,10 @@ const Maker: React.FC<{ options: CastOptions; kind: CastKind; onMade: (id: strin
                     </button>
                   ))}
                 </div>
-                <label className="block text-[12.5px] text-[var(--muted)]">
-                  大约 {age} 岁
-                  <input type="range" min={3} max={90} value={age} onChange={(e) => setAge(Number(e.target.value))} className="mt-2 w-full accent-[var(--accent)]" />
-                </label>
+                <div className="space-y-2 text-[12.5px] text-[var(--muted)]">
+                  <span>大约 {age} 岁</span>
+                  <StudioSlider ariaLabel="年龄" min={3} max={90} step={1} value={age} onValueChange={setAge} />
+                </div>
               </div>
             )}
           </Choice>

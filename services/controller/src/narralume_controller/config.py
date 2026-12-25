@@ -1,6 +1,7 @@
 """Runtime settings for NARRALUME Master Controller."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -33,15 +34,14 @@ def _default_data_dir() -> Path:
 
 
 def _is_lan_or_local(host: str) -> bool:
-    low = host.strip().lower()
+    low = host.strip().lower().strip("[]")
     if low in _LOCAL_HOSTS or low.endswith(".local"):
         return True
-    parts = low.split(".")
-    if len(parts) == 4 and all(p.isdigit() for p in parts):
-        nums = [int(p) for p in parts]
-        if nums[0] == 10 or (nums[0] == 172 and 16 <= nums[1] <= 31) or (nums[0] == 192 and nums[1] == 168):
-            return True
-    return False
+    try:
+        addr = ipaddress.ip_address(low)
+    except ValueError:
+        return False
+    return bool(addr.is_loopback or addr.is_private or addr.is_link_local)
 
 
 class ControllerSettings(BaseSettings):

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { languageStore } from '@openreel/i18n';
 import { followLanguageDictionary } from '@openreel/i18n/translate';
@@ -12,6 +12,7 @@ import { DEFAULT_VIDEO_SETTINGS, mergeReframeKeyframes, type ReframeMotionPreset
 import { initCustomFonts } from '@/components/editor/inspector/font-options';
 import { ONBOARDING_KEY } from '@/components/editor/tour/tour-steps';
 import { EditorRoute } from '@/EditorRoute';
+import { useProjectRecovery } from '@/hooks/useProjectRecovery';
 import { initWebI18n } from '@/i18n/init';
 import { computeSubjectReframe } from '@/services/auto-reframe-subject';
 import { serializeProjectForAutoSave } from '@/services/auto-save';
@@ -20,10 +21,13 @@ import { readBrowserOutput } from '@/services/export-queue/export-queue-storage'
 import { runWithEncoderRetry } from '@/services/export-queue/transient-encoder-error';
 import { loadEngineModules } from '@/services/lazy-engines';
 import { keyboardShortcuts } from '@/services/keyboard-shortcuts';
+import { startRawThumbnailSync } from '@/services/raw-thumbnails';
 import { installRawWorker } from '@/services/raw-worker-client';
 import { useAIConnectionStore, type AIProvider } from '@/stores/ai-connection-store';
 import { useChatStore } from '@/stores/chat-store';
+import { useEditorWorkspaceStore } from '@/stores/editor-workspace-store';
 import { useEngineStore } from '@/stores/engine-store';
+import { previewProxyCache } from '@/stores/preview-proxy-store';
 import { useProjectStore } from '@/stores/project-store';
 import { useSceneDetectionDialogStore } from '@/stores/scene-detection-dialog-store';
 import { useThemeStore } from '@/stores/theme-store';
@@ -35,9 +39,10 @@ import { narralumeApi as api } from '../../web/src/lib/api';
 import { openPreviewChannel, type PreviewChannelHandle } from '../../web/src/lib/previewChannel';
 import { SHORTCUT_ACTIONS, SHORTCUTS_STORAGE_KEY, toOpenReelCombo } from '../../web/src/lib/shortcuts';
 import type { AssetRecord, SubtitleLook } from '../../web/src/lib/types';
-import { arrive, cuesOf, isMedia, mediaFetchUrl, open, toMedia, toTracks, type Source } from './project';
+import { arrive, cuesOf, isMedia, open, originalUrlOf, proxyUrlOf, toMedia, toTracks, type Source } from './project';
 import './theme.css';
 
+const RecoveryDialog = React.lazy(() => import('@/components/welcome/RecoveryDialog').then((m) => ({ default: m.RecoveryDialog })));
 const ScriptViewDialog = React.lazy(() => import('@/components/editor/ScriptViewDialog').then((m) => ({ default: m.ScriptViewDialog })));
 const SearchModal = React.lazy(() => import('@/components/editor/SearchModal').then((m) => ({ default: m.SearchModal })));
 const SceneDetectionDialog = React.lazy(() => import('@/components/editor/SceneDetectionDialog').then((m) => ({ default: m.SceneDetectionDialog })));
@@ -134,13 +139,38 @@ function installPreviewSync(): void {
   window.addEventListener('beforeunload', () => { previewChannel?.close(); previewChannel = null; });
 }
 
-/** Queue background proxy creation for >=1080p videos lacking proxies (A29-07). */
+/** Hydrate a backend-generated proxy into OpenReel's native previewProxyCache without altering originalUrl. */
+async function hydrateBackendProxy(asset: AssetRecord): Promise<void> {
+  if (!source?.preferProxy) return;
+  const proxyUrl = proxyUrlOf(asset);
+  if (!proxyUrl) return;
+  const current = useProjectStore.getState().project.mediaLibrary.items.find((m) => m.id === asset.id);
+  if (!current || current.isPlaceholder || !current.blob) return;
+  const existing = previewProxyCache.store.getState().entries[asset.id];
+  if (existing?.status === 'ready' && existing.source.blob === current.blob) return;
+  try {
+    const proxyBlob = await content(proxyUrl);
+    const live = useProjectStore.getState().project.mediaLibrary.items.find((m) => m.id === asset.id);
+    if (!live || live.blob !== current.blob) return;
+    const width = asset.media_info?.video?.width || live.metadata.width || 960;
+    const height = asset.media_info?.video?.height || live.metadata.height || 540;
+    previewProxyCache.hydrate(live, proxyBlob, { width, height, preset: 'medium' });
+  } catch (err) {
+    console.debug('[editor] proxy hydrate skipped for', asset.id, err);
+  }
+}
+
+/** Queue background proxy creation for >=1080p videos lacking proxies and hydrate OpenReel's native previewProxyCache (A29-07). */
 async function ensureProxies(assets: Iterable<AssetRecord>): Promise<void> {
   const todo: AssetRecord[] = [];
   let ready = 0;
   for (const a of assets) {
     if (!a.mime.startsWith('video/')) continue;
-    if (a.proxy_url || a.proxy_ids?.length) { ready += 1; continue; }
+    if (proxyUrlOf(a)) {
+      ready += 1;
+      void hydrateBackendProxy(a);
+      continue;
+    }
     if (Math.max(a.media_info?.video?.width ?? 0, a.media_info?.video?.height ?? 0) >= 1080 && !requestedProxies.has(a.id)) todo.push(a);
   }
   tell('proxy-status', { generating: todo.length, ready });
@@ -149,7 +179,12 @@ async function ensureProxies(assets: Iterable<AssetRecord>): Promise<void> {
     requestedProxies.add(asset.id);
     try {
       const res = await api.createAssetProxy(asset.id);
-      if (res.proxy_ids?.length) ready += 1;
+      if (res.proxy_ids?.length) {
+        ready += 1;
+        const updated: AssetRecord = { ...asset, proxy_ids: res.proxy_ids };
+        source.assets.set(asset.id, updated);
+        void hydrateBackendProxy(updated);
+      }
     } catch (err) {
       console.debug('[editor] proxy request skipped for', asset.id, err);
     }
@@ -174,10 +209,11 @@ async function dropAssetToTimeline(assetId: string): Promise<void> {
   }
   if (!isMedia(asset)) throw new Error('只支持拖入视频、音频或图片素材');
   const fps = source.timeline.fps.num / source.timeline.fps.den;
-  const item = { ...toMedia(asset, fps, Boolean(source.preferProxy)), blob: await content(mediaFetchUrl(asset, Boolean(source.preferProxy))) };
+  const item = { ...toMedia(asset, fps), blob: await content(originalUrlOf(asset)) };
   const cur = useProjectStore.getState().project;
   last = { ...cur, mediaLibrary: { ...cur.mediaLibrary, items: [...cur.mediaLibrary.items.filter((m) => m.id !== item.id), item] } };
   useProjectStore.setState({ project: last });
+  void hydrateBackendProxy(asset);
   const isAudio = asset.mime.startsWith('audio/');
   const pickTrack = () => useProjectStore.getState().project.timeline.tracks.find((t) => !t.locked && (isAudio ? t.type === 'audio' : t.type === 'video' && t.role !== 'captions'));
   let track = pickTrack();
@@ -359,10 +395,15 @@ async function start(): Promise<void> {
   window.narralumeReframe = reframeAll;
   const usedItems = first.mediaLibrary.items.filter((m) => used.has(m.id) && !m.isPlaceholder && m.originalUrl);
   for (let i = 0; i < usedItems.length; i += 3) {
-    const blobs = new Map(await Promise.all(usedItems.slice(i, i + 3).map(async (m) => [m.id, await content(m.originalUrl!).catch(() => content(`/api/v1/assets/${m.id}/content`))] as const)));
+    const batch = usedItems.slice(i, i + 3);
+    const blobs = new Map(await Promise.all(batch.map(async (m) => [m.id, await content(m.originalUrl!)] as const)));
     const cur = useProjectStore.getState().project;
     last = { ...cur, mediaLibrary: { ...cur.mediaLibrary, items: cur.mediaLibrary.items.map((m) => (blobs.has(m.id) ? { ...m, blob: blobs.get(m.id)! } : m)) } };
     useProjectStore.setState({ project: last });
+    for (const m of batch) {
+      const asset = source.assets.get(m.id);
+      if (asset) void hydrateBackendProxy(asset);
+    }
   }
   const ai = await api.cutConnection(projectId);
   useAIConnectionStore.getState().configure({ provider: ai.provider as AIProvider, baseUrl: `${location.origin}${ai.path}`, model: ai.model });
@@ -390,18 +431,20 @@ function jump(shotId: string | null): void {
   if (track) useUIStore.getState().select({ type: 'clip', id: clip.id, trackId: track.id });
 }
 
-/** Stream-fill unused/newly arrived assets in background batches (A29-07 / A29-14). */
+/** Stream-fill all project & newly arrived assets into OpenReel's native media library in background batches (A29-07 / A29-14). */
 async function fill(): Promise<void> {
   const fps = source.timeline.fps.num / source.timeline.fps.den;
   source.assets = new Map((await api.listAssets(projectId)).items.map((a) => [a.id, a]));
   const known = new Set(Object.values(source.timeline.editor?.assets ?? {}));
   const pendingAssets = [...source.assets.values()].filter((a) => isMedia(a) && !known.has(a.id) && !useProjectStore.getState().project.mediaLibrary.items.find((m) => m.id === a.id)?.blob);
   for (let i = 0; i < pendingAssets.length; i += 2) {
-    const loaded = await Promise.all(pendingAssets.slice(i, i + 2).map(async (a) => ({ ...toMedia(a, fps, Boolean(source.preferProxy)), blob: await content(mediaFetchUrl(a, Boolean(source.preferProxy))) })));
+    const chunk = pendingAssets.slice(i, i + 2);
+    const loaded = await Promise.all(chunk.map(async (a) => ({ ...toMedia(a, fps), blob: await content(originalUrlOf(a)) })));
     const ids = new Set(loaded.map((x) => x.id));
     const { project } = useProjectStore.getState();
     last = { ...project, mediaLibrary: { ...project.mediaLibrary, items: [...project.mediaLibrary.items.filter((m) => !ids.has(m.id)), ...loaded] } };
     useProjectStore.setState({ project: last });
+    for (const a of chunk) void hydrateBackendProxy(a);
     await new Promise((done) => window.setTimeout(done, 0));
   }
   const latest = await api.getTimeline(projectId);
@@ -420,6 +463,7 @@ window.addEventListener(
     if (e.data.type === 'locale' && (e.data.locale === 'zh-CN' || e.data.locale === 'en')) languageStore.setPreference(e.data.locale);
     if (e.data.type === 'shortcuts' && e.data.map) applyEditorShortcuts(e.data.map);
     if (e.data.type === 'reset-layout') { useWorkspaceLayoutStore.getState().applyWorkspace('editing'); useWorkspaceLayoutStore.getState().resetActiveWorkspace(); }
+    if (e.data.type === 'open-media') { useUIStore.getState().setPanelVisible('mediaLibrary', true); useEditorWorkspaceStore.getState().setSection('media'); }
     if (e.data.type === 'drop-asset' && e.data.assetId && source) void dropAssetToTimeline(e.data.assetId).catch((err: Error) => tell('error', { message: `拖入素材没有成功：${err.message}` }));
     if (e.data.type === 'media' && source) void fill().catch((err: Error) => tell('error', { message: err.message }));
     if (e.data.type === 'export') useUIStore.getState().openModal('export');
@@ -432,9 +476,29 @@ window.addEventListener(
 const Editor: React.FC = () => {
   const ready = useProjectStore((s) => s.hasOpenProject);
   const modal = useUIStore((s) => s.activeModal);
+  const openModal = useUIStore((s) => s.openModal);
   const close = useUIStore((s) => s.closeModal);
   const detecting = useSceneDetectionDialogStore((s) => s.clipId);
+  const { showDialog, availableSaves, recover, dismiss, clearAll } = useProjectRecovery();
   const [error, setError] = useState('');
+  const headless = Boolean(window.narralumeOrder);
+
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (keyboardShortcuts.isSearchPaletteEvent(e)) {
+        e.preventDefault();
+        openModal('search');
+      }
+    },
+    [openModal],
+  );
+
+  useEffect(() => {
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleKeyDown]);
+
   useEffect(() => {
     start().catch((err: Error) => {
       setError(err.message);
@@ -451,6 +515,9 @@ const Editor: React.FC = () => {
         {modal === 'scriptView' && <ScriptViewDialog isOpen onClose={close} />}
         {modal === 'search' && <SearchModal isOpen onClose={close} />}
         {ready && detecting !== null && <SceneDetectionDialog />}
+        {!headless && showDialog && availableSaves.length > 0 && (
+          <RecoveryDialog saves={availableSaves} onRecover={recover} onDismiss={dismiss} onClearAll={clearAll} />
+        )}
       </React.Suspense>
     </div>
   );
@@ -468,6 +535,7 @@ followLanguageDictionary();
 localStorage.setItem(ONBOARDING_KEY, 'true');
 useThemeStore.getState().setMode(localStorage.getItem('narralume-theme') === 'light' ? 'light' : 'dark');
 installRawWorker();
+startRawThumbnailSync();
 void initCustomFonts();
 createRoot(document.getElementById('root')!).render(
   <AppProviders>

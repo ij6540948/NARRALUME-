@@ -7,12 +7,13 @@ import { AskElsewhere } from '@/components/HandoffDialog';
 import { NowWriting } from '@/components/LiveStage';
 import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
+import { formatClock } from '@/lib/time';
 import type { ReferenceVideo, ScriptStudy } from '@/lib/types';
 import { useWriting } from '@/lib/useActivity';
 import { useStudioStore } from '@/store/useStudioStore';
 import { PILL, PRIMARY, Spin } from './ui';
 
-const where = (n: number, unit: ScriptStudy['unit']) => (unit === 'percent' ? `${Math.round(n)}%` : `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`);
+const where = (n: number, unit: ScriptStudy['unit']) => (unit === 'percent' ? `${Math.round(n)}%` : formatClock(n));
 
 const Part: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="border-t border-[var(--border-subtle)] pt-4">

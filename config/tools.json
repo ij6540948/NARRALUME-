@@ -147,7 +147,7 @@
     "media.breakdown": [
       {
         "name": "rea-video",
-        "uv": "rea-video[asr,ocr] @ git+https://github.com/JuneYaooo/rea-video@9512756",
+        "uv": "rea-video[asr,ocr] @ git+file:///{vendor}/rea-video@80deb2b46c09242aa3bf20fcd2ba65beb84c0345",
         "python": "3.12",
         "command": [
           "rea-video",
@@ -157,7 +157,19 @@
           "{out}",
           "--vlm",
           "--workers",
-          "2"
+          "2",
+          [
+            "--ocr-lang",
+            "{ocr_lang}"
+          ],
+          [
+            "--asr-lang",
+            "{asr_lang}"
+          ],
+          [
+            "--lang",
+            "{lang}"
+          ]
         ],
         "outputs": [
           "breakdown.json",
@@ -182,7 +194,7 @@
       },
       {
         "name": "rea-video",
-        "uv": "rea-video[asr,ocr] @ git+https://github.com/JuneYaooo/rea-video@9512756",
+        "uv": "rea-video[asr,ocr] @ git+file:///{vendor}/rea-video@80deb2b46c09242aa3bf20fcd2ba65beb84c0345",
         "python": "3.12",
         "command": [
           "rea-video",
@@ -190,7 +202,19 @@
           "{input}",
           "-o",
           "{out}",
-          "--no-vlm"
+          "--no-vlm",
+          [
+            "--ocr-lang",
+            "{ocr_lang}"
+          ],
+          [
+            "--asr-lang",
+            "{asr_lang}"
+          ],
+          [
+            "--lang",
+            "{lang}"
+          ]
         ],
         "outputs": [
           "breakdown.json",
@@ -207,7 +231,7 @@
     "vision.breakdown": [
       {
         "name": "rea-video",
-        "uv": "rea-video[asr,ocr] @ git+https://github.com/JuneYaooo/rea-video@9512756",
+        "uv": "rea-video[asr,ocr] @ git+file:///{vendor}/rea-video@80deb2b46c09242aa3bf20fcd2ba65beb84c0345",
         "python": "3.12",
         "command": [
           "rea-video",
@@ -217,7 +241,19 @@
           "{out}",
           "--vlm",
           "--workers",
-          "1"
+          "1",
+          [
+            "--ocr-lang",
+            "{ocr_lang}"
+          ],
+          [
+            "--asr-lang",
+            "{asr_lang}"
+          ],
+          [
+            "--lang",
+            "{lang}"
+          ]
         ],
         "outputs": [
           "breakdown.json",
@@ -457,6 +493,9 @@
           "opencv-python-headless==4.11.0.86"
         ],
         "python": "3.12",
+        "own": [
+          "ffmpeg"
+        ],
         "env": {
           "PYTHONPATH": "{vendor}/openmontage"
         },
@@ -738,6 +777,10 @@
           [
             "--language",
             "{language}"
+          ],
+          [
+            "--compute_type",
+            "{compute_type}"
           ]
         ],
         "outputs": [
@@ -764,6 +807,14 @@
           [
             "--language",
             "{language}"
+          ],
+          [
+            "--hf_token",
+            "{hf_token}"
+          ],
+          [
+            "--compute_type",
+            "{compute_type}"
           ]
         ],
         "outputs": [
@@ -1168,6 +1219,11 @@
             "url": "https://huggingface.co/lalala125/AMT/resolve/main/{revision}.pth",
             "revision": "amt-s",
             "sha256": "07e7e03405c213fe4405678db9b42d05671e48c56faf6a441b99bb0047d3cf77"
+          },
+          "dino": {
+            "url": "https://dl.fbaipublicfiles.com/dino/{revision}/{revision}.pth",
+            "revision": "dino_vitbase16_pretrain",
+            "note": "Official Facebook DINO ViT-Base/16 pretrained weights required by VBench subject_consistency"
           }
         },
         "setup": [
@@ -1209,7 +1265,7 @@
           [
             "%SystemRoot%/System32/cmd.exe",
             "/c",
-            "if not exist weights\\amt_model mkdir weights\\pyiqa_model weights\\amt_model"
+            "if not exist weights\\dino_model mkdir weights\\pyiqa_model weights\\amt_model weights\\dino_model"
           ],
           [
             "%SystemRoot%/System32/cmd.exe",
@@ -1226,6 +1282,19 @@
             "/y",
             "{amt}",
             "weights\\amt_model\\amt-s.pth"
+          ],
+          [
+            "%SystemRoot%/System32/cmd.exe",
+            "/c",
+            "copy",
+            "/y",
+            "{dino}",
+            "weights\\dino_model\\dino_vitbase16_pretrain.pth"
+          ],
+          [
+            "{dir}/.venv/Scripts/python.exe",
+            "-c",
+            "import pathlib; req=['weights/pyiqa_model/musiq_spaq_ckpt-358bb6af.pth','weights/amt_model/amt-s.pth','weights/dino_model/dino_vitbase16_pretrain.pth']; miss=[p for p in req if not pathlib.Path(p).is_file() or pathlib.Path(p).stat().st_size==0]; assert not miss, f'missing VBench weights: {miss}'"
           ]
         ],
         "python": ".venv/Scripts/python.exe",
@@ -2300,6 +2369,8 @@
           ]
         ],
         "python": ".venv/Scripts/python.exe",
+        "stage_inputs_dir": "{out}/dataset",
+        "expand_writes": true,
         "env": {
           "MODELS_PATH": "{models_path}",
           "HF_HUB_DISABLE_SYMLINKS": "1"

@@ -10,11 +10,19 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import yaml
 from adapters.asset_vault import AssetVault
+from huggingface_hub import HfApi, hf_hub_url
+from huggingface_hub.errors import (
+    GatedRepoError,
+    HfHubHTTPError,
+    OfflineModeIsEnabled,
+    RepositoryNotFoundError,
+    RevisionNotFoundError,
+)
 from safetensors import safe_open
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -95,16 +103,42 @@ def _hugging_face(path: list[str]) -> dict[str, Any]:
     repo = "/".join(path[:2])
     if not re.fullmatch(r"\w[\w.-]*/\w[\w.-]*", repo):
         raise toolbox._refuse("not_found", "这个链接里没找到模型", 404)
+    if is_offline_mode():
+        raise toolbox._refuse("offline_mode_enabled", "当前处于完全离线模式，已禁止访问外网模型站", 503)
     pointed = path[2:3] in (["blob"], ["resolve"]) and "/".join(path[4:])
-    d = _get(f"https://huggingface.co/api/models/{repo}?blobs=true")
-    card = d.get("cardData") or {}
+    try:
+        info = HfApi().model_info(repo, files_metadata=True)
+    except OfflineModeIsEnabled as exc:
+        raise toolbox._refuse("offline_mode_enabled", "当前处于完全离线模式，已禁止访问外网模型站", 503) from exc
+    except GatedRepoError as exc:
+        raise toolbox._refuse("private", "这个模型要登录才能下。先在浏览器里下好，再从本机选文件") from exc
+    except (RepositoryNotFoundError, RevisionNotFoundError) as exc:
+        raise toolbox._refuse("not_found", "这个链接里没找到模型", 404) from exc
+    except HfHubHTTPError as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status in {401, 403}:
+            raise toolbox._refuse("private", "这个模型要登录才能下。先在浏览器里下好，再从本机选文件") from exc
+        raise toolbox._refuse("not_found", "这个链接里没找到模型", 404) from exc
+    except (httpx.TransportError, OSError) as exc:
+        raise toolbox._refuse("offline", "连不上这个模型站，检查一下网络", 503) from exc
+    card_obj = getattr(info, "card_data", None)
+    card = card_obj.to_dict() if hasattr(card_obj, "to_dict") else (card_obj if isinstance(card_obj, dict) else {})
     base = card.get("base_model") or ""
     base = "、".join(base) if isinstance(base, list) else str(base)
-    files = [
-        {"filename": PurePosixPath(s["rfilename"]).name, "url": f"https://huggingface.co/{repo}/resolve/{d['sha']}/{quote(s['rfilename'])}", "sha256": s["lfs"]["sha256"], "size": s["size"]}
-        for s in d["siblings"]
-        if s["rfilename"].endswith(SAFE) and s.get("lfs") and pointed in (False, "", s["rfilename"])
-    ]
+    revision = getattr(info, "sha", None) or "main"
+    files: list[dict[str, Any]] = []
+    for s in getattr(info, "siblings", None) or []:
+        rfilename = str(getattr(s, "rfilename", "") or "")
+        lfs = getattr(s, "lfs", None)
+        sha256 = (lfs.get("sha256") if isinstance(lfs, dict) else getattr(lfs, "sha256", None)) if lfs else None
+        size = getattr(s, "size", None) or ((lfs.get("size") if isinstance(lfs, dict) else getattr(lfs, "size", None)) if lfs else None)
+        if rfilename.endswith(SAFE) and sha256 and pointed in (False, "", rfilename):
+            files.append({
+                "filename": PurePosixPath(rfilename).name,
+                "url": hf_hub_url(repo, rfilename, revision=revision),
+                "sha256": str(sha256),
+                "size": int(size or 0),
+            })
     return {"name": repo.split("/")[1], "base": base, "words": str(card.get("instance_prompt") or ""), "files": files}
 
 
@@ -236,22 +270,44 @@ def build_train_config(db: Session, *, name: str, family: str, trigger_word: str
     if not (lim["min_steps"] <= n_steps <= lim["max_steps"]) or not (lim["min_rank"] <= n_rank <= lim["max_rank"]):
         raise toolbox._refuse("invalid_hyperparams", "训练步数或 rank 超出允许范围", 422)
     lr, safe = float(learning_rate if learning_rate is not None else fam.get("lr", dft["lr"])), re.sub(r"[^A-Za-z0-9_\-]+", "_", name.strip()).strip("_") or "character_lora"
+    resume_checkpoint: dict[str, Any] | None = None
+    if resume_from_job_id and (prev := db.get(JobModel, resume_from_job_id)) is not None:
+        for ev in reversed(prev.events or []):
+            cps = (ev.get("metrics") or {}).get("checkpoints") or []
+            if cps and isinstance(cps[-1], dict) and cps[-1].get("filename"):
+                resume_checkpoint = dict(cps[-1])
+                break
+        if resume_checkpoint is None:
+            for aid in reversed(prev.outputs or []):
+                if (cp_asset := db.get(AssetModel, aid)) is not None and (cp_asset.original_name or "").lower().endswith(SAFE):
+                    resume_checkpoint = {"filename": cp_asset.original_name, "sha256": cp_asset.sha256, "asset_id": cp_asset.id}
+                    break
+    train_section: dict[str, Any] = {
+        "batch_size": int(dft["batch_size"]), "steps": n_steps, "gradient_checkpointing": bool(dft["gradient_checkpointing"]),
+        "optimizer": dft["optimizer"], "lr": lr, "dtype": dft["dtype"], "cache_text_embeddings": bool(dft["cache_text_embeddings"]),
+    }
+    if resume_checkpoint and resume_checkpoint.get("filename"):
+        train_section["resume_from_checkpoint"] = f"{{out}}/output/{safe}/{resume_checkpoint['filename']}"
     proc = {
-        "type": "sd_trainer", "training_folder": "output", "device": "cuda:0", "trigger_word": trig,
+        "type": "sd_trainer", "training_folder": "{out}/output", "device": "cuda:0", "trigger_word": trig,
         "network": {"type": dft["network_type"], "linear": n_rank, "linear_alpha": int(fam.get("network_alpha", n_rank))},
         "save": {"dtype": dft["save_dtype"], "save_every": int(fam.get("save_every", dft["save_every"])), "max_step_saves_to_keep": int(dft["max_step_saves_to_keep"])},
-        "datasets": [{"folder_path": "dataset", "caption_ext": "txt", "default_caption": trig, "resolution": list(fam.get("resolution", dft["resolution"])), "cache_latents_to_disk": bool(dft["cache_latents_to_disk"])}],
-        "train": {"batch_size": int(dft["batch_size"]), "steps": n_steps, "gradient_checkpointing": bool(dft["gradient_checkpointing"]), "optimizer": dft["optimizer"], "lr": lr, "dtype": dft["dtype"], "cache_text_embeddings": bool(dft["cache_text_embeddings"])},
+        "datasets": [{"folder_path": "{out}/dataset", "caption_ext": "txt", "default_caption": trig, "resolution": list(fam.get("resolution", dft["resolution"])), "cache_latents_to_disk": bool(dft["cache_latents_to_disk"])}],
+        "train": train_section,
         "model": {"name_or_path": fam["default_model_ref"], "arch": fam["arch"], "quantize": bool(fam.get("quantize", dft["quantize"])), "qtype": fam.get("qtype", dft["qtype"]), "low_vram": bool(fam.get("low_vram", dft["low_vram"]))},
     }
     yaml_text = yaml.safe_dump({"job": "extension", "config": {"name": safe, "process": [proc]}}, allow_unicode=True, sort_keys=False)
+    sample_captions = {a.original_name: trig for a in assets}
+    sample_asset_captions = {a.id: trig for a in assets}
     manifest = {
         "schema": "narralume-lora-train/1", "name": name.strip() or safe, "safe_name": safe, "family": family, "stage": fam["stage"],
-        "arch": fam["arch"], "trigger_word": trig, "steps": n_steps, "learning_rate": lr, "rank": n_rank, "engine": cfg["engine"],
+        "arch": fam["arch"], "trigger_word": trig, "sample_captions": sample_captions, "sample_asset_captions": sample_asset_captions,
+        "steps": n_steps, "learning_rate": lr, "rank": n_rank, "engine": cfg["engine"],
         "low_vram": proc["model"]["low_vram"], "quantize": proc["model"]["quantize"], "qtype": proc["model"]["qtype"],
         "consent": {"owner_confirmed": bool(consent.get("owner_confirmed")), "rights_basis": str(consent.get("rights_basis") or ""), "note": str(consent.get("note") or "")},
         "samples": [{"asset_id": a.id, "sha256": a.sha256, "filename": a.original_name, "size": a.size} for a in assets],
         "character_id": character_id, "cast_id": cast_id, "project_id": project_id, "resume_from_job_id": resume_from_job_id,
+        "resume_checkpoint": resume_checkpoint,
         "created_at": datetime.now(UTC).isoformat(),
     }
     vault = AssetVault(settings.resolved_data_dir() / "vault")

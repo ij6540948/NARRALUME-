@@ -1,10 +1,10 @@
-"""Asset dependency lineage tracking & stale propagation (A15-11)."""
+"""Asset dependency lineage tracking & stale propagation via NetworkX DiGraph (A15-11)."""
 from __future__ import annotations
 
-from collections import deque
 from datetime import UTC, datetime
 from typing import Any
 
+import networkx as nx
 from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -58,18 +58,24 @@ def record_edges(
     return created
 
 
-def _bfs_downstream(db: Session, root_asset_id: str) -> list[tuple[str, str]]:
-    visited: set[str] = {root_asset_id}
-    queue: deque[str] = deque([root_asset_id])
+def _dependency_graph(db: Session) -> nx.DiGraph:
+    graph = nx.DiGraph()
+    for edge in db.scalars(select(AssetDependencyModel)):
+        graph.add_edge(edge.upstream_asset_id, edge.downstream_asset_id, relation=edge.relation)
+    return graph
+
+
+def _downstream_relations(db: Session, root_asset_id: str) -> list[tuple[str, str]]:
+    graph = _dependency_graph(db)
+    if root_asset_id not in graph:
+        return []
+    reachable = nx.descendants(graph, root_asset_id)
+    seen: set[str] = set()
     found: list[tuple[str, str]] = []
-    while queue:
-        current = queue.popleft()
-        for edge in db.scalars(select(AssetDependencyModel).where(AssetDependencyModel.upstream_asset_id == current)):
-            nxt = edge.downstream_asset_id
-            if nxt not in visited:
-                visited.add(nxt)
-                found.append((nxt, edge.relation))
-                queue.append(nxt)
+    for u, v in nx.bfs_edges(graph, root_asset_id):
+        if v in reachable and v not in seen:
+            seen.add(v)
+            found.append((v, str(graph[u][v].get("relation") or "derived_from")))
     return found
 
 
@@ -85,7 +91,7 @@ def mark_downstream_stale(
         return []
     now = datetime.now(UTC).isoformat()
     affected: list[str] = []
-    for asset_id, relation in _bfs_downstream(db, old_asset_id):
+    for asset_id, relation in _downstream_relations(db, old_asset_id):
         if new_asset_id and asset_id == new_asset_id:
             continue
         asset = db.get(AssetModel, asset_id)
@@ -153,12 +159,16 @@ def get_dependencies(db: Session, asset_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材不存在"})
     up = db.scalars(select(AssetDependencyModel).where(AssetDependencyModel.downstream_asset_id == asset_id)).all()
     down = db.scalars(select(AssetDependencyModel).where(AssetDependencyModel.upstream_asset_id == asset_id)).all()
+    graph = _dependency_graph(db)
+    all_down = [aid for aid, _ in _downstream_relations(db, asset_id)]
+    all_up = sorted(nx.ancestors(graph, asset_id)) if asset_id in graph else []
     return {
         "asset": _summary(asset),
         "stale": stale_info(asset),
         "upstreams": [{"edge_id": e.id, "relation": e.relation, "project_id": e.project_id, "asset": _summary(db.get(AssetModel, e.upstream_asset_id))} for e in up],
         "downstreams": [{"edge_id": e.id, "relation": e.relation, "project_id": e.project_id, "asset": _summary(db.get(AssetModel, e.downstream_asset_id))} for e in down],
-        "all_downstream_ids": [aid for aid, _ in _bfs_downstream(db, asset_id)],
+        "all_downstream_ids": all_down,
+        "all_upstream_ids": all_up,
     }
 
 

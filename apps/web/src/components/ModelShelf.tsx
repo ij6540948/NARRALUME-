@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Search, ShieldCheck, X } from 'lucide-react';
 
+import { useConfirm } from '@/components/ConfirmDialog';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { JOB_NAMES } from '@/lib/jobNames';
@@ -106,6 +107,7 @@ const Library: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
 /** 自己加进来的一份：能不能用、还缺什么，更新、退回、删文件、去掉。 */
 const Added: React.FC<{ stage: KitStage; item: KitCard; act: ReturnType<typeof useAct> }> = ({ stage, item, act }) => {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const used = stage.choice.workflow === item.id;
   const lacking = item.missing ?? [];
   const ready = item.recognized && lacking.length === 0;
@@ -133,16 +135,17 @@ const Added: React.FC<{ stage: KitStage; item: KitCard; act: ReturnType<typeof u
         {button('更新', async () => ((await narralumeApi.renewKitItem(item.id)).changed ? '更新好了，旧的一版还留着' : '已经是最新的'))}
         {item.current > 0 && button('退回上一版', async () => (await narralumeApi.restoreKitItem(item.id, item.current - 1), '退回去了'))}
         {(item.files ?? 0) > 0 && button('删掉文件', async () => {
-          if (!window.confirm(`从显卡电脑上删掉“${item.name}”的模型文件？别的模型也要用的会留下。以后想用要重新下载。`)) return '没有删';
+          if (!(await confirm({ title: '删掉模型文件', description: `从显卡电脑上删掉“${item.name}”的模型文件？别的模型也要用的会留下。以后想用要重新下载。`, confirmLabel: '删掉文件', danger: true }))) return '没有删';
           await narralumeApi.removeModel({ item: item.id });
           return '开始删了';
         })}
         {button('去掉', async () => {
-          if (!window.confirm(`把“${item.name}”从“${stage.name}”里去掉？已经下载的模型文件不会删，想腾地方请先点“删掉文件”。`)) return '没有去掉';
+          if (!(await confirm({ title: '移出当前环节', description: `把“${item.name}”从“${stage.name}”里去掉？已经下载的模型文件不会删，想腾地方请先点“删掉文件”。`, confirmLabel: '去掉', danger: true }))) return '没有去掉';
           await narralumeApi.deleteKitItem(item.id);
           return '去掉了';
         })}
       </div>
+      {confirmDialog}
     </li>
   );
 };

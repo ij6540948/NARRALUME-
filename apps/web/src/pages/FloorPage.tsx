@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
 import { narralumeApi } from '@/lib/api';
 import { JOB_NAMES } from '@/lib/jobNames';
+import { formatDuration } from '@/lib/time';
 import type { Floor, JobRecord } from '@/lib/types';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 
@@ -23,7 +24,7 @@ const card = (name: string) => name.replace(/NVIDIA GeForce |AMD Radeon /, '');
 /** 同一种显卡有好几台，带上电脑名才分得清。 */
 const place = (m: { id: string; pool: string }) => m.id.replace(`worker-${m.pool}-`, '');
 const where = (m?: Floor['machines'][number]) => m && (m.pool === 'cpu' ? place(m) : `${card(m.name)}（${place(m)}）`);
-const long = (s: number | null) => (s == null ? '' : s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分钟`);
+const long = (s: number | null) => formatDuration(s, 'compact');
 
 const Bar: React.FC<{ value: number | null; label: string }> = ({ value, label }) =>
   value == null ? <span className="block h-1 w-full rounded-full bg-[var(--surface-hover)]" /> : <progress max={1} value={value} aria-label={label} className="block h-1 w-full accent-[var(--accent)]" />;

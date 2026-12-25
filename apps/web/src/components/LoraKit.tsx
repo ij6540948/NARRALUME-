@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, History, Loader2, RotateCcw, ShieldCheck, Sparkles, Trash2, Upload, X } from 'lucide-react';
-import { StudioSelect } from '@/components/StudioControls';
+import { StudioSelect, StudioSlider } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import type { KitItem, LoraFound } from '@/lib/types';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
@@ -162,17 +162,17 @@ export const LoraTrainDialog: React.FC<LoraTrainDialogProps> = ({ open, onOpenCh
 };
 
 const Strength: React.FC<{ value: number; onChange: (v: number) => void }> = ({ value, onChange }) => (
-  <label className="block space-y-1.5 text-[13px]">
+  <div className="space-y-1.5 text-[13px]">
     <span className="flex justify-between text-[var(--muted)]">
       用多重
       <output className="tabular-nums text-[var(--text)]">{Math.round(value * 100)}%</output>
     </span>
-    <input type="range" min={0.1} max={1.5} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+    <StudioSlider ariaLabel="用多重" min={0.1} max={1.5} step={0.05} value={value} onValueChange={onChange} />
     <span className="flex justify-between text-[12px] text-[var(--muted)]">
       <span>淡淡一点</span>
       <span>很浓</span>
     </span>
-  </label>
+  </div>
 );
 
 /** 导入自己的画风或人物模型：贴链接，或者从本机选文件。先给你看是什么，再存。 */

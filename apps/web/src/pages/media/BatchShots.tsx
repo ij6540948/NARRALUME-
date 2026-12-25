@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 
 import { Compare, type Side } from '@/components/Compare';
 import { Frame } from '@/components/Frame';
+import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import type { Batch, BatchShot } from '@/lib/types';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
@@ -132,22 +133,24 @@ const Shot: React.FC<{
           {candidates.length >= 2 && leftSide && rightSide ? (
             <>
               <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
-                <label className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5">
                   <span className="text-[var(--muted)]">左边：</span>
-                  <select value={leftIdx} onChange={(e) => setLeftIdx(Number(e.target.value))} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[var(--text)]">
-                    {candidates.map((c, idx) => (
-                      <option key={c.asset} value={idx}>{c.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex items-center gap-1.5">
+                  <StudioSelect
+                    ariaLabel="左边对比版本"
+                    value={String(leftIdx)}
+                    onValueChange={(v) => setLeftIdx(Number(v))}
+                    options={candidates.map((c, idx) => ({ value: String(idx), label: c.label }))}
+                  />
+                </span>
+                <span className="flex items-center gap-1.5">
                   <span className="text-[var(--muted)]">右边：</span>
-                  <select value={rightIdx} onChange={(e) => setRightIdx(Number(e.target.value))} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[var(--text)]">
-                    {candidates.map((c, idx) => (
-                      <option key={c.asset} value={idx}>{c.label}</option>
-                    ))}
-                  </select>
-                </label>
+                  <StudioSelect
+                    ariaLabel="右边对比版本"
+                    value={String(rightIdx)}
+                    onValueChange={(v) => setRightIdx(Number(v))}
+                    options={candidates.map((c, idx) => ({ value: String(idx), label: c.label }))}
+                  />
+                </span>
               </div>
               <Compare left={leftSide} right={rightSide} />
             </>

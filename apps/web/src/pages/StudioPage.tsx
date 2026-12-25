@@ -14,6 +14,7 @@ import { HowMade } from '@/components/HowMade';
 import { PlainHint } from '@/components/PlainHint';
 import { StageKit } from '@/components/StageKit';
 import { Waveform } from '@/components/WaveformTrack';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import type { JobRecord, MakeAsk, MakeKind } from '@/lib/types';
@@ -258,19 +259,28 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
 /** 存下来的常用做法：点一下全填回来。 */
 const Presets: React.FC<{ onPick: (asked: MakeAsk) => void }> = ({ onPick }) => {
   const setToast = useStudioStore((s) => s.setToast);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { data, refetch } = useQuery({ queryKey: ['presets'], queryFn: narralumeApi.listPresets });
   if (!data?.items.length) return null;
   return (
-    <Choice label="常用做法" value={`${data.items.length} 个`}>
-      {(close) => data.items.map((p) => (
-        <span key={p.id} className="flex items-center gap-1">
-          <Option on={false} onClick={() => (onPick(p.asked), close())}>{p.name}</Option>
-          <button type="button" aria-label={`删掉“${p.name}”`} onClick={() => window.confirm(`删掉常用做法“${p.name}”？`) && void narralumeApi.deleteKitItem(p.id).then(() => refetch(), (err: Error) => setToast(err.message))} className="shrink-0 rounded-full p-2 text-[var(--muted)] hover:text-[var(--error)]">
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </span>
-      ))}
-    </Choice>
+    <>
+      <Choice label="常用做法" value={`${data.items.length} 个`}>
+        {(close) => data.items.map((p) => (
+          <span key={p.id} className="flex items-center gap-1">
+            <Option on={false} onClick={() => (onPick(p.asked), close())}>{p.name}</Option>
+            <button
+              type="button"
+              aria-label={`删掉“${p.name}”`}
+              onClick={() => void confirm({ title: '删掉常用做法', description: `删掉常用做法“${p.name}”？`, confirmLabel: '删掉', danger: true }).then((ok) => { if (ok) void narralumeApi.deleteKitItem(p.id).then(() => refetch(), (err: Error) => setToast(err.message)); })}
+              className="shrink-0 rounded-full p-2 text-[var(--muted)] hover:text-[var(--error)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </span>
+        ))}
+      </Choice>
+      {confirmDialog}
+    </>
   );
 };
 
@@ -302,10 +312,7 @@ const Made: React.FC<{ job: JobRecord; onChange: () => void; onLook: () => void;
       <li data-testid="made" className="mb-5 break-inside-avoid">
         {out && sound ? (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-            <div className="h-12">
-              <Waveform url={`/api/v1/assets/${out}/content`} color="#8295e8" label={said} />
-            </div>
-            <audio controls src={`/api/v1/assets/${out}/content`} className="mt-2 h-8 w-full" />
+            <Waveform url={`/api/v1/assets/${out}/content`} color="#8295e8" label={said || '音频'} height={48} />
           </div>
         ) : out ? (
           job.kind.startsWith('video.') ? <HoverVideo assetId={out} className="w-full rounded-2xl" /> : <img src={`/api/v1/assets/${out}/content`} alt={said} loading="lazy" style={shape} className="w-full rounded-2xl object-cover" />

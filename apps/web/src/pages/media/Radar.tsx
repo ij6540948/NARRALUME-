@@ -4,6 +4,7 @@ import { ArrowRight, Bookmark, Check, EyeOff, Flame, Link2, Play, Plus, RefreshC
 
 import { Frame } from '@/components/Frame';
 import { narralumeApi } from '@/lib/api';
+import { formatRelativeTime } from '@/lib/time';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { ReferenceVideo, TrendCandidate, ViralOptions } from '@/lib/types';
 import { Advice } from './Advice';
@@ -26,11 +27,7 @@ export function growth(c: TrendCandidate): number | null {
   return hours >= 0.5 ? (last.metrics.views! - first.metrics.views!) / hours : null;
 }
 const isLink = (text: string) => /^https?:\/\/\S+$/.test(text.trim());
-const ago = (iso?: string) => {
-  if (!iso) return '';
-  const h = (Date.now() - Date.parse(iso)) / 3_600_000;
-  return h < 1 ? '刚刚更新' : h < 24 ? `${Math.round(h)} 小时前更新` : `${Math.round(h / 24)} 天前更新`;
-};
+const ago = (iso?: string) => formatRelativeTime(iso, 'updated');
 
 /** 上次没看完、没做完的参考片，接着来。 */
 const Continue: React.FC<{ items: ReferenceVideo[]; onOpen: (seed: StudioSeed) => void }> = ({ items, onOpen }) => (

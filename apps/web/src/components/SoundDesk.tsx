@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AudioLines, Mic, Music, Play, Plus, Sparkles, Speech, Square, Trash2, Upload, Volume2 } from 'lucide-react';
+import { AudioLines, Mic, Music, Plus, Sparkles, Speech, Trash2, Upload, Volume2 } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
 import { jobText } from '@/components/RunPanel';
@@ -31,16 +31,6 @@ const Doing: React.FC<{ job: JobRecord | null }> = ({ job }) =>
     </span>
   );
 
-const Ear = createContext<{ playing: string; hear: (asset: string) => void }>({ playing: '', hear: () => undefined });
-const Hear: React.FC<{ asset: string; label: string }> = ({ asset, label }) => {
-  const { playing, hear } = useContext(Ear);
-  return (
-    <button type="button" aria-label={playing === asset ? '停下' : label} onClick={() => hear(asset)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white">
-      {playing === asset ? <Square className="h-3 w-3" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
-    </button>
-  );
-};
-
 /** 一部片的声音：左边逐个镜头配对白和音效，右边定人物的声音和整片的音乐。做好的自动摆上时间线。 */
 export const SoundDesk: React.FC<{ project: ProjectRecord }> = ({ project }) => {
   const { id } = project;
@@ -63,15 +53,6 @@ export const SoundDesk: React.FC<{ project: ProjectRecord }> = ({ project }) => 
   const run = (work: () => Promise<unknown>) => act.mutate(work);
   const send = (what: Parameters<typeof narralumeApi.soundDo>[1], body: Record<string, unknown>) => run(() => narralumeApi.soundDo(id, what, body));
 
-  const player = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState('');
-  const hear = (asset: string) => {
-    const a = player.current!;
-    if (playing === asset) return a.pause();
-    a.src = content(asset);
-    setPlaying(asset);
-    void a.play().catch((err: Error) => setToast(`放不出来：${err.message}`));
-  };
   /** 本机的录音或音乐先进素材库。 */
   const upload = async (file: File) => ((await narralumeApi.uploadAssetFile(file, id)) as unknown as AssetRecord).id;
 
@@ -83,9 +64,7 @@ export const SoundDesk: React.FC<{ project: ProjectRecord }> = ({ project }) => 
   const silent = shots.filter((s) => s.film && !s.foley && !busy(s.foley_job)).map((s) => s.id);
 
   return (
-    <Ear.Provider value={{ playing, hear }}>
     <div data-testid="sound-desk" className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
-      <audio ref={player} hidden onPause={() => setPlaying('')} />
       <section className="surface-card min-w-0">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
           <h2 className="text-[16px] font-semibold text-[var(--text)]">对白和音效</h2>
@@ -120,7 +99,6 @@ export const SoundDesk: React.FC<{ project: ProjectRecord }> = ({ project }) => 
         <Score key={music?.asset_id ?? ''} projectId={id} music={music} job={music_job} tunes={tunes} ready={ready.music} pending={act.isPending} send={send} onFile={(file) => run(async () => narralumeApi.soundDo(id, 'music', { asset_id: await upload(file) }))} onNone={() => run(() => narralumeApi.soundNoMusic(id))} />
       </aside>
     </div>
-    </Ear.Provider>
   );
 };
 
@@ -164,7 +142,11 @@ const ShotSound: React.FC<{ shot: SoundShot; people: SoundPerson[]; languages: A
               </div>
             )}
           </Choice>
-          {shot.foley && <Hear asset={shot.foley.asset_id} label={`听镜头 ${shot.number} 的音效`} />}
+          {shot.foley && (
+            <div className="min-w-[180px] max-w-[260px] flex-1">
+              <Waveform url={content(shot.foley.asset_id)} color="#8295e8" label={`镜头 ${shot.number} 的音效`} compact height={24} />
+            </div>
+          )}
           {shot.film && shot.voiced && (
             <button type="button" data-testid="lips" title="照配好的对白改嘴型。画面里只有一个人露脸时效果最好" disabled={busy(shot.lips_job) || shot.lips} onClick={() => send('lips', { shot_ids: [shot.id] })} className={PILL}>
               {busy(shot.lips_job) ? <Spin className="h-3.5 w-3.5" /> : <Speech className="h-3.5 w-3.5" />}
@@ -198,7 +180,7 @@ const LineRow: React.FC<{ line: SoundLine; people: SoundPerson[]; onSave: (line:
   return (
     <div data-testid="sound-line" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && save()} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).blur()} className="rounded-xl border border-[var(--border-subtle)] px-2 py-1.5">
       <div className="flex items-center gap-1">
-        {line.say ? <Hear asset={line.say.asset_id} label={`听“${line.text}”`} /> : <Volume2 aria-hidden="true" className="mx-2 h-4 w-4 shrink-0 text-[var(--muted-dim)]" />}
+        <Volume2 aria-hidden="true" className="mx-2 h-4 w-4 shrink-0 text-[var(--muted-dim)]" />
         <input list="sound-people" value={now.who} onChange={(e) => set({ who: e.target.value })} aria-label="谁说的" placeholder="谁说的" className={`${CELL} w-20 font-medium !text-[var(--accent)]`} />
         <input autoFocus={fresh} value={now.text} onChange={(e) => set({ text: e.target.value })} aria-label="说什么" placeholder="说什么" className={`${CELL} flex-1`} />
         {onSpeak && (
@@ -213,6 +195,11 @@ const LineRow: React.FC<{ line: SoundLine; people: SoundPerson[]; onSave: (line:
           </button>
         )}
       </div>
+      {line.say && (
+        <div className="py-1 pl-9 pr-2">
+          <Waveform url={content(line.say.asset_id)} color="#8295e8" label={`“${line.text}”`} compact height={26} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-3 pl-9 text-[12px] text-[var(--muted)]">
         <input value={now.how} onChange={(e) => set({ how: e.target.value })} aria-label="什么语气" placeholder="什么语气？比如：压低声音，有点急" className={`${CELL} flex-1 !py-0.5 !text-[12.5px] !text-[var(--muted)]`} />
         {!fresh && (
@@ -238,7 +225,6 @@ const Voice: React.FC<{ person: SoundPerson; consent: Array<{ id: string; name: 
   return (
     <div data-testid="sound-voice" className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
       <div className="flex items-center gap-3">
-        {person.asset_id && <Hear asset={person.asset_id} label={`听${person.name}的声音`} />}
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-[var(--text)]">{person.name}</span>
         <Choice label="声音" value={person.asset_id ? '换一个' : '还没定'} wide>
           {(close) => (
@@ -265,7 +251,7 @@ const Voice: React.FC<{ person: SoundPerson; consent: Array<{ id: string; name: 
           )}
         </Choice>
       </div>
-      {person.asset_id && <div className="h-8"><Waveform url={content(person.asset_id)} color="#8295e8" label={`${person.name}的声音`} /></div>}
+      {person.asset_id && <Waveform url={content(person.asset_id)} color="#8295e8" label={`${person.name}的声音`} compact height={32} />}
       {person.consent && <p className="text-[12px] text-[var(--muted)]">{consent.find((c) => c.id === person.consent!.kind)?.name}</p>}
       <Doing job={person.job} />
     </div>
@@ -287,10 +273,7 @@ const Score: React.FC<{ projectId: string; music: { asset_id: string; tags: stri
       </div>
       {music && (
         <div className="space-y-1.5 rounded-xl border border-[var(--accent)] p-3">
-          <div className="flex items-center gap-3">
-            <Hear asset={music.asset_id} label="听配乐" />
-            <div className="h-9 min-w-0 flex-1"><Waveform url={content(music.asset_id)} color="#8295e8" label="配乐" /></div>
-          </div>
+          <Waveform url={content(music.asset_id)} color="#8295e8" label="配乐" height={36} />
           <p className="line-clamp-2 text-[12px] text-[var(--muted)]" title={music.tags}>{music.tags}</p>
         </div>
       )}
@@ -314,10 +297,12 @@ const Score: React.FC<{ projectId: string; music: { asset_id: string; tags: stri
       </label>
       {!ready && <p className="text-[12.5px] text-[var(--muted)]">写音乐要等有显卡的电脑上线，现在点了会先排着。</p>}
       {others.map((t) => (
-        <div key={t.asset_id} className="flex items-center gap-2.5">
-          <Hear asset={t.asset_id} label={`听“${t.tags}”`} />
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--muted)]" title={t.tags}>{t.tags}</span>
-          <button type="button" onClick={() => send('music', { asset_id: t.asset_id })} className={PILL}>用这段</button>
+        <div key={t.asset_id} className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] p-2">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--muted)]" title={t.tags}>{t.tags}</span>
+            <button type="button" onClick={() => send('music', { asset_id: t.asset_id })} className={PILL}>用这段</button>
+          </div>
+          <Waveform url={content(t.asset_id)} color="#8295e8" label={`“${t.tags}”`} compact height={24} />
         </div>
       ))}
       <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">有人说话时，音乐会自动小下去，说完再回来。</p>

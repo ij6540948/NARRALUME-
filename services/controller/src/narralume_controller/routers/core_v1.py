@@ -15,7 +15,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, AsyncIterable, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from markitdown import MarkItDown, MarkItDownException
@@ -806,7 +806,6 @@ def get_asset_content(
     asset_id: str,
     request: Request,
     variant: str = "original",
-    range_header: str | None = Header(default=None, alias="Range"),
     db: Session = Depends(get_db),
 ):
     asset = db.get(AssetModel, asset_id)
@@ -825,43 +824,13 @@ def get_asset_content(
     path = _vault().object_path(asset.sha256)
     if not path.is_file():
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材文件尚未落盘"})
-    size = path.stat().st_size
-    if range_header and range_header.startswith("bytes="):
-        spec = range_header[6:].strip()
-        if "," in spec or "-" not in spec:
-            raise HTTPException(status_code=400, detail={"code": "invalid_range", "message": "Range 请求格式无效"})
-        start_s, _, end_s = spec.partition("-")
-        try:
-            if not start_s and not end_s:
-                raise ValueError("empty")
-            if not start_s:
-                suffix = int(end_s)
-                if suffix <= 0:
-                    raise ValueError("suffix")
-                start, end = max(0, size - suffix), size - 1
-            else:
-                start = int(start_s)
-                end = int(end_s) if end_s else size - 1
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail={"code": "invalid_range", "message": "Range 数值无效"}) from exc
-        if start < 0 or end < 0 or start >= size or start > end:
-            raise HTTPException(status_code=416, detail={"code": "range_not_satisfiable", "message": "请求区间超出文件长度"}, headers={"Content-Range": f"bytes */{size}"})
-        end = min(end, size - 1)
-        with path.open("rb") as f:
-            f.seek(start)
-            data = f.read(end - start + 1)
-        return Response(
-            content=data,
-            status_code=206,
-            media_type=asset.mime,
-            headers={
-                "Content-Range": f"bytes {start}-{end}/{size}",
-                "Accept-Ranges": "bytes",
-                "ETag": f'"{asset.sha256}"',
-                "X-Asset-SHA256": asset.sha256,
-            },
-        )
-    return FileResponse(path, media_type=asset.mime, headers={"ETag": f'"{asset.sha256}"', "X-Asset-SHA256": asset.sha256})
+    return FileResponse(
+        path,
+        media_type=asset.mime,
+        filename=asset.original_name or None,
+        content_disposition_type="inline",
+        headers={"ETag": f'"{asset.sha256}"', "X-Asset-SHA256": asset.sha256},
+    )
 
 
 # 15. POST /api/v1/assets/{asset_id}/proxy

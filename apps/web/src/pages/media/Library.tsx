@@ -4,7 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { AlertTriangle, Check, Download as DownloadIcon, Eye, FilePlus2, FolderInput, Import, LayoutGrid, List, Music, Pencil, Play, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Download as DownloadIcon, Eye, FilePlus2, FolderInput, Import, LayoutGrid, List, Music, Pencil, RotateCcw, ScanSearch, Scissors, Search, Send, SlidersHorizontal, Star, Tag, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -20,6 +20,9 @@ import 'yet-another-react-lightbox/plugins/counter.css';
 import 'yet-another-react-lightbox/plugins/thumbnails.css';
 
 import { MoreButton, RightClick, type Action } from '@/components/Actions';
+import { useConfirm } from '@/components/ConfirmDialog';
+import { HoverMedia } from '@/components/HoverMedia';
+import { MediaVideoPlayer } from '@/components/ShotPlayer';
 import { Waveform } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import type { AssetRecord, LibraryFind } from '@/lib/types';
@@ -36,16 +39,6 @@ const isKind = (a: AssetRecord, kind: string) => a.mime.startsWith(kind);
 const GAP = 16;
 const VIEW_KEY = 'narralume-asset-view';
 
-const ProxyHoverVideo: React.FC<{ asset: AssetRecord; className?: string }> = ({ asset, className = '' }) => {
-  const [on, setOn] = useState(false);
-  return (
-    <div onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} className={`relative overflow-hidden bg-black ${className}`}>
-      <img src={`/api/v1/assets/${asset.id}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />
-      {on && <video autoPlay muted loop playsInline src={proxySrcOf(asset)} className="absolute inset-0 h-full w-full object-cover" />}
-    </div>
-  );
-};
-
 const DraggableAssetWrap: React.FC<{ asset: AssetRecord; className?: string; children: React.ReactNode }> = ({ asset, className = '', children }) => {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -59,35 +52,17 @@ const DraggableAssetWrap: React.FC<{ asset: AssetRecord; className?: string; chi
   );
 };
 
-/** 一段声音：真波形，点一下就听。 */
-const Sound: React.FC<{ asset: AssetRecord }> = ({ asset }) => {
-  const player = useRef<HTMLAudioElement>(null);
-  const [on, setOn] = useState(false);
-  return (
-    <div className="flex h-24 items-center gap-3 bg-[var(--surface-raised)] px-3.5">
-      <button
-        type="button"
-        aria-label={`${on ? '停下' : '听'} ${asset.original_name}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (on) player.current!.pause();
-          else void player.current!.play();
-        }}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white"
-      >
-        {on ? <span className="h-3 w-3 rounded-[2px] bg-white" /> : <Play className="ml-0.5 h-4 w-4" />}
-      </button>
-      <div className="h-12 min-w-0 flex-1">
-        <Waveform url={content(asset)} color="#8295e8" label={asset.original_name} />
-      </div>
-      <audio ref={player} src={content(asset)} preload="none" onPlay={() => setOn(true)} onPause={() => setOn(false)} />
-    </div>
-  );
-};
+/** 一段声音：WaveSurfer 完整交互波形，支持点击跳转与内置播放控制。 */
+const Sound: React.FC<{ asset: AssetRecord }> = ({ asset }) => (
+  <div className="flex h-24 items-center bg-[var(--surface-raised)] px-3.5">
+    <Waveform url={content(asset)} color="#8295e8" label={asset.original_name} height={48} />
+  </div>
+);
 
 /** 我的素材：自己传的、生成出来的都在一面墙上，拖进来就上传，选几个就能放进片子或另开一部。 */
 export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) => void }> = ({ find = '', onStudy }) => {
   const { projects, setToast, setTouching, setPublishing, createProjectFromPrompt } = useStudioStore();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const cache = useQueryClient();
   const navigate = useNavigate();
   const [bin, setBin] = useState(false);
@@ -244,7 +219,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
     });
   const purge = (ids: string[]) =>
     attempt('彻底删掉', async () => {
-      if (!window.confirm(`彻底删掉这 ${ids.length} 个文件？删了找不回来。片子里正在用的会自动留下。`)) return;
+      if (!(await confirm({ title: '彻底删掉素材', description: `彻底删掉这 ${ids.length} 个文件？删了找不回来。片子里正在用的会自动留下。`, confirmLabel: '彻底删掉', danger: true }))) return;
       const { deleted, kept } = await narralumeApi.purgeAssets(ids);
       await cache.invalidateQueries({ queryKey: ['assets'] });
       setPicked([]);
@@ -339,7 +314,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           )}
           {dropPreview && (
             <div className="w-full pt-2">
-              {isKind(dropPreview, 'video/') ? <video controls autoPlay muted playsInline src={proxySrcOf(dropPreview)} className="max-h-[240px] w-full rounded-xl bg-black object-contain" /> : isKind(dropPreview, 'audio/') ? <Sound asset={dropPreview} /> : <img src={content(dropPreview)} alt={dropPreview.original_name} className="max-h-[240px] rounded-xl object-contain" />}
+              {isKind(dropPreview, 'video/') ? <MediaVideoPlayer src={proxySrcOf(dropPreview)} autoPlay muted playsInline className="max-h-[240px] w-full rounded-xl" /> : isKind(dropPreview, 'audio/') ? <Sound asset={dropPreview} /> : <img src={content(dropPreview)} alt={dropPreview.original_name} className="max-h-[240px] rounded-xl object-contain" />}
             </div>
           )}
         </div>
@@ -387,7 +362,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
               <DraggableAssetWrap asset={a} className={`relative overflow-hidden rounded-2xl border ${on ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)] group-hover:border-[var(--accent)]'}`}>
                 {isKind(a, 'audio/') ? <Sound asset={a} /> : (
                   <button type="button" data-testid="asset-card" aria-label={`打开 ${a.original_name}`} onClick={() => (chosen.length ? toggle(a) : setViewing(pictures.indexOf(a)))} className="block w-full">
-                    {size ? <div style={{ aspectRatio: `${size.width} / ${size.height}` }}><ProxyHoverVideo asset={a} className="h-full w-full" /></div> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" className="w-full" />}
+                    {size ? <div style={{ aspectRatio: `${size.width} / ${size.height}` }}><HoverMedia asset={a} className="h-full w-full" /></div> : <img src={`/api/v1/assets/${a.id}/thumbnail`} alt="" className="w-full" />}
                     {size && <span className="timecode absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 text-[11.5px] text-white">{clock(a.media_info.duration_s)}</span>}
                   </button>
                 )}
@@ -547,6 +522,7 @@ export const Library: React.FC<{ find?: string; onStudy: (referenceId: string) =
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+      {confirmDialog}
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import React from 'react';
 import * as Select from '@radix-ui/react-select';
+import * as Slider from '@radix-ui/react-slider';
 import * as Switch from '@radix-ui/react-switch';
 import { Check, ChevronDown } from 'lucide-react';
 
@@ -67,4 +68,35 @@ export const StudioSwitch: React.FC<{
   >
     <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-[19px]" />
   </Switch.Root>
+);
+
+export const StudioSlider: React.FC<{
+  value: number;
+  onValueChange: (val: number) => void;
+  min: number;
+  max: number;
+  step?: number;
+  ariaLabel: string;
+  className?: string;
+  testId?: string;
+}> = ({ value, onValueChange, min, max, step = 1, ariaLabel, className = 'w-full', testId }) => (
+  <Slider.Root
+    data-testid={testId}
+    min={min}
+    max={max}
+    step={step}
+    value={[value]}
+    onValueChange={([v]) => {
+      if (typeof v === 'number' && Number.isFinite(v)) onValueChange(v);
+    }}
+    className={`relative flex h-5 touch-none select-none items-center ${className}`}
+  >
+    <Slider.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-[var(--border)]">
+      <Slider.Range className="absolute h-full rounded-full bg-[var(--accent)]" />
+    </Slider.Track>
+    <Slider.Thumb
+      aria-label={ariaLabel}
+      className="block h-4 w-4 cursor-pointer rounded-full border-2 border-[var(--accent)] bg-[var(--surface-raised)] shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+    />
+  </Slider.Root>
 );

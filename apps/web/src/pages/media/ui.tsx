@@ -2,12 +2,15 @@ import React, { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, Loader2 } from 'lucide-react';
 
+import { HoverMedia } from '@/components/HoverMedia';
+import { formatClock } from '@/lib/time';
+
 export const PRIMARY = 'btn-iris flex items-center justify-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium disabled:opacity-50';
 export const PILL =
   'flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] disabled:opacity-50';
 export const Spin: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => <Loader2 className={`animate-spin motion-reduce:animate-none ${className}`} />;
 export const compact = (n: number) => new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-export const clock = (s?: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
+export const clock = (s?: number | null) => formatClock(s, { emptyOnFalsy: true, round: true });
 
 /** 盖在图上的圆环进度。没有确切百分比就只转圈。 */
 export const Ring: React.FC<{ value: number | null; label: string }> = ({ value, label }) => (
@@ -17,16 +20,10 @@ export const Ring: React.FC<{ value: number | null; label: string }> = ({ value,
   </svg>
 );
 
-/** 鼠标停上去就播的视频格子；平时只放一张封面。 */
-export const HoverVideo: React.FC<{ assetId: string; className?: string }> = ({ assetId, className = '' }) => {
-  const [on, setOn] = useState(false);
-  return (
-    <div onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} className={`relative overflow-hidden bg-black ${className}`}>
-      <img src={`/api/v1/assets/${assetId}/thumbnail`} alt="" loading="lazy" className="h-full w-full object-cover" />
-      {on && <video autoPlay muted loop playsInline src={`/api/v1/assets/${assetId}/content`} className="absolute inset-0 h-full w-full object-cover" />}
-    </div>
-  );
-};
+/** 鼠标停上去就播的视频格子；复用统一防抖代理优先的 HoverMedia。 */
+export const HoverVideo: React.FC<{ assetId: string; className?: string }> = ({ assetId, className = '' }) => (
+  <HoverMedia assetId={assetId} className={className} />
+);
 
 /** 小圆角选项：平时只显示选了什么，点开才挑。 */
 export const Choice: React.FC<{ label: string; value: string; children: (close: () => void) => React.ReactNode; wide?: boolean }> = ({ label, value, children, wide }) => {

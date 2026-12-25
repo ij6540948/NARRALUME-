@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { narralumeApi } from './api';
+import { formatDuration } from './time';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { LiveWriting, ProjectActivity } from './types';
 
@@ -52,10 +53,7 @@ export function useNow(running: boolean): number {
   return now;
 }
 
-/** 说人话的时长。 */
+/** 说人话的时长（由 dayjs + i18next 统一格式化）。 */
 export function spell(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  if (s < 60) return `${s} 秒`;
-  if (s < 3600) return `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
-  return `${Math.floor(s / 3600)} 小时 ${Math.floor((s % 3600) / 60)} 分`;
+  return formatDuration(seconds, 'full');
 }

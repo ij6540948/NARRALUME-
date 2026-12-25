@@ -31,6 +31,53 @@ const why = (err: Error) =>
         ? '没有找到麦克风，插上再试'
         : err.message;
 
+/** Insert dictated text using standard Range/Selection and setRangeText APIs, keeping React controlled inputs and TipTap/ProseMirror synced. */
+function insertTextCleanly(box: HTMLElement, text: string): void {
+  box.focus();
+  if (box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement) {
+    const start = box.selectionStart ?? box.value.length;
+    const end = box.selectionEnd ?? box.value.length;
+    const prevValue = box.value;
+    box.setRangeText(text, start, end, 'end');
+    const tracker = (box as unknown as { _valueTracker?: { setValue: (v: string) => void } })._valueTracker;
+    if (tracker) tracker.setValue(prevValue);
+    box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    return;
+  }
+
+  // TipTap editor instance or ProseMirror view on .ProseMirror[contenteditable="true"]
+  const tiptapEditor = (box as unknown as { editor?: { commands?: { insertContent?: (content: string) => boolean } } }).editor;
+  if (tiptapEditor?.commands?.insertContent) {
+    tiptapEditor.commands.insertContent(text);
+    return;
+  }
+  const pmView = (box as unknown as { pmViewDesc?: { view?: { state: { tr: { insertText: (s: string) => unknown } }; dispatch: (tr: unknown) => void } } }).pmViewDesc?.view;
+  if (pmView) {
+    pmView.dispatch(pmView.state.tr.insertText(text));
+    return;
+  }
+
+  // Standard Selection/Range fallback for generic contenteditable hosts
+  const selection = window.getSelection();
+  if (selection) {
+    const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : document.createRange();
+    if (!box.contains(range.commonAncestorContainer)) {
+      range.selectNodeContents(box);
+      range.collapse(false);
+    }
+    range.deleteContents();
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  } else {
+    box.textContent = `${box.textContent ?? ''}${text}`;
+  }
+  box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+}
+
 /** 录音和跳动的波形是 wavesurfer 自带的。边说边出字，说完整段再听一遍，放进光标所在的位置。 */
 const Listening: React.FC<{ box: HTMLElement }> = ({ box }) => {
   const wave = useRef<HTMLSpanElement>(null);
@@ -61,8 +108,7 @@ const Listening: React.FC<{ box: HTMLElement }> = ({ box }) => {
       if (over) return;
       try {
         const text = keep ? await hear(sound) : '';
-        box.focus();
-        if (text) document.execCommand('insertText', false, text); // 能撤销，也会触发框自己的保存
+        if (text) insertTextCleanly(box, text);
         else if (keep) setToast('没有听到说话');
       } catch (err) {
         setToast((err as Error).message);

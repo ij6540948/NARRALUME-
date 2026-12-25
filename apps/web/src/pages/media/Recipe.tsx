@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { MessageSquareShare, Plus, Shuffle, Trash2 } from 'lucide-react';
 
 import { AskElsewhere } from '@/components/HandoffDialog';
+import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { Recipe, RecipeParts } from '@/lib/types';
@@ -29,33 +30,35 @@ const Row: React.FC<{ text: string; from?: string; label: string; busy: boolean;
 };
 
 /** 自己添一条。几条参考一起用时，要说清是从哪条学的。 */
-const Add: React.FC<{ hint: string; sources?: Recipe['references']; busy: boolean; onAdd: (text: string, source: string) => void }> = ({ hint, sources, busy, onAdd }) => (
-  <form
-    className="flex items-center gap-2"
-    onSubmit={(e) => {
-      e.preventDefault();
-      const form = new FormData(e.currentTarget);
-      onAdd(String(form.get('text')).trim(), String(form.get('source')));
-      e.currentTarget.reset();
-    }}
-  >
-    <input name="text" required pattern=".*\S.*" aria-label={hint} placeholder={hint} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]" />
-    {sources && sources.length > 1 ? (
-      <select name="source" aria-label="从哪条学的" className="max-w-[130px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-[13px] text-[var(--text)]">
-        {sources.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.title}
-          </option>
-        ))}
-      </select>
-    ) : (
-      <input type="hidden" name="source" value={sources?.[0]?.id ?? ''} />
-    )}
-    <button type="submit" aria-label="加上" disabled={busy} className="p-1.5 text-[var(--accent)] disabled:opacity-50">
-      <Plus className="h-4 w-4" />
-    </button>
-  </form>
-);
+const Add: React.FC<{ hint: string; sources?: Recipe['references']; busy: boolean; onAdd: (text: string, source: string) => void }> = ({ hint, sources, busy, onAdd }) => {
+  const [source, setSource] = useState(sources?.[0]?.id ?? '');
+  const activeSource = sources?.some((s) => s.id === source) ? source : (sources?.[0]?.id ?? '');
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        onAdd(String(form.get('text')).trim(), activeSource);
+        e.currentTarget.reset();
+      }}
+    >
+      <input name="text" required pattern=".*\S.*" aria-label={hint} placeholder={hint} className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]" />
+      {sources && sources.length > 1 && (
+        <StudioSelect
+          ariaLabel="从哪条学的"
+          value={activeSource}
+          onValueChange={setSource}
+          options={sources.map((s) => ({ value: s.id, label: s.title }))}
+          className="max-w-[130px]"
+        />
+      )}
+      <button type="submit" aria-label="加上" disabled={busy} className="p-1.5 text-[var(--accent)] disabled:opacity-50">
+        <Plus className="h-4 w-4" />
+      </button>
+    </form>
+  );
+};
 
 /** 配方：能学的手法和不能搬的内容分开放，都能改。写稿时只照这里来。 */
 export const RecipeBoard: React.FC<{ recipe: Recipe; busy: boolean; onChange: (recipe: Recipe) => void; onBlend: () => void }> = ({ recipe, busy, onChange, onBlend }) => {

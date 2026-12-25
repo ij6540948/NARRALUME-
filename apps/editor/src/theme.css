@@ -62,11 +62,9 @@
   --c-music: #4f74b8;
   --c-music-waveform: #dbe6fb;
 }
-/* 项目名和导出在叙光自己的顶栏里；多人协作和它的在线 AI 不用 */
+/* 防双头重复：仅隐藏品牌、项目名输入与在线多人协作，完整保留 OpenReel 原生模式切换与导出控件 */
 .workspace-topbar .workspace-brand,
 .workspace-topbar .workspace-project > input,
-.workspace-topbar .workspace-mode,
-.workspace-topbar .workspace-collab,
-.workspace-topbar [data-editor-export-control] {
+.workspace-topbar .workspace-collab {
   display: none;
 }

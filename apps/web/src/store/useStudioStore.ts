@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import i18n, { getInitialLocale, LOCALE_STORAGE_KEY, normalizeLocale, setDocumentLocale, type SupportedLocale } from '@/i18n';
 import { ApiError, narralumeApi } from '@/lib/api';
 import { loadShortcuts, resetShortcutsToDefault, saveShortcutsToStorage, type ShortcutMap } from '@/lib/shortcuts';
+import { formatRelativeTime } from '@/lib/time';
 import type {
   CapabilitiesResponse,
   CreationMode,
@@ -44,13 +45,7 @@ export function applyThemeToDom(theme: ThemeMode): void {
 }
 
 export function editedAgo(iso?: string): string {
-  const ts = Date.parse(iso ?? '');
-  if (Number.isNaN(ts)) return '';
-  const minutes = Math.max(0, Math.floor((Date.now() - ts) / 60000));
-  if (minutes < 1) return '刚刚编辑';
-  if (minutes < 60) return `已编辑 ${minutes} 分钟前`;
-  if (minutes < 1440) return `已编辑 ${Math.floor(minutes / 60)} 小时前`;
-  return `已编辑 ${Math.floor(minutes / 1440)} 天前`;
+  return formatRelativeTime(iso, 'edited');
 }
 
 interface StudioState {

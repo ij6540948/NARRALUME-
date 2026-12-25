@@ -42,12 +42,13 @@ const pending = (c: TimelineClip, fps: number, size: Source['size']): MediaItem 
   metadata: { duration: c.timeline_duration_frames / fps, ...size, frameRate: fps, codec: '', sampleRate: 0, channels: 0, fileSize: 0, hasVideo: true, hasAudio: false },
 });
 
-function toClip(c: TimelineClip, trackId: string, s: Source): Clip {
+function toClip(c: TimelineClip, trackId: string, s: Source, existing?: Clip): Clip {
   const fps = fpsOf(s.timeline);
   const speed = c.speed ? c.speed.num / c.speed.den : 1;
   const inPoint = (c.source_pts ?? 0) / fps;
   const duration = c.timeline_duration_frames / fps;
   const t = c.transform;
+  const fallbackEffects = Array.isArray(c.effects) && c.effects.length > 0 ? (c.effects as unknown as Clip['effects']) : [];
   return {
     id: c.id,
     mediaId: mediaIdOf(c),
@@ -58,8 +59,8 @@ function toClip(c: TimelineClip, trackId: string, s: Source): Clip {
     outPoint: inPoint + duration * speed,
     speed,
     reversed: c.speed?.reverse,
-    effects: [],
-    audioEffects: [],
+    effects: existing?.effects?.length ? existing.effects : fallbackEffects,
+    audioEffects: existing?.audioEffects?.length ? existing.audioEffects : [],
     transform: {
       position: { x: (t?.x ?? 0) * s.size.width, y: (t?.y ?? 0) * s.size.height },
       scale: { x: t?.scale ?? 1, y: t?.scale ?? 1 },
@@ -70,24 +71,26 @@ function toClip(c: TimelineClip, trackId: string, s: Source): Clip {
       crop: t?.crop && { x: t.crop.left, y: t.crop.top, width: 1 - t.crop.left - t.crop.right, height: 1 - t.crop.top - t.crop.bottom },
     },
     volume: gain(c.volume_db),
-    ...(c.duck ? { metadata: { liveDucking: DUCK } } : {}),
+    ...(c.duck ? { metadata: { ...existing?.metadata, liveDucking: DUCK } } : existing?.metadata ? { metadata: existing.metadata } : {}),
     fade: c.fade_in || c.fade_out ? { fadeIn: (c.fade_in ?? 0) / fps, fadeOut: (c.fade_out ?? 0) / fps } : undefined,
-    keyframes: Array.isArray(c.keyframes) ? (c.keyframes as unknown as Clip['keyframes']) : [],
+    keyframes: Array.isArray(c.keyframes) ? (c.keyframes as unknown as Clip['keyframes']) : (existing?.keyframes ?? []),
   };
 }
 
 export const isMedia = (a: AssetRecord) => /^(video|audio|image)\//.test(a.mime);
 
-/** Resolve playback fetch URL: prefers proxy for interactive video editing while keeping original asset ID for master export (A29-07). */
-export function mediaFetchUrl(a: AssetRecord, preferProxy: boolean): string {
-  if (preferProxy && a.mime.startsWith('video/')) {
-    if (a.proxy_url) return a.proxy_url;
-    if (a.proxy_ids && a.proxy_ids.length > 0) return `/api/v1/assets/${a.proxy_ids[0]}/content`;
-  }
-  return `/api/v1/assets/${a.id}/content`;
+/** Always returns the canonical original media content URL so originalUrl is never overwritten by a proxy. */
+export const originalUrlOf = (a: AssetRecord): string => `/api/v1/assets/${a.id}/content`;
+
+/** Resolve backend proxy fetch URL for OpenReel native previewProxyCache hydration (A29-07). */
+export function proxyUrlOf(a: AssetRecord): string | null {
+  if (!a.mime.startsWith('video/')) return null;
+  if (a.proxy_url) return a.proxy_url;
+  if (a.proxy_ids && a.proxy_ids.length > 0) return `/api/v1/assets/${a.proxy_ids[0]}/content`;
+  return null;
 }
 
-export function toMedia(a: AssetRecord, fps: number, preferProxy = false): MediaItem {
+export function toMedia(a: AssetRecord, fps: number): MediaItem {
   const { video, audio, duration_s } = a.media_info;
   const type = a.mime.startsWith('audio/') ? 'audio' : a.mime.startsWith('video/') ? 'video' : 'image';
   return {
@@ -96,7 +99,7 @@ export function toMedia(a: AssetRecord, fps: number, preferProxy = false): Media
     type,
     fileHandle: null,
     blob: null,
-    originalUrl: mediaFetchUrl(a, preferProxy),
+    originalUrl: originalUrlOf(a),
     thumbnailUrl: type === 'audio' ? null : `/api/v1/assets/${a.id}/thumbnail`,
     waveformData: null,
     metadata: { duration: duration_s ?? 0, width: video?.width ?? 0, height: video?.height ?? 0, frameRate: fps, codec: '', sampleRate: audio?.sample_rate ?? 0, channels: audio?.channels ?? 0, fileSize: a.size, hasVideo: type !== 'audio', hasAudio: Boolean(audio) },
@@ -121,8 +124,20 @@ export function open(s: Source): Project {
       const clips = t.clips.map((c) => {
           const was = before.get(c.id);
           if (was && same(base.get(c.id), c)) return was;
-          const { mediaId, startTime, duration, inPoint, outPoint, speed, reversed, ...rest } = toClip(c, t.id, s);
-          return { ...(was ?? rest), mediaId, startTime, duration, inPoint, outPoint, speed, reversed };
+          const next = toClip(c, t.id, s, was);
+          if (!was) return next;
+          return {
+            ...was,
+            mediaId: next.mediaId,
+            startTime: next.startTime,
+            duration: next.duration,
+            inPoint: next.inPoint,
+            outPoint: next.outPoint,
+            speed: next.speed,
+            reversed: next.reversed,
+            effects: was.effects?.length ? was.effects : next.effects,
+            audioEffects: was.audioEffects?.length ? was.audioEffects : next.audioEffects,
+          };
       });
       // 剪辑器里才有的片段（文字、图形）不在叙光轨道里，照样留着
       const own = old?.clips.filter((c) => !base.has(c.id)) ?? [];
@@ -165,7 +180,7 @@ export function open(s: Source): Project {
     modifiedAt: Date.now(),
     settings: { ...saved?.project.settings, ...size, frameRate: fps, sampleRate: timeline.audio_sample_rate, channels: 2 },
     mediaLibrary: { ...saved?.project.mediaLibrary, items: [
-        ...[...s.assets.values()].filter(isMedia).map((a) => toMedia(a, fps, Boolean(s.preferProxy))),
+        ...[...s.assets.values()].filter(isMedia).map((a) => toMedia(a, fps)),
         ...new Map(timeline.tracks.filter((t) => t.kind !== 'subtitle').flatMap((t) => t.clips.filter((c) => !c.asset_id).map((c) => [mediaIdOf(c), pending(c, fps, size)]))).values(),
       ],
     },

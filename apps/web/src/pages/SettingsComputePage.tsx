@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AppShell } from '@/components/AppShell';
 import { Backup } from '@/components/Backup';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { ModelShelf } from '@/components/ModelShelf';
 import { PlainHint } from '@/components/PlainHint';
 import { ClusterProvidersPanel } from '@/components/settings/ClusterProvidersPanel';
@@ -180,6 +181,7 @@ const Engines: React.FC<{ worker: ClusterWorker; jobs: JobRecord[] }> = ({ worke
 /** 一台电脑上的模型：哪套备齐了、哪套还缺，缺的一键下。 */
 const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; removing?: JobRecord; installing: JobRecord[] }> = ({ worker, job, removing, installing }) => {
   const setToast = useStudioStore((s) => s.setToast);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const cache = useQueryClient();
   const command = useMutation({
     mutationFn: async (templates: string[] | null) => void (templates ? await narralumeApi.downloadModels(worker.id, templates) : await narralumeApi.cancelJob(job!.id)),
@@ -233,7 +235,13 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; removing?: JobR
                 <span className="shrink-0 text-[12.5px] text-[var(--muted)]">不能自动下</span>
               )}
               {m.files > 0 && (
-                <button type="button" aria-label={`删掉 ${m.name}`} disabled={Boolean(job ?? removing) || remove.isPending || worker.health !== 'online'} onClick={() => window.confirm(`从这台电脑上删掉“${m.name}”的模型文件？别的模型也要用的会留下。以后想用要重新下载。`) && remove.mutate(m.id)} className={BUTTON}>
+                <button
+                  type="button"
+                  aria-label={`删掉 ${m.name}`}
+                  disabled={Boolean(job ?? removing) || remove.isPending || worker.health !== 'online'}
+                  onClick={() => void confirm({ title: '删掉模型文件', description: `从这台电脑上删掉“${m.name}”的模型文件？别的模型也要用的会留下。以后想用要重新下载。`, confirmLabel: '删掉', danger: true }).then((ok) => { if (ok) remove.mutate(m.id); })}
+                  className={BUTTON}
+                >
                   删掉
                 </button>
               )}
@@ -252,6 +260,7 @@ const Models: React.FC<{ worker: ClusterWorker; job?: JobRecord; removing?: JobR
           </li>
         ))}
       </ul>
+      {confirmDialog}
     </section>
   );
 };

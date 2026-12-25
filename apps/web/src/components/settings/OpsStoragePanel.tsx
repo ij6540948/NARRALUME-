@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, ArchiveRestore, HardDrive, Loader2, Package, Puzzle, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { useConfirm } from '@/components/ConfirmDialog';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -14,6 +15,7 @@ const fmtMb = (bytes: unknown) => `${(Number(bytes || 0) / 1048576).toFixed(1)} 
 /** 运维与耐久面板：服务健康、版本状态、分级存储配额、安全回收、自检修复、版本快照与插件管理。 */
 export const OpsStoragePanel: React.FC = () => {
   const { t } = useTranslation();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const setToast = useStudioStore((s) => s.setToast);
   const cache = useQueryClient();
   const [sub, setSub] = useState<'storage' | 'health' | 'bundles'>('storage');
@@ -153,7 +155,7 @@ export const OpsStoragePanel: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <input type="number" min={0} max={3650} value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} aria-label="保留天数" className={`${FIELD} w-[110px]`} />
               <button type="button" disabled={dryRunGc.isPending} onClick={() => dryRunGc.mutate()} className={BTN}>试运行扫描</button>
-              <button type="button" disabled={runGc.isPending} onClick={() => window.confirm('将可回收文件移入隔离区？隔离区文件可随时恢复。') && runGc.mutate()} className={BTN}>执行清理</button>
+              <button type="button" disabled={runGc.isPending} onClick={() => void confirm({ title: '执行安全清理', description: '将可回收文件移入隔离区？隔离区文件可随时恢复。', confirmLabel: '执行清理', danger: false }).then((ok) => { if (ok) runGc.mutate(); })} className={BTN}>执行清理</button>
               <input value={gcBatchId} onChange={(e) => setGcBatchId(e.target.value)} aria-label="隔离批次号" placeholder="隔离批次号" className={`${FIELD} w-[170px]`} />
               <button type="button" disabled={!gcBatchId.trim() || restoreGc.isPending} onClick={() => restoreGc.mutate()} className={BTN}><ArchiveRestore className="h-3.5 w-3.5" />恢复隔离批次</button>
             </div>
@@ -209,7 +211,7 @@ export const OpsStoragePanel: React.FC = () => {
                 return (
                   <li key={bid} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <span className="truncate">{String(b.label || bid)} <span className="text-[12px] text-[var(--muted)]">{String(b.app_version ?? '')}</span></span>
-                    <button type="button" disabled={rollback.isPending} onClick={() => window.confirm(`回滚到快照“${String(b.label || bid)}”？`) && rollback.mutate(bid)} className={BTN}>回滚到此版</button>
+                    <button type="button" disabled={rollback.isPending} onClick={() => void confirm({ title: '回滚版本快照', description: `回滚到快照“${String(b.label || bid)}”？`, confirmLabel: '确认回滚', danger: true }).then((ok) => { if (ok) rollback.mutate(bid); })} className={BTN}>回滚到此版</button>
                   </li>
                 );
               })}
@@ -236,6 +238,7 @@ export const OpsStoragePanel: React.FC = () => {
           </div>
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 };

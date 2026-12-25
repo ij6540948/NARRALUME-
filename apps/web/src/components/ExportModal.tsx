@@ -6,9 +6,9 @@ import { useTranslation } from 'react-i18next';
 
 import { PlainHint } from '@/components/PlainHint';
 import { jobText } from '@/components/RunPanel';
-import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
+import { StudioSelect, StudioSlider, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
-import { fpsOf } from '@/lib/time';
+import { formatClock, fpsOf } from '@/lib/time';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
@@ -41,7 +41,6 @@ const save = (url: string, name?: string) => {
   a.download = name ?? '';
   a.click();
 };
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** 导出：勾几种就出几种，每种各走各的，没成的单独重来。 */
 export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean) => void; project: ProjectRecord }> = ({ open, onOpenChange, project }) => {
@@ -297,11 +296,19 @@ export const ExportModal: React.FC<{ open: boolean; onOpenChange: (open: boolean
                   </div>
                 )}
                 {rendered.some((p) => p.kind === 'picture') && (
-                  <label className="flex items-center justify-between gap-4">
+                  <div className="flex items-center justify-between gap-4">
                     <span className="shrink-0 text-[var(--muted)]">要哪一刻的画面</span>
-                    <input type="range" min={0} max={Math.max(long, 0.1)} step={0.1} value={at} onChange={(e) => setAt(Number(e.target.value))} className="min-w-0 flex-1 accent-[var(--accent)]" />
-                    <output className="w-10 text-right tabular-nums">{clock(at)}</output>
-                  </label>
+                    <StudioSlider
+                      ariaLabel="要哪一刻的画面"
+                      min={0}
+                      max={Math.max(long, 0.1)}
+                      step={0.1}
+                      value={at}
+                      onValueChange={setAt}
+                      className="min-w-0 flex-1"
+                    />
+                    <output className="w-10 text-right tabular-nums">{formatClock(at)}</output>
+                  </div>
                 )}
                 {rendered.some((p) => p.faster) && (
                   <label className="flex items-center justify-between gap-4">

@@ -89,7 +89,7 @@ for vname in ("shuohao-skills", "adcraft", "drama-skills", "oh-story", "prompt-o
     vp = VENDOR_DIR / vname
     if vp.is_dir():
         datas.append((str(vp), f"vendor/{vname}"))
-for sub in ("pipeline_defs", "skills", "schemas", "lib"):  # OpenMontage 只带流程、方法、格式和它自己的读取工具
+for sub in ("pipeline_defs", "skills", "schemas", "lib", "tools"):  # OpenMontage 完整带入流程、方法、格式、库与工具（含 AutoReframe）
     vp = VENDOR_DIR / "openmontage" / sub
     if vp.is_dir():
         datas.append((str(vp), f"vendor/openmontage/{sub}"))
@@ -128,6 +128,8 @@ for pkg in (
     "zeroconf",
     "modelscan",
     "safetensors",
+    "networkx",
+    "pluggy",
 ):
     d = collect_data_files(pkg, include_py_files=True)
     b = collect_dynamic_libs(pkg)

@@ -1,6 +1,7 @@
 """Model cache inventory, hit check, and LRU quota eviction using native HF Hub, ComfyUI & WanGP APIs (A17-13)."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +9,53 @@ import httpx
 from huggingface_hub import scan_cache_dir, try_to_load_from_cache
 
 from . import comfy_cli_bridge as comfy
+from .local_engine import engines_root
 from .model_trust import parse_hf_url
+
+_WEIGHT_EXTS = {".safetensors", ".gguf", ".bin", ".pt", ".pth", ".ckpt", ".onnx"}
+
+
+def _default_wangp_dirs() -> list[Path]:
+    raw: list[Path] = []
+    for env_key in ("WANGP_MODELS_DIR", "NARRALUME_MODELS_DIR"):
+        if val := os.getenv(env_key):
+            raw.append(Path(val))
+    base = engines_root() / "wangp"
+    raw.extend([base / "ckpts", base / "loras"])
+    seen: set[Path] = set()
+    out: list[Path] = []
+    for p in raw:
+        if p.is_dir():
+            resolved = p.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                out.append(resolved)
+    return out
+
+
+def scan_wangp_disk_cache(wangp_dirs: list[str | Path] | None = None) -> dict[str, Any]:
+    """Scan local WanGP model directories for cold weight files (skips symlinks)."""
+    roots = [Path(d) for d in wangp_dirs] if wangp_dirs is not None else _default_wangp_dirs()
+    items: list[dict[str, Any]] = []
+    total = 0
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for fp in sorted(root.rglob("*")):
+            if not fp.is_file() or fp.is_symlink() or fp.suffix.lower() not in _WEIGHT_EXTS:
+                continue
+            try:
+                st = fp.stat()
+            except OSError:
+                continue
+            total += st.st_size
+            items.append({
+                "name": fp.name,
+                "path": str(fp),
+                "size": int(st.st_size),
+                "last_accessed": float(st.st_atime or st.st_mtime or 0.0),
+            })
+    return {"total_bytes": total, "items": items}
 
 
 def scan_hf_cache(cache_dir: str | Path | None = None) -> dict[str, Any]:
@@ -66,15 +113,19 @@ def scan_comfy_models(url: str) -> dict[str, Any]:
     return {"total_bytes": total, "items": items}
 
 
-def scan_wangp_models(wangp: Any = None) -> dict[str, Any]:
-    """Query WanGP model availability when second engine is installed and running."""
-    if wangp is None or not hasattr(wangp, "model_availability"):
-        return {"total_bytes": 0, "models": [], "available": False}
-    try:
-        data = wangp.model_availability()
-        return {"total_bytes": int(data.get("total_bytes") or 0), "models": data.get("models") or [], "available": True}
-    except (OSError, RuntimeError, ValueError, httpx.HTTPError) as exc:
-        return {"total_bytes": 0, "models": [], "available": False, "error": str(exc)[:300]}
+def scan_wangp_models(wangp: Any = None, wangp_dirs: list[str | Path] | None = None) -> dict[str, Any]:
+    """Query WanGP model availability via MCP or fall back to local WanGP cache directories."""
+    if wangp is not None and hasattr(wangp, "model_availability"):
+        try:
+            data = wangp.model_availability()
+            total = int(data.get("total_bytes") or 0)
+            if total > 0 or (data.get("models") or []):
+                return {"total_bytes": total, "models": data.get("models") or [], "available": True}
+        except (OSError, RuntimeError, ValueError, httpx.HTTPError) as exc:
+            disk = scan_wangp_disk_cache(wangp_dirs)
+            return {"total_bytes": disk["total_bytes"], "models": disk["items"], "available": False, "error": str(exc)[:300]}
+    disk = scan_wangp_disk_cache(wangp_dirs)
+    return {"total_bytes": disk["total_bytes"], "models": disk["items"], "available": bool(disk["items"])}
 
 
 def scan_all(comfy_url: str, wangp: Any = None, hf_cache_dir: str | Path | None = None) -> dict[str, Any]:
@@ -109,12 +160,14 @@ def evict_to_quota(
     protected_models: set[str] | None = None,
     dry_run: bool = False,
     hf_cache_dir: str | Path | None = None,
+    wangp_dirs: list[str | Path] | None = None,
 ) -> dict[str, Any]:
-    """Evict least-recently-used HF Hub revisions and ComfyUI model files down to `quota_gb`."""
+    """Evict least-recently-used HF Hub revisions, ComfyUI models, and WanGP cache files down to `quota_gb`."""
     protected = {p.lower() for p in (protected_models or set()) if p}
     hf_scan = scan_hf_cache(hf_cache_dir)
     comfy_scan = scan_comfy_models(comfy_url)
-    total_before = int(hf_scan["total_bytes"]) + int(comfy_scan["total_bytes"])
+    wangp_scan = scan_wangp_disk_cache(wangp_dirs)
+    total_before = int(hf_scan["total_bytes"]) + int(comfy_scan["total_bytes"]) + int(wangp_scan["total_bytes"])
     quota_bytes = int(quota_gb * (1024**3)) if quota_gb > 0 else 0
     if quota_bytes <= 0 or total_before <= quota_bytes:
         return {"evicted": [], "freed_bytes": 0, "total_bytes_before": total_before, "total_bytes_after": total_before, "dry_run": dry_run}
@@ -162,5 +215,26 @@ def evict_to_quota(
         freed += int(item["size"])
     if to_remove and not dry_run:
         comfy.remove_models(comfy_url, to_remove, lambda *_: None)
+
+    # 3. Evict cold non-protected WanGP cache files via LRU order
+    wangp_candidates = sorted(
+        [
+            item
+            for item in wangp_scan["items"]
+            if item["name"].lower() not in protected
+            and Path(item["name"]).stem.lower() not in protected
+            and item["path"].lower() not in protected
+        ],
+        key=lambda item: float(item["last_accessed"]),
+    )
+    for item in wangp_candidates:
+        if remaining <= quota_bytes:
+            break
+        size = int(item["size"])
+        if not dry_run:
+            Path(item["path"]).unlink(missing_ok=True)
+        evicted.append({"source": "wangp", "name": item["name"], "path": item["path"], "freed_bytes": size, "reason": "lru_quota"})
+        remaining = max(0, remaining - size)
+        freed += size
 
     return {"evicted": evicted, "freed_bytes": freed, "total_bytes_before": total_before, "total_bytes_after": remaining, "dry_run": dry_run}

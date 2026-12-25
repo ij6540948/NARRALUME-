@@ -6,8 +6,9 @@ import { ArrowLeft, Copy, Music, Plus, Sparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 
 import { Frame } from '@/components/Frame';
+import { MediaVideoPlayer } from '@/components/ShotPlayer';
 import { WordsCut } from '@/components/WordsCut';
-import { Waveform } from '@/components/WaveformTrack';
+import { Waveform, type WaveformHandle } from '@/components/WaveformTrack';
 import { narralumeApi } from '@/lib/api';
 import type { TouchupResult, TouchupTool } from '@/lib/types';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
@@ -91,7 +92,9 @@ const Result: React.FC<{ item: TouchupResult }> = ({ item }) => {
       <div className="grid grid-cols-2 gap-2">
         {media.map((m) =>
           m.mime.startsWith('audio/') ? (
-            <audio key={m.id} controls src={`/api/v1/assets/${m.id}/content`} className="col-span-2 h-9 w-full" />
+            <div key={m.id} className="col-span-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-2">
+              <Waveform url={`/api/v1/assets/${m.id}/content`} color="#8295e8" label={m.name} height={36} />
+            </div>
           ) : (
             <a key={m.id} href={`/api/v1/assets/${m.id}/content`} target="_blank" rel="noreferrer" title={m.name}>
               {m.mime.startsWith('video/') ? <HoverVideo assetId={m.id} className="aspect-video w-full rounded-xl" /> : <Frame src={`/api/v1/assets/${m.id}/content`} alt={m.name} className="aspect-video w-full rounded-xl object-contain" />}
@@ -103,22 +106,65 @@ const Result: React.FC<{ item: TouchupResult }> = ({ item }) => {
   );
 };
 
-/** 放片子里的一段：从哪放、放到哪停、停到哪一帧。 */
-export const usePart = (player: React.RefObject<HTMLMediaElement | null>) => {
+/** 放片子里的一段：使用 requestAnimationFrame 帧级精停（告别 250ms timeupdate 漂移），并原生支持 WaveSurfer 音频选区播放。 */
+export const usePart = (
+  player: React.RefObject<HTMLMediaElement | null>,
+  wave?: React.RefObject<WaveformHandle | null>,
+) => {
   const until = useRef(Infinity);
+  const raf = useRef<number | null>(null);
+
+  const stopLoop = () => {
+    if (raf.current !== null) {
+      window.cancelAnimationFrame(raf.current);
+      raf.current = null;
+    }
+  };
+
+  useEffect(() => stopLoop, []);
+
   return {
     seek: (from: number, to: number) => {
-      if (!player.current) return;
+      if (wave?.current) {
+        wave.current.playRange(from, to);
+        return;
+      }
+      const el = player.current;
+      if (!el) return;
+      stopLoop();
       until.current = to;
-      player.current.currentTime = from;
-      void player.current.play();
+      el.currentTime = from;
+      void el.play();
+      const tick = () => {
+        const cur = player.current;
+        if (!cur || cur.paused || until.current === Infinity) {
+          raf.current = null;
+          return;
+        }
+        if (cur.currentTime >= until.current) {
+          cur.pause();
+          cur.currentTime = until.current;
+          until.current = Infinity;
+          raf.current = null;
+          return;
+        }
+        raf.current = window.requestAnimationFrame(tick);
+      };
+      raf.current = window.requestAnimationFrame(tick);
     },
     stopAt: (e: React.SyntheticEvent<HTMLMediaElement>) => {
       if (e.currentTarget.currentTime < until.current) return;
+      stopLoop();
       e.currentTarget.pause();
       until.current = Infinity;
     },
     look: (at: number) => {
+      stopLoop();
+      until.current = Infinity;
+      if (wave?.current) {
+        wave.current.seekToTime(at);
+        return;
+      }
       if (!player.current) return;
       player.current.pause();
       player.current.currentTime = at;
@@ -161,7 +207,7 @@ export const PartPicker: React.FC<{ long: number; rule: { least: number; most: n
   </div>
 );
 
-const Form: React.FC<{ tool: TouchupTool; long: number; onLook: (at: number) => void; onSeek: (from: number, to: number) => void; onBack: () => void; onStarted: () => void }> = ({ tool, long, onLook, onSeek, onBack, onStarted }) => {
+const Form: React.FC<{ tool: TouchupTool; long: number; part: [number, number]; onPartChange: (v: [number, number]) => void; onLook: (at: number) => void; onSeek: (from: number, to: number) => void; onBack: () => void; onStarted: () => void }> = ({ tool, long, part, onPartChange, onLook, onSeek, onBack, onStarted }) => {
   const { touching, setToast, watchRun } = useStudioStore();
   const aspects = usePlatformOptions().data?.aspects ?? [];
   const [text, setText] = useState(touching?.tool === tool.id ? (touching.text ?? '') : '');
@@ -170,7 +216,6 @@ const Form: React.FC<{ tool: TouchupTool; long: number; onLook: (at: number) => 
   const [choices, setChoices] = useState<Record<string, number>>({});
   const [ratio, setRatio] = useState('');
   const [seconds, setSeconds] = useState(tool.lengths?.[1] ?? 0);
-  const [part, setPart] = useState<[number, number]>([0, Math.min(long, 3)]);
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const write = async () => {
@@ -206,7 +251,7 @@ const Form: React.FC<{ tool: TouchupTool; long: number; onLook: (at: number) => 
         <h3 className="text-[18px] font-semibold">{tool.name}</h3>
         {tool.what && <p className="mt-1 text-[13.5px] text-[var(--muted)]">{tool.what}</p>}
       </div>
-      {tool.part && long > 0 && <PartPicker long={long} rule={tool.part} value={part} onChange={setPart} onLook={onLook} onPlay={() => onSeek(...part)} />}
+      {tool.part && long > 0 && <PartPicker long={long} rule={tool.part} value={part} onChange={onPartChange} onLook={onLook} onPlay={() => onSeek(...part)} />}
       {tool.with && <PickAsset kind={tool.with.kind} label={tool.with.name} value={other} onPick={setOther} />}
       {tool.text && <textarea autoFocus data-testid="touchup-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={tool.text.hint} placeholder={tool.text.hint} className={`${FIELD} resize-none`} />}
       {tool.text?.write && (
@@ -251,15 +296,20 @@ const Form: React.FC<{ tool: TouchupTool; long: number; onLook: (at: number) => 
 export const Touchup: React.FC = () => {
   const { touching, setTouching } = useStudioStore();
   const cache = useQueryClient();
-  const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
-  const { seek, stopAt, look } = usePart(player);
+  const player = useRef<HTMLVideoElement>(null);
+  const wave = useRef<WaveformHandle>(null);
+  const { seek, stopAt, look } = usePart(player, wave);
   const [long, setLong] = useState(0);
+  const [part, setPart] = useState<[number, number]>([0, 3]);
   const [tool, setTool] = useState<TouchupTool | null>(null);
   const groups = useQuery({ queryKey: ['touchup'], queryFn: narralumeApi.touchupOptions, enabled: Boolean(touching) }).data?.groups ?? [];
   const first = touching?.assets[0];
   useEffect(() => {
     if (touching?.tool) setTool(groups.flatMap((g) => g.items).find((t) => t.id === touching.tool) ?? null);
   }, [touching, groups.length]);
+  useEffect(() => {
+    if (long > 0) setPart([0, Math.min(long, tool?.part ? Math.max(tool.part.least, Math.min(3, tool.part.most)) : 3)]);
+  }, [long, tool?.id]);
   const kinds = [...new Set(touching?.assets.map((a) => kindOf(a.mime)))];
   const results = useQuery({
     queryKey: ['touchup-results', first?.id],
@@ -285,15 +335,30 @@ export const Touchup: React.FC = () => {
             <Dialog.Title className="truncate text-[15px] font-medium">{touching && (touching.assets.length > 1 ? `${touching.assets.length} 个素材一起处理` : touching.title)}</Dialog.Title>
             {first &&
               (kinds[0] === 'video' ? (
-                <video key={first.id} ref={player} onLoadedMetadata={(e) => setLong(Math.floor(e.currentTarget.duration * 10) / 10)} onTimeUpdate={stopAt} controls src={`/api/v1/assets/${first.id}/content`} className="max-h-[320px] w-full rounded-2xl bg-black" />
+                <MediaVideoPlayer
+                  videoRef={player}
+                  src={`/api/v1/assets/${first.id}/content`}
+                  ariaLabel={touching!.title}
+                  onLoadedMetadata={(e) => setLong(Math.floor(e.currentTarget.duration * 10) / 10)}
+                  onTimeUpdate={stopAt}
+                  className="max-h-[320px] w-full rounded-2xl"
+                />
               ) : kinds[0] === 'image' ? (
                 <img src={`/api/v1/assets/${first.id}/content`} alt={touching!.title} className="max-h-[320px] w-full rounded-2xl bg-black/30 object-contain" />
               ) : (
                 <div className="rounded-2xl bg-[var(--bg)] p-4">
-                  <div className="h-16">
-                    <Waveform url={`/api/v1/assets/${first.id}/content`} color="#8295e8" label={touching!.title} />
-                  </div>
-                  <audio ref={player} onTimeUpdate={stopAt} controls src={`/api/v1/assets/${first.id}/content`} className="mt-3 h-9 w-full" />
+                  <Waveform
+                    waveRef={wave}
+                    url={`/api/v1/assets/${first.id}/content`}
+                    color="#8295e8"
+                    label={touching!.title}
+                    height={56}
+                    showTimeline
+                    region={tool?.part ? part : null}
+                    regionBounds={tool?.part}
+                    onRegionChange={setPart}
+                    onReady={(dur) => setLong(Math.floor(dur * 10) / 10)}
+                  />
                 </div>
               ))}
             {Boolean(results?.length) && (
@@ -314,7 +379,7 @@ export const Touchup: React.FC = () => {
             {tool?.words ? (
               <WordsCut key={tool.id} tool={tool} onBack={() => setTool(null)} onStarted={started} onSeek={seek} />
             ) : tool ? (
-              <Form key={`${tool.id}${long}`} tool={tool} long={long} onLook={look} onSeek={seek} onBack={() => setTool(null)} onStarted={started} />
+              <Form key={`${tool.id}${long}`} tool={tool} long={long} part={part} onPartChange={setPart} onLook={look} onSeek={seek} onBack={() => setTool(null)} onStarted={started} />
             ) : (
               <div className="space-y-6">
                 {groups.map((g) => {

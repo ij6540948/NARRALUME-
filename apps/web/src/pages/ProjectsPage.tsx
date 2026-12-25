@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 
 import { MoreButton, RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { Frame } from '@/components/Frame';
 import { narralumeApi } from '@/lib/api';
 import type { ProjectRecord } from '@/lib/types';
@@ -38,6 +39,7 @@ export const projectState = (p: ProjectRecord) => {
 /** 项目墙：先看到作品，再谈管理。系列当分组用，角色到造型室去做。 */
 export const ProjectsPage: React.FC = () => {
   const { t } = useTranslation();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const navigate = useNavigate();
   const cache = useQueryClient();
   const { projects, updateProjectTitle, backendOnline, bootstrap, setToast, watchRun } = useStudioStore();
@@ -325,7 +327,11 @@ export const ProjectsPage: React.FC = () => {
                 <RotateCcw className="h-3.5 w-3.5" />
                 拿回来
               </button>
-              <button type="button" onClick={() => window.confirm(`彻底删掉这 ${chosen.length} 个项目？剧本、分镜、剪辑都找不回来；素材文件还留在“我的素材”。`) && act(() => narralumeApi.purgeProjects(chosen))} className={`${PILL} text-[var(--error)]`}>
+              <button
+                type="button"
+                onClick={() => void confirm({ title: '彻底删掉项目', description: `彻底删掉这 ${chosen.length} 个项目？剧本、分镜、剪辑都找不回来；素材文件还留在“我的素材”。`, confirmLabel: '彻底删掉', danger: true }).then((ok) => { if (ok) void act(() => narralumeApi.purgeProjects(chosen)); })}
+                className={`${PILL} text-[var(--error)]`}
+              >
                 彻底删掉
               </button>
             </>
@@ -351,6 +357,7 @@ export const ProjectsPage: React.FC = () => {
           </button>
         </div>
       )}
+      {confirmDialog}
     </AppShell>
   );
 };

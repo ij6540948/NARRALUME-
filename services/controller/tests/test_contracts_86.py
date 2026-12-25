@@ -1868,10 +1868,13 @@ def test_own_style_model_travels_with_the_shot(client: TestClient, monkeypatch: 
     """画风、人物模型：两家模型站都认得出底子模型和校验值；只跟着它配得上的模型走，触发词写进描述。"""
     from narralume_controller import loras
 
-    hf = {"sha": "abc", "cardData": {"base_model": ["Qwen/Qwen-Image"], "instance_prompt": "gongbi"}, "siblings": [{"rfilename": "v1/gongbi.safetensors", "size": 5 * 2**20, "lfs": {"sha256": "1" * 64}}, {"rfilename": "gongbi.ckpt", "size": 9, "lfs": {"sha256": "2" * 64}}]}
+    from huggingface_hub.hf_api import ModelInfo
+
+    hf_info = ModelInfo(id="me/gongbi", sha="abc", cardData={"base_model": ["Qwen/Qwen-Image"], "instance_prompt": "gongbi"}, siblings=[{"rfilename": "v1/gongbi.safetensors", "size": 5 * 2**20, "lfs": {"size": 5 * 2**20, "sha256": "1" * 64, "pointerSize": 134}}, {"rfilename": "gongbi.ckpt", "size": 9, "lfs": {"size": 9, "sha256": "2" * 64, "pointerSize": 134}}])
     civitai = {"model": {"name": "老街", "type": "LORA"}, "baseModel": "Wan Video 2.2 T2V-A14B", "trainedWords": ["laojie"], "files": [{"name": "laojie_high.safetensors", "sizeKB": 1024, "hashes": {"SHA256": "3F" * 32}, "downloadUrl": "https://civitai.com/api/download/models/7"}]}
     asked: list[str] = []
-    monkeypatch.setattr(loras, "_get", lambda url: asked.append(url) or (hf if "huggingface" in url else civitai))
+    monkeypatch.setattr(loras.HfApi, "model_info", lambda self, repo, **kw: asked.append(f"hf:{repo}") or hf_info)
+    monkeypatch.setattr(loras, "_get", lambda url: asked.append(url) or civitai)
     look = lambda link: client.post("/api/v1/models/look", json={"link": link})  # noqa: E731
     page = "https://huggingface.co/me/gongbi"
     found = look(page).json()

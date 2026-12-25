@@ -50,6 +50,44 @@ def _choose(catalog: dict[str, Any], task: str, facts: dict[str, Any]) -> dict[s
     raise ToolError(f"没有登记做这件事的工具：{task}")
 
 
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+_EXPAND_WRITE_KEYS = {"out", "home", "vendor", "models_path", "input"}
+
+
+def _uv_from(spec: str, values: dict[str, Any]) -> str:
+    """Expand {vendor} placeholders and resolve local git+file:/// locks directly to offline directories."""
+    filled = re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], m[0])), spec)
+    hit = re.fullmatch(r"[\w.-]+(\[[^\]]+\])?\s*@\s*git\+file:///(.+?)@[0-9a-f]{7,40}", filled)
+    if hit and Path(hit[2]).is_dir():
+        return f"{hit[2]}{hit[1] or ''}"
+    return filled
+
+
+def _stage_inputs(tool: dict[str, Any], values: dict[str, Any], params: dict[str, Any], inputs: list[Path]) -> None:
+    """Copy image inputs into declared stage_inputs_dir and emit matching .txt captions (e.g. ai-toolkit dataset)."""
+    target_tpl = tool.get("stage_inputs_dir")
+    if not target_tpl:
+        return
+    stage_dir = Path(re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), str(target_tpl)))
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    manifest = params.get("manifest") if isinstance(params.get("manifest"), dict) else {}
+    trig = str(params.get("trigger_word") or manifest.get("trigger_word") or "").strip()
+    cap_map = {
+        **(manifest.get("sample_captions") or {}),
+        **(manifest.get("sample_asset_captions") or {}),
+        **(params.get("sample_captions") if isinstance(params.get("sample_captions"), dict) else {}),
+    }
+    for src in inputs:
+        mime = mimetypes.guess_type(src.name)[0] or ""
+        if not mime.startswith("image/") and src.suffix.lower() not in _IMAGE_EXTS:
+            continue
+        dst = stage_dir / src.name
+        shutil.copy2(src, dst)
+        caption = str(cap_map.get(src.name) or cap_map.get(src.stem) or trig).strip()
+        if caption:
+            dst.with_suffix(".txt").write_text(caption, encoding="utf-8")
+
+
 def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "", parts: list[Any] | None = None) -> list[str]:
     def fill(text: str) -> str:
         return re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]), text)
@@ -68,11 +106,12 @@ def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "", parts
                 raise ToolError(f"缺少参数 {exc.args[0]}") from exc
     if "uv" not in tool or args[0] in tool.get("own", []):  # own：uv 那套之外、电脑上已经装好的程序。 整套装在自己文件夹里的，用它自带的 Python 跑
         return [str(values["home"] / tool["python"]), *args] if "source" in tool else [shutil.which(args[0], path=path) or args[0], *args[1:]]
-    extra = [x for pkg in tool.get("with", []) for x in ("--with", pkg)]
+    extra = [x for pkg in tool.get("with", []) for x in ("--with", _uv_from(pkg, values))]
+    uv_pkg = _uv_from(tool["uv"], values)
     uv_bin = shutil.which("uv", path=path) or find_uv_bin()
     if args[0] == "python":
-        return [uv_bin, "run", "--no-project", "--python", tool["python"], "--with", tool["uv"], *extra, *args]
-    return [uv_bin, "tool", "run", "--python", tool["python"], "--from", tool["uv"], *extra, *args]
+        return [uv_bin, "run", "--no-project", "--python", tool["python"], "--with", uv_pkg, *extra, *args]
+    return [uv_bin, "tool", "run", "--python", tool["python"], "--from", uv_pkg, *extra, *args]
 
 
 def run(
@@ -94,6 +133,8 @@ def run(
             shutil.copy(config_dir / source, out / target)
     out.mkdir(exist_ok=True)
     values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix(), "vendor": (config_dir.parent / "vendor").as_posix()} | {"input" if i == 0 else f"input{i + 1}": p.as_posix() for i, p in enumerate(inputs)}
+    if "hf_token" not in values and (hf_tok := os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")):
+        values["hf_token"] = hf_tok
     values["pictures"] = "".join(f"{p.as_posix()}," for p in inputs if (mimetypes.guess_type(p.name)[0] or "").startswith("image/"))  # 有的工具一次看好几张，用逗号接着写
     audios = [p for p in inputs if (mimetypes.guess_type(p.name)[0] or "").startswith("audio/")]
     if audios and "{audio_input}" in json.dumps(tool.get("command", [])):
@@ -107,8 +148,12 @@ def run(
         if not home.python():
             home.install(path, on_event, stop)
         values["home"] = home.dir
+    _stage_inputs(tool, values, params, inputs)
     for name, key in tool.get("writes", {}).items():  # 有的工具认现成文件，内容从任务参数来
-        (out / name.format_map(values)).write_text(values[key] if key in values else key.format_map(values), encoding="utf-8")
+        content = str(values[key]) if key in values else key.format_map(values)
+        if tool.get("expand_writes"):
+            content = re.sub(r"\{(\w+)\}", lambda m: str(values[m[1]]) if m[1] in _EXPAND_WRITE_KEYS and m[1] in values else m[0], content)
+        (out / name.format_map(values)).write_text(content, encoding="utf-8")
     env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS": "1", "PATH": path, **{k: re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], "")), v) for k, v in tool.get("env", {}).items()}}
     shown = {p.name for p in home.dir.glob(tool["picture"].format_map(values))} if "picture" in tool else set()
     tail: list[str] = []
