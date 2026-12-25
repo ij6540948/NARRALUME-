@@ -4,10 +4,14 @@
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 from math import gcd
 from typing import Any
+
+import budoux
 
 
 class TimelineNotReady(ValueError):
@@ -25,6 +29,44 @@ def _filter(parent: ET.Element, values: dict[str, Any]) -> None:
 
 def _ratio(value: dict[str, Any] | None, default: Fraction) -> Fraction:
     return Fraction(int(value["num"]), int(value["den"])) if value else default
+
+
+def _zh_parser() -> Any:
+    return budoux.load_default_simplified_chinese_parser()
+
+
+def _display_units(text: str) -> float:
+    return sum(1.0 if unicodedata.east_asian_width(ch) in {"W", "F"} else 0.55 for ch in text)
+
+
+def _wrap_burnin_text(text: str, max_units: float) -> str:
+    """Wrap subtitle text semantically via BudouX so MLT qtext never shrinks long CJK lines."""
+    wrapped: list[str] = []
+    for raw_line in text.splitlines():
+        if not raw_line.strip() or _display_units(raw_line) <= max_units:
+            wrapped.append(raw_line)
+            continue
+        current = ""
+        current_units = 0.0
+        for chunk in _zh_parser().parse(raw_line):
+            chunk_units = _display_units(chunk)
+            if current and current_units + chunk_units > max_units:
+                wrapped.append(current.strip())
+                current, current_units = "", 0.0
+            if chunk_units > max_units:
+                for ch in chunk:
+                    ch_u = _display_units(ch)
+                    if current and current_units + ch_u > max_units:
+                        wrapped.append(current.strip())
+                        current, current_units = "", 0.0
+                    current += ch
+                    current_units += ch_u
+            else:
+                current += chunk
+                current_units += chunk_units
+        if current:
+            wrapped.append(current.strip())
+    return "\n".join(wrapped)
 
 
 class MltProject:
@@ -132,15 +174,31 @@ class MltProject:
                 spans.append((a, b))
         return spans
 
+    def _subtitle_capacity(self) -> float:
+        sub = self.cfg["subtitle"]
+        width = float(self.preset["width"])
+        geom = str(sub.get("geometry", ""))
+        match = re.search(r":([\d.]+)(%?)x", geom)
+        if match:
+            val = float(match.group(1))
+            box_px = width * val / 100.0 if match.group(2) == "%" else val
+        else:
+            box_px = width * max(0.2, 1.0 - 2.0 * float(self.cfg.get("subtitle_safe", 0.0)))
+        font_px = max(1.0, float(sub.get("size") or 48))
+        scale = float(self.cfg.get("subtitle_wrap_scale", 1.0))
+        return max(4.0, (box_px / font_px) * scale)
+
     def _srt(self, clips: list[dict[str, Any]]) -> str:
         def stamp(frames: int) -> str:
             ms = round(frames * 1000 / self.fps)
             return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
+        capacity = self._subtitle_capacity()
         rows = []
         for i, c in enumerate(clips, 1):
             begin = int(c["timeline_start_frame"])
-            rows.append(f"{i}\n{stamp(begin)} --> {stamp(begin + int(c['timeline_duration_frames']))}\n{c['text']}\n")
+            body = _wrap_burnin_text(str(c["text"]), capacity)
+            rows.append(f"{i}\n{stamp(begin)} --> {stamp(begin + int(c['timeline_duration_frames']))}\n{body}\n")
         return "\n".join(rows)
 
     def build(self) -> dict[str, Any]:

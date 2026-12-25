@@ -36,7 +36,12 @@ def render(plan: dict[str, Any], inputs: list[Path], work_dir: Path, on_progress
     srt.write_text(plan["srt"], encoding="utf-8")
     project, out = work_dir / "project.mlt", work_dir / f"final.{plan.get('ext', 'mp4')}"
     project.write_text(xml.replace("{{subtitles}}", srt.as_posix()), encoding="utf-8")
-    one = [f"in={plan['frame']}", f"out={plan['frame']}"] if "frame" in plan else []
+    if "frame" in plan:
+        one = [f"in={plan['frame']}", f"out={plan['frame']}"]
+    elif rf := plan.get("range_frames"):
+        one = [f"in={rf['in']}", f"out={rf['out']}"]
+    else:
+        one = []
     args = [melt, "-progress2", str(project), *one, "-consumer", f"avformat:{out.as_posix()}", *[f"{k}={v}" for k, v in _coding(plan).items()]]
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     tail: list[str] = []

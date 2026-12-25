@@ -725,6 +725,19 @@
             "optional": true,
             "say": "The same scene extended naturally beyond the original frame. {text}"
           }
+        },
+        {
+          "id": "reframe_follow",
+          "name": "换画幅跟人裁切",
+          "what": "自动跟踪画面里的人物或人脸，平滑裁切到目标画幅，无需显卡、出片快",
+          "takes": [
+            "video"
+          ],
+          "capability": "media.proxy",
+          "params": {
+            "mode": "reframe"
+          },
+          "ratio": true
         }
       ]
     },
@@ -1078,9 +1091,14 @@
           "together": true,
           "rights": true,
           "capability": "media.proxy",
+          "optional_with": {
+            "kind": "audio",
+            "name": "自定义配音（可选）"
+          },
           "params": {
             "mode": "mix",
-            "stop_at": "video"
+            "stop_at": "video",
+            "font": "MicrosoftYaHeiBold.ttc"
           },
           "text": {
             "param": "script",
@@ -1264,6 +1282,24 @@
                   "name": "10 条",
                   "params": {
                     "count": 10
+                  }
+                }
+              ]
+            },
+            {
+              "id": "subtitles",
+              "name": "字幕",
+              "items": [
+                {
+                  "name": "自动字幕",
+                  "params": {
+                    "subtitle_flag": "--subtitle-enabled"
+                  }
+                },
+                {
+                  "name": "不要字幕",
+                  "params": {
+                    "subtitle_flag": "--no-subtitle-enabled"
                   }
                 }
               ]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import uuid
 from contextlib import suppress
@@ -9,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from playwright.async_api import ConsoleMessage, Error as BrowserError, Page, async_playwright
+from playwright.async_api import ConsoleMessage, Error as BrowserError, Page, Request, Response, async_playwright
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from temporalio import activity
@@ -31,14 +32,23 @@ _one_at_a_time = asyncio.Lock()
 def as_edited(timeline: dict[str, Any], config: dict[str, Any], preset: str, plan: dict[str, Any], frame: tuple[int, int]) -> tuple[dict[str, Any], dict[str, Any]]:
     """合成时只用画好的那一条；另外记下让剪辑器画什么、画多大。"""
     chosen, fps = config["presets"][preset], timeline["fps"]
-    order = {"timeline": timeline, "frame": dict(zip(("width", "height"), frame)), "settings": {**config["edited"], "width": chosen["width"], "height": chosen["height"]}}
+    order: dict[str, Any] = {
+        "timeline": timeline,
+        "frame": dict(zip(("width", "height"), frame)),
+        "settings": {**config["edited"], "width": chosen["width"], "height": chosen["height"]},
+        "encoder": config["edited_encoder"],
+    }
     at, length = plan.get("frame"), plan["total_frames"]
+    second = fps["den"] / fps["num"]
     if at is not None:  # 只要一张画面，就只画那一刻
-        second = fps["den"] / fps["num"]
         order["range"], length = {"startTime": at * second, "endTime": (at + 1) * second}, 1
+    elif rf := plan.get("range_frames"):
+        order["range"] = {"startTime": rf["in"] * second, "endTime": (rf["out"] + 1) * second}
+        length = max(1, int(rf["out"]) - int(rf["in"]) + 1)
     clip = {"id": ORIGIN, "asset_id": ORIGIN, "timeline_start_frame": 0, "timeline_duration_frames": length}
     whole = MltProject({"fps": fps, "color_config": timeline.get("color_config"), "tracks": [{"id": "V1", "kind": "video", "clips": [clip]}]}, config, preset, {ORIGIN: "video/mp4"}).build()
-    return {**plan, **whole, "srt": plan["srt"], **({"frame": 0} if at is not None else {})}, order
+    base = {k: v for k, v in plan.items() if k != "range_frames"}
+    return {**base, **whole, "srt": plan["srt"], **({"frame": 0} if at is not None else {})}, order
 
 
 def _drawn(db: Session, project_id: str, digest: str) -> AssetModel | None:
@@ -82,47 +92,89 @@ def _keep(film: Path) -> tuple[Path, int, str]:
     return vault.commit_upload(upload, "")
 
 
-async def _draw(page: Page, project_id: str, order: dict[str, Any], told: Any) -> Path:
+def _log_path(job_id: str) -> Path:
+    root = Path(os.environ["NARRALUME_LOG_DIR"]) if os.getenv("NARRALUME_LOG_DIR") else settings.resolved_data_dir() / "logs"
+    root.mkdir(parents=True, exist_ok=True)
+    safe_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", job_id)
+    return root / f"edited_{safe_id}.log"
+
+
+async def _draw(page: Page, project_id: str, order: dict[str, Any], told: Any, job_id: str = "export") -> Path:
     """在后台打开剪辑器，用它自己的导出队列画完，把文件收回来。"""
-    loop, patience, said = asyncio.get_running_loop(), production.load_config("render.json")["edited_stuck_s"], []
+    loop, patience, said, phases = asyncio.get_running_loop(), production.load_config("render.json")["edited_stuck_s"], [], []
+    log_file = _log_path(job_id)
     failed: asyncio.Future[None] = loop.create_future()
     moved, step, last_progress = loop.time(), "打开剪辑器", None
 
+    def record(kind: str, message: str) -> None:
+        line = f"{datetime.now(timezone.utc).isoformat()} [{kind}] {message}\n"
+        with log_file.open("a", encoding="utf-8") as fh:
+            fh.write(line)
+
+    record("start", f"project={project_id} encoder={order.get('encoder')} frame={order.get('frame')} range={order.get('range')}")
+
     def broken(why: str) -> None:
+        record("broken", f"{why} step={step}")
         if not failed.done():
-            failed.set_exception(ApplicationError(f"剪辑台没有画出来：{why}，停在“{step}”{'。它自己报的是：' + '；'.join(said[-3:]) if said else ''}", non_retryable=True))
+            tail_phases = " -> ".join(phases[-5:])
+            phase_note = f" 阶段轨迹：{tail_phases}。" if tail_phases else ""
+            said_note = f" 它自己报的是：{'；'.join(said[-3:])}" if said else ""
+            failed.set_exception(ApplicationError(f"剪辑台没有画出来：{why}，停在“{step}”。{phase_note}{said_note} 详细日志：{log_file}", non_retryable=True))
 
     def alive(done: float) -> None:
         nonlocal moved, last_progress
+        record("progress", f"done={done:.4f}")
         if last_progress is None or done > last_progress:
             last_progress = done
             moved = loop.time()
         told(done)
 
     def heard(line: ConsoleMessage) -> None:
-        """剪辑器自己会说走到哪一步了；报错和提醒留着，出问题时带出去。"""
+        """剪辑器自己会说走到哪一步了；报错、提醒和阶段日志全部落盘。"""
         nonlocal moved, step
+        text = line.text[:500]
+        record(f"console.{line.type}", text)
         if line.text.startswith("[export-phase]"):
             moved, step = loop.time(), line.text.removeprefix("[export-phase]").strip()
+            phases.append(step[:200])
         elif line.type in ("error", "warning"):
             said.append(line.text[:300])
+
+    def on_pageerror(err: Any) -> None:
+        msg = str(err)[:400]
+        record("pageerror", msg)
+        said.append(msg[:300])
+
+    def on_requestfailed(req: Request) -> None:
+        msg = f"{req.method} {req.url} ({req.failure or 'failed'})"
+        record("requestfailed", msg)
+        said.append(msg[:300])
+
+    def on_response(res: Response) -> None:
+        if res.status >= 400:
+            record("http_error", f"{res.status} {res.url}")
 
     await page.expose_function("narralumeOrder", lambda: {k: v for k, v in order.items() if k != "timeline"})
     await page.expose_function("narralumeDrawing", alive)
     await page.expose_function("narralumeBroken", broken)
     page.on("console", heard)
-    page.on("pageerror", lambda e: said.append(str(e)[:300]))
+    page.on("pageerror", on_pageerror)
+    page.on("requestfailed", on_requestfailed)
+    page.on("response", on_response)
     page.on("crash", lambda _: broken("浏览器退出了"))
     await page.route(re.compile(r"/projects/[^/]+/timeline$"), lambda route: route.fulfill(json=order["timeline"]))
     film = asyncio.ensure_future(page.wait_for_event("download", timeout=0))
     try:
         await page.goto(f"http://127.0.0.1:{settings.port}/editor/?project={project_id}")
-        while not (await asyncio.wait({film, failed}, timeout=5, return_when=asyncio.FIRST_COMPLETED))[0]:
+        poll = min(5.0, max(0.05, float(patience) / 2.0))
+        while not (await asyncio.wait({film, failed}, timeout=poll, return_when=asyncio.FIRST_COMPLETED))[0]:
             if loop.time() - moved > patience:  # 卡住了就停，别把后面排队的都堵住
                 broken(f"{patience} 秒没有动静")
         if failed.done():
             failed.result()
-        return Path(await film.result().path())
+        downloaded = Path(await film.result().path())
+        record("download", str(downloaded))
+        return downloaded
     finally:
         film.cancel()
         with suppress(asyncio.CancelledError, BrowserError):
@@ -165,7 +217,7 @@ async def _put_in(job_id: str) -> None:
         async with async_playwright() as browsers:
             browser = await browsers.chromium.launch(channel="msedge", args=production.load_config("render.json")["edited_browser"])  # Windows 自带的浏览器，不用另外下载
             try:
-                film = await _draw(await browser.new_page(), project_id, order, told)
+                film = await _draw(await browser.new_page(), project_id, order, told, job_id=job_id)
                 path, size, sha = await asyncio.to_thread(_keep, film)
             finally:
                 await browser.close()

@@ -15,7 +15,14 @@ from sqlalchemy.orm import Session
 from .. import production, quality
 from ..db import get_db
 from ..helpers import check_idempotency, load_config, save_idempotency
-from ..models import AssetModel, JobModel, ProjectModel, PublishAccountModel, QualificationModel, WorkerModel
+from ..models import (
+    AssetModel,
+    JobModel,
+    ProjectModel,
+    PublishAccountModel,
+    QualificationModel,
+    WorkerModel,
+)
 from .core_v1 import _serialize_job
 from .touchup import ask_ai, take_frame
 
@@ -184,6 +191,11 @@ class Post(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     desc: str = Field(default="", max_length=2000)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    run_id: str | None = None
+    variant_id: str | None = None
+    locale: str = ""
+    subtitle_language: str = ""
+    platform_post_id: str | None = None
 
 
 class PublishReq(BaseModel):
@@ -238,7 +250,7 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
             ask.append(("already_sent", f"这条片子已经发过{p['name']}“{account.name}”了"))
         elif any(j.attempt_id and not _expired(j) for j in past):  # 有电脑领走做过，发没发成只有平台知道，问用户
             ask.append(("maybe_sent", f"上次发{p['name']}“{account.name}”没有做完，可能已经发出去了，先到平台里看一眼"))
-        todo.append((account, {"mode": "post", "asset_sha256": film.sha256, "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else ""}, [film.id, *([req.cover_id] if req.cover_id and p["cover"] else [])]))
+        todo.append((account, {"mode": "post", "asset_sha256": film.sha256, "title": post.title.strip(), "desc": post.desc.strip(), "tags": ",".join(t.replace(",", " ").strip().lstrip("#") for t in post.tags if t.strip()), "schedule": when.strftime("%Y-%m-%d %H:%M") if when else "", "run_id": post.run_id, "variant_id": post.variant_id, "locale": post.locale, "subtitle_language": post.subtitle_language, "platform_post_id": post.platform_post_id}, [film.id, *([req.cover_id] if req.cover_id and p["cover"] else [])]))
     if ask:  # 几个账号一次说全，用户点一次头管的就是看到的这些
         raise HTTPException(status_code=409, detail={"code": ask[0][0], "agree": "again", "message": "；".join(why for _, why in ask)})
     if not (ready and ready["asset_id"] == film.id) and not req.seen:
@@ -255,3 +267,29 @@ async def publish(req: PublishReq, db: Session = Depends(get_db)):
     if errs:
         out["partial_errors"] = [str(x) for x in errs]
     return out
+
+
+class PublishReceiptReq(BaseModel):
+    platform_post_id: str | None = None
+    locale: str | None = None
+    subtitle_language: str | None = None
+    receipt_note: str = ""
+
+
+@router.patch("/posts/{job_id}/receipt")
+def update_publish_receipt(job_id: str, req: PublishReceiptReq, db: Session = Depends(get_db)):
+    """回填平台返回的真实发布 ID（若平台未返回则明确保留 null 并说明需人工补录，供 F09 绑定）。"""
+    job = db.get(JobModel, job_id)
+    if job is None or job.kind != KIND or (job.params or {}).get("mode") != "post":
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "发布记录不存在"})
+    updated = dict(job.params or {})
+    updated["platform_post_id"] = req.platform_post_id.strip() if req.platform_post_id and req.platform_post_id.strip() else None
+    if req.locale is not None:
+        updated["locale"] = req.locale
+    if req.subtitle_language is not None:
+        updated["subtitle_language"] = req.subtitle_language
+    if req.receipt_note:
+        updated["receipt_note"] = req.receipt_note
+    job.params = updated
+    db.commit()
+    return _serialize_job(job)

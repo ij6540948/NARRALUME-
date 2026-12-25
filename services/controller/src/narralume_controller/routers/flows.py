@@ -8,24 +8,34 @@ import secrets
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 import jsonschema
 import keyring
-from fastapi import APIRouter, Depends, HTTPException, Response
+from adapters.ai_director import DirectorError
+from adapters.route_admission import load_custom_nodes_lock, load_model_manifest
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
-
-from adapters.ai_director import DirectorError
 
 from .. import activity, production
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
-from ..helpers import check_idempotency, load_config, save_idempotency
-from ..models import ProjectModel, ShotModel, WorkflowRunModel
+from ..helpers import (
+    canonical_sha256,
+    check_idempotency,
+    emit_event,
+    load_config,
+    redact_text,
+    save_idempotency,
+    strip_secrets,
+)
+from ..models import ProjectModel, ShotModel, WorkflowDefModel, WorkflowRunModel
 from ..worker_auth import local_only
 from .canvas import _models
 
@@ -262,3 +272,117 @@ async def wait_film(run_id: str):
             if run.state in {"SUCCEEDED", "FAILED", "CANCELED"} or time.monotonic() > until:
                 return _film(db, run)
         await asyncio.sleep(1)
+
+
+class TriggerEventReq(BaseModel):
+    event_id: str = Field(min_length=1, max_length=200)
+    timezone: str = "UTC"
+    source: str = "inbox"
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/trigger-event")
+def trigger_event(req: TriggerEventReq, db: Session = Depends(get_db)):
+    """Unified idempotent event trigger with timezone validation & event_id dedup (A27-12)."""
+    try:
+        tz = ZoneInfo(req.timezone)
+    except ZoneInfoNotFoundError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_timezone", "message": f"不支持的时区：{req.timezone}"}) from exc
+    body = req.model_dump()
+    if (cached := check_idempotency(db, "flow_trigger_event", req.event_id, body)) is not None:
+        return {**cached, "deduplicated": True}
+    now_local = datetime.now(tz).isoformat()
+    ev = emit_event(db, "flow.trigger.accepted", {"event_id": req.event_id, "source": req.source, "timezone": req.timezone, "triggered_at": now_local, "payload": strip_secrets(req.payload)})
+    resp = {"event_id": req.event_id, "event_log_id": ev.id, "source": req.source, "timezone": req.timezone, "triggered_at": now_local, "deduplicated": False}
+    save_idempotency(db, "flow_trigger_event", req.event_id, body, resp)
+    db.commit()
+    return resp
+
+
+class PortableExportReq(BaseModel):
+    workflow_id: str | None = None
+    workflow: dict[str, Any] | None = None
+    referenced_models: list[str] = Field(default_factory=list)
+    referenced_custom_nodes: list[str] = Field(default_factory=list)
+
+
+def export_portable_workflow(req: PortableExportReq, db: Session) -> dict[str, Any]:
+    """Export secret-stripped portable workflow package with model/node locks & checksum (A27-14)."""
+    wf_data = req.workflow
+    wf_version = "1.0.0"
+    if wf_data is None and req.workflow_id:
+        row = db.get(WorkflowDefModel, req.workflow_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail={"code": "not_found", "message": "工作流不存在"})
+        wf_data, wf_version = row.schema_data, row.version
+    if not isinstance(wf_data, dict):
+        raise HTTPException(status_code=422, detail={"code": "missing_workflow", "message": "请提供 workflow_id 或 workflow 模板"})
+    sanitized = strip_secrets(wf_data)
+    manifest_models = {m["filename"]: m for m in load_model_manifest().get("models", [])}
+    node_locks = load_custom_nodes_lock().get("nodes") or {}
+    models_out = [
+        {"filename": name, "sha256": manifest_models.get(name, {}).get("sha256", ""), "backend": manifest_models.get(name, {}).get("backend", "comfyui")}
+        for name in dict.fromkeys(req.referenced_models)
+    ]
+    nodes_out = [
+        {"name": name, "repo": node_locks.get(name, {}).get("repo", ""), "commit": node_locks.get(name, {}).get("commit", "")}
+        for name in dict.fromkeys(req.referenced_custom_nodes)
+    ]
+    bundle_core = {
+        "bundle_format": "narralume.portable_workflow.v1",
+        "version": wf_version,
+        "exported_at": datetime.now(UTC).isoformat(),
+        "workflow": sanitized,
+        "models": models_out,
+        "custom_nodes": nodes_out,
+    }
+    raw_text = json.dumps(bundle_core, ensure_ascii=False, sort_keys=True)
+    if redact_text(raw_text) != raw_text:
+        raise HTTPException(status_code=422, detail={"code": "secret_leak_blocked", "message": "导出包仍包含敏感凭据片段，已拦截导出"})
+    return {**bundle_core, "checksum_sha256": canonical_sha256(bundle_core)}
+
+
+def import_portable_workflow(bundle: dict[str, Any], db: Session, *, dry_run: bool = True) -> dict[str, Any]:
+    """Verify checksum & dependencies for a portable workflow bundle; dry_run skips DB writes (A27-14)."""
+    expected_sha = str(bundle.get("checksum_sha256") or "").lower()
+    core = {k: v for k, v in bundle.items() if k != "checksum_sha256"}
+    if not expected_sha or canonical_sha256(core) != expected_sha:
+        raise HTTPException(status_code=422, detail={"code": "checksum_mismatch", "message": "可移植包校验和不匹配，拒绝导入"})
+    known_models = {m["filename"] for m in load_model_manifest().get("models", [])}
+    approved_nodes = load_custom_nodes_lock().get("nodes") or {}
+    missing_models = [m["filename"] for m in bundle.get("models") or [] if m.get("filename") not in known_models]
+    unapproved_nodes = [
+        n["name"]
+        for n in bundle.get("custom_nodes") or []
+        if n.get("name") not in approved_nodes or (n.get("commit") and approved_nodes[n["name"]].get("commit") != n["commit"])
+    ]
+    wf_digest = canonical_sha256(bundle.get("workflow") or {})
+    existing = db.scalar(select(WorkflowDefModel).where(WorkflowDefModel.digest == wf_digest))
+    report = {
+        "dry_run": dry_run,
+        "checksum_ok": True,
+        "missing_models": missing_models,
+        "unapproved_custom_nodes": unapproved_nodes,
+        "already_exists": existing is not None,
+        "imported_workflow_id": existing.id if existing else None,
+    }
+    if dry_run:
+        return report
+    if unapproved_nodes:
+        raise HTTPException(status_code=422, detail={"code": "unapproved_custom_nodes", "message": f"包含未授权或提交不符的自定义节点：{unapproved_nodes}"})
+    if existing is None:
+        wf = WorkflowDefModel(version=str(bundle.get("version") or "1.0.0"), schema_data=strip_secrets(bundle.get("workflow") or {}), digest=wf_digest)
+        db.add(wf)
+        db.commit()
+        report["imported_workflow_id"] = wf.id
+    return report
+
+
+@router.post("/portable/export")
+def flows_portable_export(req: PortableExportReq, db: Session = Depends(get_db)):
+    return export_portable_workflow(req, db)
+
+
+@router.post("/portable/import")
+def flows_portable_import(bundle: dict[str, Any], dry_run: bool = Query(default=True), db: Session = Depends(get_db)):
+    return import_portable_workflow(bundle, db, dry_run=dry_run)

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { BookOpen, ListChecks, X } from 'lucide-react';
+import { BookOpen, Download, ListChecks, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
@@ -66,6 +67,10 @@ export const Chapters: React.FC<{ project: ProjectRecord; fps: number; onPick: (
                 选中还差的
               </button>
             )}
+            <Link to={`/projects/${project.id}/manual?chapter=${encodeURIComponent(c.shot_id)}`} data-testid="chapter-export" className={PILL}>
+              <Download className="h-3.5 w-3.5" />
+              导这一章
+            </Link>
             {i > 0 && (
               <button type="button" disabled={busy} aria-label={`把“${c.name}”并进上一章`} title="并进上一章" onClick={() => keep(chapters.filter((x) => x !== c))} className="rounded-full p-1.5 text-[var(--muted)] hover:text-[var(--text)]">
                 <X className="h-4 w-4" />

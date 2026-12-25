@@ -11,6 +11,7 @@ import tempfile
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, AsyncIterable, Literal
 
@@ -27,9 +28,9 @@ from adapters.ai_director import DirectorError
 from adapters.media_engine import find_ffmpeg_binary, probe_media
 from adapters.orchestrator_bridge import OrchestratorUnavailable
 from adapters.route_admission import (
-    allowed_pools_for_task,
     bundled_spec_status,
     check_admission,
+    check_compatibility,
     is_maintenance,
     load_route_policy,
 )
@@ -38,7 +39,7 @@ from adapters.timeline_exchange import EXPORTERS
 
 from temporalio.service import RPCError
 
-from .. import activity, casting, live, loras, model_library, one_scene, part, production, quality, review, scheduling, sound, toolbox, viral
+from .. import activity, casting, lineage, live, loras, model_library, one_scene, part, production, quality, review, scheduling, sound, storage_gc, toolbox, viral
 from .. import db as dbm
 from ..config import settings
 from ..db import get_db
@@ -49,6 +50,9 @@ from ..helpers import (
     default_timeline,
     drop_shot,
     emit_event,
+    enforce_idempotent_human_action,
+    project_fps,
+    record_human_action_result,
     record_revision,
     restore_shots,
     save_idempotency,
@@ -80,7 +84,7 @@ router = APIRouter(prefix="/api/v1", tags=["v1-core"])
 
 
 def _vault() -> AssetVault:
-    return AssetVault(settings.resolved_data_dir() / "vault")
+    return storage_gc.configured_vault()
 
 
 def _serialize_project(p: ProjectModel, shots: list[ShotModel] | None = None) -> dict[str, Any]:
@@ -212,7 +216,7 @@ class PairingRedeemReq(BaseModel):
     nonce: str
 
 
-_NO_OUTPUT_JOB_KINDS = {"workflow.check", "model.download", "model.remove", "engine.install", "publish.video"}
+_NO_OUTPUT_JOB_KINDS = {"workflow.check", "model.download", "model.remove", "model.cache_evict", "engine.install", "publish.video", "network.benchmark"}
 _PAIRING_NONCES: dict[tuple[str, str], float] = {}
 _PAIRING_NONCE_TTL_S = 900.0
 
@@ -424,7 +428,26 @@ async def project_command(project_id: str, req: ProjectCommandReq, db: Session =
         if "guided_step" in p:
             proj.guided_step = int(p["guided_step"])
         if "settings" in p and isinstance(p["settings"], dict):
-            proj.settings = {**proj.settings, **p["settings"]}
+            old_fps = project_fps(proj)
+            new_settings = {**proj.settings, **p["settings"]}
+            if "fps" in p["settings"]:
+                fps_in = p["settings"]["fps"]
+                valid_fps = {(int(o["num"]), int(o["den"])) for o in production.load_config("platform.json").get("fps_options", [])}
+                if not isinstance(fps_in, dict) or (int(fps_in.get("num", 0)), int(fps_in.get("den", 0))) not in valid_fps:
+                    raise HTTPException(status_code=422, detail={"code": "invalid_fps", "message": "不支持的帧率设置"})
+                proj.settings = new_settings
+                new_fps = project_fps(proj)
+                if new_fps != old_fps:
+                    ratio = float(new_fps / old_fps)
+                    for s in db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all():
+                        if not s.locked:
+                            s.duration_frames = max(1, round(s.duration_frames * ratio))
+                    if proj.timeline_data:
+                        tl = dict(proj.timeline_data)
+                        tl["fps"] = {"num": int(fps_in["num"]), "den": int(fps_in["den"])}
+                        proj.timeline_data = tl
+            else:
+                proj.settings = new_settings
     elif cmd == "update_script":
         proj.script_data = {**proj.script_data, **p}
     elif cmd == "add_shot":
@@ -564,6 +587,7 @@ def asset_row(a: AssetModel) -> dict[str, Any]:
         "tags": (a.source or {}).get("tags", []),
         "starred": bool((a.source or {}).get("starred")),
         "source": a.source,
+        "stale": lineage.stale_info(a),
         "immutable": a.immutable,
         "proxy_ids": a.proxy_ids,
         "original_name": a.original_name,
@@ -870,21 +894,8 @@ def list_capabilities(engine: str | None = None, device: str | None = None, qual
 
 # 16. GET /api/v1/models
 @router.get("/models")
-def list_models(capability: str | None = None, device: str | None = None, query: str | None = None):
-    config, names = production.load_config("generation_workflows.json"), {s["id"]: s["name"] for g in toolbox.groups() for s in g["stages"]}
-    sets: dict[str, dict[str, Any]] = {}
-    for kind, entries in config["capabilities"].items():
-        if (capability and kind != capability) or (device and device not in allowed_pools_for_task(kind)):
-            continue
-        for e in entries:
-            one = sets.setdefault(e["model"], {"id": e["model"], "family": config["model_names"].get(e["model"], e["model"]), "on": e["model"] not in config["off"], "stages": [], "tasks": [], "engines": [], "recipes": []})
-            for field, value in (("stages", names.get(kind)), ("tasks", kind), ("engines", config["engines"][e.get("engine", "comfyui")]["name"]), ("recipes", e["template"])):
-                if value and value not in one[field]:
-                    one[field].append(value)
-    models = list(sets.values())
-    if query:
-        ql = query.lower()
-        models = [m for m in models if ql in m["id"].lower() or ql in m["family"].lower()]
+def list_models(capability: str | None = None, device: str | None = None, query: str | None = None, db: Session = Depends(get_db)):
+    models = model_library.unified_models(db, capability=capability, device=device, query=query)
     return {"items": models, "total": len(models)}
 
 
@@ -982,8 +993,8 @@ class ModelSwitchReq(BaseModel):
 
 
 @router.put("/models/{model_id}")
-def switch_model(model_id: str, req: ModelSwitchReq):
-    return {"off": model_library.switch(model_id, req.on)}
+def switch_model(model_id: str, req: ModelSwitchReq, db: Session = Depends(get_db)):
+    return {"off": model_library.switch(model_id, req.on, db=db)}
 
 
 @router.get("/models/library")
@@ -1049,7 +1060,7 @@ def _model_sets(w: WorkerModel) -> list[dict[str, Any]]:
 # 19. POST /api/v1/workers/register
 class WorkerRegisterReq(BaseModel):
     worker_id: str
-    version: str = "1.0.0"
+    version: str = "1.4.0"
     capability_manifest: dict[str, Any] = Field(default_factory=dict)
     hardware: dict[str, Any] = Field(default_factory=dict)
 
@@ -1093,7 +1104,7 @@ def register_worker(req: WorkerRegisterReq, paired: str = Depends(paired_worker)
 
 # 20. POST /api/v1/workers/{worker_id}/heartbeat
 class WorkerHeartbeatReq(BaseModel):
-    version: str = "1.0.0"
+    version: str = "1.4.0"
     metrics: dict[str, Any] = Field(default_factory=dict)
     active_attempt: str | None = None
     available_models: list[str] = Field(default_factory=list)
@@ -1161,13 +1172,20 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
     if job is not None and job.state in (production.ACTIVE_JOB_STATES - {"paused"}):
         if (only := (job.params or {}).get("worker_id")) not in (None, w.id):
             raise HTTPException(status_code=403, detail={"code": "wrong_worker", "message": f"该任务指定由 {only} 执行"})
+        maint = is_maintenance({"kind": job.kind, "params": job.params}, w.id)
+        if not maint:
+            compat_ok, compat_why = check_compatibility(w, job)
+            if not compat_ok:
+                raise HTTPException(status_code=403, detail={"code": "incompatible_worker", "message": compat_why})
+            if throttled := scheduling.throttle_reason(w):
+                raise HTTPException(status_code=409, detail={"code": "worker_throttled", "message": throttled})
         model_sha = job.model_ids[0] if job.model_ids else "default"
         busy_other = w.pool == "video" and db.scalar(
             select(JobModel.id).where(JobModel.worker_id == w.id, JobModel.id != job.id, JobModel.state.in_(("leased", "running"))).limit(1)
         ) is not None
         active_leases = {w.gpu_uuid} if busy_other else set()
         try:
-            is_maintenance({"kind": job.kind, "params": job.params}, w.id) or check_admission(
+            maint or check_admission(
                 job={"id": job.id, "kind": job.kind, "workflow_sha": job.workflow_sha, "model_sha": model_sha},
                 worker={"uuid": w.gpu_uuid, "pool": w.pool, "healthy": production.is_online(w)},
                 qualified=qualified_map,
@@ -1378,9 +1396,27 @@ async def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq
             raise HTTPException(status_code=422, detail={"code": "output_hash_mismatch", "message": f"产物校验值不匹配：{aid}"})
         verified_assets.append(asset)
     toolbox.on_job_done(db, job, req.metrics)
+    loras.on_train_done(db, job, req.metrics)
+    metrics_out = dict(req.metrics or {})
+    if verified_assets:
+        first_vid = (verified_assets[0].media_info or {}).get("video") or {}
+        req_fps = (job.params or {}).get("fps")
+        actual_fps = first_vid.get("fps")
+        if req_fps and actual_fps:
+            actual_val = float(Fraction(str(actual_fps)))
+            req_val = float(Fraction(str(req_fps)))
+            matched = abs(actual_val - req_val) <= 0.1
+            fps_conv = "native" if matched else {"source_fps": round(actual_val, 3), "target_fps": round(req_val, 3), "method": "mlt_or_engine"}
+            metrics_out["fps_conversion"] = fps_conv
+            verified_assets[0].source = {**(verified_assets[0].source or {}), "fps_conversion": fps_conv}
+        upstream_ids = list(job.input_assets or [])
+        if job.kind == "render.final":
+            upstream_ids = list(dict.fromkeys([*upstream_ids, *((job.params or {}).get("plan", {}).get("asset_ids") or [])]))
+        if upstream_ids:
+            lineage.record_edges(db, upstream_ids, req.output_asset_ids, relation=job.kind, project_id=job.project_id)
     job.outputs = req.output_asset_ids
     job.state = "succeeded"
-    job.events = [*(job.events or []), {"seq": len(job.events or []), "state": "succeeded", "ts": datetime.now(timezone.utc).isoformat(), "metrics": req.metrics}]
+    job.events = [*(job.events or []), {"seq": len(job.events or []), "state": "succeeded", "ts": datetime.now(timezone.utc).isoformat(), "metrics": metrics_out}]
     job.progress = 1.0
     w = db.get(WorkerModel, worker_id)
     if w and w.active_attempt == req.attempt_id:
@@ -1499,17 +1535,22 @@ async def create_shot_take(project_id: str, shot_id: str, req: TakeCreateReq, db
         raise HTTPException(status_code=409, detail={"code": "locked", "message": f"镜头 {shot.order_index} 锁定了，先解锁再拍"})
 
     spec = production.shot_job(proj, shot)
-    job_resp = await create_job(
-        JobCreateReq(
-            project_id=project_id,
-            capability=req.capability,
-            params={**spec["params"], **req.params},
-            asset_ids=spec["asset_ids"],
-            model_selection=spec["model_ids"],
-            idempotency_key=req.idempotency_key,
-        ),
-        db=db,
+    job_model = production.add_job(
+        db,
+        project_id,
+        req.capability,
+        {**spec["params"], **req.params},
+        asset_ids=spec["asset_ids"],
+        model_ids=spec["model_ids"],
+        idempotency_key=req.idempotency_key,
+        explicit_model=spec.get("explicit_model", False),
+        extra_lora_ids=spec.get("extra_lora_ids"),
     )
+    job_resp = _serialize_job(job_model)
+    save_idempotency(db, "create_job", req.idempotency_key, {**spec["params"], **req.params}, job_resp)
+    db.commit()
+    await production.launch_job(db, job_model)
+    job_resp = _serialize_job(job_model)
     take = db.scalar(select(TakeModel).where(TakeModel.shot_id == shot_id, TakeModel.job_id == job_resp["id"]))
     if take is None:
         take = TakeModel(
@@ -1552,6 +1593,8 @@ async def create_takes(project_id: str, req: TakesReq, db: Session = Depends(get
             spec["params"],
             asset_ids=spec["asset_ids"],
             model_ids=spec["model_ids"],
+            explicit_model=spec.get("explicit_model", False),
+            extra_lora_ids=spec.get("extra_lora_ids"),
         )
         take = TakeModel(
             shot_id=shot.id,
@@ -1780,6 +1823,7 @@ class RenderReq(BaseModel):
     loudness: str | None = None
     fast: bool = False  # 能用显卡编码就用，不行自动用处理器
     at: float | None = Field(default=None, ge=0)  # 只要一张画面时，第几秒
+    chapter_shot_id: str | None = None
     idempotency_key: str | None = None
 
 
@@ -1787,7 +1831,7 @@ class RenderReq(BaseModel):
 async def create_render(project_id: str, req: RenderReq, db: Session = Depends(get_db)):
     if not db.get(ProjectModel, project_id):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
-    job = production.add_render_job(db, project_id, req.preset or production.project_setting(db, project_id, "render_preset"), req.idempotency_key, req.aspect, req.loudness, req.fast, req.at)
+    job = production.add_render_job(db, project_id, req.preset or production.project_setting(db, project_id, "render_preset"), req.idempotency_key, req.aspect, req.loudness, req.fast, req.at, chapter_shot_id=req.chapter_shot_id)
     db.commit()
     await production.launch_job(db, job)
     return _serialize_job(job)
@@ -1801,17 +1845,30 @@ class ExportReq(BaseModel):
     loudness: str | None = None
     fast: bool = False
     at: float | None = Field(default=None, ge=0)
+    chapter_shot_id: str | None = None
     idempotency_key: str | None = None
+
+
+def _versioned_export_path(proj: ProjectModel, fmt: str, suffix: str) -> tuple[str, Path]:
+    exports_dir = _vault().exports_dir
+    exports_dir.mkdir(parents=True, exist_ok=True)
+    rev = f"v{proj.current_revision[:8]}" if proj.current_revision else "v0"
+    stem = f"{production._safe_file_token(proj.title)}_{rev}_{fmt}"
+    name = f"{stem}{suffix}"
+    if (exports_dir / name).exists():
+        name = f"{stem}_{uuid.uuid4().hex[:6]}{suffix}"
+    return name, exports_dir / name
 
 
 @router.post("/projects/{project_id}/exports")
 async def create_export(project_id: str, req: ExportReq, db: Session = Depends(get_db)):
-    """成片交给渲染任务；剪辑工程包和字幕当场做好，给下载地址。"""
+    """成片交给渲染任务；剪辑工程包和字幕当场做好，按版本号防覆盖命名给下载地址。"""
     proj = db.get(ProjectModel, project_id)
     if not proj:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     if req.format == "mp4":
-        return await create_render(project_id, RenderReq(preset=req.preset, aspect=req.aspect, loudness=req.loudness, fast=req.fast, at=req.at, idempotency_key=req.idempotency_key), db=db)
+        job = await create_render(project_id, RenderReq(preset=req.preset, aspect=req.aspect, loudness=req.loudness, fast=req.fast, at=req.at, chapter_shot_id=req.chapter_shot_id, idempotency_key=req.idempotency_key), db=db)
+        return {**job, "delivery_filename": (job.get("params") or {}).get("delivery_filename")}
     if req.format not in {*EXPORTERS, "jianying"}:
         raise HTTPException(status_code=422, detail={"code": "unknown_format", "message": f"不支持导出这种格式：{req.format}"})
     ids = {c.get("asset_id") for t in (proj.timeline_data or {}).get("tracks", []) for c in t["clips"]}
@@ -1825,20 +1882,90 @@ async def create_export(project_id: str, req: ExportReq, db: Session = Depends(g
             size = tuple(cfg["aspects"][production.project_setting(db, project_id, "aspect")])
             return {"state": "succeeded", **await asyncio.to_thread(export_jianying, proj.title, proj.timeline_data or {}, media, folder, size)}
         suffix, build = EXPORTERS[req.format]
-        out = _vault().exports_dir / f"{project_id}{suffix}"
+        filename, out = _versioned_export_path(proj, req.format, suffix)
         info = await asyncio.to_thread(build, proj.title, proj.timeline_data or {}, media, out)
+        (_vault().exports_dir / f"{project_id}{suffix}").write_bytes(out.read_bytes())
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"code": "nothing_to_export", "message": str(exc)}) from exc
-    return {**info, "state": "succeeded", "download_url": f"/api/v1/projects/{project_id}/exports/{req.format}", "download_filename": f"{proj.title}{suffix}"}
+    url = f"/api/v1/projects/{project_id}/exports/{req.format}?file={filename}"
+    entry = {"id": str(uuid.uuid4()), "format": req.format, "filename": filename, "revision": proj.current_revision, "download_url": url, "created_at": datetime.now(timezone.utc).isoformat()}
+    proj.settings = {**(proj.settings or {}), "deliveries": [entry, *((proj.settings or {}).get("deliveries") or [])][:200]}
+    db.commit()
+    return {**info, "state": "succeeded", "download_url": url, "download_filename": filename, "delivery_filename": filename}
 
 
 @router.get("/projects/{project_id}/exports/{fmt}")
-def download_export(project_id: str, fmt: str, db: Session = Depends(get_db)):
+def download_export(project_id: str, fmt: str, file: str | None = None, db: Session = Depends(get_db)):
     proj = db.get(ProjectModel, project_id)
-    path = _vault().exports_dir / f"{project_id}{EXPORTERS[fmt][0]}" if proj and fmt in EXPORTERS else None
-    if not path or not path.is_file():
+    if not proj or fmt not in EXPORTERS:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "还没有导出过"})
-    return FileResponse(path, filename=f"{proj.title}{EXPORTERS[fmt][0]}")
+    suffix, exports_dir = EXPORTERS[fmt][0], _vault().exports_dir
+    recorded = [d for d in ((proj.settings or {}).get("deliveries") or []) if d.get("format") == fmt]
+    if file:
+        safe = Path(file).name
+        if safe != file or not safe.endswith(suffix) or safe not in {d.get("filename") for d in recorded} or not (exports_dir / safe).is_file():
+            raise HTTPException(status_code=404, detail={"code": "not_found", "message": "找不到这份导出文件"})
+        return FileResponse(exports_dir / safe, filename=safe)
+    path = exports_dir / f"{project_id}{suffix}"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "还没有导出过"})
+    return FileResponse(path, filename=recorded[0]["filename"] if recorded else f"{proj.title}{suffix}")
+
+
+@router.get("/projects/{project_id}/deliveries")
+def list_project_deliveries(project_id: str, db: Session = Depends(get_db)):
+    """List versioned, overwrite-safe deliveries for a project."""
+    proj = db.get(ProjectModel, project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    rows = db.scalars(select(JobModel).where(JobModel.project_id == project_id, JobModel.kind.in_(("render.final", "variant.subtitle"))).order_by(desc(JobModel.created_at)).limit(200)).all()
+    items = []
+    for job in rows:
+        p, aid = job.params or {}, (job.outputs[0] if job.outputs else None)
+        asset = db.get(AssetModel, aid) if aid else None
+        items.append({"id": job.id, "job_id": job.id, "kind": job.kind, "state": job.state, "preset": p.get("preset"), "aspect": p.get("aspect"), "output_kind": p.get("kind", "film"), "chapter_shot_id": p.get("chapter_shot_id"), "chapter_name": p.get("chapter_name"), "revision": p.get("revision"), "filename": p.get("delivery_filename") or (asset.original_name if asset else f"{proj.title}.mp4"), "asset_id": aid, "download_url": f"/api/v1/assets/{aid}/content" if aid and job.state == "succeeded" else None, "wait_reason": job.wait_reason, "created_at": job.created_at.isoformat() if job.created_at else None})
+    for d in (proj.settings or {}).get("deliveries") or []:
+        items.append({"id": d.get("id") or d.get("filename"), "job_id": None, "kind": f"export.{d.get('format', 'file')}", "state": "succeeded", "preset": d.get("format"), "aspect": None, "output_kind": "file", "chapter_shot_id": None, "chapter_name": None, "revision": d.get("revision"), "filename": d.get("filename"), "asset_id": None, "download_url": d.get("download_url"), "wait_reason": None, "created_at": d.get("created_at")})
+    items.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    return {"items": items}
+
+
+class BatchExportItemReq(BaseModel):
+    project_id: str
+    preset: str | None = None
+    aspects: list[str] = Field(default_factory=list)
+    loudness: str | None = None
+    fast: bool = False
+    chapter_shot_id: str | None = None
+
+
+class BatchExportReq(BaseModel):
+    items: list[BatchExportItemReq] = Field(min_length=1, max_length=100)
+
+
+@router.post("/exports/batch")
+async def create_batch_exports(req: BatchExportReq, db: Session = Depends(get_db)):
+    """Submit independent Temporal render jobs across multiple projects and aspects with isolated per-item failures."""
+    batch_id, results = str(uuid.uuid4()), []
+    for spec in req.items:
+        proj = db.get(ProjectModel, spec.project_id)
+        if proj is None:
+            results.append({"project_id": spec.project_id, "project_title": "", "aspect": spec.aspects[0] if spec.aspects else None, "preset": spec.preset, "delivery_filename": None, "state": "failed", "error": "项目不存在", "job": None})
+            continue
+        preset = spec.preset or production.project_setting(db, proj.id, "render_preset")
+        aspects = list(dict.fromkeys(spec.aspects)) if spec.aspects else [production.project_setting(db, proj.id, "aspect")]
+        for aspect in aspects:
+            try:
+                job = production.add_render_job(db, proj.id, preset, aspect=aspect, loudness=spec.loudness, fast=spec.fast, chapter_shot_id=spec.chapter_shot_id)
+                db.commit()
+                await production.launch_job(db, job)
+                ser = _serialize_job(job)
+                results.append({"project_id": proj.id, "project_title": proj.title, "aspect": aspect, "preset": preset, "delivery_filename": (ser.get("params") or {}).get("delivery_filename"), "state": ser["state"], "error": None, "job": ser})
+            except HTTPException as exc:
+                db.rollback()
+                msg = exc.detail.get("message") if isinstance(exc.detail, dict) else str(exc.detail)
+                results.append({"project_id": proj.id, "project_title": proj.title, "aspect": aspect, "preset": preset, "delivery_filename": None, "state": "failed", "error": msg, "job": None})
+    return {"batch_id": batch_id, "items": results}
 
 
 @router.get("/director/styles")
@@ -1949,6 +2076,7 @@ def platform_options():
         "loudness_targets": render["loudness_targets"],
         "subtitle": {k: render["subtitle"][k] for k in ("family", "size", "fgcolour", "olcolour", "outline", "valign")} | {"safe": render["subtitle_safe"]},
         "defaults": cfg["project_defaults"],
+        "fps_options": cfg.get("fps_options", []),
         "refresh_ms": cfg["refresh_ms"],
         "shot_sizes": [{"id": s["id"], "name": s["name"]} for s in cfg["shot_sizes"]],
         "shot_size_unset": cfg["shot_size_unset"],
@@ -2222,15 +2350,27 @@ class RunApproveReq(BaseModel):
     step_id: str
     decision: str
     reason: str = ""
+    confirmation_token: str | None = None
     idempotency_key: str | None = None
 
 
 @router.post("/runs/{run_id}/approve")
 async def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
+    token = req.confirmation_token or req.idempotency_key
+    action_key = f"run.approve:{run_id}:{req.step_id}"
+    payload = {"step_id": req.step_id, "decision": req.decision, "reason": req.reason}
+    if token:
+        cached = enforce_idempotent_human_action(db, action_key, token, payload, require_token=True)
+        if cached is not None:
+            return cached
     run = _get_run(db, run_id)
     await _control_run(db, run, "approve", req.step_id, req.decision)
     db.refresh(run)
-    return _serialize_run(run)
+    resp = _serialize_run(run)
+    if token:
+        record_human_action_result(db, action_key, token, payload, resp)
+        db.commit()
+    return resp
 
 
 class RunCheckpointReq(BaseModel):
@@ -2298,6 +2438,7 @@ class ProviderImportReq(BaseModel):
     local_asset_ids: list[str] = Field(default_factory=list)
     source_url: str | None = None
     consent: bool = False
+    confirmation_token: str | None = None
     idempotency_key: str | None = None
 
 
@@ -2305,9 +2446,19 @@ class ProviderImportReq(BaseModel):
 def provider_import(req: ProviderImportReq, db: Session = Depends(get_db)):
     if not req.consent:
         raise HTTPException(status_code=403, detail={"code": "forbidden", "message": "必须确认素材授权与隐私同意"})
+    token = req.confirmation_token or req.idempotency_key
+    action_key = f"provider.import:{req.provider_name}"
+    payload = {"provider_name": req.provider_name, "local_asset_ids": req.local_asset_ids, "source_url": req.source_url, "consent": req.consent}
+    if token:
+        cached = enforce_idempotent_human_action(db, action_key, token, payload, require_token=True)
+        if cached is not None:
+            return cached
     emit_event(db, "provider.imported", {"provider": req.provider_name, "asset_ids": req.local_asset_ids})
+    resp = {"provider": req.provider_name, "asset_refs": req.local_asset_ids, "source_url": req.source_url}
+    if token:
+        record_human_action_result(db, action_key, token, payload, resp)
     db.commit()
-    return {"provider": req.provider_name, "asset_refs": req.local_asset_ids, "source_url": req.source_url}
+    return resp
 
 
 # 49. GET /api/v1/cluster
@@ -2315,8 +2466,12 @@ def provider_import(req: ProviderImportReq, db: Session = Depends(get_db)):
 def get_cluster(db: Session = Depends(get_db)):
     workers = db.scalars(select(WorkerModel)).all()
     active_jobs = db.scalars(select(JobModel).where(JobModel.state.in_(["queued", "leased", "running", "WAITING_DEVICE"]))).all()
-    return {
-        "workers": [
+    now_utc = datetime.now(timezone.utc)
+    worker_rows = []
+    for w in workers:
+        compat_ok, compat_why = check_compatibility(w)
+        metrics = w.metrics or {}
+        worker_rows.append(
             {
                 "id": w.id,
                 "pool": w.pool,
@@ -2330,12 +2485,18 @@ def get_cluster(db: Session = Depends(get_db)):
                 "health": "online" if production.is_online(w) else "offline",
                 "active_attempt": w.active_attempt,
                 "last_seen": w.last_seen.isoformat() if w.last_seen else None,
+                "last_seen_age_s": round((now_utc - w.last_seen).total_seconds(), 1) if w.last_seen else None,
                 "role": (w.capability_manifest or {}).get("role", ""),
+                "compat_status": "compatible" if compat_ok else "incompatible",
+                "incompatible_reason": "" if compat_ok else compat_why,
+                "throttle_reason": scheduling.throttle_reason(w),
+                "cache": metrics.get("cache") or {},
                 "models": _model_sets(w),
                 "engines": list(_engines(w).values()),
             }
-            for w in workers
-        ],
+        )
+    return {
+        "workers": worker_rows,
         "metrics": {
             "total_workers": len(workers),
             "online_video_50xx": len([w for w in workers if w.pool == "video" and production.is_online(w)]),

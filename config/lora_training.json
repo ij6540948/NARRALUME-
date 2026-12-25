@@ -1,0 +1,226 @@
+{
+  "说明": "人物 LoRA 训练配置（A09-12 / A28-03）：由锁定的 ostris/ai-toolkit 在单卡 16GB 独立环境中执行，超参、低显存 YAML 模板和授权校验规则全部外置在此，代码不写死模型名或超参。",
+  "engine": {
+    "name": "ai-toolkit",
+    "repo": "ostris/ai-toolkit",
+    "revision": "0365b2d59267295242b0436475ca6d8a784c185c",
+    "min_vram_gb": 15,
+    "pool": "video"
+  },
+  "consent": {
+    "require_owner_confirmed": true,
+    "allowed_rights_basis": [
+      "self_created",
+      "licensed",
+      "model_release",
+      "company_owned"
+    ]
+  },
+  "limits": {
+    "min_samples": 3,
+    "max_samples": 50,
+    "min_steps": 100,
+    "max_steps": 6000,
+    "default_steps": 1000,
+    "min_rank": 4,
+    "max_rank": 64,
+    "trigger_word_pattern": "^[A-Za-z0-9_\\-\\u4e00-\\u9fff]{2,48}$"
+  },
+  "defaults": {
+    "low_vram": true,
+    "quantize": true,
+    "qtype": "qfloat8",
+    "gradient_checkpointing": true,
+    "cache_latents_to_disk": true,
+    "cache_text_embeddings": true,
+    "optimizer": "adamw8bit",
+    "batch_size": 1,
+    "lr": 0.0001,
+    "dtype": "bf16",
+    "save_dtype": "float16",
+    "network_type": "lora",
+    "network_rank": 16,
+    "network_alpha": 16,
+    "save_every": 250,
+    "max_step_saves_to_keep": 4,
+    "resolution": [
+      512,
+      768
+    ]
+  },
+  "families": {
+    "minimax-h3": {
+      "name": "MiniMax H3",
+      "stage": "video.generate",
+      "arch": "minimax_h3",
+      "uses_comfy_models_path": true,
+      "default_model_ref": "minimax_h3",
+      "default_steps": 1000,
+      "quantize": true,
+      "qtype": "qfloat8",
+      "low_vram": true,
+      "resolution": [
+        512,
+        768
+      ],
+      "save_every": 250,
+      "network_rank": 16,
+      "network_alpha": 16,
+      "lr": 0.0001
+    },
+    "qwen-image-2.1": {
+      "name": "Qwen-Image 2.1",
+      "stage": "image.generate",
+      "arch": "qwen_image_2",
+      "uses_comfy_models_path": true,
+      "default_model_ref": "Qwen/Qwen-Image-2.1",
+      "default_steps": 1000,
+      "quantize": true,
+      "qtype": "qfloat8",
+      "low_vram": true,
+      "resolution": [
+        512,
+        768
+      ],
+      "save_every": 250,
+      "network_rank": 16,
+      "network_alpha": 16,
+      "lr": 0.0001
+    },
+    "qwen-image": {
+      "name": "Qwen-Image",
+      "stage": "image.generate",
+      "arch": "qwen_image",
+      "uses_comfy_models_path": false,
+      "default_model_ref": "Qwen/Qwen-Image",
+      "default_steps": 1000,
+      "quantize": true,
+      "qtype": "qfloat8",
+      "low_vram": true,
+      "resolution": [
+        512,
+        768
+      ],
+      "save_every": 250,
+      "network_rank": 16,
+      "network_alpha": 16,
+      "lr": 0.0001
+    },
+    "z-image": {
+      "name": "Z-Image",
+      "stage": "image.generate",
+      "arch": "z_image",
+      "uses_comfy_models_path": false,
+      "default_model_ref": "Tongyi-MAI/Z-Image-Turbo",
+      "default_steps": 800,
+      "quantize": true,
+      "qtype": "qfloat8",
+      "low_vram": true,
+      "resolution": [
+        512,
+        768
+      ],
+      "save_every": 200,
+      "network_rank": 16,
+      "network_alpha": 16,
+      "lr": 0.0001
+    },
+    "wan-2.2": {
+      "name": "Wan 2.2",
+      "stage": "video.generate",
+      "arch": "wan22",
+      "uses_comfy_models_path": true,
+      "default_model_ref": "Wan-AI/Wan2.2-I2V-A14B",
+      "default_steps": 1200,
+      "quantize": true,
+      "qtype": "qfloat8",
+      "low_vram": true,
+      "resolution": [
+        512,
+        768
+      ],
+      "save_every": 250,
+      "network_rank": 16,
+      "network_alpha": 16,
+      "lr": 0.0001
+    },
+    "ltx": {
+      "name": "LTX",
+      "stage": "video.generate",
+      "arch": "ltx2",
+      "uses_comfy_models_path": true,
+      "default_model_ref": "Lightricks/LTX-2",
+      "default_steps": 1000,
+      "quantize": true,
+      "qtype": "qfloat8",
+      "low_vram": true,
+      "resolution": [
+        512,
+        768
+      ],
+      "save_every": 250,
+      "network_rank": 16,
+      "network_alpha": 16,
+      "lr": 0.0001
+    }
+  },
+  "lora_train_tool": {
+    "说明": "供主线集成写入 config/tools.json[\"capabilities\"][\"lora.train\"] 的标准条目定义。",
+    "capability": "lora.train",
+    "entry": {
+      "name": "ai-toolkit",
+      "dir": "ai-toolkit",
+      "at_home": true,
+      "source": {
+        "url": "https://github.com/ostris/ai-toolkit/archive/{revision}.zip",
+        "revision": "0365b2d59267295242b0436475ca6d8a784c185c"
+      },
+      "setup": [
+        [
+          "%SystemRoot%/System32/tar.exe",
+          "-xf",
+          "{archive}",
+          "-C",
+          "{dir}",
+          "--strip-components=1"
+        ],
+        [
+          "uv",
+          "venv",
+          "--python",
+          "3.12",
+          "--clear"
+        ],
+        [
+          "uv",
+          "pip",
+          "install",
+          "--python",
+          "{dir}/.venv/Scripts/python.exe",
+          "-r",
+          "requirements.txt"
+        ]
+      ],
+      "python": ".venv/Scripts/python.exe",
+      "env": {
+        "MODELS_PATH": "{models_path}",
+        "HF_HUB_DISABLE_SYMLINKS": "1"
+      },
+      "writes": {
+        "train.yaml": "train_yaml",
+        "manifest.json": "manifest_json"
+      },
+      "command": [
+        "{home}/run.py",
+        "{out}/train.yaml",
+        "--log",
+        "{out}/train.log"
+      ],
+      "outputs": [
+        "output/*/*.safetensors",
+        "train.log"
+      ],
+      "progress": "whole"
+    }
+  }
+}

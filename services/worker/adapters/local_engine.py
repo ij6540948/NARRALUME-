@@ -7,12 +7,16 @@ import os
 import shutil
 import subprocess
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import httpx
 import psutil
 import pynvml
+
+from .gpu_discovery import config_path
+from .model_trust import is_offline_mode, offline_env
 
 OnEvent = Callable[[float | None, str], None]
 
@@ -23,6 +27,56 @@ class EngineError(RuntimeError):
 
 def engines_root() -> Path:
     return Path(os.getenv("NARRALUME_ENGINES_DIR") or os.path.expandvars("%ProgramData%/Narralume/engines"))
+
+
+def _read_git_commit(node_dir: Path) -> str:
+    head = node_dir / ".git" / "HEAD"
+    if not head.is_file():
+        return ""
+    text = head.read_text(encoding="utf-8", errors="ignore").strip()
+    if text.startswith("ref:"):
+        ref_file = node_dir / ".git" / text.split(":", 1)[1].strip()
+        return ref_file.read_text(encoding="utf-8", errors="ignore").strip() if ref_file.is_file() else ""
+    return text
+
+
+def verify_custom_nodes(comfy_root: Path, lock_path: Path | None = None) -> dict[str, Any]:
+    """Enforce custom_nodes_lock.json whitelist and quarantine unapproved/drifted ComfyUI custom nodes (A27-03)."""
+    lock_file = lock_path or config_path("custom_nodes_lock.json")
+    nodes_dir = comfy_root / "custom_nodes"
+    if not lock_file.is_file() or not nodes_dir.is_dir():
+        return {"checked": False, "approved": [], "quarantined": []}
+    lock_doc = json.loads(lock_file.read_text(encoding="utf-8"))
+    raw_nodes = lock_doc.get("nodes") if isinstance(lock_doc, dict) else lock_doc
+    allowed: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_nodes, dict):
+        allowed = {k: v for k, v in raw_nodes.items() if isinstance(v, dict) and v.get("enabled", True)}
+    elif isinstance(raw_nodes, list):
+        allowed = {str(n["name"]): n for n in raw_nodes if isinstance(n, dict) and n.get("name") and n.get("enabled", True)}
+
+    quarantine = comfy_root / "custom_nodes_quarantine"
+    approved, quarantined = [], []
+    for child in sorted(nodes_dir.iterdir()):
+        if not child.is_dir() or child.name.startswith(".") or child.name == "__pycache__":
+            continue
+        spec = allowed.get(child.name)
+        reason = ""
+        if spec is None:
+            reason = "not_in_whitelist"
+        elif expected_commit := str(spec.get("commit") or "").strip():
+            actual_commit = _read_git_commit(child)
+            if actual_commit and not actual_commit.startswith(expected_commit):
+                reason = f"commit_mismatch:{actual_commit[:12]}"
+        if reason:
+            quarantine.mkdir(parents=True, exist_ok=True)
+            dest = quarantine / child.name
+            if dest.exists():
+                shutil.rmtree(dest)
+            shutil.move(str(child), str(dest))
+            quarantined.append({"name": child.name, "reason": reason, "quarantined_to": str(dest)})
+        else:
+            approved.append(child.name)
+    return {"checked": True, "approved": approved, "quarantined": quarantined}
 
 
 class LocalEngine:
@@ -49,7 +103,8 @@ class LocalEngine:
     # —— 安装 ——
     def _run(self, cmd: list[str], path: str, on_event: OnEvent, stop: threading.Event) -> None:
         exe = shutil.which(cmd[0], path=path) or cmd[0]
-        proc = subprocess.Popen([exe, *cmd[1:]], cwd=self.dir, env={**os.environ, "PATH": path, "PYTHONUTF8": "1", **{k: v.replace("{home}", str(self.dir)) for k, v in self.spec.get("env", {}).items()}}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        env = offline_env({**os.environ, "PATH": path, "PYTHONUTF8": "1", **{k: v.replace("{home}", str(self.dir)) for k, v in self.spec.get("env", {}).items()}})
+        proc = subprocess.Popen([exe, *cmd[1:]], cwd=self.dir, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         done = threading.Event()
 
         def watch() -> None:
@@ -70,7 +125,9 @@ class LocalEngine:
             raise EngineError(f"{self.name}没有装完：{last[-400:]}")
 
     def _download(self, url: str, dest: Path, on_event: OnEvent, stop: threading.Event) -> None:
-        """用系统自带的 curl 下载，断了接着下。"""
+        """用系统自带的 curl 下载，断了接着下；离线模式禁止访问外网。"""
+        if is_offline_mode():
+            raise EngineError("offline_mode_enabled: 离线模式下禁止外网下载引擎，请使用离线安装包")
         about = httpx.head(url, follow_redirects=True, timeout=60).headers
         size = int(about.get("content-length") or 0)
         if about.get("accept-ranges") != "bytes":  # 这种地址不能接着下，上次剩的半截不能用
@@ -143,9 +200,19 @@ class LocalEngine:
         for p in psutil.process_iter(["pid", "exe"]):  # 上次没关干净留下的，先收掉，免得占着显存
             if p.info["exe"] and Path(p.info["exe"]) == exe:
                 self._end(p.info["pid"])
+        serve_args = list(self.spec["serve"])
+        comfy_root = self.dir / "ComfyUI_windows_portable" / "ComfyUI"
+        if self.spec.get("upstream") == "ComfyUI":
+            verify_custom_nodes(comfy_root)
+            extra_yaml = Path(os.getenv("NARRALUME_EXTRA_MODEL_PATHS") or (self.dir / "extra_model_paths.yaml"))
+            if extra_yaml.is_file() and "--extra-model-paths-config" not in serve_args:
+                serve_args.extend(["--extra-model-paths-config", str(extra_yaml)])
+        env = offline_env({**os.environ, "PYTHONUTF8": "1"})
+        if self.spec.get("upstream") == "WanGP" and (models_dir := os.getenv("NARRALUME_MODELS_DIR")):
+            env["WANGP_MODELS_DIR"] = models_dir
         log = self.dir / "narralume.log"
         with log.open("w", encoding="utf-8") as out:
-            self.proc = subprocess.Popen([str(exe), *self.spec["serve"]], cwd=self.dir, env={**os.environ, "PYTHONUTF8": "1"}, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+            self.proc = subprocess.Popen([str(exe), *serve_args], cwd=self.dir, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         while not stop.wait(2):
             if self.proc.poll() is not None:
                 self.problem = f"{self.name}没有启动起来：{log.read_text(encoding='utf-8', errors='replace')[-600:]}"

@@ -34,8 +34,15 @@ Source: "..\runtime\shotcut\Shotcut\*"; DestDir: "{app}\shotcut"; Flags: ignorev
 Source: "..\runtime\llama\*"; DestDir: "{app}\llama"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\sdcpp\*"; DestDir: "{app}\sdcpp"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runtime\video2x\*"; DestDir: "{app}\video2x"; Excludes: "*.lib,include,cmake,pkgconfig"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\runtime\aria2\*"; DestDir: "{app}\aria2"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\runtime\iperf3\*"; DestDir: "{app}\iperf3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\runtime\rclone\*"; DestDir: "{app}\rclone"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\runtime\librehardwaremonitor\*"; DestDir: "{app}\librehardwaremonitor"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\runtime\winsw\WinSW-x64.exe"; DestDir: "{app}\services"; DestName: "narralume-gpu.exe"; Flags: ignoreversion
 Source: "services\narralume-gpu.xml"; DestDir: "{app}\services"; Flags: ignoreversion; AfterInstall: FillService
+
+[INI]
+Filename: "{app}\version-manifest.ini"; Section: "Release"; Key: "Version"; String: "{#MyAppVersion}"
 
 [Run]
 Filename: "{app}\services\narralume-gpu.exe"; Parameters: "install"; Flags: runhidden
@@ -45,15 +52,30 @@ Filename: "{app}\services\narralume-gpu.exe"; Parameters: "start"; Flags: runhid
 Filename: "{app}\services\narralume-gpu.exe"; Parameters: "stop --no-elevate"; Flags: runhidden; RunOnceId: "StopGpu"
 Filename: "{app}\services\narralume-gpu.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "RemoveGpu"
 
+[UninstallDelete]
+Type: files; Name: "{app}\version-manifest.ini"
+
 [Code]
 var
+  ConsentPage: TInputOptionWizardPage;
   Link: TInputQueryWizardPage;
   Store: TInputDirWizardPage;
 
 procedure InitializeWizard;
 begin
-  Link := CreateInputQueryPage(wpWelcome, '接到哪台主控', '在主控电脑上打开叙光，进“设置”里的“电脑和显卡”，就能看到配对码。', '');
-  Link.Add('主控地址（主控电脑的局域网地址，例如 http://192.168.1.10:8000）：', False);
+  ConsentPage := CreateInputOptionPage(
+    wpWelcome,
+    '节点角色与隐私确认',
+    '本机将作为叙光局域网算力节点运行，仅接受已配对主控的任务指令。',
+    '配对完成后令牌将存入 Windows 系统凭据库，不再在配置文件保留明文配对码。',
+    False,
+    False
+  );
+  ConsentPage.Add('我已知晓并同意将本机接入叙光局域网集群');
+  ConsentPage.Values[0] := False;
+
+  Link := CreateInputQueryPage(ConsentPage.ID, '接到哪台主控', '在主控电脑上打开叙光，进“设置”里的“电脑和显卡”，就能看到配对码。', '');
+  Link.Add('主控地址（主控电脑的局域网地址，留空将在局域网自动发现）：', False);
   Link.Add('配对码：', False);
   Link.Values[0] := GetPreviousData('Controller', ExpandConstant('{param:CONTROLLER|http://}'));
   Link.Values[1] := ExpandConstant('{param:CODE|}');
@@ -79,11 +101,18 @@ begin
     SetLength(Result, Length(Result) - 1);
 end;
 
-// 当场试一下能不能连上主控，免得装完才发现地址写错
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
+  if (CurPageID = ConsentPage.ID) and (not WizardSilent) and (not ConsentPage.Values[0]) then
+  begin
+    MsgBox('请先勾选同意节点隐私与局域网运行说明，再继续安装。', mbInformation, MB_OK);
+    Result := False;
+    Exit;
+  end;
   if CurPageID <> Link.ID then
+    Exit;
+  if (Address = '') or (Address = 'http:') or (Address = 'https:') then
     Exit;
   try
     DownloadTemporaryFile(Address + '/api/v1/health', 'health.json', '', nil);
@@ -108,11 +137,37 @@ begin
   SaveStringToFile(FileName, UTF8Encode(Text), False);
 end;
 
-// 升级时先停掉旧服务，文件才能替换；引擎和模型在另外的文件夹，不受影响
+// 升级时先停掉旧服务并保留上一可用版本（Worker.prev）；引擎和模型在另外的文件夹，不受影响
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
+  AppDir, PrevDir: String;
   Code: Integer;
 begin
-  Exec(ExpandConstant('{app}\services\narralume-gpu.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{app}\services\narralume-gpu.exe'), 'stop --no-elevate', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  AppDir := ExpandConstant('{app}');
+  PrevDir := ExpandConstant('{app}\..\Worker.prev');
+  if FileExists(AppDir + '\NarralumeWorker.exe') then
+  begin
+    DelTree(PrevDir, True, True, True);
+    ForceDirectories(PrevDir);
+    Exec(ExpandConstant('{sys}\robocopy.exe'), '"' + AppDir + '" "' + PrevDir + '" NarralumeWorker.exe version-manifest.ini /R:1 /W:1 /NFL /NDL /NJH /NJS', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
   Result := '';
+end;
+
+// 卸载默认保留引擎与模型目录；日志清理为可选项（/PURGELOGS=1）
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ShouldPurgeLogs: Boolean;
+  PurgeParam: String;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+  PurgeParam := ExpandConstant('{param:PURGELOGS|0}');
+  if UninstallSilent then
+    ShouldPurgeLogs := (PurgeParam = '1')
+  else
+    ShouldPurgeLogs := (MsgBox('是否同时清理算力机运行日志？' + #13#10 + '（默认“否”保留日志；您下载的引擎与模型文件夹始终保留。）', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES);
+  if ShouldPurgeLogs then
+    DelTree(ExpandConstant('{commonappdata}\Narralume\logs'), True, True, True);
 end;

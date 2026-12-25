@@ -5,25 +5,32 @@ import json
 import re
 import shutil
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import jsonschema
+from adapters.ai_director import DirectorError, look
+from adapters.route_admission import allowed_pools_for_task
+from adapters.viral_breakdown import LOOK, compute_cohort_ranking, read_table
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import Select, String, cast, desc, func, select
 from sqlalchemy.orm import Session
 
-from adapters.ai_director import DirectorError, look
-from adapters.route_admission import allowed_pools_for_task
-from adapters.viral_breakdown import LOOK, compute_cohort_ranking, read_table
-
 from .. import activity, live, production, quality, viral
 from .. import variants as variants_kit
 from ..config import settings
 from ..db import get_db
-from ..helpers import canonical_sha256, check_idempotency, emit_event, load_config, save_idempotency, save_preference, validate_domain_def
+from ..helpers import (
+    canonical_sha256,
+    check_idempotency,
+    emit_event,
+    load_config,
+    save_idempotency,
+    save_preference,
+    validate_domain_def,
+)
 from ..models import (
     AdaptationModel,
     AssetModel,
@@ -264,7 +271,7 @@ class Narrow:
         self.wants = [c.disposition == "saved" if saved else c.disposition != "excluded"]
         self.wants += [column == value for column, value in ((c.platform, platform), (c.market, market), (c.language, language), (c.category, cohort), (c.provenance["collection_scope"].as_string(), scope)) if value]
         if date_range:
-            self.wants.append(func.coalesce(c.published_at, c.observed_at) >= datetime.now(timezone.utc) - timedelta(days=int(date_range[:-1])))
+            self.wants.append(func.coalesce(c.published_at, c.observed_at) >= datetime.now(UTC) - timedelta(days=int(date_range[:-1])))
         if min_views is not None:
             self.wants.append(views >= min_views)
         if min_seconds is not None:
@@ -575,7 +582,7 @@ async def analyze_reference(reference_id: str, req: ReferenceAnalyzeReq, db: Ses
         raise HTTPException(status_code=403, detail={"code": "consent_required", "message": "镜头画面要发给你登录的 AI，先点同意"})
     if ref.analysis_data.get("text"):
         raise HTTPException(status_code=422, detail={"code": "no_pictures", "message": "这是一段文字，没有镜头可拆，直接深拆剧本就行"})
-    seen = {"ai": {"eyes": "ai", "consent": {"id": req.consent_id, "at": datetime.now(timezone.utc).isoformat()}}, "local": {"eyes": "local"}}
+    seen = {"ai": {"eyes": "ai", "consent": {"id": req.consent_id, "at": datetime.now(UTC).isoformat()}}, "local": {"eyes": "local"}}
     ref.analysis_data = {k: v for k, v in ref.analysis_data.items() if k not in {"eyes", "consent"}} | seen.get(req.engine_policy, {})
     if ref.source_asset_id:
         job = viral.break_down(db, ref)
@@ -1328,50 +1335,153 @@ def post_production_review(run_id: str, req: ProdReviewReq, db: Session = Depend
 
 # 85. POST /api/v3/production/runs/{run_id}/feedback
 class ProdFeedbackReq(BaseModel):
-    publication_id: str
-    artifact_id: str
+    publication_id: str = Field(min_length=1)
+    artifact_id: str = Field(min_length=1)
     actual_metric_snapshot: dict[str, Any]
-    source: str
-    variant_id: str
+    source: str = Field(min_length=1)
+    variant_id: str = Field(min_length=1)
     exposure_hours: float = 24.0
     paid_promotion: bool | None = None
     data_class: str = "actual"
+    platform: str = ""
+    account_id: str | None = None
+    language: str = ""
+    observed_at: datetime | None = None
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+    permission_scope: Literal["owner_authorized", "public_only", "user_export", "unavailable"] = "user_export"
+    unavailable_reason: str | None = None
+    idempotency_key: str | None = None
+
+
+def _run_owned_artifacts(db: Session, run: ProductionRunModel) -> tuple[set[str], set[str]]:
+    ids, shas, pids = set(), set(), ({run.project_id} if run.project_id else set())
+    for flow in _flows(db, run):
+        pids.add(flow.project_id)
+        outs = flow.outputs.values() if isinstance(flow.outputs, dict) else (flow.outputs or [])
+        ids.update(str(x) for x in outs if isinstance(x, str) and x)
+    for art in run.artifacts or []:
+        if isinstance(art, dict):
+            ids.update(str(art[k]) for k in ("asset_id", "id") if art.get(k))
+            if art.get("sha256"):
+                shas.add(str(art["sha256"]).lower())
+    for pid in pids:
+        if (proj := db.get(ProjectModel, pid)) is not None:
+            s = proj.settings or {}
+            ids.update(str(x) for x in s.get("linked_assets") or [] if x)
+            if isinstance(s.get("film"), dict) and s["film"].get("asset_id"):
+                ids.add(str(s["film"]["asset_id"]))
+        for a in db.scalars(select(AssetModel).where(AssetModel.project_id == pid)):
+            ids.add(a.id)
+            shas.add((a.sha256 or "").lower())
+        for t in db.scalars(select(TakeModel).join(ShotModel).where(ShotModel.project_id == pid)):
+            ids.update(str(x) for x in t.output_asset_ids or [] if x)
+    return ids, shas
 
 
 @router.post("/production/runs/{run_id}/feedback")
 def post_production_feedback(run_id: str, req: ProdFeedbackReq, db: Session = Depends(get_db)):
-    run = db.get(ProductionRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
+    run = _get(db, ProductionRunModel, run_id, "生产批次")
     artifact = _get(db, AssetModel, req.artifact_id, "成片")
-    record = {
-        "publication_id": req.publication_id,
-        "artifact_sha256": artifact.sha256,
-        "variant_id": req.variant_id,
-        "source_receipt": req.source,
-        "observed_at": datetime.now(timezone.utc).isoformat(),
-        "exposure_hours": req.exposure_hours,
-        "paid_promotion": req.paid_promotion,
-        "metrics": req.actual_metric_snapshot,
-        "data_class": req.data_class,
-    }
-    errs = validate_domain_def("Feedback", record)
-    if errs:
+    art_sha = (artifact.sha256 or "").lower()
+    owned_ids, owned_shas = _run_owned_artifacts(db, run)
+    if artifact.id not in owned_ids and art_sha not in owned_shas:
+        raise HTTPException(status_code=422, detail={"code": "artifact_not_in_run", "message": "成片不属于该生产批次，拒绝误绑定"})
+    plan = db.get(ProductionPlanModel, run.plan_id) if run.plan_id else None
+    valid_variants = {str(v["variant_id"]) for v in (plan.variants or []) if isinstance(v, dict) and v.get("variant_id")} if plan else set()
+    if valid_variants and req.variant_id not in valid_variants:
+        raise HTTPException(status_code=422, detail={"code": "unknown_variant", "message": f"变体 {req.variant_id} 不属于本批次计划"})
+    if req.exposure_hours <= 0:
+        raise HTTPException(status_code=422, detail={"code": "invalid_exposure_hours", "message": "exposure_hours 必须大于 0"})
+    if req.window_start and req.window_end and req.window_end <= req.window_start:
+        raise HTTPException(status_code=422, detail={"code": "invalid_window", "message": "时间窗结束必须晚于开始"})
+
+    vcfg = load_config("viral.json")
+    pub_keys = set(vcfg.get("feedback_public_metrics") or ["views", "likes", "comments", "shares", "saves"])
+    own_keys = set(vcfg.get("feedback_owner_metrics") or ["ctr", "retention", "avg_watch_seconds", "completion_rate", "revenue", "impressions", "clicks"])
+    for mk, mv in (req.actual_metric_snapshot or {}).items():
+        if mv is not None and isinstance(mv, (int, float)) and mv < 0:
+            raise HTTPException(status_code=422, detail={"code": "negative_metric", "message": f"指标 {mk} 不能为负数"})
+        if req.permission_scope in {"public_only", "unavailable"} and mk in own_keys and mv is not None:
+            raise HTTPException(status_code=422, detail={"code": "owner_metrics_forbidden", "message": f"{req.permission_scope} 下禁止填报或编造自有指标 {mk}"})
+    if req.permission_scope == "unavailable" and any(v is not None for v in (req.actual_metric_snapshot or {}).values()):
+        raise HTTPException(status_code=422, detail={"code": "unavailable_has_values", "message": "数据不可用时指标必须为 null 并标注原因"})
+
+    posts = db.scalars(select(JobModel).where(JobModel.kind == "publish.video", JobModel.params["mode"].as_string() == "post"))
+    pub_job = next((j for j in posts if j.id == req.publication_id or (j.params or {}).get("platform_post_id") == req.publication_id), None)
+    binding_mode, b_platform, b_account, b_lang = "external_receipt", req.platform.strip(), req.account_id, req.language.strip()
+    if pub_job is not None:
+        pub_sha = str((pub_job.params or {}).get("asset_sha256") or "").lower()
+        if pub_sha and pub_sha != art_sha:
+            raise HTTPException(status_code=409, detail={"code": "sha_mismatch", "message": "发布记录绑定的成片 SHA-256 与提交成片不一致"})
+        if req.window_start and pub_job.created_at:
+            pc = pub_job.created_at if pub_job.created_at.tzinfo else pub_job.created_at.replace(tzinfo=UTC)
+            ws = req.window_start if req.window_start.tzinfo else req.window_start.replace(tzinfo=UTC)
+            if ws < pc:
+                raise HTTPException(status_code=422, detail={"code": "window_before_publish", "message": "观测时间窗早于实际发布时间"})
+        binding_mode = "publish_job"
+        b_platform = b_platform or str((pub_job.params or {}).get("platform") or "")
+        b_account = b_account or (pub_job.params or {}).get("account")
+        b_lang = b_lang or str((pub_job.params or {}).get("locale") or (pub_job.params or {}).get("subtitle_language") or "")
+
+    ws_iso, we_iso = (req.window_start.isoformat() if req.window_start else None), (req.window_end.isoformat() if req.window_end else None)
+    dedup_key = canonical_sha256({"pub": req.publication_id, "sha": art_sha, "v": req.variant_id, "h": round(float(req.exposure_hours), 2), "ws": ws_iso, "we": we_iso})
+    for old in run.feedback_records or []:
+        if old.get("dedup_key") == dedup_key or (req.idempotency_key and old.get("idempotency_key") == req.idempotency_key):
+            return {"feedback_id": old["feedback_id"], "flags": ["duplicate_ignored"], "matched_variant": old["variant_id"], "deduplicated": True, "binding_mode": old.get("binding_mode", binding_mode)}
+
+    schema_rec = {"publication_id": req.publication_id, "artifact_sha256": art_sha, "variant_id": req.variant_id, "source_receipt": req.source, "observed_at": (req.observed_at or datetime.now(UTC)).isoformat(), "exposure_hours": req.exposure_hours, "paid_promotion": req.paid_promotion, "metrics": req.actual_metric_snapshot, "data_class": req.data_class}
+    if errs := validate_domain_def("Feedback", schema_rec):
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
     fb_id = str(uuid.uuid4())
-    run.feedback_records = [*(run.feedback_records or []), {"feedback_id": fb_id, **record}]
+    stored = {
+        "feedback_id": fb_id, **schema_rec, "artifact_id": artifact.id, "dedup_key": dedup_key, "idempotency_key": req.idempotency_key,
+        "binding_mode": binding_mode, "publish_job_id": pub_job.id if pub_job else None, "platform": b_platform, "account_id": b_account, "language": b_lang,
+        "permission_scope": req.permission_scope, "unavailable_reason": req.unavailable_reason or ("未授权或平台未提供自有指标" if req.permission_scope == "unavailable" else None),
+        "window_start": ws_iso, "window_end": we_iso,
+        "public_metrics": {k: v for k, v in req.actual_metric_snapshot.items() if k in pub_keys},
+        "owner_metrics": {k: v for k, v in req.actual_metric_snapshot.items() if k in own_keys},
+    }
+    run.feedback_records = [*(run.feedback_records or []), stored]
     db.commit()
-    return {"feedback_id": fb_id, "flags": ["verified_feedback_schema"], "matched_variant": req.variant_id}
+    return {"feedback_id": fb_id, "flags": ["verified_feedback_schema", f"bound:{binding_mode}"], "matched_variant": req.variant_id, "deduplicated": False, "binding_mode": binding_mode}
+
+
+def _compare_variants(records: list[dict[str, Any]], min_samples: int) -> list[dict[str, Any]]:
+    from statistics import mean
+
+    from sklearn.preprocessing import MinMaxScaler
+
+    groups: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
+    for rec in records:
+        if rec.get("permission_scope") != "unavailable":
+            bucket = max(1, round(float(rec.get("exposure_hours") or 24.0) / 12.0)) * 12
+            groups.setdefault((str(rec.get("platform") or "unknown"), str(rec.get("language") or "unknown"), bucket), []).append(rec)
+    out = []
+    for (platform, lang, bucket), rows in groups.items():
+        by_v: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            by_v.setdefault(str(r["variant_id"]), []).append(r)
+        stats, means = [], []
+        for vid, vrows in sorted(by_v.items()):
+            views = [float((r.get("public_metrics") or r.get("metrics") or {}).get("views")) for r in vrows if (r.get("public_metrics") or r.get("metrics") or {}).get("views") is not None]
+            avg = round(mean(views), 2) if views else None
+            means.append(avg or 0.0)
+            stats.append({"variant_id": vid, "sample_count": len(vrows), "avg_views": avg})
+        if len(means) >= 2 and len(set(means)) > 1:
+            for item, sc in zip(stats, MinMaxScaler().fit_transform([[v] for v in means]).ravel().tolist()):
+                item["relative_index"] = round(float(sc), 4)
+        eligible = len(stats) >= 2 and all(v["sample_count"] >= min_samples for v in stats)
+        out.append({"condition": {"platform": platform, "language": lang, "exposure_bucket_hours": bucket}, "variants": stats, "sample_count": sum(v["sample_count"] for v in stats), "min_samples_required": min_samples, "promotion_eligible": eligible, "reason": "满足同条件多样本对照门禁，可供人工审阅晋升" if eligible else "样本不足，禁止自动晋升配方"})
+    return out
 
 
 # 86. GET /api/v3/production/runs/{run_id}/feedback
 @router.get("/production/runs/{run_id}/feedback")
 def get_production_feedback(run_id: str, db: Session = Depends(get_db)):
-    run = db.get(ProductionRunModel, run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
-    return {
-        "run_id": run.id,
-        "observations": run.feedback_records or [],
-        "unknown_fields_policy": "null",
-    }
+    run = _get(db, ProductionRunModel, run_id, "生产批次")
+    min_samples = int(load_config("viral.json").get("feedback_min_samples", 3))
+    obs = run.feedback_records or []
+    comps = _compare_variants(obs, min_samples)
+    eligible = any(c["promotion_eligible"] for c in comps)
+    return {"run_id": run.id, "observations": obs, "variant_comparison": comps, "min_samples_required": min_samples, "promotion_eligible": eligible, "reason": "满足同条件最小样本要求" if eligible else "样本不足，禁止自动晋升配方", "unknown_fields_policy": "null"}

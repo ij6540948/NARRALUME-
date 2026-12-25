@@ -11,7 +11,7 @@ from opentimelineio.opentime import RationalTime
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from adapters.timeline_exchange import timeline_length
+from adapters.timeline_exchange import media_frames, simulated_timeline_length, timeline_length, timeline_timing_deltas
 
 from .. import production
 from ..db import get_db
@@ -44,8 +44,22 @@ def _now(db: Session, project: ProjectModel) -> dict[str, Any]:
     kept, shots = project.settings.get("continuity") or {}, _shots(db, project.id)
     numbers = {s.id: (n, s) for n, s in enumerate(shots, 1)}
     open_ones = [c for c in kept.get("conflicts", []) if c["shot_id"] in numbers and numbers[c["shot_id"]][1].prompt == c["was"]]  # 描述改过的就是处理过了
+    target = _target(db, project)
+    tl_frames = timeline_length(project.timeline_data)
+    film = (project.settings or {}).get("film") or {}
+    actual_film_frames = media_frames(float(film["seconds"]), project.timeline_data["fps"]) if film.get("seconds") is not None else None
+    film_delta = (actual_film_frames - target) if actual_film_frames is not None else None
+    within_tolerance = abs(tl_frames - target) <= 1 and (film_delta is None or abs(film_delta) <= 1)
     return {
-        "length": {"target": _target(db, project),"timeline": timeline_length(project.timeline_data), "edited": bool(project.timeline_data.get("edited"))},
+        "length": {
+            "target": target,
+            "timeline": tl_frames,
+            "delta_frames": tl_frames - target,
+            "actual_film_frames": actual_film_frames,
+            "film_delta_frames": film_delta,
+            "within_tolerance": within_tolerance,
+            "edited": bool(project.timeline_data.get("edited")),
+        },
         "asked": bool(kept),
         "kinds": _kinds(),
         "locks": kept.get("locks", []),
@@ -124,12 +138,18 @@ def fit_length(project_id: str, req: AskReq, db: Session = Depends(get_db)):
     if project.timeline_data.get("edited"):  # 亲手剪过以后，改镜头时长不会再动时间线
         raise HTTPException(status_code=409, detail={"code": "edited", "message": "这条时间线亲手剪过，长短到剪辑台里调，这里会跟着显示"})
     fps, target = project_fps(project), _target(db, project)
-    context = {"shots": [{"number": n, "frames": s.duration_frames, "locked": s.locked, "content": s.prompt, "lines": [x["text"] for x in s.sound_cues or []], "voices": [{"at": x["at"], "seconds": x["say"]["seconds"]} for x in s.sound_cues or [] if x.get("say")]} for n, s in enumerate(shots, 1)]}
+    timing = timeline_timing_deltas(project.timeline_data)
+    context = {
+        "timing": timing,
+        "shots": [{"number": n, "frames": s.duration_frames, "locked": s.locked, "content": s.prompt, "lines": [x["text"] for x in s.sound_cues or []], "voices": [{"at": x["at"], "seconds": x["say"]["seconds"]} for x in s.sound_cues or [] if x.get("say")]} for n, s in enumerate(shots, 1)],
+    }
     before = {n: (s.id, s.title, s.duration_frames, s.locked) for n, s in enumerate(shots, 1)}
     db.commit()
     answer = ask_ai("fit_length", context, req.want, project_id, target=str(target), fps=str(float(fps)))
     new = {x["number"]: x for x in answer["shots"]}
     moved = [n for n, (_, _, was, locked) in before.items() if locked and n in new and new[n]["frames"] != was]
-    if set(new) != set(before) or sum(x["frames"] for x in new.values()) != target or moved:
+    proposed_by_shot = {shot_id: new[n]["frames"] for n, (shot_id, _, _, _) in before.items() if n in new}
+    simulated = simulated_timeline_length(project.timeline_data, proposed_by_shot) if set(new) == set(before) else -1
+    if set(new) != set(before) or abs(simulated - target) > 1 or moved:
         raise HTTPException(status_code=409, detail={"code": "not_fit", "message": answer["say"] or "这次没对齐到定好的片长，再试一次"})
-    return {"say": answer["say"], "target": target, "shots": [{"id": shot_id, "number": n, "title": title, "was": was, "frames": new[n]["frames"], "why": new[n]["why"]} for n, (shot_id, title, was, _) in before.items()]}
+    return {"say": answer["say"], "target": target, "simulated_timeline": simulated, "shots": [{"id": shot_id, "number": n, "title": title, "was": was, "frames": new[n]["frames"], "why": new[n]["why"]} for n, (shot_id, title, was, _) in before.items()]}

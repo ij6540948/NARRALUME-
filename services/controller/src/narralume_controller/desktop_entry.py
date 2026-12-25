@@ -2,8 +2,8 @@
 
 Supports:
 - Default LAN-accessible binding (`0.0.0.0:8000`) while opening local browser at `http://127.0.0.1:8000`
-- Rotating file logging to `~/.narralume/logs/controller.log` so `console=False` never fails silently
-- Built-in `--smoke-check` mode for mandatory post-packaging `.exe` verification in CI and on-site.
+- Rotating file logging to `~/.narralume/logs/controller.log` with secret redaction filter
+- Built-in `--smoke-check` and `--stop-graceful` modes for CI & installer lifecycle control.
 """
 from __future__ import annotations
 
@@ -20,21 +20,32 @@ import webbrowser
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+import httpx
+import psutil
 import uvicorn
 
 from narralume_controller.config import settings
-from narralume_controller.paths import find_deploy_dir, find_spec_file, find_static_dir, find_vendor_dir
+from narralume_controller.helpers import RedactSecretsFilter
+from narralume_controller.paths import (
+    find_deploy_dir,
+    find_spec_file,
+    find_static_dir,
+    find_vendor_dir,
+)
 
 
 def _setup_logging() -> Path:
     log_dir = settings.resolved_data_dir().parent / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "controller.log"
+    redact = RedactSecretsFilter()
     handlers: list[logging.Handler] = [
         RotatingFileHandler(str(log_file), maxBytes=5_000_000, backupCount=3, encoding="utf-8")
     ]
     if sys.stdout is not None:
         handlers.append(logging.StreamHandler(sys.stdout))
+    for handler in handlers:
+        handler.addFilter(redact)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -44,28 +55,82 @@ def _setup_logging() -> Path:
     return log_file
 
 
+def _port_open(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
 def _wait_and_open_browser(port: int) -> None:
     deadline = time.time() + 15.0
     while time.time() < deadline:
+        if _port_open(port):
+            webbrowser.open(f"http://127.0.0.1:{port}")
+            return
+        time.sleep(0.35)
+
+
+def reap_child_process_tree(pid: int, timeout_s: float = 5.0) -> list[int]:
+    """Terminate and wait cleanly on all descendant processes of `pid` (A19-08)."""
+    try:
+        root = psutil.Process(pid)
+        children = root.children(recursive=True)
+    except psutil.Error:
+        return []
+    reaped: list[int] = []
+    for proc in children:
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-                webbrowser.open(f"http://127.0.0.1:{port}")
-                return
-        except OSError:
-            time.sleep(0.35)
+            proc.terminate()
+            reaped.append(proc.pid)
+        except psutil.Error:
+            continue
+    _, alive = psutil.wait_procs(children, timeout=timeout_s)
+    for proc in alive:
+        try:
+            proc.kill()
+        except psutil.Error:
+            continue
+    psutil.wait_procs(alive, timeout=2.0)
+    return reaped
+
+
+def graceful_stop(port: int, timeout_s: float = 10.0) -> dict[str, object]:
+    """Send graceful shutdown API request to running controller and verify clean exit (A19-08)."""
+    sent = False
+    try:
+        resp = httpx.post(f"http://127.0.0.1:{port}/api/v1/platform/shutdown", timeout=3.0, trust_env=False)
+        sent = resp.is_success
+    except httpx.HTTPError:
+        sent = False
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline and _port_open(port):
+        time.sleep(0.3)
+    still_open = _port_open(port)
+    reaped: list[int] = []
+    if still_open:
+        for conn in psutil.net_connections(kind="inet"):
+            if conn.laddr and conn.laddr.port == port and conn.status == psutil.CONN_LISTEN and conn.pid:
+                reaped.extend(reap_child_process_tree(conn.pid, timeout_s=3.0))
+                try:
+                    proc = psutil.Process(conn.pid)
+                    proc.terminate()
+                    proc.wait(timeout=3.0)
+                    reaped.append(conn.pid)
+                except psutil.Error:
+                    break
+    return {"shutdown_sent": sent, "stopped": not _port_open(port), "reaped_pids": sorted(set(reaped))}
 
 
 def run_smoke_check(port: int) -> dict[str, object]:
     """Verify every bundled runtime asset and core API inside the packaged executable."""
-    import httpx
-
     from narralume_controller.main import create_app
 
     static_dir = find_static_dir()
     if static_dir:
         os.environ["NARRALUME_STATIC_DIR"] = str(static_dir)
 
-    # 真开着端口才算数：调度服务要到这个地址取公钥，核对令牌是不是这台主控发的
     server = uvicorn.Server(uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_config=None))
     threading.Thread(target=server.run, daemon=True).start()
     deadline = time.time() + 60
@@ -147,6 +212,7 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=int(os.getenv("NARRALUME_PORT", "8000")))
     ap.add_argument("--no-browser", action="store_true", default=os.getenv("NARRALUME_NO_BROWSER") == "1")
     ap.add_argument("--smoke-check", action="store_true", help="Verify bundled assets & APIs and exit")
+    ap.add_argument("--stop-graceful", action="store_true", help="Send graceful shutdown signal and reap child tree")
     ap.add_argument("--database", choices=["up", "down", "install", "uninstall"], help="准备、起停本机数据库，或装成系统服务")
     args, _ = ap.parse_known_args()
 
@@ -154,6 +220,11 @@ def main() -> None:
         database = settings.database()
         {"up": database.up, "down": database.stop, "install": database.install, "uninstall": database.uninstall}[args.database]()
         return
+
+    if args.stop_graceful:
+        res = graceful_stop(args.port)
+        print(json.dumps(res, ensure_ascii=False))
+        sys.exit(0 if res["stopped"] else 1)
 
     log_file = _setup_logging()
     logger = logging.getLogger("narralume.desktop")

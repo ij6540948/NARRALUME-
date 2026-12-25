@@ -448,6 +448,32 @@
         ]
       },
       {
+        "name": "OpenMontage AutoReframe",
+        "when": {
+          "mode": "reframe"
+        },
+        "uv": "mediapipe==0.10.21",
+        "with": [
+          "opencv-python-headless==4.11.0.86"
+        ],
+        "python": "3.12",
+        "env": {
+          "PYTHONPATH": "{vendor}/openmontage"
+        },
+        "command": [
+          "python",
+          "-c",
+          "import shutil,sys;from pathlib import Path;from tools.video.auto_reframe import AutoReframe;out=Path(sys.argv[2]);r=AutoReframe().execute({'input_path':sys.argv[1],'output_path':str(out),'target_width':int(sys.argv[3]),'target_height':int(sys.argv[4])});assert r.success,r.error or 'auto_reframe failed';(not out.exists() and r.artifacts) and shutil.copy2(r.artifacts[0],out)",
+          "{input}",
+          "{out}/reframed.mp4",
+          "{width}",
+          "{height}"
+        ],
+        "outputs": [
+          "reframed.mp4"
+        ]
+      },
+      {
         "name": "MoneyPrinterTurbo",
         "dir": "moneyprinterturbo",
         "when": {
@@ -475,6 +501,7 @@
           ]
         ],
         "python": ".venv/Scripts/python.exe",
+        "at_home": true,
         "command": [
           "{home}/cli.py",
           "--video-script",
@@ -498,7 +525,22 @@
           "--bgm-type",
           "{music}",
           "--stop-at",
-          "{stop_at}"
+          "{stop_at}",
+          [
+            "--custom-audio-file",
+            "{audio_input}"
+          ],
+          [
+            "--font-name",
+            "{font}"
+          ],
+          [
+            "{subtitle_flag}"
+          ],
+          [
+            "--n-threads",
+            "{threads}"
+          ]
         ],
         "env": {
           "MPT_HOME": "{out}"
@@ -1503,6 +1545,73 @@
         "outputs": [
           "*.mp4"
         ]
+      },
+      {
+        "name": "OpenMontage AutoReframe + FFmpeg",
+        "when": {
+          "reframe": true
+        },
+        "uv": "mediapipe==0.10.21",
+        "with": [
+          "opencv-python-headless==4.11.0.86"
+        ],
+        "python": "3.12",
+        "own": [
+          "ffmpeg"
+        ],
+        "env": {
+          "PYTHONPATH": "{vendor}/openmontage"
+        },
+        "first": [
+          [
+            "python",
+            "-c",
+            "import shutil,sys;from pathlib import Path;from tools.video.auto_reframe import AutoReframe;out=Path(sys.argv[2]);r=AutoReframe().execute({'input_path':sys.argv[1],'output_path':str(out),'target_width':int(sys.argv[3]),'target_height':int(sys.argv[4])});assert r.success,r.error or 'auto_reframe failed';(not out.exists() and r.artifacts) and shutil.copy2(r.artifacts[0],out)",
+            "{input}",
+            "{out}/reframed.mp4",
+            "{width}",
+            "{height}"
+          ]
+        ],
+        "command": [
+          "ffmpeg",
+          "-y",
+          "-i",
+          "{out}/reframed.mp4",
+          "-f",
+          "srt",
+          "-i",
+          "{out}/subtitles.srt",
+          "-map",
+          "0:V:0",
+          "-map",
+          "0:a?",
+          "-map",
+          "1:s:0",
+          "-c:v",
+          "{vcodec}",
+          "-crf",
+          "{crf}",
+          "-preset",
+          "{preset}",
+          "-pix_fmt",
+          "{pix_fmt}",
+          "-movflags",
+          "{movflags}",
+          "-c:a",
+          "{acodec}",
+          "-b:a",
+          "{ab}",
+          "-c:s",
+          "mov_text",
+          "{out}/film.mp4"
+        ],
+        "writes": {
+          "subtitles.srt": "srt"
+        },
+        "outputs": [
+          "film.mp4"
+        ]
       }
     ],
     "variant.build": [
@@ -2153,6 +2262,63 @@
         "outputs": [
           "drawn.png"
         ]
+      }
+    ],
+    "lora.train": [
+      {
+        "name": "ai-toolkit",
+        "dir": "ai-toolkit",
+        "at_home": true,
+        "source": {
+          "url": "https://github.com/ostris/ai-toolkit/archive/{revision}.zip",
+          "revision": "0365b2d59267295242b0436475ca6d8a784c185c"
+        },
+        "setup": [
+          [
+            "%SystemRoot%/System32/tar.exe",
+            "-xf",
+            "{archive}",
+            "-C",
+            "{dir}",
+            "--strip-components=1"
+          ],
+          [
+            "uv",
+            "venv",
+            "--python",
+            "3.12",
+            "--clear"
+          ],
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{dir}/.venv/Scripts/python.exe",
+            "-r",
+            "requirements.txt"
+          ]
+        ],
+        "python": ".venv/Scripts/python.exe",
+        "env": {
+          "MODELS_PATH": "{models_path}",
+          "HF_HUB_DISABLE_SYMLINKS": "1"
+        },
+        "writes": {
+          "train.yaml": "train_yaml",
+          "manifest.json": "manifest_json"
+        },
+        "command": [
+          "{home}/run.py",
+          "{out}/train.yaml",
+          "--log",
+          "{out}/train.log"
+        ],
+        "outputs": [
+          "output/*/*.safetensors",
+          "train.log"
+        ],
+        "progress": "whole"
       }
     ]
   }

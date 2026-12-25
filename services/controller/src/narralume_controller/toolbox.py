@@ -8,7 +8,7 @@ import io
 import json
 import re
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -62,13 +62,30 @@ def _wears(entries: list[dict[str, Any]]) -> bool:
     return any(e["model"] in known for e in entries)
 
 
-def models(spec: dict[str, Any]) -> list[dict[str, Any]]:
+def _dynamic_stage_models(stage_id: str, db: Session | None = None) -> list[dict[str, Any]]:
+    """Merge recognized dynamic library models (`workflow:<id>`) into stage model choices."""
+    from . import db as dbm
+    from . import model_library
+
+    if db is not None:
+        rows = model_library.dynamic_models(db, stage_id)
+    else:
+        with dbm.SessionLocal() as session:
+            rows = model_library.dynamic_models(session, stage_id)
+    return [{"id": m["id"], "name": m["name"], "engines": m["engines"], "dynamic": True, "ready": m["ready"]} for m in rows if m["on"]]
+
+
+def models(spec: dict[str, Any], db: Session | None = None) -> list[dict[str, Any]]:
     if "path" in spec:
         director = load_config("director.json")
         return [{"id": m, "name": m} for m in director["clients"][director["active"]].get("models", [])]
     names = load_config("generation_workflows.json")["model_names"]
-    known = dict.fromkeys(e["model"] for e in flows(spec["id"]))
-    return [{"id": m, "name": names.get(m, m), "engines": engines_of([e for e in flows(spec["id"]) if e["model"] == m])} for m in known] or [{"id": t, "name": t} for t in dict.fromkeys(t["name"] for t in load_config("tools.json")["capabilities"].get(spec["id"], []))]
+    stage_flows = flows(spec["id"])
+    known = dict.fromkeys(e["model"] for e in stage_flows)
+    base = [{"id": m, "name": names.get(m, m), "engines": engines_of([e for e in stage_flows if e["model"] == m])} for m in known] or [
+        {"id": t, "name": t} for t in dict.fromkeys(t["name"] for t in load_config("tools.json")["capabilities"].get(spec["id"], []))
+    ]
+    return [*base, *_dynamic_stage_models(spec["id"], db)]
 
 
 def engines_of(entries: list[dict[str, Any]]) -> list[str]:
@@ -91,7 +108,7 @@ def choose(db: Session, project_id: str, stage_id: str, picked: dict[str, Any] |
     """picked 为空表示这部片子不再单独设置。"""
     spec = stage(stage_id)
     if picked is not None:
-        if picked["model"] and "path" not in spec and picked["model"] not in {m["id"] for m in models(spec)}:
+        if picked["model"] and "path" not in spec and picked["model"] not in {m["id"] for m in models(spec, db)}:
             raise _refuse("unknown_model", "没有这个模型")
         for kind, item_id in [("prompt", picked["prompt"]), ("workflow", picked["workflow"]), *(("skill", s) for s in picked["skills"]), *(("lora", s) for s in picked.get("loras", []))]:
             if not item_id:
@@ -137,41 +154,112 @@ def apply_writing(db: Session, project_id: str, config: dict[str, Any]) -> dict[
     return config
 
 
-def dress(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str], kept: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str]]:
-    """生成任务提交时，按这个环节选用的模型、提示词、工作流来做。原来的描述另外留着，随时能对照。kept 是以前存下来的选法，给了就不看现在选的。"""
+def resolve_shot_model(db: Session, project_id: str, way: str) -> tuple[str, bool]:
+    """Resolve shot model and whether it came from an explicit user choice (never overridden by blind)."""
+    picked = choice(db, project_id, "video.generate")
+    if picked.get("workflow"):
+        return "default", True
+    if picked.get("model"):
+        return picked["model"], True
+    platform = load_config("platform.json")
+    if picked.get("engine"):
+        return platform["video_models"][way], True
+    from .routers import blind
+
+    return blind.favourite(db, way) or platform["video_models"][way], False
+
+
+def check_explicit_compatibility(
+    db: Session,
+    project_id: str,
+    model_id: str,
+    *,
+    is_explicit: bool,
+    has_previz: bool = False,
+    has_clips: bool = False,
+) -> None:
+    """Reject incompatible explicit model/workflow selections instead of silently overriding them."""
+    if not is_explicit:
+        return
+    picked = choice(db, project_id, "video.generate")
+    platform = load_config("platform.json")
+    base = model_id.partition("@")[0]
+    if has_previz and (picked.get("workflow") or base not in {"default", platform["video_models"]["with_previz"].partition("@")[0]}):
+        raise _refuse("model_incompatible_with_inputs", "你手动指定的模型/工作流不支持照预演小样出片，请切回自动选型或改选支持预演的模型", 409)
+    if has_clips and (picked.get("workflow") or base not in {"default", platform["video_models"]["with_clips"].partition("@")[0]}):
+        raise _refuse("model_incompatible_with_inputs", "你手动指定的模型/工作流不支持照参考片段拍，请切回自动选型或改选支持片段参考的模型", 409)
+
+
+def _bind_workflow_model(db: Session, target: str, params: dict[str, Any]) -> dict[str, Any]:
+    item_id = target.removeprefix("workflow:")
+    flow = db.get(ToolboxItemModel, item_id)
+    if flow is None or flow.kind != "workflow" or not now(flow).get("slots"):
+        raise _refuse("workflow_gone", "指定的动态模型工作流不存在或尚未完成识别", 409)
+    return {**params, "workflow": {"id": flow.id, "version": flow.current}}
+
+
+def dress(
+    db: Session,
+    project_id: str,
+    capability: str,
+    params: dict[str, Any],
+    model_ids: list[str],
+    kept: dict[str, Any] | None = None,
+    *,
+    explicit_model: bool | None = None,
+    extra_lora_ids: list[str] | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """生成任务提交时按环节选法装饰参数；explicit_model 为 True 时绝不覆盖用户显式指定。"""
     flows_config = load_config("generation_workflows.json")
     if model_ids == ["default"] and flows_config["off"] and capability in flows_config["capabilities"]:
         params = {**params, "not_models": flows_config["off"]}
+    if model_ids and model_ids[0].startswith("workflow:"):
+        params = _bind_workflow_model(db, model_ids[0], params)
     if not any(s["id"] == capability for g in groups() for s in g["stages"]):
         return params, model_ids
-    picked, automatic = choice(db, project_id, capability) if kept is None else kept, model_ids == ["default"]
+    picked = choice(db, project_id, capability) if kept is None else kept
+    automatic = (model_ids == ["default"]) if explicit_model is None else (not explicit_model)
     frame = _body(db, picked.get("prompt"))
     if frame and params.get("prompt"):
         params = {**params, "original_prompt": params["prompt"], "prompt": frame.replace(WHOLE, params["prompt"])}
     flow = db.get(ToolboxItemModel, picked["workflow"]) if picked.get("workflow") else None
-    if flow and automatic:
+    if flow and automatic and not params.get("workflow"):
         return {**params, "workflow": {"id": flow.id, "version": picked.get("workflow_version", flow.current)}}, model_ids
-    if automatic and picked.get("model") in {e["model"] for e in flows(capability)}:
-        model_ids = [picked["model"]]
-    from . import loras  # 它要用这里的存取，放到用时再引
+    if automatic and not params.get("workflow"):
+        pm = picked.get("model", "")
+        if pm.startswith("workflow:") and pm not in flows_config["off"]:
+            return _bind_workflow_model(db, pm, params), [pm]
+        if pm in {e["model"] for e in flows(capability)}:
+            model_ids = [pm]
+    from . import loras
 
-    return loras.wear(db, capability, picked, params, model_ids)
+    return loras.wear(db, capability, picked, params, model_ids, extra_lora_ids=extra_lora_ids)
 
 
 def engine(db: Session, project_id: str, capability: str, params: dict[str, Any], model_ids: list[str], as_is: bool = False, kept: dict[str, Any] | None = None) -> list[str]:
-    """这个任务该用哪个本地引擎：用户指定的优先，其次按两个引擎各管什么来分；都没说就由领到任务的电脑按装了什么来定。"""
+    """这个任务该用哪个本地引擎：用户显式指定的永远优先于时长自动分流规则。"""
     name = model_ids[0]
     offered = engines_of([e for e in flows(capability) if name in {"default", e["model"]}])
-    if len(offered) < 2 or "@" in name or params.get("workflow"):
+    if len(offered) < 2 or "@" in name or name.startswith("workflow:") or params.get("workflow"):
         return model_ids
     picked = "" if as_is else (choice(db, project_id, capability) if kept is None else kept).get("engine", "")
     known = load_config("generation_workflows.json")["engines"]
-    wanted = next((k for k, v in known.items() if (params.get("duration_s") or 0) > v.get("over_seconds", float("inf"))), picked)
+    wanted = picked or next((k for k, v in known.items() if (params.get("duration_s") or 0) > v.get("over_seconds", float("inf"))), "")
     return [f"{name}@{wanted}"] if wanted in offered else model_ids
 
 
-def made_with(model_id: str) -> str:
-    """给人看的模型名和引擎名。"""
+def made_with(model_id: str, db: Session | None = None) -> str:
+    """给人看的模型名和引擎名（兼容动态模型 workflow:<id>）。"""
+    if model_id.startswith("workflow:"):
+        item_id = model_id.removeprefix("workflow:")
+        if db is not None:
+            item = db.get(ToolboxItemModel, item_id)
+        else:
+            from . import db as dbm
+
+            with dbm.SessionLocal() as session:
+                item = session.get(ToolboxItemModel, item_id)
+        return item.name if item else model_id
     config, (name, _, used) = load_config("generation_workflows.json"), model_id.partition("@")
     return "，".join(x for x in (config["model_names"].get(name, "" if name == "default" else name), config["engines"].get(used, {}).get("name", "")) if x)
 
@@ -213,7 +301,7 @@ def _check_body(spec: dict[str, Any], kind: str, body: Any) -> None:
 
 
 def _version(body: Any, note: str, **more: Any) -> dict[str, Any]:
-    return {"at": datetime.now(timezone.utc).isoformat(), "note": note, "body": body, **more}
+    return {"at": datetime.now(UTC).isoformat(), "note": note, "body": body, **more}
 
 
 def add(db: Session, stage_id: str, kind: str, name: str, body: Any, note: str = "新建", **more: Any) -> ToolboxItemModel:

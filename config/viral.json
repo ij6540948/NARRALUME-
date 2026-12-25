@@ -431,5 +431,25 @@
       180,
       300
     ]
-  }
+  },
+  "feedback_min_samples": 3,
+  "feedback_window_tolerance_ratio": 0.25,
+  "feedback_public_metrics": [
+    "views",
+    "likes",
+    "comments",
+    "shares",
+    "saves",
+    "reposts",
+    "favorites"
+  ],
+  "feedback_owner_metrics": [
+    "ctr",
+    "retention",
+    "avg_watch_seconds",
+    "completion_rate",
+    "revenue",
+    "impressions",
+    "clicks"
+  ]
 }

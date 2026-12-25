@@ -27,10 +27,11 @@ from adapters.media_engine import probe_media
 from adapters.mlt_project import MltProject, TimelineNotReady
 from adapters.orchestrator_bridge import Orchestrator, OrchestratorUnavailable
 from adapters.temporal_tokens import TemporalTokens
-from adapters.route_admission import allowed_pools_for_task
+from adapters.route_admission import allowed_pools_for_task, is_maintenance
+from adapters.timeline_exchange import chapter_frame_range
 
 from . import db as dbm
-from . import backup, edited, live, quality, review, scheduling, sound, toolbox, variants
+from . import backup, edited, lineage, live, loras, quality, review, scheduling, sound, storage_gc, toolbox, variants
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
@@ -43,7 +44,7 @@ OFFLINE_AFTER = timedelta(seconds=45)
 
 
 def vault() -> AssetVault:
-    return AssetVault(settings.resolved_data_dir() / "vault")
+    return storage_gc.configured_vault()
 
 
 def shape(asset: AssetModel) -> str:
@@ -68,7 +69,11 @@ def can_do(db: Session, kind: str) -> bool:
 
 def is_online(worker: WorkerModel) -> bool:
     seen = worker.last_seen
-    return seen is not None and datetime.now(timezone.utc) - seen < OFFLINE_AFTER
+    if seen is None:
+        return False
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - seen < OFFLINE_AFTER
 
 
 def online_workers(db: Session, pools: list[str]) -> list[WorkerModel]:
@@ -108,6 +113,8 @@ def add_job(
     idempotency_key: str | None = None,
     as_is: bool = False,
     kept: dict[str, Any] | None = None,
+    explicit_model: bool | None = None,
+    extra_lora_ids: list[str] | None = None,
 ) -> JobModel:
     """as_is：用户当场指定好了怎么做，不再套这个环节平时的设置。kept：照以前存下来的选法做。"""
     pools = allowed_pools_for_task(capability)
@@ -115,10 +122,18 @@ def add_job(
         raise HTTPException(status_code=422, detail={"code": "unsupported_capability", "message": f"还没有登记这种任务：{capability}"})
     model_ids = model_ids or ["default"]
     if not as_is:
-        params, model_ids = toolbox.dress(db, project_id, capability, params, model_ids, kept)
+        params, model_ids = toolbox.dress(
+            db, project_id, capability, params, model_ids, kept, explicit_model=explicit_model, extra_lora_ids=extra_lora_ids
+        )
     model_ids = toolbox.engine(db, project_id, capability, params, model_ids, as_is, kept)
     if capability.startswith("image.") and params.get("aspect_ratio") and not params.get("width"):  # 有的出图模型只认宽高
         params = {**params, **{k: v for k, v in frame(params["aspect_ratio"], params.get("megapixels") or load_config("platform.json")["sheet_megapixels"]).items() if k in {"width", "height"}}}
+    scheduling.validate_resolution_for_hardware(capability, params, model_ids)
+    quota_reason = ""
+    if not is_maintenance({"kind": capability, "params": params}, str(params.get("worker_id") or "")):
+        quota_ok, quota_detail = storage_gc.check_disk_quota()
+        if not quota_ok:
+            quota_reason = str(quota_detail.get("message") or "磁盘预留空间不足，已暂停新任务派发")
     job = JobModel(
         project_id=project_id,
         kind=capability,
@@ -132,7 +147,12 @@ def add_job(
         events=[],
     )
     db.add(job)
-    queue_job(db, job, "已入队")
+    if quota_reason:
+        job.wait_reason = quota_reason
+        job.progress = None
+        _event(job, "WAITING_DISK_QUOTA", quota_reason)
+    else:
+        queue_job(db, job, "已入队")
     db.flush()
     emit_event(db, "job.created", {"job_id": job.id, "kind": job.kind, "state": job.state}, project_id=project_id)
     return job
@@ -148,7 +168,38 @@ def project_setting(db: Session, project_id: str, key: str) -> Any:
     return {**load_config("platform.json")["project_defaults"], **(db.get(ProjectModel, project_id).settings or {})}[key]
 
 
-def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: str | None = None, aspect: str | None = None, loudness: str | None = None, fast: bool = False, at: float | None = None) -> JobModel:
+def _safe_file_token(text: str, fallback: str = "untitled") -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", (text or "").strip()).strip(" .")
+    return cleaned[:80] or fallback
+
+
+def _delivery_filename(db: Session, project: ProjectModel, aspect: str, preset: str, ext: str, chapter_name: str = "") -> str:
+    """Generate a versioned, overwrite-safe delivery filename scoped to project revision, aspect, and preset."""
+    title = _safe_file_token(project.title)
+    rev = f"v{project.current_revision[:8]}" if project.current_revision else "v0"
+    chapter_part = f"_{_safe_file_token(chapter_name, 'chapter')}" if chapter_name else ""
+    stem = f"{title}_{rev}{chapter_part}_{aspect.replace(':', 'x')}_{preset}"
+    existing = set(db.scalars(select(AssetModel.original_name).where(AssetModel.project_id == project.id)))
+    for prev in db.scalars(select(JobModel).where(JobModel.project_id == project.id, JobModel.kind == "render.final")):
+        if name := (prev.params or {}).get("delivery_filename"):
+            existing.add(str(name))
+    candidate = f"{stem}.{ext}"
+    if candidate in existing:
+        candidate = f"{stem}_{uuid.uuid4().hex[:6]}.{ext}"
+    return candidate
+
+
+def add_render_job(
+    db: Session,
+    project_id: str,
+    preset: str,
+    idempotency_key: str | None = None,
+    aspect: str | None = None,
+    loudness: str | None = None,
+    fast: bool = False,
+    at: float | None = None,
+    chapter_shot_id: str | None = None,
+) -> JobModel:
     project = db.get(ProjectModel, project_id)
     config = load_config("render.json")
     if preset not in config["presets"]:
@@ -170,12 +221,36 @@ def add_render_job(db: Session, project_id: str, preset: str, idempotency_key: s
         plan = MltProject(timeline, config, preset, known).build()
     except TimelineNotReady as exc:
         raise HTTPException(status_code=409, detail={"code": "timeline_not_ready", "message": str(exc)}) from exc
+    chapter_name = ""
+    if chapter_shot_id:
+        chapters = (project.settings or {}).get("chapters") or []
+        found_chapter = next((c for c in chapters if c.get("shot_id") == chapter_shot_id), None)
+        if found_chapter is None:
+            raise HTTPException(status_code=404, detail={"code": "chapter_not_found", "message": f"找不到对应章节：{chapter_shot_id}"})
+        try:
+            start_f, end_f = chapter_frame_range(timeline, chapters, chapter_shot_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail={"code": "chapter_range_invalid", "message": str(exc)}) from exc
+        plan["range_frames"] = {"in": start_f, "out": max(start_f, end_f - 1)}
+        chapter_name = str(found_chapter.get("name") or "")
     chosen = config["presets"][preset]
     if chosen.get("kind") == "picture":
         plan["frame"] = min(max(0, round((at or 0) * project_fps(project))), max(0, plan["total_frames"] - 1))
     elif fast:
         plan["faster"] = config["faster"].get(chosen["consumer"].get("vcodec"), [])
-    params, inputs = {"preset": preset, "aspect": aspect, "kind": chosen.get("kind", "film")}, plan["asset_ids"]
+    delivery_filename = _delivery_filename(db, project, aspect, preset, plan["ext"], chapter_name)
+    fps_val = project_fps(project)
+    params: dict[str, Any] = {
+        "preset": preset,
+        "aspect": aspect,
+        "kind": chosen.get("kind", "film"),
+        "revision": project.current_revision,
+        "delivery_filename": delivery_filename,
+        "fps": round(float(fps_val), 3),
+        "fps_conversion": {"target_fps": round(float(fps_val), 3), "method": "mlt_profile"},
+        **({"chapter_shot_id": chapter_shot_id, "chapter_name": chapter_name} if chapter_shot_id else {}),
+    }
+    inputs = plan["asset_ids"]
     if timeline.get("editor"):  # 在剪辑台里剪过，关键帧、文字动画、特效只有剪辑器自己画得全
         plan, params["edited"] = edited.as_edited(timeline, config, preset, plan, aspects[aspect])
         inputs = []
@@ -302,8 +377,19 @@ def reopen_job(job_id: str) -> dict[str, Any] | None:
             if shot is None or shot.locked or shot.selected_take_id:
                 return None
             spec = shot_job(project, shot)
-            job.params = {**job.params, **spec["params"], **(run.inputs or {}).get("video", {})}
-            job.input_assets, job.model_ids = spec["asset_ids"], toolbox.engine(db, project.id, job.kind, job.params, spec["model_ids"])
+            merged_params = {**job.params, **spec["params"], **(run.inputs or {}).get("video", {})}
+            dressed_params, dressed_models = toolbox.dress(
+                db,
+                project.id,
+                job.kind,
+                merged_params,
+                spec["model_ids"],
+                explicit_model=spec.get("explicit_model", False),
+                extra_lora_ids=spec.get("extra_lora_ids"),
+            )
+            job.params = dressed_params
+            job.input_assets = spec["asset_ids"]
+            job.model_ids = toolbox.engine(db, project.id, job.kind, job.params, dressed_models)
         queue_job(db, job, "重新做")
         db.commit()
         return {**job_spec(db, job), "wait_for_user": True}
@@ -484,15 +570,19 @@ def set_sheet(db: Session, project: ProjectModel, name: str, asset_id: str) -> N
     data = json.loads(json.dumps(project.script_data or {}))
     if name not in data.get("sheets", {}):
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"项目里没有叫“{name}”的角色、场景或道具"})
+    old_asset_id = data["sheets"][name].get("asset_id")
     data["sheets"][name]["asset_id"] = asset_id
     project.script_data = data
     bible = db.scalar(select(CharacterBibleModel).where(CharacterBibleModel.project_id == project.id, CharacterBibleModel.name == name))
     if bible:
         bible.ref_asset_ids = [asset_id]
+    if old_asset_id and old_asset_id != asset_id:
+        lineage.mark_downstream_stale(db, old_asset_id, asset_id, f"设定图“{name}”已更新", project_id=project.id)
 
 
 def show_on_shot(db: Session, shot: ShotModel, asset_id: str) -> None:
     """镜头换上选中的画面，时间线上同一镜头的片段跟着换。"""
+    old_asset_id = shot.preview_url.split("/")[-2] if shot.preview_url and "/assets/" in shot.preview_url else None
     shot.preview_url = f"/api/v1/assets/{asset_id}/content"
     shot.status = "generated"
     project = db.get(ProjectModel, shot.project_id)
@@ -504,16 +594,14 @@ def show_on_shot(db: Session, shot: ShotModel, asset_id: str) -> None:
     timeline["render_hash"] = canonical_sha256(timeline)
     project.timeline_data = timeline
     project.cover_url = project.cover_url or shot.preview_url
+    if old_asset_id and old_asset_id != asset_id:
+        lineage.mark_downstream_stale(db, old_asset_id, asset_id, f"镜头“{shot.title}”已替换画面", project_id=shot.project_id)
 
 
 def shot_models(project: ProjectModel, shot: ShotModel) -> str:
     """这个镜头默认用哪个模型：项目里选过的优先，没选过按有没有参考图。"""
-    picked = toolbox.choice(object_session(project), project.id, "video.generate")
-    if picked.get("model") or picked.get("workflow"):
-        return picked["model"] if not picked.get("workflow") else "default"
-    from .routers import blind  # 盲比要用这里的出片参数，放到用时再引
-
-    return blind.favourite(object_session(project), shot_way(shot)) or load_config("platform.json")["video_models"][shot_way(shot)]
+    model_id, _explicit = toolbox.resolve_shot_model(object_session(project), project.id, shot_way(shot))
+    return model_id
 
 
 def shot_way(shot: ShotModel) -> str:
@@ -636,12 +724,21 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
     if missing:
         raise HTTPException(status_code=409, detail={"code": "missing_sheet", "message": f"先做好这些设定图再出这个镜头：{'、'.join(missing)}"})
     refs, prompt = list(known.values()) or shot.ref_asset_ids, shot.prompt
-    platform, models = load_config("platform.json"), [shot_models(project, shot)]
-    if look and models[0].partition("@")[0] in {"default", *(m.partition("@")[0] for way in platform["blind"]["models"].values() for m in way)}:
-        refs, models = [*refs, look], [models[0] if shot_way(shot) == "with_references" else platform["video_models"]["with_references"]]  # 只有吃参考图的模型能照着气质拍
-    if previz := shot.camera.get("previz"):  # 有预演小样：机位、走位和节奏照它，人和场景照设定图。只有第二引擎会做
+    platform = load_config("platform.json")
+    resolved_model, is_explicit = toolbox.resolve_shot_model(db, project.id, shot_way(shot))
+    models = [resolved_model]
+    previz = shot.camera.get("previz")
+    clips = made_from["clips"]
+    toolbox.check_explicit_compatibility(db, project.id, models[0], is_explicit=is_explicit, has_previz=bool(previz), has_clips=bool(clips))
+    if look:
+        if not is_explicit and models[0].partition("@")[0] in {"default", *(m.partition("@")[0] for way in platform["blind"]["models"].values() for m in way)}:
+            refs, models = [*refs, look], [models[0] if shot_way(shot) == "with_references" else platform["video_models"]["with_references"]]
+        elif is_explicit and shot_way(shot) == "with_references":
+            refs = [*refs, look]
+    if previz:  # 有预演小样：机位、走位和节奏照它，人和场景照设定图。只有第二引擎会做
         refs = [previz, *(r for r in refs if (a := db.get(AssetModel, r)) and a.mime.startswith("image/"))]
-        models = [platform["video_models"]["with_previz"]]
+        if not is_explicit:
+            models = [platform["video_models"]["with_previz"]]
     elif models[0].partition("@")[0] == platform["video_models"]["with_references"]:  # 只有这个模型吃声音样本，样本不能比参考图多
         voices, note = sound.voices_for(db, project, shot, len(refs))
         refs, prompt = [*refs, *voices], f"{prompt}\n\n{note}".strip()
@@ -657,15 +754,33 @@ def shot_job(project: ProjectModel, shot: ShotModel) -> dict[str, Any]:
             notes.append(platform["picture_note"].format(n=n, name=names[r]))
     if notes and models != [platform["video_models"]["plain"]]:
         prompt = "\n\n".join(filter(None, (prompt, " ".join(notes))))
-    if clips := made_from["clips"]:  # 照着片段拍：截好的几段接在最后一起交
+    if clips:  # 照着片段拍：截好的几段接在最后一起交
         rule = platform["clips"]
         if len(pictures) < rule["least_pictures"] or any(shot.camera.get(k) for k in rule["not_with"]):
             raise HTTPException(status_code=409, detail={"code": "clips_not_ready", "message": rule["refuse"].format(title=shot.title)})
-        refs, models = [*refs, *(c["asset"] for c in clips)], [platform["video_models"]["with_clips"]]
+        refs = [*refs, *(c["asset"] for c in clips)]
+        if not is_explicit:
+            models = [platform["video_models"]["with_clips"]]
         prompt = "\n\n".join((prompt, " ".join(rule["note"].format(n=n) for n in range(1, len(clips) + 1))))
     prompt = "\n\n".join(filter(None, (prompt, continuity_words(project, shot))))
-    params = {"made_from": made_from, "shot_id": shot.id, "seed": random.randrange(2**31), "prompt": prompt, "duration_s": float(shot.duration_frames / project_fps(project)), **shot_frame(project, shot.camera)}
-    return {"params": params, "asset_ids": refs, "model_ids": models}
+    fps_val = project_fps(project)
+    params = {
+        "made_from": made_from,
+        "shot_id": shot.id,
+        "seed": random.randrange(2**31),
+        "prompt": prompt,
+        "duration_s": float(shot.duration_frames / fps_val),
+        "fps": round(float(fps_val)),
+        **shot_frame(project, shot.camera),
+    }
+    extra_lora_ids = loras.character_lora_ids(db, project, shot)
+    return {
+        "params": params,
+        "asset_ids": refs,
+        "model_ids": models,
+        "explicit_model": is_explicit,
+        "extra_lora_ids": extra_lora_ids,
+    }
 
 
 def review_error(project: ProjectModel) -> str:

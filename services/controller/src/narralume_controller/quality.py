@@ -14,6 +14,8 @@ from rapidfuzz import fuzz, utils
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.timeline_exchange import media_frames, timeline_length
+
 from . import production
 from .helpers import load_config
 from .models import AssetModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkflowRunModel
@@ -30,7 +32,16 @@ def _spans(text: str, key: str, length: float) -> list[tuple[float, float]]:
     return [(a, next((b for b in ends if b > a), length)) for a in starts]
 
 
-def look(files: dict[str, str], length: float, wanted: float | None, lines: bool, film: bool = False) -> list[dict[str, Any]]:
+def look(
+    files: dict[str, str],
+    length: float,
+    wanted: float | None,
+    lines: bool,
+    film: bool = False,
+    *,
+    target_frames: int | None = None,
+    fps: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
     cfg, out = load_config("quality.json"), []
     for c in cfg["checks"]:
         if c.get("when") == "lines" and not lines or film and "film" not in c or c.get("film_only") and not film:
@@ -42,6 +53,17 @@ def look(files: dict[str, str], length: float, wanted: float | None, lines: bool
         took = longest[1] - longest[0]
         bad = took >= length * 0.95 if c.get("whole") else took > c["film" if film else "more_than_s"]
         out.append({"id": c["id"], "name": c["name"], "ok": not bad, "detail": f"第 {longest[0]:.1f} 秒起，{took:.1f} 秒" if bad and not c.get("whole") else "", **{k: True for k in ("soft", "ask_user") if c.get(k)}})
+    if film and target_frames is not None and fps is not None:
+        actual = media_frames(length, fps)
+        diff = actual - int(target_frames)
+        matched = abs(diff) <= 1
+        out.append({
+            "id": "duration_match",
+            "name": "成片总时长与目标不符",
+            "ok": matched,
+            "ask_user": True,
+            "detail": "" if matched else f"目标 {int(target_frames)} 帧，实测 {actual} 帧（差 {diff:+d} 帧）",
+        })
     if not film:
         jumps = re.findall(rf"^{re.escape(cfg['jump']['key'])}=([\d.]+)", files.get(cfg["jump"]["file"], ""), re.M)
         out.append({"id": "jump", "name": cfg["jump"]["name"], "ok": not jumps, "detail": f"第 {float(jumps[0]):.1f} 秒" if jumps else ""})
@@ -160,7 +182,20 @@ def _record(db: Session, job: JobModel) -> list[JobModel]:
     if job.params.get("film"):
         project = db.get(ProjectModel, job.project_id)
         if project and (project.settings.get("film") or {}).get("asset_id") == job.params["film"]:
-            project.settings = {**project.settings, "film": {**project.settings["film"], "check": look(files, length, None, False, film=True)}}
+            tl = project.timeline_data or {}
+            fps = tl.get("fps") or load_config("platform.json")["project_defaults"]["fps"]
+            film_meta = project.settings["film"]
+            expected = film_meta.get("expected_frames")
+            if expected is None and tl.get("tracks"):
+                tl_frames = timeline_length(tl)
+                expected = tl_frames if tl_frames > 0 else None
+            project.settings = {
+                **project.settings,
+                "film": {
+                    **film_meta,
+                    "check": look(files, length, None, False, film=True, target_frames=expected, fps=fps),
+                },
+            }
         return []
     take = db.get(TakeModel, job.params["take_id"])
     shot = db.get(ShotModel, take.shot_id) if take else None

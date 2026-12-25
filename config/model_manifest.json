@@ -1,0 +1,139 @@
+{
+  "说明": "底子模型与组件（checkpoint / text_encoder / vae / lora）清单：记录文件名、子目录、量化格式、后端依赖、最小显存、SHA-256 及安全约束。未登记的 pickle/remote-code 权重一律禁止加载。",
+  "manifest_version": "1.0.0",
+  "trust_policy": {
+    "allow_trust_remote_code": false,
+    "allowed_extensions": [
+      ".safetensors",
+      ".gguf",
+      ".onnx"
+    ],
+    "scan_required_extensions": [
+      ".ckpt",
+      ".pt",
+      ".pth",
+      ".bin",
+      ".pkl",
+      ".pickle"
+    ],
+    "block_symlinks": true,
+    "block_severities": [
+      "CRITICAL",
+      "HIGH"
+    ]
+  },
+  "models": [
+    {
+      "id": "minimax-h3-checkpoint",
+      "model_key": "minimax-h3",
+      "role": "checkpoint",
+      "filename": "minimax_h3_fp8.safetensors",
+      "folder": "diffusion_models",
+      "sha256": "",
+      "format": "safetensors",
+      "quant": "FP8",
+      "backend": "comfyui",
+      "min_vram_gb": 16,
+      "trust_remote_code": false,
+      "source_url": "https://huggingface.co/MiniMaxAI"
+    },
+    {
+      "id": "minimax-h3-vae",
+      "model_key": "minimax-h3",
+      "role": "vae",
+      "filename": "minimax_h3_vae.safetensors",
+      "folder": "vae",
+      "sha256": "",
+      "format": "safetensors",
+      "quant": "BF16",
+      "backend": "comfyui",
+      "min_vram_gb": 16,
+      "trust_remote_code": false,
+      "source_url": "https://huggingface.co/MiniMaxAI"
+    },
+    {
+      "id": "wan22-14b-nvfp4-checkpoint",
+      "model_key": "wan-2.2",
+      "role": "checkpoint",
+      "filename": "wan2.2_i2v_14B_nvfp4.safetensors",
+      "folder": "diffusion_models",
+      "sha256": "",
+      "format": "safetensors",
+      "quant": "NVFP4",
+      "backend": "comfyui",
+      "min_vram_gb": 16,
+      "trust_remote_code": false,
+      "source_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+    },
+    {
+      "id": "wan22-umt5-text-encoder",
+      "model_key": "wan-2.2",
+      "role": "text_encoder",
+      "filename": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "folder": "text_encoders",
+      "sha256": "",
+      "format": "safetensors",
+      "quant": "FP8",
+      "backend": "comfyui",
+      "min_vram_gb": 16,
+      "trust_remote_code": false,
+      "source_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+    },
+    {
+      "id": "wan22-vae",
+      "model_key": "wan-2.2",
+      "role": "vae",
+      "filename": "wan_2.1_vae.safetensors",
+      "folder": "vae",
+      "sha256": "",
+      "format": "safetensors",
+      "quant": "BF16",
+      "backend": "comfyui",
+      "min_vram_gb": 16,
+      "trust_remote_code": false,
+      "source_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+    },
+    {
+      "id": "qwen-image-21-checkpoint",
+      "model_key": "qwen-image-2.1",
+      "role": "checkpoint",
+      "filename": "qwen_image_2_1_fp8.safetensors",
+      "folder": "diffusion_models",
+      "sha256": "",
+      "format": "safetensors",
+      "quant": "FP8",
+      "backend": "comfyui",
+      "min_vram_gb": 8,
+      "trust_remote_code": false,
+      "source_url": "https://huggingface.co/Comfy-Org"
+    },
+    {
+      "id": "flux3-klein-gguf",
+      "model_key": "flux3-klein",
+      "role": "checkpoint",
+      "filename": "flux3_klein_q8_0.gguf",
+      "folder": "diffusion_models",
+      "sha256": "",
+      "format": "gguf",
+      "quant": "GGUF",
+      "backend": "sdcpp",
+      "min_vram_gb": 8,
+      "trust_remote_code": false,
+      "source_url": "https://huggingface.co/city96"
+    },
+    {
+      "id": "ace-step-15-checkpoint",
+      "model_key": "ace-step-1.5",
+      "role": "checkpoint",
+      "filename": "ace_step_v1_5.safetensors",
+      "folder": "checkpoints",
+      "sha256": "",
+      "format": "safetensors",
+      "quant": "FP16",
+      "backend": "comfyui",
+      "min_vram_gb": 8,
+      "trust_remote_code": false,
+      "source_url": "https://huggingface.co/ACE-Step"
+    }
+  ]
+}

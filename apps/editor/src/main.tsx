@@ -8,11 +8,12 @@ import type { Project } from '@openreel/core/types';
 import '@/index.css';
 import { AppProviders } from '@/components/AppProviders';
 import { ToastContainer } from '@/components/Toast';
-import { DEFAULT_VIDEO_SETTINGS } from '@openreel/core';
+import { DEFAULT_VIDEO_SETTINGS, mergeReframeKeyframes, type ReframeMotionPreset, type ReframeSubjectMode } from '@openreel/core';
 import { initCustomFonts } from '@/components/editor/inspector/font-options';
 import { ONBOARDING_KEY } from '@/components/editor/tour/tour-steps';
 import { EditorRoute } from '@/EditorRoute';
 import { initWebI18n } from '@/i18n/init';
+import { computeSubjectReframe } from '@/services/auto-reframe-subject';
 import { serializeProjectForAutoSave } from '@/services/auto-save';
 import { runExportJob } from '@/services/export-queue/export-queue-runner';
 import { readBrowserOutput } from '@/services/export-queue/export-queue-storage';
@@ -41,15 +42,32 @@ interface Order {
   frame: { width: number; height: number };
   settings: Partial<VideoExportSettings>;
   range?: { startTime: number; endTime: number };
+  encoder?: 'prefer-hardware' | 'prefer-software' | 'auto';
+}
+interface ReframeSummary {
+  width: number;
+  height: number;
+  clips: number;
+  personFrames: number;
+  heuristicFrames: number;
 }
 declare global {
   interface Window {
     narralumeOrder?: () => Promise<Order>;
     narralumeDrawing?: (done: number) => Promise<void>;
     narralumeBroken?: (why: string) => Promise<void>;
+    narralumeReframe?: (width: number, height: number, subject?: ReframeSubjectMode, motion?: ReframeMotionPreset) => Promise<ReframeSummary>;
   }
 }
 
+const searchParam = (name: string): string | null => {
+  const own = new URLSearchParams(location.search).get(name);
+  if (own) return own;
+  if (window.parent !== window && window.parent.location.origin === location.origin) {
+    return new URLSearchParams(window.parent.location.search).get(name);
+  }
+  return null;
+};
 const projectId = new URLSearchParams(location.search).get('project')!;
 const tell = (type: string, data: object = {}) => window.parent.postMessage({ from: 'editor', type, ...data }, location.origin);
 
@@ -99,16 +117,62 @@ async function addCaptions(look: SubtitleLook): Promise<void> {
   const missing = cuesOf(source.timeline).filter((c) => !have.has(c.id));
   if (!missing.length) return;
   if (!store().project.timeline.tracks.some((t) => t.role === 'captions')) await store().addTrack('video', 0, { role: 'captions', name: '字幕轨' });
+  const wrapWidthRatio = Math.max(0.2, Math.min(1, 1 - 2 * look.safe));
+  const posY = look.valign === 'top' ? Math.min(0.45, look.safe + 0.04) : look.valign === 'middle' ? 0.5 : Math.max(0.55, 1 - look.safe - 0.04);
   const style = { fontFamily: look.family, fontSize: (Number(look.size) * source.size.height) / 1080, color: `#${look.fgcolour.slice(3)}`, backgroundColor: '', strokeColor: `#${look.olcolour.slice(3)}`, strokeWidth: Number(look.outline), position: look.valign === 'middle' ? ('center' as const) : (look.valign as 'top' | 'bottom'), safeMargin: look.safe };
   const names = new Map<string, string>();
   for (const c of missing) {
     const start = c.timeline_start_frame / fps;
-    await store().addSubtitle({ id: c.id, text: c.text ?? c.label, startTime: start, endTime: start + c.timeline_duration_frames / fps, style });
-    const made = store().project.textClips!.find((x) => !have.has(x.id) && !names.has(x.id));
-    if (made) names.set(made.id, c.id);
+    const created = await store().addSubtitle({ id: c.id, text: c.text ?? c.label, startTime: start, endTime: start + c.timeline_duration_frames / fps, style }, { wrapWidthRatio });
+    const made = created ?? store().project.textClips!.find((x) => !have.has(x.id) && !names.has(x.id));
+    if (made) {
+      store().updateTextStyle(made.id, { strokeColor: style.strokeColor, strokeWidth: style.strokeWidth });
+      store().updateTextTransform(made.id, { position: { x: 0.5, y: posY } });
+      names.set(made.id, c.id);
+    }
   }
   const { project } = store();
   store().loadProject({ ...project, textClips: project.textClips!.map((x) => ({ ...x, id: names.get(x.id) ?? x.id })) });
+}
+
+/** Batch auto-reframe across all video clips using OpenReel native subject tracking in one undo step. */
+async function reframeAll(width: number, height: number, subject: ReframeSubjectMode = 'auto', motion: ReframeMotionPreset = 'default'): Promise<ReframeSummary> {
+  const videoEngine = useEngineStore.getState().getVideoEngine();
+  if (!videoEngine) throw new Error('视频引擎尚未就绪');
+  const current = useProjectStore.getState().project;
+  const mediaById = new Map(current.mediaLibrary.items.map((m) => [m.id, m]));
+  const targets = current.timeline.tracks
+    .filter((t) => t.type === 'video' && t.role !== 'captions')
+    .flatMap((t) => t.clips)
+    .flatMap((clip) => {
+      const media = mediaById.get(clip.mediaId);
+      return media && media.type === 'video' && !media.isPlaceholder ? [{ clip, media }] : [];
+    });
+  let personFrames = 0;
+  let heuristicFrames = 0;
+  const computed: Array<{ clipId: string; keyframes: Awaited<ReturnType<typeof computeSubjectReframe>>['keyframes'] }> = [];
+  for (const { clip, media } of targets) {
+    const out = await computeSubjectReframe({ clip, media, videoEngine, projectWidth: width, projectHeight: height, subject, motion, follow: true, centerBias: 0.25 });
+    personFrames += out.personFrames;
+    heuristicFrames += out.heuristicFrames;
+    computed.push({ clipId: clip.id, keyframes: out.keyframes });
+  }
+  const store = useProjectStore.getState();
+  store.beginHistoryGroup('Auto Reframe All');
+  try {
+    const resized = await useProjectStore.getState().updateSettings({ width, height });
+    if (!resized.success) throw new Error(resized.error?.message ?? '无法切换画幅尺寸');
+    for (const item of computed) {
+      const latest = useProjectStore.getState().getClip(item.clipId);
+      if (latest) useProjectStore.getState().updateClipKeyframes(item.clipId, mergeReframeKeyframes(latest.keyframes, item.keyframes));
+    }
+  } finally {
+    useProjectStore.getState().endHistoryGroup();
+  }
+  queue();
+  const summary: ReframeSummary = { width, height, clips: computed.length, personFrames, heuristicFrames };
+  tell('reframed', summary);
+  return summary;
 }
 
 /** 主控在后台打开时：用剪辑器自己的导出队列把整条时间线画出来，文件当下载交出去。 */
@@ -121,22 +185,45 @@ async function draw(order: Order): Promise<void> {
     settings: { ...DEFAULT_VIDEO_SETTINGS, ...order.settings, frameRate: project.settings.frameRate, audioSettings: { ...DEFAULT_VIDEO_SETTINGS.audioSettings, bitrate: 320 } },
   };
   let told = 0;
-  const onProgress = (done: number) => {
-    if (done - told < 0.01) return;
+  const onProgress = (done: number, phase: string) => {
+    console.debug(`[export-phase] progress ${phase || 'encoding'} ${done.toFixed(4)}`);
+    if (done < 1 && done - told < 0.002) return;
     told = done;
     void window.narralumeDrawing!(done);
   };
-  await runWithEncoderRetry((time) => runExportJob(job, project, { onProgress, isCancelled: () => false }, time > 1 ? 'prefer-software' : 'prefer-hardware'));
+  const mode = order.encoder ?? 'prefer-software';
+  if (mode === 'prefer-software') {
+    await runExportJob(job, project, { onProgress, isCancelled: () => false }, 'prefer-software');
+  } else if (mode === 'prefer-hardware') {
+    await runExportJob(job, project, { onProgress, isCancelled: () => false }, 'prefer-hardware');
+  } else {
+    await runWithEncoderRetry((time) => runExportJob(job, project, { onProgress, isCancelled: () => false }, time > 1 ? 'prefer-software' : 'prefer-hardware'));
+  }
   const link = document.createElement('a');
   link.href = URL.createObjectURL((await readBrowserOutput(id, 'mp4'))!);
   link.download = job.outputName;
   link.click();
 }
 
+/** Read OpenReel native chapter markers to set In/Out range and open the native export modal. */
+function focusChapter(chapterShotId: string | null): void {
+  if (!chapterShotId) return;
+  const { project } = useProjectStore.getState();
+  const chapters = [...project.timeline.markers].filter((m) => m.kind === 'chapter').sort((a, b) => a.time - b.time);
+  const idx = chapters.findIndex((m) => m.id === `chapter:${chapterShotId}`);
+  if (idx < 0) return;
+  const startTime = chapters[idx].time;
+  const endTime = chapters[idx + 1]?.time ?? project.timeline.duration;
+  useTimelineStore.getState().seekTo(startTime);
+  useTimelineStore.getState().scrollToPlayhead();
+  if (endTime > startTime) useTimelineStore.getState().setLoopRange(startTime, endTime);
+  useUIStore.getState().openModal('export');
+}
+
 async function start(): Promise<void> {
   const [project, timeline, list, options] = await Promise.all([api.getProject(projectId), api.getTimeline(projectId), api.listAssets(projectId), api.platformOptions()]);
   const { width, height } = options.aspects.find((a) => a.id === (project.settings.aspect ?? options.aspects[0].id))!;
-  source = { project, timeline, assets: new Map(list.items.map((a) => [a.id, a])), size: { width, height } };
+  source = { project, timeline, assets: new Map(list.items.map((a) => [a.id, a])), size: { width, height }, subtitleSafe: options.subtitle.safe };
   await loadEngineModules();
   const first = open(source);
   const used = new Set(first.timeline.tracks.flatMap((t) => t.clips.map((c) => c.mediaId)));
@@ -144,11 +231,13 @@ async function start(): Promise<void> {
   useProjectStore.getState().loadProject({ ...first, mediaLibrary: { ...first.mediaLibrary, items: first.mediaLibrary.items.map((m) => ({ ...m, blob: ready.get(m.id) ?? null })) } });
   await useEngineStore.getState().initialize();
   await addCaptions(options.subtitle);
+  window.narralumeReframe = reframeAll;
   if (window.narralumeOrder) return draw(await window.narralumeOrder());
   // 剪辑器自带的 AI 剪辑，问的是主控这边当前登录的总导演；连接都由主控从配置读出来
   const ai = await api.cutConnection(projectId);
   useAIConnectionStore.getState().configure({ provider: ai.provider as AIProvider, baseUrl: `${location.origin}${ai.path}`, model: ai.model });
-  jump(new URLSearchParams(location.search).get('shot'));
+  jump(searchParam('shot'));
+  focusChapter(searchParam('chapter'));
   last = useProjectStore.getState().project;
   useProjectStore.subscribe((s) => {
     if (s.project === last) return;
@@ -156,7 +245,7 @@ async function start(): Promise<void> {
     queue();
   });
   await fill();
-  if (ai.say && new URLSearchParams(location.search).get('cut') && timeline.tracks.every((t) => t.clips.length === 0)) {
+  if (ai.say && searchParam('cut') && timeline.tracks.every((t) => t.clips.length === 0)) {
     useUIStore.getState().setPanelVisible('agentChat', true);
     await useChatStore.getState().send(ai.say);
   }
@@ -194,12 +283,18 @@ async function fill(): Promise<void> {
   useProjectStore.getState().loadProject(arrived);
 }
 
-window.addEventListener('message', (e: MessageEvent<{ type: string; theme?: 'dark' | 'light' }>) => {
-  if (e.origin !== location.origin) return;
-  if (e.data.type === 'theme') useThemeStore.getState().setMode(e.data.theme!);
-  if (e.data.type === 'media' && source) void fill().catch((err: Error) => tell('error', { message: err.message }));
-  if (e.data.type === 'export') useUIStore.getState().openModal('export');
-});
+window.addEventListener(
+  'message',
+  (e: MessageEvent<{ type: string; theme?: 'dark' | 'light'; width?: number; height?: number; subject?: ReframeSubjectMode; motion?: ReframeMotionPreset }>) => {
+    if (e.origin !== location.origin) return;
+    if (e.data.type === 'theme') useThemeStore.getState().setMode(e.data.theme!);
+    if (e.data.type === 'media' && source) void fill().catch((err: Error) => tell('error', { message: err.message }));
+    if (e.data.type === 'export') useUIStore.getState().openModal('export');
+    if (e.data.type === 'reframe' && source && e.data.width && e.data.height) {
+      void reframeAll(e.data.width, e.data.height, e.data.subject ?? 'auto', e.data.motion ?? 'default').catch((err: Error) => tell('error', { message: `重构图没有完成：${err.message}` }));
+    }
+  },
+);
 
 const Editor: React.FC = () => {
   const ready = useProjectStore((s) => s.hasOpenProject);

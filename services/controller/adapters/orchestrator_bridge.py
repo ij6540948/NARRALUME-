@@ -3,29 +3,62 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from datetime import datetime, timedelta
-from typing import Any, Callable
+from typing import Any
+from zoneinfo import ZoneInfo
 
 import temporalio.service
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.field_mask_pb2 import FieldMask
 from temporalio.api.activity.v1 import ActivityOptions
 from temporalio.api.common.v1 import Priority, WorkflowExecution
-from temporalio.api.workflowservice.v1 import PauseActivityRequest, RegisterNamespaceRequest, UnpauseActivityRequest, UpdateActivityOptionsRequest
-from temporalio.client import Client, Schedule, ScheduleActionStartWorkflow, ScheduleAlreadyRunningError, ScheduleIntervalSpec, ScheduleSpec, ScheduleUpdate, WorkflowFailureError
+from temporalio.api.workflowservice.v1 import (
+    PauseActivityRequest,
+    RegisterNamespaceRequest,
+    UnpauseActivityRequest,
+    UpdateActivityOptionsRequest,
+)
+from temporalio.client import (
+    Client,
+    Schedule,
+    ScheduleActionStartWorkflow,
+    ScheduleAlreadyRunningError,
+    ScheduleIntervalSpec,
+    ScheduleOverlapPolicy,
+    SchedulePolicy,
+    ScheduleSpec,
+    ScheduleUpdate,
+    WorkflowFailureError,
+)
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
+from .production_workflows import (
+    CONTROL_QUEUE,
+    JOB_ACTIVITY_ID,
+    BackupWorkflow,
+    BatchWorkflow,
+    JobWorkflow,
+    ProductionWorkflow,
+    SubtitledWorkflow,
+    TrendWatchWorkflow,
+)
 from .temporal_tokens import TemporalTokens
-from .production_workflows import CONTROL_QUEUE, JOB_ACTIVITY_ID, BackupWorkflow, BatchWorkflow, JobWorkflow,ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow
 
 log = logging.getLogger("narralume.temporal")
 BACKUP = "daily-backup"
 TRENDS = "daily-trends"
+_OVERLAP_MAP = {
+    "SKIP": ScheduleOverlapPolicy.SKIP,
+    "BUFFER_ONE": ScheduleOverlapPolicy.BUFFER_ONE,
+    "BUFFER_ALL": ScheduleOverlapPolicy.BUFFER_ALL,
+    "CANCEL_OTHER": ScheduleOverlapPolicy.CANCEL_OTHER,
+}
 
 
 class OrchestratorUnavailable(RuntimeError):
@@ -64,10 +97,38 @@ class Orchestrator:
                 connected = False
         return {"active_engine": "temporal", "endpoint": self.address, "namespace": self.namespace, "connected": connected}
 
-    async def every_day(self, client: Client, name: str, flow: Any, hour: int, *args: Any) -> None:
-        """每天这个钟点（本机时间）做一次；当时没开机，开机后补上。"""
-        offset = (timedelta(hours=hour) - datetime.now().astimezone().utcoffset()) % timedelta(days=1)
-        plan = Schedule(action=ScheduleActionStartWorkflow(flow, args=args, id=name, task_queue=CONTROL_QUEUE), spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(days=1), offset=offset)]))
+    def build_daily_schedule(
+        self,
+        name: str,
+        flow: Any,
+        hour: int,
+        *args: Any,
+        overlap: str | ScheduleOverlapPolicy = ScheduleOverlapPolicy.SKIP,
+        timezone_name: str | None = None,
+    ) -> Schedule:
+        """Build a timezone-aware daily Temporal Schedule with explicit overlap policy (A27-12)."""
+        tz = ZoneInfo(timezone_name) if timezone_name else datetime.now().astimezone().tzinfo
+        utc_offset = datetime.now(tz).utcoffset() or timedelta(0)
+        offset = (timedelta(hours=hour) - utc_offset) % timedelta(days=1)
+        policy_enum = overlap if isinstance(overlap, ScheduleOverlapPolicy) else _OVERLAP_MAP.get(str(overlap).upper(), ScheduleOverlapPolicy.SKIP)
+        return Schedule(
+            action=ScheduleActionStartWorkflow(flow, args=args, id=name, task_queue=CONTROL_QUEUE),
+            spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(days=1), offset=offset)]),
+            policy=SchedulePolicy(overlap=policy_enum),
+        )
+
+    async def every_day(
+        self,
+        client: Client,
+        name: str,
+        flow: Any,
+        hour: int,
+        *args: Any,
+        overlap: str | ScheduleOverlapPolicy = ScheduleOverlapPolicy.SKIP,
+        timezone_name: str | None = None,
+    ) -> None:
+        """每天这个钟点做一次，显式声明 Temporal 重叠策略（默认 SKIP 防叠跑）。"""
+        plan = self.build_daily_schedule(name, flow, hour, *args, overlap=overlap, timezone_name=timezone_name)
         try:
             await client.create_schedule(name, plan)
         except ScheduleAlreadyRunningError:
@@ -81,18 +142,31 @@ class Orchestrator:
         while True:
             try:
                 client = await self.connect()
-                await self.every_day(client, BACKUP, BackupWorkflow.run, backup_hour)
-                await self.every_day(client, TRENDS, TrendWatchWorkflow.run, watch["hour"], {k: watch[k] for k in ("timeout_minutes", "retry_minutes", "attempts")})
+                await self.every_day(client, BACKUP, BackupWorkflow.run, backup_hour, overlap=ScheduleOverlapPolicy.SKIP)
+                await self.every_day(
+                    client,
+                    TRENDS,
+                    TrendWatchWorkflow.run,
+                    watch["hour"],
+                    {k: watch[k] for k in ("timeout_minutes", "retry_minutes", "attempts")},
+                    overlap=watch.get("overlap_policy", "SKIP"),
+                    timezone_name=watch.get("timezone"),
+                )
                 await Worker(client, task_queue=CONTROL_QUEUE, workflows=[BackupWorkflow, BatchWorkflow, JobWorkflow, ProductionWorkflow, SubtitledWorkflow, TrendWatchWorkflow], activities=activities, activity_executor=ThreadPoolExecutor(8)).run()
             except (RPCError, RuntimeError) as exc:
                 log.warning("Temporal 未就绪，3 秒后再连：%s", exc)
                 await asyncio.sleep(3)
 
-    async def _start(self, workflow: Any, args: list[Any], workflow_id: str) -> None:
-        await self.client.start_workflow(workflow, args=args, id=workflow_id, task_queue=CONTROL_QUEUE, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE)
+    async def _start(self, workflow: Any, args: list[Any], workflow_id: str, reuse_policy: WorkflowIDReusePolicy = WorkflowIDReusePolicy.ALLOW_DUPLICATE) -> None:
+        await self.client.start_workflow(workflow, args=args, id=workflow_id, task_queue=CONTROL_QUEUE, id_reuse_policy=reuse_policy)
 
     async def start_job(self, spec: dict[str, Any]) -> None:
         await self._start(JobWorkflow.run, [spec], spec["job_id"])
+
+    async def start_non_replayable_job(self, spec: dict[str, Any]) -> None:
+        """External side-effect / human-confirmed job: max_attempts=1 & REJECT_DUPLICATE (A26-11)."""
+        strict_spec = {**spec, "max_attempts": 1}
+        await self._start(JobWorkflow.run, [strict_spec], strict_spec["job_id"], reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE)
 
     async def start_subtitled(self, jobs: list[dict[str, Any]], rule: dict[str, Any]) -> None:
         await self._start(SubtitledWorkflow.run, [jobs, rule], f"subtitled-{jobs[0]['job_id']}")
@@ -112,10 +186,25 @@ class Orchestrator:
         """取消并等它真正停下。"""
         handle = self.client.get_workflow_handle(workflow_id)
         await handle.cancel()
-        try:
+        with suppress(WorkflowFailureError):
             await handle.result()
-        except WorkflowFailureError:
-            pass  # 被取消的流程就是以“已取消”结束
+
+    async def suspend_workflows_for_restore(self, workflow_ids: list[str]) -> dict[str, list[str]]:
+        """Cancel stale Temporal executions before DB restore so old attempts cannot write back."""
+        stopped: list[str] = []
+        skipped: list[str] = []
+        if self._client is None:
+            return {"stopped": stopped, "skipped": list(workflow_ids)}
+        for wf_id in workflow_ids:
+            try:
+                await self.client.get_workflow_handle(wf_id).cancel()
+                stopped.append(wf_id)
+            except RPCError as exc:
+                if exc.status == RPCStatusCode.NOT_FOUND:
+                    skipped.append(wf_id)
+                else:
+                    raise
+        return {"stopped": stopped, "skipped": skipped}
 
     async def signal(self, run_id: str, name: str, *args: Any) -> None:
         await self.client.get_workflow_handle(run_id).signal(name, args=list(args))

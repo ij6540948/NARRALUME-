@@ -10,6 +10,9 @@ import json
 import logging
 import mimetypes
 import os
+import re
+import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -17,17 +20,69 @@ import time
 from pathlib import Path
 from typing import Any
 
+import diskcache
 import httpx
 import keyring
-
 from adapters import comfy_cli_bridge as comfy
-from adapters import mlt_render, tool_runner
+from adapters import mlt_render, model_cache, model_trust, tool_runner
 from adapters.gpu_discovery import config_path, probe_local_hardware, vitals
-from adapters.temporal_worker import connect, serve
 from adapters.local_engine import EngineError, LocalEngine, engines_root
+from adapters.temporal_worker import connect, serve
 from adapters.wangp.bridge import WanGP
+from zeroconf import ServiceBrowser, Zeroconf
 
 VERSION = "1.4.0"
+log = logging.getLogger(__name__)
+_SECRET_RE = re.compile(r"(Bearer\s+\S+|nrlm_[A-Za-z0-9_\-]+|(?:pairing_code|password|token|cookie)[\"']?\s*[:=]\s*[\"']?[^\s\"',}]+)", re.IGNORECASE)
+
+
+class RedactSecretsFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = _SECRET_RE.sub("***REDACTED***", record.msg)
+        if record.args:
+            record.args = tuple(_SECRET_RE.sub("***REDACTED***", a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+def discover_controller(timeout_s: float = 5.0) -> str | None:
+    """Discover a LAN NARRALUME controller via mDNS `_narralume._tcp.local.` (A22-01)."""
+    found: list[str] = []
+    ready = threading.Event()
+
+    class _Listener:
+        def add_service(self, zc: Zeroconf, svc_type: str, name: str) -> None:
+            info = zc.get_service_info(svc_type, name)
+            if info and info.addresses:
+                found.append(f"http://{socket.inet_ntoa(info.addresses[0])}:{info.port}")
+                ready.set()
+
+        def update_service(self, zc: Zeroconf, svc_type: str, name: str) -> None:
+            return None
+
+        def remove_service(self, zc: Zeroconf, svc_type: str, name: str) -> None:
+            return None
+
+    zc = Zeroconf()
+    try:
+        ServiceBrowser(zc, "_narralume._tcp.local.", _Listener())
+        ready.wait(timeout_s)
+    finally:
+        zc.close()
+    return found[0] if found else None
+
+
+def _scrub_service_xml_pairing_code(xml_path: Path | None = None) -> bool:
+    """Erase plaintext NARRALUME_PAIRING_CODE from service XML once token is safely stored in keyring (A26-08)."""
+    target = xml_path or (Path(p) if (p := os.getenv("NARRALUME_SERVICE_XML")) else None)
+    if target is None or not target.is_file():
+        return False
+    raw = target.read_text(encoding="utf-8")
+    cleaned = re.sub(r'(<env\s+name="NARRALUME_PAIRING_CODE"\s+value=")[^"]*(")', r"\1PAIRED_IN_KEYRING\2", raw)
+    if cleaned != raw:
+        target.write_text(cleaned, encoding="utf-8")
+        return True
+    return False
 
 
 def is_task_permitted_on_hardware(hardware: dict[str, Any], task_kind: str) -> bool:
@@ -57,8 +112,14 @@ class NarralumeWorkerAgent:
         kinds = {"comfyui": LocalEngine, "wangp": WanGP}
         self.engines = {k: kinds[k](k, spec) for k, spec in self.catalog["engines"].items() if k in self.hardware["engines"]}
         self.second = self.engines.get("wangp")
-        self.resting: threading.Timer | None = None  # 主引擎的模型还留在显存里，到点就卸
-        os.environ["UV_TORCH_BACKEND"] = self.hardware["acceleration"]["torch_backend"]  # 老显卡跑不了新版 CUDA，按配置用 CPU
+        self.resting: threading.Timer | None = None  # 主引擎与第二引擎统一闲置卸显存计时器
+        self._resident_key: tuple[str, str] | None = None
+        self._idle_power = json.loads(config_path("device_pools.json").read_text(encoding="utf-8")).get("idle_power") or {"unload_after_minutes": 10, "action": "unload_models", "sleep_enabled": False}
+        self._cache_scan: tuple[float, dict[str, Any]] = (0.0, {})
+        self._input_cache_dir = engines_root() / "asset-cache"
+        self._input_cache_dir.mkdir(parents=True, exist_ok=True)
+        self._input_cache = diskcache.Cache(str(self._input_cache_dir / "index"), size_limit=int(float(os.getenv("NARRALUME_ASSET_CACHE_GB", "20")) * (1024**3)), eviction_policy="least-recently-used")
+        os.environ["UV_TORCH_BACKEND"] = self.hardware["acceleration"]["torch_backend"]
         bundled = getattr(sys, "_MEIPASS", None)  # 安装包里自带 uv
         self.path = os.pathsep.join(filter(None, [bundled and str(Path(bundled) / "bin"), os.getenv("NARRALUME_SHOTCUT_DIR"), os.environ["PATH"]]))
         self.http = httpx.Client(base_url=self.controller_url, timeout=120.0)
@@ -70,15 +131,21 @@ class NarralumeWorkerAgent:
         return r.json()
 
     def _unload(self) -> None:
-        """主引擎把显存还回来：别的引擎或工具要用显卡，或者闲够了。"""
+        """统一卸载 ComfyUI 与 WanGP 显存（切换引擎、运行训练/GPU工具或闲置超时时触发）。"""
+        self._resident_key = None
         if self.resting:
             self.resting.cancel()
             self.resting = None
             comfy.release_memory(comfy.comfy_url())
+        if self.second and self.second.proc is not None:
+            self.second.close()
 
     def _keep(self) -> None:
-        """刚用过的模型先留着，连着做同一种活不用重新装。"""
-        self.resting = threading.Timer(self.catalog["engines"]["comfyui"]["keep_minutes"] * 60, self._unload)
+        """按 device_pools.json idle_power 配置延迟统一释放显存，连着做同模型不重装。"""
+        if self.resting:
+            self.resting.cancel()
+        minutes = float(self._idle_power.get("unload_after_minutes") or self.catalog["engines"]["comfyui"]["keep_minutes"])
+        self.resting = threading.Timer(minutes * 60, self._unload)
         self.resting.daemon = True
         self.resting.start()
 
@@ -127,7 +194,7 @@ class NarralumeWorkerAgent:
             main.start(threading.Event())
             return True
         except EngineError:
-            logging.exception("主引擎没有开起来")
+            log.exception("主引擎没有开起来")
             return False
 
     def _ready_now(self) -> set[str]:
@@ -149,6 +216,7 @@ class NarralumeWorkerAgent:
             pairs.add(("model.remove", "default"))
         if "comfyui" in engines:
             pairs.add(("workflow.check", "default"))
+            pairs.add(("model.cache_evict", "default"))
         return sorted(p for p in pairs if self._allowed(p[0]))
 
     def register(self) -> dict[str, Any]:
@@ -158,10 +226,12 @@ class NarralumeWorkerAgent:
         if saved:
             self.http.headers["Authorization"] = f"Bearer {saved}"
             if self.http.post(f"/api/v1/workers/{self.worker_id}/heartbeat", json={}).status_code != 401:
+                _scrub_service_xml_pairing_code()
                 return self.report()
         paired = self._post("/api/v1/pairing/redeem", {"pairing_code": self.pairing_code, "worker_public_id": self.worker_id, "nonce": str(time.time())})
         if keep:
             keyring.set_password(*place, paired["worker_token"])
+            _scrub_service_xml_pairing_code()
         self.http.headers["Authorization"] = f"Bearer {paired['worker_token']}"
         return self.report()
 
@@ -200,19 +270,47 @@ class NarralumeWorkerAgent:
         return reg
 
     def heartbeat(self) -> dict[str, Any]:
-        return self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": vitals(), "available_models": []})
+        now = time.monotonic()
+        if now - self._cache_scan[0] > 60:
+            try:
+                self._cache_scan = (now, model_cache.scan_all(comfy.comfy_url(), self.second))
+            except Exception as exc:
+                log.warning("model_cache.scan_all failed during heartbeat: %s", exc)
+                self._cache_scan = (now, {"total_bytes": 0, "error": str(exc)[:300]})
+        metrics = {**vitals(), "cache": self._cache_scan[1]}
+        return self._post(f"/api/v1/workers/{self.worker_id}/heartbeat", {"version": VERSION, "metrics": metrics, "available_models": []})
 
     def ask_queue(self, slot: int, now: str | None) -> str | None:
         return self._post(f"/api/v1/workers/{self.worker_id}/watch", {"slot": slot, "now": now})["queue"]
 
     def _download_inputs(self, refs: list[str], work_dir: Path) -> list[Path]:
-        files = []
+        """Content-addressed node-local input cache backed by diskcache LRU (A22-04 / X01-06)."""
+        files, blobs = [], self._input_cache_dir / "blobs"
+        blobs.mkdir(parents=True, exist_ok=True)
         for ref in refs:
+            cached_meta = self._input_cache.get(ref)
+            if isinstance(cached_meta, dict) and (sha := cached_meta.get("sha256")):
+                blob = blobs / sha[:2] / sha
+                if blob.is_file():
+                    with blob.open("rb") as fh:
+                        if hashlib.file_digest(fh, "sha256").hexdigest() == sha:
+                            dest = work_dir / f"{ref.split('/')[-2]}{cached_meta.get('ext', '.bin')}"
+                            shutil.copy2(blob, dest)
+                            files.append(dest)
+                            continue
             r = self.http.get(ref)
             r.raise_for_status()
             ext = mimetypes.guess_extension(r.headers.get("content-type", "").split(";")[0]) or ".bin"
+            sha = (r.headers.get("x-asset-sha256") or hashlib.sha256(r.content).hexdigest()).lower()
+            blob = blobs / sha[:2] / sha
+            blob.parent.mkdir(parents=True, exist_ok=True)
+            if not blob.is_file():
+                tmp = blob.with_suffix(".part")
+                tmp.write_bytes(r.content)
+                tmp.replace(blob)
+            self._input_cache.set(ref, {"sha256": sha, "ext": ext})
             path = work_dir / f"{ref.split('/')[-2]}{ext}"
-            path.write_bytes(r.content)
+            shutil.copy2(blob, path)
             files.append(path)
         return files
 
@@ -290,8 +388,17 @@ class NarralumeWorkerAgent:
                     comfy.download_models(comfy.comfy_url(), params["files"], lambda p, name: emit("running", p, name), stop)
                 elif kind == "model.remove":
                     engine, outputs = "comfy-cli", []
-                    comfy.release_memory(comfy.comfy_url())
+                    self._unload()
                     comfy.remove_models(comfy.comfy_url(), params["files"], lambda p, name: emit("running", p, name))
+                elif kind == "model.cache_evict":
+                    engine, outputs = "model-cache", []
+                    self._unload()
+                    extra["eviction"] = model_cache.evict_to_quota(
+                        comfy_url=comfy.comfy_url(),
+                        quota_gb=float(params.get("quota_gb") or 0),
+                        protected_models=set(params.get("protected_models") or []),
+                        dry_run=bool(params.get("dry_run")),
+                    )
                 elif kind == "engine.install":
                     engine, outputs = params["engine"], []
                     self.engines[engine].install(self.path, lambda p, line: emit("running", p, line), stop)
@@ -301,30 +408,86 @@ class NarralumeWorkerAgent:
                     for f in inputs:
                         media.setdefault(comfy.media_kind(f), []).append(f)
                     entry = lease.get("workflow") or comfy.choose(self.catalog, kind, model, media, self._ready_now(), params.get("not_models"))
-                    engine = f"{entry.get('engine', 'comfyui')}:{entry['template']}"
-                    if "graph" not in entry:  # 自己的工作流里有什么模型看不出来，只报任务要的那个
-                        extra["model_used"] = f"{entry['model']}@{engine.partition(':')[0]}"
+                    eng_name = entry.get("engine", "comfyui")
+                    engine = f"{eng_name}:{entry['template']}"
+                    res_key = (eng_name, entry["template"])
+                    vram_hit = self._resident_key == res_key
+                    if "graph" not in entry:
+                        extra["model_used"] = f"{entry['model']}@{eng_name}"
                     if "engine" in entry:
-                        self._unload()
+                        if self.resting:
+                            self.resting.cancel()
+                            self.resting = None
+                            comfy.release_memory(url)
                         outputs = self.second.run(entry, params, media, work_dir, lease["attempt_id"], lambda p, line: emit("running", p, line), stop)
+                        self._resident_key = res_key
+                        extra |= {"engine_revision": self.catalog["engines"]["wangp"]["source"]["revision"], "cache": {"vram_cache_hit": vram_hit, "disk_cache_hit": True}}
                     else:
-                        if self.second:  # 两个引擎轮流用一块显卡，先让第二引擎把显存还回来
+                        if self.second:
                             self.second.close()
                         if self.resting:
                             self.resting.cancel()
+                        if req_vram := float(params.get("min_vram_gb") or 0):
+                            vinfo = comfy.system_vram(url)
+                            if vinfo.get("vram_total") and vinfo["vram_total"] < int(req_vram * (1024**3) * 0.95):
+                                emit("failed", None, f"[hardware_vram_exceeded] 需要 {req_vram} GB 显存，本机仅 {vinfo['vram_total'] / (1024**3):.1f} GB")
+                                raise RuntimeError("hardware_vram_exceeded: 显存不足，已拒绝执行")
+                        resolved_hashes: dict[str, str] = {}
+                        wf_sha_holder: list[str] = []
+
+                        def _verify_expected(wf_path: Path) -> None:
+                            wf_sha = hashlib.sha256(wf_path.read_bytes()).hexdigest()
+                            wf_sha_holder.append(wf_sha)
+                            if (exp_wf := params.get("expected_workflow_sha")) and wf_sha != exp_wf:
+                                raise RuntimeError(f"workflow_drift: 工作流哈希漂移（期望 {exp_wf}，实际 {wf_sha}）")
+                            resolved_hashes.update(comfy.resolved_model_hashes(url, wf_path))
+                            for mname, exp_h in (params.get("expected_models") or {}).items():
+                                if exp_h and resolved_hashes.get(mname) != exp_h:
+                                    raise RuntimeError(f"model_drift: 模型 {mname} 校验值已变化（期望 {exp_h}，实际 {resolved_hashes.get(mname)}）")
+
                         try:
                             if params.get("loras") and "graph" not in entry:
                                 comfy.fetch_loras(url, params["loras"], self._bring, lambda p, name: emit("running", p, name), stop)
-                            outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop)
-                            extra |= {"workflow_sha": hashlib.sha256((work_dir / "workflow.json").read_bytes()).hexdigest(), "models": comfy.digests(url, self.files.get(entry["template"], []), engines_root() / "model-digests.json")}
+                            outputs = comfy.run_template(url, self.catalog, entry, params, media, work_dir, on_comfy, stop, before_run=_verify_expected)
+                            self._resident_key = res_key
+                            wf_sha = wf_sha_holder[0] if wf_sha_holder else hashlib.sha256((work_dir / "workflow.json").read_bytes()).hexdigest()
+                            extra |= {"workflow_sha": wf_sha, "models": resolved_hashes, "engine_revision": self.catalog["engines"]["comfyui"]["source"]["revision"], "loras": params.get("loras") or [], "cache": {"vram_cache_hit": vram_hit, "disk_cache_hit": True}}
                             self._keep()
-                        except Exception:  # 没做成多半是显存不够，全部还回去再来
+                        except Exception as exc:
+                            self._resident_key = None
                             comfy.release_memory(url)
+                            if comfy.is_oom_error(str(exc)):
+                                emit("failed", None, f"[hardware_vram_exceeded] {exc}"[:1500])
+                                raise RuntimeError(f"hardware_vram_exceeded: {exc}") from exc
                             raise
                 else:
-                    if tool_runner.uses_gpu(self.tools, kind):
+                    if kind == "lora.train" or tool_runner.uses_gpu(self.tools, kind):
                         self._unload()
-                    engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, {**params, "model": model, "gpu": self.hardware.get("vulkan_index", 0), "job_id": job_id, "controller": self.controller_url, "token": self.http.headers["Authorization"].removeprefix("Bearer ")}, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
+                    prev_tok = os.environ.get("NARRALUME_WORKER_TOKEN")
+                    os.environ["NARRALUME_WORKER_TOKEN"] = self.http.headers.get("Authorization", "").removeprefix("Bearer ")
+                    safe_params = {**params, "model": model, "gpu": self.hardware.get("vulkan_index", 0), "job_id": job_id, "controller": self.controller_url}
+                    if kind == "lora.train":
+                        safe_params.setdefault("models_path", str(engines_root() / "comfyui" / "ComfyUI_windows_portable" / "ComfyUI" / "models"))
+                    try:
+                        engine, outputs = tool_runner.run(self.tools, config_path("tools.json").parent, kind, safe_params, inputs, work_dir, self.path, lambda p, line, picture=None: emit("running", p, line, picture), stop)
+                        if kind == "lora.train":
+                            cps = []
+                            for p in outputs:
+                                if p.suffix.lower() == ".safetensors":
+                                    model_trust.validate_safetensors_header(p)
+                                    with p.open("rb") as fh:
+                                        cps.append({"filename": p.name, "sha256": hashlib.file_digest(fh, "sha256").hexdigest()})
+                            extra |= {"checkpoints": cps, "base_model_hash": str(params.get("base_model_hash") or "")}
+                    except Exception:
+                        if kind == "lora.train":
+                            for tmp_f in work_dir.rglob("*.tmp"):
+                                tmp_f.unlink(missing_ok=True)
+                        raise
+                    finally:
+                        if prev_tok is None:
+                            os.environ.pop("NARRALUME_WORKER_TOKEN", None)
+                        else:
+                            os.environ["NARRALUME_WORKER_TOKEN"] = prev_tok
                 saved = [self._upload(job["project_id"], p) for p in outputs]
                 done = self._post(
                     f"/api/v1/workers/{self.worker_id}/jobs/{job_id}/commit",
@@ -336,7 +499,7 @@ class NarralumeWorkerAgent:
                         "metrics": {"engine": engine, "worker_id": self.worker_id, **extra},
                     },
                 )
-            if kind in {"model.download", "model.remove", "engine.install"}:
+            if kind in {"model.download", "model.remove", "model.cache_evict", "engine.install"}:
                 self.report()
             return done
         except Exception as exc:
@@ -356,7 +519,7 @@ class NarralumeWorkerAgent:
                     for client in clients:
                         client.api_key = token
                 except Exception:
-                    logging.exception("心跳没送到主控，稍后再试")
+                    log.exception("心跳没送到主控，稍后再试")
                 await asyncio.sleep(10)
 
         beating = asyncio.create_task(beat())
@@ -370,20 +533,27 @@ class NarralumeWorkerAgent:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(RedactSecretsFilter())
     ap = argparse.ArgumentParser(description="叙光 显卡机/杂活机")
     ap.add_argument("--controller-url", default=os.getenv("NARRALUME_CONTROLLER_URL", "http://127.0.0.1:8000"))
+    ap.add_argument("--discover", action="store_true", help="通过局域网 mDNS 自动发现主控地址")
     ap.add_argument("--worker-id", default=None)
     ap.add_argument("--pairing-code", default=None)
     ap.add_argument("--probe-only", action="store_true", help="只检测硬件和引擎")
     ap.add_argument("--register-only", action="store_true", help="登记后退出")
     args = ap.parse_args()
 
-    agent = NarralumeWorkerAgent(args.controller_url, worker_id=args.worker_id, pairing_code=args.pairing_code)
+    controller_url = args.controller_url
+    if args.discover and (discovered := discover_controller()):
+        log.info("mDNS 发现局域网主控：%s", discovered)
+        controller_url = discovered
+    agent = NarralumeWorkerAgent(controller_url, worker_id=args.worker_id, pairing_code=args.pairing_code)
     if args.probe_only:
         print(json.dumps({"hardware": agent.hardware, "live_engines": agent.probe_live_engines()}, ensure_ascii=False, indent=2))
         return
     reg = agent.register()
-    logging.info("已登记 %s", reg)
+    log.info("已登记 %s", reg)
     if not args.register_only:
         if os.getenv("NARRALUME_AUTO_ENGINES") == "1":
             agent.ask_for_engines()

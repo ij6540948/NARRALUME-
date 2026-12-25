@@ -9,10 +9,20 @@ Production Runs, Quality Findings, and Feedback).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, JSON, String, Text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -23,7 +33,7 @@ def _uuid() -> str:
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class SeriesModel(Base):
@@ -168,6 +178,18 @@ class AssetModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
 
 
+class AssetDependencyModel(Base):
+    """Directed asset lineage edge: upstream regeneration marks downstream assets stale."""
+
+    __tablename__ = "asset_dependencies"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    upstream_asset_id: Mapped[str] = mapped_column(String, ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    downstream_asset_id: Mapped[str] = mapped_column(String, ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    relation: Mapped[str] = mapped_column(String, default="derived_from")
+    project_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
 class CollectionModel(Base):
     """素材集合：同一个素材可以放进好几个集合。"""
 
@@ -207,7 +229,7 @@ class WorkerModel(Base):
     ram_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     disk_free_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     driver: Mapped[str] = mapped_column(String, default="none")
-    version: Mapped[str] = mapped_column(String, default="1.0.0")
+    version: Mapped[str] = mapped_column(String, default="1.4.0")
     local_engines: Mapped[list[str]] = mapped_column(JSON, default=list)
     capability_manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -484,7 +506,7 @@ class IdempotencyModel(Base):
 
 class EventLogModel(Base):
     __tablename__ = "event_logs"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     event_type: Mapped[str] = mapped_column(String, nullable=False)
     project_id: Mapped[str | None] = mapped_column(String, nullable=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

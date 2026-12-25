@@ -7,19 +7,22 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from adapters.route_admission import allowed_pools_for_task, load_device_pools
+from adapters.route_admission import allowed_pools_for_task, check_compatibility, load_device_pools
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import production, toolbox
+from .helpers import load_config
 from .models import JobModel, ProjectModel, QualificationModel, WorkerModel
 
 WAITING = ("queued", "WAITING_DEVICE", "retry_wait")
 FRESH = 6.0  # 闲着的电脑每两秒来问一次，超过这么久没来的就是正在干活
 _watching: dict[tuple[str, int], tuple[str | None, float]] = {}
+_thermal_latched: set[str] = set()
 
 
 def own_queue(worker_id: str) -> str:
@@ -38,7 +41,7 @@ def urgency(project: ProjectModel | None, job: JobModel) -> int:
 
 
 def _abilities(db: Session) -> dict[str, set[tuple[str, str]]]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     out: dict[str, set[tuple[str, str]]] = defaultdict(set)
     for device, kind, model in db.execute(
         select(QualificationModel.device_uuid, QualificationModel.task_type, QualificationModel.model_lock).where(
@@ -50,16 +53,155 @@ def _abilities(db: Session) -> dict[str, set[tuple[str, str]]]:
     return out
 
 
+def _megapixels(params: dict[str, Any]) -> float:
+    if params.get("megapixels"):
+        return float(params["megapixels"])
+    if params.get("width") and params.get("height"):
+        return (float(params["width"]) * float(params["height"])) / 1_000_000.0
+    return 0.0
+
+
+def validate_resolution_for_hardware(capability: str, params: dict[str, Any], model_ids: list[str] | None = None) -> None:
+    """Reject resolutions exceeding configured hardware/model hard caps without silently downgrading (A06-15)."""
+    kind_family = "video" if capability.startswith("video.") else "image" if capability.startswith("image.") else ""
+    if not kind_family:
+        return
+    platform = load_config("platform.json")
+    limits = (platform.get("max_resolution") or {}).get(kind_family) or {}
+    width, height, mp = int(params.get("width") or 0), int(params.get("height") or 0), _megapixels(params)
+    max_w, max_h, max_mp = int(limits.get("max_width") or 0), int(limits.get("max_height") or 0), float(limits.get("max_megapixels") or 0.0)
+    if (max_w and width > max_w) or (max_h and height > max_h) or (max_mp and mp > max_mp * 1.02):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "resolution_exceeds_limit",
+                "message": f"请求分辨率（{width}×{height}，{mp:.2f} MP）超过平台硬件安全上限（最高 {max_w}×{max_h} / {max_mp} MP），系统不会偷偷降画质，请调小清晰度档位",
+                "max_resolution": limits,
+            },
+        )
+    model_name = (model_ids or ["default"])[0].partition("@")[0]
+    entries = [e for e in load_config("generation_workflows.json")["capabilities"].get(capability, []) if model_name in {"default", e["model"]}]
+    model_caps = [float(e["max_megapixels"]) for e in entries if e.get("max_megapixels")]
+    if model_caps and mp > max(model_caps) * 1.02:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "resolution_exceeds_limit",
+                "message": f"模型 {model_name} 最高仅支持 {max(model_caps):.2f} MP（当前 {mp:.2f} MP），请调小清晰度或换模型，系统不会偷偷降画质",
+                "max_megapixels": max(model_caps),
+            },
+        )
+
+
+def required_vram_gb(job: JobModel) -> float:
+    """Compute required GPU VRAM (GB) from task kind, shot_sizes, and model entry config."""
+    params = job.params or {}
+    reqs: list[float] = []
+    if params.get("min_vram_gb"):
+        reqs.append(float(params["min_vram_gb"]))
+    if job.kind == "lora.train":
+        reqs.append(float(load_config("lora_training.json")["engine"]["min_vram_gb"]))
+    mp = _megapixels(params)
+    if job.kind.startswith("video.") and mp > 0:
+        sizes = sorted(load_config("platform.json").get("shot_sizes") or [], key=lambda s: float(s["megapixels"]))
+        matched = next((s for s in sizes if mp <= float(s["megapixels"]) * 1.05), sizes[-1] if sizes else None)
+        if matched and matched.get("min_vram_gb"):
+            reqs.append(float(matched["min_vram_gb"]))
+    model_name = (job.model_ids or ["default"])[0].partition("@")[0]
+    entries = [e for e in load_config("generation_workflows.json")["capabilities"].get(job.kind, []) if model_name == e["model"]]
+    if entries:
+        vrams = [float(e["min_vram_gb"]) for e in entries if e.get("min_vram_gb")]
+        if vrams:
+            reqs.append(min(vrams))
+    return max(reqs, default=0.0)
+
+
+def throttle_reason(worker: WorkerModel) -> str | None:
+    """Check GPU thermal hysteresis, power, RAM, and disk thresholds from device_pools.json (A22-14)."""
+    budget = load_device_pools().get("thermal_and_budget") or {}
+    vitals = worker.metrics or {}
+    temp = vitals.get("heat") if vitals.get("heat") is not None else vitals.get("gpu_temp_c")
+    max_temp, resume_temp = budget.get("max_gpu_temp_c"), budget.get("resume_gpu_temp_c")
+    if temp is not None and max_temp is not None:
+        tval = float(temp)
+        if tval >= float(max_temp):
+            _thermal_latched.add(worker.id)
+        elif resume_temp is not None and tval <= float(resume_temp) or resume_temp is None:
+            _thermal_latched.discard(worker.id)
+        if worker.id in _thermal_latched:
+            return f"显卡温度 {tval:.0f}°C 触发温控限流，等待降温至 {resume_temp or max_temp}°C"
+    watts, max_watts = vitals.get("watts"), budget.get("max_gpu_watts")
+    if watts is not None and max_watts is not None and float(watts) > float(max_watts):
+        return f"显卡功耗 {float(watts):.0f}W 超过预算上限 {max_watts}W"
+    ram_pct, max_ram = vitals.get("ram_percent", vitals.get("ram")), budget.get("max_ram_percent")
+    if ram_pct is not None and max_ram is not None and float(ram_pct) >= float(max_ram):
+        return f"内存占用 {float(ram_pct):.0f}% 达到限流阈值 {max_ram}%"
+    disk_free = vitals.get("engines_disk_free", vitals.get("disk_free"))
+    min_disk = budget.get("min_disk_free_gb")
+    if disk_free is not None and min_disk is not None and float(disk_free) > 0:
+        free_gb = float(disk_free) / (1024**3) if float(disk_free) > 10_000 else float(disk_free)
+        if free_gb < float(min_disk):
+            return f"节点可用磁盘空间仅剩 {free_gb:.1f} GB（低于阈值 {min_disk} GB）"
+    return None
+
+
+def _io_backpressure_penalty(worker: WorkerModel) -> int:
+    """Deprioritize file-server worker when network or disk I/O is saturated (提17)."""
+    try:
+        cfg = (load_config("storage.json") or {}).get("storage_host_backpressure") or {}
+    except FileNotFoundError:
+        return 0
+    if worker.id not in (cfg.get("worker_ids") or []):
+        return 0
+    vitals = worker.metrics or {}
+    net_busy = float(vitals.get("net_mbps") or 0) >= float(cfg.get("net_mbps_threshold") or float("inf"))
+    disk_busy = float(vitals.get("disk_io_mbps") or 0) >= float(cfg.get("disk_busy_mbps_threshold") or float("inf"))
+    return int(cfg.get("penalty_weight", 5)) if (net_busy or disk_busy) else 0
+
+
+def _vram_ok(worker: WorkerModel, req_gb: float) -> bool:
+    if req_gb <= 0:
+        return True
+    if worker.vram_bytes and worker.vram_bytes > 0:
+        return worker.vram_bytes >= int(req_gb * (1024**3) * 0.95)
+    return worker.pool != "cpu"
+
+
 def able(worker: WorkerModel, job: JobModel, abilities: dict[str, set[tuple[str, str]]]) -> bool:
-    return worker.pool in allowed_pools_for_task(job.kind) and (job.kind, (job.model_ids or ["default"])[0]) in abilities[worker.gpu_uuid]
+    if worker.pool not in allowed_pools_for_task(job.kind):
+        return False
+    model_key = (job.model_ids or ["default"])[0]
+    if model_key.startswith("workflow:"):
+        model_key = "default"
+    if (job.kind, model_key) not in abilities[worker.gpu_uuid]:
+        return False
+    compat_ok, _why = check_compatibility(worker, job)
+    if not compat_ok:
+        return False
+    if not _vram_ok(worker, required_vram_gb(job)):
+        return False
+    return throttle_reason(worker) is None
 
 
 def nobody(db: Session, job: JobModel) -> str | None:
-    """这会儿没有在线的电脑做得了，就说清楚差什么。"""
+    """这会儿没有在线的电脑做得了，就说清楚差什么（不兼容、显存不足、温控限流、或缺少引擎）。"""
     abilities, only = _abilities(db), (job.params or {}).get("worker_id")
-    if any(production.is_online(w) and only in {None, w.id} and able(w, job, abilities) for w in db.scalars(select(WorkerModel))):
+    online = [w for w in db.scalars(select(WorkerModel)) if production.is_online(w) and only in {None, w.id}]
+    if any(able(w, job, abilities) for w in online):
         return None
-    engine = production.load_config("generation_workflows.json")["engines"].get((job.model_ids or ["default"])[0].partition("@")[2])
+    pools = allowed_pools_for_task(job.kind)
+    model_key = (job.model_ids or ["default"])[0]
+    check_key = "default" if model_key.startswith("workflow:") else model_key
+    qualified_online = [w for w in online if w.pool in pools and (job.kind, check_key) in abilities[w.gpu_uuid]]
+    req_gb = required_vram_gb(job)
+    if qualified_online and req_gb > 0 and all(not _vram_ok(w, req_gb) for w in qualified_online):
+        max_gb = max((w.vram_bytes or 0) for w in qualified_online) / (1024**3)
+        return f"当前清晰度需要 >= {req_gb:.0f} GB 显存，在线显卡最高 {max_gb:.1f} GB（请换小一档清晰度或接入更高显存显卡，系统不会私自降画质）"
+    if incompat := next((why for w in qualified_online for ok, why in [check_compatibility(w, job)] if not ok), None):
+        return incompat
+    if throttled := next((reason for w in qualified_online if (reason := throttle_reason(w))), None):
+        return throttled
+    engine = production.load_config("generation_workflows.json")["engines"].get(model_key.partition("@")[2])
     return f"要用{engine['name']}做，还没有在线的电脑装好它。到设置的“模型”里点一下就能装" if engine else "还没有能做这项任务的电脑在线，上线后自动开始"
 
 
@@ -87,10 +229,11 @@ def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> 
         if worker.pool in rules["last_resort"] and any(pools.index(w.pool) < pools.index(worker.pool) for w in workers.values() if able(w, job, abilities)):
             continue
         guards = sum(1 for q, _ in others if q == queue)
-        waited = (datetime.now(timezone.utc) - job.created_at).total_seconds()
+        waited = (datetime.now(UTC) - job.created_at).total_seconds()
         first = min(urgency(db.get(ProjectModel, j.project_id), j) for j in jobs)
         starving = waited > rules["patience_minutes"] * 60 and not guards
-        rank = (first, not starving, queue != now, guards / len(jobs), -waited)
+        io_penalty = _io_backpressure_penalty(worker)
+        rank = (io_penalty, first, not starving, queue != now, guards / len(jobs), -waited)
         if best is None or rank < best[0]:
             best = (rank, queue)
     chosen = best[1] if best else None
@@ -100,7 +243,7 @@ def next_queue(db: Session, worker: WorkerModel, slot: int, now: str | None) -> 
 
 def floor(db: Session) -> dict[str, Any]:
     """制作现场：每部片子做到哪、在等什么；每台电脑在做什么、忙不忙得过来。"""
-    abilities, now = _abilities(db), datetime.now(timezone.utc)
+    abilities, now = _abilities(db), datetime.now(UTC)
     workers = list(db.scalars(select(WorkerModel).order_by(WorkerModel.id)))
     online = [w for w in workers if production.is_online(w)]
     films: dict[str, dict[str, Any]] = {}
@@ -132,6 +275,7 @@ def floor(db: Session) -> dict[str, Any]:
         "machines": [
             {
                 "id": w.id, "name": w.gpu_name, "pool": w.pool, "role": (w.capability_manifest or {}).get("role", ""), "online": production.is_online(w), "vitals": w.metrics or {},
+                "throttle_reason": throttle_reason(w),
                 "doing": doing[w.id], "guarding": sorted({q.removeprefix("narralume-") for (wid, _), (q, _) in _watching.items() if wid == w.id and q}),
                 "done": len(today[w.id]), "busy": round(sum(today[w.id]) / 86400, 3),
             }

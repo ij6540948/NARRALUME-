@@ -79,6 +79,52 @@
     "timeout_s": 300,
     "shape": [32, 9]
   },
+  "fps_options": [
+    {
+      "num": 24,
+      "den": 1,
+      "label": "24 fps（电影）"
+    },
+    {
+      "num": 25,
+      "den": 1,
+      "label": "25 fps（PAL）"
+    },
+    {
+      "num": 30,
+      "den": 1,
+      "label": "30 fps（短视频常用）"
+    },
+    {
+      "num": 60,
+      "den": 1,
+      "label": "60 fps（高帧率）"
+    }
+  ],
+  "max_resolution": {
+    "video": {
+      "max_width": 1920,
+      "max_height": 1920,
+      "max_megapixels": 2.1
+    },
+    "image": {
+      "max_width": 2560,
+      "max_height": 2560,
+      "max_megapixels": 4.2
+    }
+  },
+  "model_cache": {
+    "disk_quota_gb": 0,
+    "warn_ratio": 0.85,
+    "evict_policy": "lru"
+  },
+  "offline_mode": false,
+  "non_replayable_actions": [
+    "publish.video",
+    "cognition.handoff.import",
+    "run.approve",
+    "provider.import"
+  ],
   "shot_size_unset": {
     "id": "film",
     "name": "清晰度照全片"
@@ -87,17 +133,20 @@
     {
       "id": "480p",
       "name": "480p 最快",
-      "megapixels": 0.41
+      "megapixels": 0.41,
+      "min_vram_gb": 12
     },
     {
       "id": "720p",
       "name": "720p 较清楚",
-      "megapixels": 0.92
+      "megapixels": 0.92,
+      "min_vram_gb": 15
     },
     {
       "id": "1080p",
       "name": "1080p 最清楚",
-      "megapixels": 2.07
+      "megapixels": 2.07,
+      "min_vram_gb": 16
     }
   ],
   "jianying": {

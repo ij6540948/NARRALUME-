@@ -14,6 +14,7 @@ export interface Source {
   timeline: TimelineState & { editor?: EditorDocument };
   assets: Map<string, AssetRecord>;
   size: { width: number; height: number };
+  subtitleSafe?: number;
 }
 
 const fpsOf = (t: TimelineState) => t.fps.num / t.fps.den;
@@ -69,7 +70,7 @@ function toClip(c: TimelineClip, trackId: string, s: Source): Clip {
     volume: gain(c.volume_db),
     ...(c.duck ? { metadata: { liveDucking: DUCK } } : {}),
     fade: c.fade_in || c.fade_out ? { fadeIn: (c.fade_in ?? 0) / fps, fadeOut: (c.fade_out ?? 0) / fps } : undefined,
-    keyframes: [],
+    keyframes: Array.isArray(c.keyframes) ? (c.keyframes as unknown as Clip['keyframes']) : [],
   };
 }
 
@@ -125,12 +126,19 @@ export function open(s: Source): Project {
     });
   // 字幕在剪辑器里是字幕轨上的文字片段；这里更新改过的、去掉删了的，新字幕打开后再加
   const cues = new Map(cuesOf(timeline).map((c) => [c.id, c]));
+  const captions = saved?.project.timeline.tracks.filter((x) => x.role === 'captions') ?? [];
+  const captionTrackIds = new Set(captions.map((t) => t.id));
+  const wrapWidthRatio = s.subtitleSafe !== undefined ? Math.max(0.2, Math.min(1, 1 - 2 * s.subtitleSafe)) : undefined;
+  const ensureWrap = <T extends NonNullable<Project['textClips']>[number]>(clip: T): T =>
+    wrapWidthRatio !== undefined && captionTrackIds.has(clip.trackId) && typeof clip.metadata?.wrapWidthRatio !== 'number'
+      ? { ...clip, metadata: { ...clip.metadata, wrapWidthRatio } }
+      : clip;
   const texts = (saved?.project.textClips ?? []).flatMap((x) => {
     const cue = cues.get(x.id);
-    if (!cue) return base.has(x.id) ? [] : [x];
-    return [same(base.get(x.id), cue) ? x : { ...x, text: cue.text ?? cue.label, startTime: cue.timeline_start_frame / fps, duration: cue.timeline_duration_frames / fps }];
+    if (!cue) return base.has(x.id) ? [] : [ensureWrap(x)];
+    const updated = same(base.get(x.id), cue) ? x : { ...x, text: cue.text ?? cue.label, startTime: cue.timeline_start_frame / fps, duration: cue.timeline_duration_frames / fps };
+    return [ensureWrap(updated)];
   });
-  const captions = saved?.project.timeline.tracks.filter((x) => x.role === 'captions') ?? [];
   const opened = new Map(tracks.flatMap((t) => t.clips.map((c) => [c.id, c])));
   const opening = new Map(timeline.tracks.flatMap((t) => (t.kind === 'video' ? t.clips : [])).reverse().map((c) => [c.shot_id, opened.get(c.id)]));
   const chapters = (s.project.settings.chapters ?? []).flatMap(({ name, shot_id }): Marker[] => {
@@ -202,6 +210,7 @@ export function toTracks(project: Project, timeline: TimelineState): TimelineTra
           fade_in: frames(c.fade?.fadeIn ?? 0),
           fade_out: frames(c.fade?.fadeOut ?? 0),
           duck: Boolean(c.metadata?.liveDucking?.enabled),
+          keyframes: (c.keyframes ?? []).map((kf) => ({ ...kf }) as Record<string, unknown>),
         };
       });
     const audio = t.type === 'audio' || (clips.length > 0 && clips.every((c) => media.get(c.asset_id!)?.type === 'audio'));

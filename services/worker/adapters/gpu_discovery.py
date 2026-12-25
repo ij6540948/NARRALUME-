@@ -1,17 +1,23 @@
-"""用 NVML、llama.cpp 和 psutil 读本机硬件，按配置归类。"""
+"""用 NVML、LibreHardwareMonitor、llama.cpp 和 psutil 读本机硬件与遥测，按配置归类。"""
 from __future__ import annotations
 
 import json
+import logging
+import os
 import platform
 import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import psutil
-import pynvml
+
+log = logging.getLogger("narralume.gpu_discovery")
+_IO_STATE: dict[str, Any] = {}
 
 
 def config_path(name: str) -> Path:
@@ -27,34 +33,123 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
 
 
 def _vulkan_cards() -> list[dict[str, Any]]:
-    """llama.cpp 自带的命令，任何牌子的显卡都列得出来，编号和别的 Vulkan 程序一致。核显也在里面，归类时按名字挑。"""
+    """llama.cpp 自带的命令，任何牌子的显卡都列得出来，编号和别的 Vulkan 程序一致。"""
     program = shutil.which("llama-server")
     said = subprocess.run([program, "--list-devices"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False).stdout if program else ""
     return [{"index": int(i), "name": name, "vram_bytes": int(mib) * 2**20} for i, name, mib in re.findall(r"Vulkan(\d+): (.+) \((\d+) MiB", said)]
 
 
-def vitals() -> dict[str, Any]:
-    """这台电脑这会儿怎么样：显卡的温度、功耗、显存只有英伟达的读得到，读不到的就不报。"""
-    out: dict[str, Any] = {"cpu": psutil.cpu_percent(), "ram": psutil.virtual_memory().percent, "disk_free": shutil.disk_usage(".").free}
+def _parse_lhm_float(raw: Any) -> float | None:
+    if not isinstance(raw, str):
+        return None
+    m = re.search(r"-?\d+(?:\.\d+)?", raw)
+    return float(m.group(0)) if m else None
+
+
+def _extract_amd_from_lhm(node: dict[str, Any], in_amd_gpu: bool = False) -> dict[str, float]:
+    """Traverse LibreHardwareMonitor JSON tree to extract AMD GPU temperature and power."""
+    text = str(node.get("Text") or "")
+    is_amd = in_amd_gpu or bool(re.search(r"(amd|radeon)", text, re.IGNORECASE))
+    found: dict[str, float] = {}
+    if is_amd and "Value" in node:
+        low = text.lower()
+        val = _parse_lhm_float(node.get("Value"))
+        if val is not None:
+            if "gpu core" in low and "°c" in str(node.get("Value")).lower() and "heat" not in found:
+                found["heat"] = round(val, 1)
+            elif ("gpu package" in low or "gpu power" in low) and "w" in str(node.get("Value")).lower() and "watts" not in found:
+                found["watts"] = round(val, 1)
+    for child in node.get("Children") or []:
+        if isinstance(child, dict):
+            for k, v in _extract_amd_from_lhm(child, is_amd).items():
+                found.setdefault(k, v)
+    return found
+
+
+def query_amd_lhm_telemetry(lhm_url: str | None = None) -> dict[str, Any]:
+    """Query local LibreHardwareMonitor HTTP JSON for AMD GPU temp & watts without fabricating data."""
+    url = lhm_url or os.getenv("NARRALUME_LHM_URL") or "http://127.0.0.1:8085/data.json"
     try:
+        resp = httpx.get(url, timeout=1.0, trust_env=False)
+        resp.raise_for_status()
+        parsed = _extract_amd_from_lhm(resp.json())
+        if parsed:
+            return {**parsed, "amd_telemetry": "librehardwaremonitor"}
+        return {"amd_telemetry": "unavailable"}
+    except (httpx.HTTPError, ValueError) as exc:
+        log.debug("LibreHardwareMonitor unavailable at %s: %s", url, exc)
+        return {"amd_telemetry": "unavailable"}
+
+
+def _sample_io_rates() -> dict[str, float]:
+    now = time.monotonic()
+    net = psutil.net_io_counters()
+    disk = psutil.disk_io_counters()
+    prev_t = _IO_STATE.get("ts")
+    rates = {"net_mbps": 0.0, "disk_io_mbps": 0.0}
+    if prev_t is not None and now > prev_t:
+        dt = now - prev_t
+        if net is not None and _IO_STATE.get("net_bytes") is not None:
+            delta_net = max(0, (net.bytes_sent + net.bytes_recv) - _IO_STATE["net_bytes"])
+            rates["net_mbps"] = round((delta_net * 8.0) / (dt * 1_000_000.0), 2)
+        if disk is not None and _IO_STATE.get("disk_bytes") is not None:
+            delta_disk = max(0, (disk.read_bytes + disk.write_bytes) - _IO_STATE["disk_bytes"])
+            rates["disk_io_mbps"] = round(delta_disk / (dt * 1_000_000.0), 2)
+    _IO_STATE["ts"] = now
+    if net is not None:
+        _IO_STATE["net_bytes"] = net.bytes_sent + net.bytes_recv
+    if disk is not None:
+        _IO_STATE["disk_bytes"] = disk.read_bytes + disk.write_bytes
+    return rates
+
+
+def vitals(engines_dir: Path | None = None, lhm_url: str | None = None) -> dict[str, Any]:
+    """实时健康指标：CPU/RAM、工作目录与引擎目录磁盘余量、网卡/磁盘 I/O、NVML 或 AMD LHM 温控功耗。"""
+    target_engines = engines_dir or (Path(os.environ["NARRALUME_ENGINES_DIR"]) if os.getenv("NARRALUME_ENGINES_DIR") else Path.cwd())
+    disk_path = target_engines if target_engines.exists() else Path.cwd()
+    out: dict[str, Any] = {
+        "cpu": psutil.cpu_percent(),
+        "ram": psutil.virtual_memory().percent,
+        "disk_free": psutil.disk_usage(str(Path.cwd())).free,
+        "engines_disk_free": psutil.disk_usage(str(disk_path)).free,
+        **_sample_io_rates(),
+    }
+    nvml_ok = False
+    try:
+        import pynvml
+
         pynvml.nvmlInit()
         try:
             card = pynvml.nvmlDeviceGetHandleByIndex(0)
             memory = pynvml.nvmlDeviceGetMemoryInfo(card)
-            out |= {"vram": round(100 * memory.used / memory.total, 1), "gpu": pynvml.nvmlDeviceGetUtilizationRates(card).gpu, "heat": pynvml.nvmlDeviceGetTemperature(card, pynvml.NVML_TEMPERATURE_GPU), "heat_limit": pynvml.nvmlDeviceGetTemperatureThreshold(card, pynvml.NVML_TEMPERATURE_THRESHOLD_SLOWDOWN)}
-            out["watts"] = round(pynvml.nvmlDeviceGetPowerUsage(card) / 1000)
+            out |= {
+                "vram": round(100 * memory.used / memory.total, 1),
+                "gpu": pynvml.nvmlDeviceGetUtilizationRates(card).gpu,
+                "heat": pynvml.nvmlDeviceGetTemperature(card, pynvml.NVML_TEMPERATURE_GPU),
+                "heat_limit": pynvml.nvmlDeviceGetTemperatureThreshold(card, pynvml.NVML_TEMPERATURE_THRESHOLD_SLOWDOWN),
+                "watts": round(pynvml.nvmlDeviceGetPowerUsage(card) / 1000),
+            }
+            nvml_ok = True
         finally:
             pynvml.nvmlShutdown()
-    except pynvml.NVMLError:  # 没有英伟达卡，或这张卡不报某一项
-        pass
+    except (ImportError, OSError, RuntimeError) as exc:
+        log.debug("NVML vitals skipped: %s", exc)
+    except Exception as exc:
+        if "NVML" not in type(exc).__name__:
+            raise
+        log.debug("NVML vitals skipped: %s", exc)
+    if not nvml_ok and any("radeon" in c["name"].lower() for c in _vulkan_cards()):
+        out |= query_amd_lhm_telemetry(lhm_url)
     return out
 
 
 def probe_local_hardware() -> dict[str, Any]:
-    """Probe real local GPU via NVML (`pynvml`) and system RAM/Disk via `psutil`."""
+    """Probe real local GPU via NVML (`pynvml`) / Vulkan (`llama-server`) and RAM/Disk via `psutil`."""
     vm = psutil.virtual_memory()
-    disk = shutil.disk_usage(".")
-    base = {
+    engines_env = os.getenv("NARRALUME_ENGINES_DIR")
+    disk_target = Path(engines_env) if engines_env and Path(engines_env).exists() else Path.cwd()
+    disk = psutil.disk_usage(str(disk_target))
+    base: dict[str, Any] = {
         "hostname": platform.node(),
         "os": platform.platform(),
         "cpu_count": psutil.cpu_count(logical=True) or 1,
@@ -68,12 +163,11 @@ def probe_local_hardware() -> dict[str, Any]:
         "nvml_available": False,
     }
     try:
-        import pynvml  # type: ignore
+        import pynvml
 
         pynvml.nvmlInit()
         try:
-            count = pynvml.nvmlDeviceGetCount()
-            if count > 0:
+            if pynvml.nvmlDeviceGetCount() > 0:
                 h = pynvml.nvmlDeviceGetHandleByIndex(0)
                 name = pynvml.nvmlDeviceGetName(h)
                 uuid_val = pynvml.nvmlDeviceGetUUID(h)
@@ -91,8 +185,12 @@ def probe_local_hardware() -> dict[str, Any]:
                 )
         finally:
             pynvml.nvmlShutdown()
-    except Exception:
-        pass
+    except (ImportError, OSError, RuntimeError) as exc:
+        log.debug("NVML hardware probe unavailable: %s", exc)
+    except Exception as exc:
+        if "NVML" not in type(exc).__name__:
+            raise
+        log.debug("NVML hardware probe unavailable: %s", exc)
 
     cards = _vulkan_cards()
     if base["nvml_available"]:

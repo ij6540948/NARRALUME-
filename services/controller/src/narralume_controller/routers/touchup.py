@@ -141,7 +141,16 @@ def _params(tool: dict[str, Any], req: TouchupReq, asset: AssetModel) -> dict[st
     if tool.get("length_frames") and long:
         params["length"] = round(long * 24)
     if tool.get("aspect") or tool.get("ratio"):
-        params |= production.frame(req.ratio if tool.get("ratio") and req.ratio else production.shape(asset), load_config("platform.json")["touchup_megapixels"][tool["capability"].split(".")[0]])
+        chosen_ratio = req.ratio if tool.get("ratio") and req.ratio else production.shape(asset)
+        platform = load_config("platform.json")
+        domain = tool["capability"].split(".")[0]
+        if domain in platform["touchup_megapixels"]:
+            params |= production.frame(chosen_ratio, platform["touchup_megapixels"][domain])
+        elif chosen_ratio in platform["aspects"]:
+            w, h = platform["aspects"][chosen_ratio]
+            params |= {"aspect_ratio": chosen_ratio, "width": w, "height": h}
+        else:
+            params |= production.frame(chosen_ratio, platform["touchup_megapixels"]["video"])
     return {k: v for k, v in params.items() if v not in (None, "")}
 
 
@@ -160,12 +169,16 @@ async def touch_up(req: TouchupReq, db: Session = Depends(get_db)):
         if not req.with_id:
             raise HTTPException(status_code=422, detail={"code": "need_more", "message": f"还要选一个：{tool['with']['name']}"})
         extra = [_asset(db, req.with_id, [tool["with"]["kind"]])]
+    elif "optional_with" in tool and req.with_id:
+        extra = [_asset(db, req.with_id, [tool["optional_with"]["kind"]])]
     given_assets = [_asset(db, a, tool["takes"]) for a in dict.fromkeys(req.asset_ids)]
     if tool.get("rights"):
         may_use(db, given_assets)
     if tool.get("together"):  # 选中的素材整批交给上游，怎么剪由它定
         params = _params(tool, req, given_assets[0]) | {"touchup": tool["id"], "source_asset": given_assets[0].id}
-        job = production.add_job(db, req.project_id or DESK, tool["capability"], params, asset_ids=[a.id for a in given_assets])
+        if tool["id"] == "mix" and params.get("voice") == "no-voice" and not extra:
+            params["subtitle_flag"] = "--no-subtitle-enabled"
+        job = production.add_job(db, req.project_id or DESK, tool["capability"], params, asset_ids=[*(a.id for a in given_assets), *(e.id for e in extra)])
         db.commit()
         await production.launch_job(db, job)
         return {"items": [_serialize_job(job)]}
@@ -253,6 +266,7 @@ class SubtitledReq(BaseModel):
     project_id: str
     language: str
     aspects: list[str] = Field(min_length=1)
+    reframe: bool = False
 
 
 @router.post("/subtitled")
@@ -273,7 +287,7 @@ async def subtitled(req: SubtitledReq, db: Session = Depends(get_db)):
     preset = render["presets"][how["preset"]]
     for aspect in dict.fromkeys(req.aspects):  # 写了两遍的只做一份
         width, height = (n * preset["scale"] for n in aspects[aspect])
-        params = {**preset["consumer"], "width": width, "height": height, "translate": how["translate"], "aspect": aspect, "language": req.language, "title": f"{req.language}字幕 {aspect}", "source_asset": film.id}
+        params = {**preset["consumer"], "width": width, "height": height, "translate": how["translate"], "aspect": aspect, "language": req.language, "title": f"{req.language}字幕 {aspect}", "source_asset": film.id, **({"reframe": True} if req.reframe else {})}
         jobs.append(production.add_job(db, project.id, how["capability"], params, asset_ids=[film.id], as_is=True))
     db.commit()
     await production.launch_job(db, *jobs)

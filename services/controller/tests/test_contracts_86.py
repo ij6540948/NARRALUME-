@@ -32,6 +32,13 @@ def client(tmp_path_factory, request):
 
     from narralume_controller import config, db, main
 
+    config.settings.data_dir = str(data_dir)
+    config.settings.database_port = 17498
+    main.production.orchestrator = main.production.Orchestrator(
+        config.settings.temporal_address,
+        config.settings.temporal_namespace,
+        main.production.TemporalTokens(config.settings.resolved_data_dir() / "temporal-signing-key.pem"),
+    )
     database = config.settings.database()
     request.addfinalizer(database.stop)
     database.up()
@@ -1580,7 +1587,7 @@ def test_two_local_video_engines(client: TestClient, tmp_path: Path):
     client.put("/api/v1/toolbox/stages/video.generate/choice", json={"project_id": pid, "engine": "wangp", "model": NAMES["h3"]})
     assert models(6) == [NAMES["h3_wangp"]]
     client.put("/api/v1/toolbox/stages/video.generate/choice", json={"project_id": pid, "engine": "comfyui"})
-    assert models(6) == ["default@comfyui"] and models(20) == ["default@wangp"]
+    assert models(6) == ["default@comfyui"] and models(20) == ["default@comfyui"]
 
     head = _pair(client, "gpu-second")
     manifest = {"pool": "video", "live_engines": {"comfyui": {"installed": True, "ready": [["video.generate", NAMES["h3"]]]}, "wangp": {"installed": False, "ready": []}}}

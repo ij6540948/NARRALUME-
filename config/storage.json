@@ -1,0 +1,33 @@
+{
+  "说明": "分层存储、3050 文件服务器冷/热层配置、磁盘配额、安全 GC 与文件服务器 I/O 背压规则。primary_vault_root 留空时默认用主控本地 data/vault；接入文件服务器时填入共享目录（例如 SMB UNC 路径或映射盘符）并填写 storage_host_backpressure.worker_ids。",
+  "primary_vault_root": "",
+  "hot_cache": {
+    "enabled": true,
+    "dir": "",
+    "max_gb": 100,
+    "evict_policy": "least-recently-used"
+  },
+  "prefetch": {
+    "max_mbps": 200,
+    "concurrency": 2,
+    "bwlimit_rclone": "25M"
+  },
+  "quota": {
+    "min_free_gb": 20,
+    "warn_free_gb": 50
+  },
+  "gc": {
+    "retention_days": 14,
+    "quarantine_days": 7,
+    "require_backup_for_originals": true
+  },
+  "storage_host_backpressure": {
+    "worker_ids": [],
+    "net_mbps_threshold": 180,
+    "disk_busy_mbps_threshold": 250,
+    "penalty_weight": 5
+  },
+  "templates": {
+    "file_server_smb_example": "\\\\<file-server-host>\\NarralumeVault"
+  }
+}

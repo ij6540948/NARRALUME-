@@ -4,6 +4,8 @@ import type {
   Batch,
   BatchArtifact,
   BatchCost,
+  BatchExportItemReq,
+  BatchExportResponse,
   BatchShot,
   BlindTest,
   CastCard,
@@ -13,6 +15,7 @@ import type {
   Chapter,
   ContinuityRecord,
   Delivery,
+  DeliveryItem,
   DirectorScript,
   DirectorTalk,
   DirectorTip,
@@ -157,20 +160,18 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  renderProject: (projectId: string, preset = 'h264_standard') =>
-    apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/renders`, {
-      method: 'POST',
-      body: JSON.stringify({ preset }),
-    }),
-  exportProject: (projectId: string, payload: { format: string; preset?: string; aspect?: string; loudness?: string; fast?: boolean; at?: number }) =>
-    apiFetch<{ id?: string; state: string; wait_reason?: string | null; download_url?: string; download_filename?: string; draft?: string }>(`/api/v1/projects/${projectId}/exports`, { method: 'POST', body: JSON.stringify(payload) }),
+  exportProject: (
+    projectId: string,
+    payload: { format: string; preset?: string; aspect?: string; loudness?: string; fast?: boolean; at?: number; chapter_shot_id?: string },
+  ) =>
+    apiFetch<{ id?: string; state: string; wait_reason?: string | null; download_url?: string; download_filename?: string; delivery_filename?: string; draft?: string }>(
+      `/api/v1/projects/${projectId}/exports`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  listDeliveries: (projectId: string) => apiFetch<{ items: DeliveryItem[] }>(`/api/v1/projects/${projectId}/deliveries`),
+  batchExport: (items: BatchExportItemReq[]) => apiFetch<BatchExportResponse>('/api/v1/exports/batch', { method: 'POST', body: JSON.stringify({ items }) }),
   pairingCode: (renew = false) =>
     apiFetch<{ pairing_code: string }>('/api/v1/pairing/code', renew ? { method: 'POST' } : undefined),
-  pairingRedeem: (pairingCode: string, workerPublicId: string, nonce: string) =>
-    apiFetch<{ worker_token: string; controller_fingerprint: string }>('/api/v1/pairing/redeem', {
-      method: 'POST',
-      body: JSON.stringify({ pairing_code: pairingCode, worker_public_id: workerPublicId, nonce }),
-    }),
   createTakes: (projectId: string, shotIds: string[]) => apiFetch<{ items: Array<{ job: JobRecord; take_id: string }> }>(`/api/v1/projects/${projectId}/takes`, { method: 'POST', body: JSON.stringify({ shot_ids: shotIds }) }),
   createShotTake: (projectId: string, shotId: string, expectedRevision?: string) =>
     apiFetch<{ job: Record<string, unknown>; take_id: string }>(`/api/v1/projects/${projectId}/shots/${shotId}/takes`, {
@@ -472,7 +473,7 @@ export const narralumeApi = {
   writeScript: (assetIds: string[], want: string) => apiFetch<{ script: string }>('/api/v1/touchup/script', { method: 'POST', body: JSON.stringify({ asset_ids: assetIds, want }) }),
   words: (assetId: string) => apiFetch<{ lines: WordLine[]; job: JobRecord | null; duration_s: number | null; ask: { count: number[]; seconds: number[] }; languages: string[] }>(`/api/v1/touchup/words?asset_id=${assetId}`),
   translate: (body: { language: string; lines: WordLine[]; want: string }) => apiFetch<{ lines: string[] }>('/api/v1/touchup/translate', { method: 'POST', body: JSON.stringify(body) }),
-  subtitled: (body: { project_id: string; language: string; aspects: string[] }) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup/subtitled', { method: 'POST', body: JSON.stringify(body) }),
+  subtitled: (body: { project_id: string; language: string; aspects: string[]; reframe?: boolean }) => apiFetch<{ items: JobRecord[] }>('/api/v1/touchup/subtitled', { method: 'POST', body: JSON.stringify(body) }),
   highlights: (body: { asset_id: string; count: number; seconds: number; want: string }) => apiFetch<{ clips: HighlightClip[] }>('/api/v1/touchup/highlights', { method: 'POST', body: JSON.stringify(body) }),
   publishOverview: () => apiFetch<{ platforms: PublishPlatform[]; accounts: PublishAccount[]; posts: PublishPost[] }>('/api/v1/publish'),
   addPublishAccount: (body: { platform: string; name: string }) => apiFetch<PublishAccount>('/api/v1/publish/accounts', { method: 'POST', body: JSON.stringify(body) }),

@@ -47,8 +47,16 @@ export interface Chapter {
 }
 
 export interface ContinuityRecord {
-  /** 定好多少格、时间线实际多少格（转场和声音都算进去）、是不是亲手剪过。 */
-  length: { target: number; timeline: number; edited: boolean };
+  /** 定好多少格、时间线实际多少格（转场和声音都算进去）、实际成片格数与容差状态、是不是亲手剪过。 */
+  length: {
+    target: number;
+    timeline: number;
+    delta_frames?: number;
+    actual_film_frames?: number | null;
+    film_delta_frames?: number | null;
+    within_tolerance?: boolean;
+    edited: boolean;
+  };
   asked: boolean;
   kinds: string[];
   locks: Array<{ name: string; phrase: string; shot_ids: string[] }>;
@@ -60,7 +68,52 @@ export interface ContinuityRecord {
 export interface LengthPlan {
   say: string;
   target: number;
+  simulated_timeline?: number;
   shots: Array<{ id: string; number: number; title: string; was: number; frames: number; why: string }>;
+}
+
+/** Versioned, non-overwriting delivery record returned by GET /projects/{id}/deliveries. */
+export interface DeliveryItem {
+  id: string;
+  job_id: string | null;
+  kind: string;
+  state: string;
+  preset: string | null;
+  aspect: string | null;
+  output_kind: string;
+  chapter_shot_id: string | null;
+  chapter_name: string | null;
+  revision: string | null;
+  filename: string;
+  asset_id: string | null;
+  download_url: string | null;
+  wait_reason: string | null;
+  created_at: string | null;
+}
+
+export interface BatchExportItemReq {
+  project_id: string;
+  preset?: string;
+  aspects?: string[];
+  loudness?: string;
+  fast?: boolean;
+  chapter_shot_id?: string;
+}
+
+export interface BatchExportResultItem {
+  project_id: string;
+  project_title: string;
+  aspect: string | null;
+  preset: string | null;
+  delivery_filename: string | null;
+  state: string;
+  error: string | null;
+  job: JobRecord | null;
+}
+
+export interface BatchExportResponse {
+  batch_id: string;
+  items: BatchExportResultItem[];
 }
 
 export interface TimelineClip {

@@ -5,22 +5,35 @@ import json
 import random
 import shutil
 import uuid
-from datetime import datetime, timezone
-from typing import Any
+from datetime import UTC, datetime
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, or_, select, update
 from sqlalchemy.orm import Session
 
-from .. import casting, production, toolbox
+from .. import casting, lineage, production, scheduling, toolbox
 from ..config import settings
 from ..db import get_db
 from ..helpers import load_config, record_revision
-from ..models import AssetModel, Base, CastModel, CharacterBibleModel, JobModel, ProjectModel, SeriesModel, ShotModel, TakeModel, ToolboxItemModel, WorkflowRunModel
+from ..models import (
+    AssetModel,
+    Base,
+    CastModel,
+    CharacterBibleModel,
+    JobModel,
+    ProjectModel,
+    SeriesModel,
+    ShotModel,
+    TakeModel,
+    ToolboxItemModel,
+    WorkflowRunModel,
+)
 from .core_v1 import _serialize_job, _serialize_project, _stop_run, reported
 
 router = APIRouter(prefix="/api/v1", tags=["desk"])
+DbSession = Annotated[Session, Depends(get_db)]
 
 
 DESK = "desk"
@@ -45,6 +58,7 @@ class MakeReq(BaseModel):
     lyrics: str = ""
     ratio: str = Field(default="", pattern=r"^(\d{1,2}:\d{1,2})?$")  # 不写就用设置里的默认画幅
     size: str = ""
+    fps: int | None = Field(default=None, ge=1, le=240)
     seconds: float | None = Field(default=None, gt=0, le=36000)
     length: str = ""  # 多图连片每一段的长短，选的是哪一档
     count: int = Field(default=1, ge=1, le=500)
@@ -81,7 +95,7 @@ def _now_picked(db: Session, capability: str) -> dict[str, Any]:
 
 
 @router.post("/make")
-async def make(req: MakeReq, db: Session = Depends(get_db)):
+async def make(req: MakeReq, db: DbSession):
     """不用先建项目，直接做一张图、一段视频、一句配音或一首音乐。每一份的随机数不同，做好进我的素材。"""
     kind = next((k for k in _kinds() if k["id"] == req.kind), None)
     if kind is None or req.count > kind["max_count"] or len(req.asset_ids) > kind.get("max_files", 0):
@@ -109,6 +123,12 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
     if "sizes" in kind:
         params |= production.frame(req.ratio or production.load_config("platform.json")["project_defaults"]["aspect"], kind["sizes"].get(req.size) or next(iter(kind["sizes"].values())))
     capability, files = _used(kind, req.asset_ids), req.asset_ids
+    if req.fps is not None:
+        valid_fps = {round(o["num"] / o["den"]) for o in load_config("platform.json").get("fps_options") or []}
+        if valid_fps and req.fps not in valid_fps:
+            raise HTTPException(status_code=422, detail={"code": "unknown_fps", "message": f"不支持的帧率：{req.fps} fps"})
+        params["fps"] = req.fps
+    scheduling.validate_resolution_for_hardware(capability, params, [kind.get("model", "default")])
     picked = req.choice if req.choice is not None else _now_picked(db, capability)
     if req.choice is not None:
         _still_there(db, capability, picked, files)
@@ -123,7 +143,7 @@ async def make(req: MakeReq, db: Session = Depends(get_db)):
 
 
 @router.get("/make")
-def made(limit: int = 500, db: Session = Depends(get_db)):
+def made(db: DbSession, limit: int = 500):
     jobs = db.scalars(select(JobModel).where(JobModel.project_id == DESK, JobModel.params["made"].as_string().is_not(None), JobModel.state != "cancelled").order_by(desc(JobModel.created_at)).limit(max(1, min(limit, 200))))
     return {"items": [_serialize_job(j) for j in jobs]}
 
@@ -140,8 +160,15 @@ def _model_used(job: JobModel) -> str:
     return reported(job).get("model_used", "")
 
 
+def _format_model_hash(value: Any) -> str:
+    """Format blake3:, sha256:, bare hashes, or structured hash records for display."""
+    if isinstance(value, dict):
+        return str(value.get("hash") or value.get("sha256") or value.get("status") or "")
+    return str(value or "")
+
+
 @router.get("/make/{job_id}/how")
-def how_it_was_made(job_id: str, db: Session = Depends(get_db)):
+def how_it_was_made(job_id: str, db: DbSession):
     """这一份是怎么做出来的：描述、模型、设置、用到的素材，以及工作流和模型文件的校验值。"""
     job = _job(db, job_id)
     p, back = job.params or {}, reported(job)
@@ -150,28 +177,53 @@ def how_it_was_made(job_id: str, db: Session = Depends(get_db)):
     look = next((x["name"] for x in casting.looks() if x["id"] == (p.get("asked") or {}).get("look")), "")
     rows = {
         "描述": said, "实际交给模型的描述": p.get("prompt", "") if p.get("prompt", "") != said else "", "不想出现的": p.get("negative_prompt", ""), "画风": look,
-        "模型": toolbox.made_with(_model_used(job)), "自己的工作流": f"{flow.name}，第 {p['workflow']['version'] + 1} 版" if flow else "",
+        "模型": toolbox.made_with(_model_used(job), db), "自己的工作流": f"{flow.name}，第 {p['workflow']['version'] + 1} 版" if flow else "",
         "画风和人物模型": "、".join(x.get("name") or x["filename"] for x in p.get("loras", [])),
-        "尺寸": f"{p['width']}×{p['height']}" if p.get("width") else "", "时长": f"{p['duration_s']} 秒" if "duration_s" in p else "", **({"每段长短": p["asked"]["length"]} if "length" in p.get("asked", {}) else {}),
+        "尺寸": f"{p['width']}×{p['height']}" if p.get("width") else "", "帧率": f"{p['fps']} fps" if p.get("fps") else "",
+        "时长": f"{p['duration_s']} 秒" if "duration_s" in p else "", **({"每段长短": p["asked"]["length"]} if "length" in p.get("asked", {}) else {}),
         "随机数": str(p.get("seed", "")), "哪台电脑": back.get("worker_id", ""), "工作流校验值": back.get("workflow_sha", ""),
-        **{f"模型文件 {k}": v for k, v in (back.get("models") or {}).items()},
+        **{f"模型文件 {k}": _format_model_hash(v) for k, v in (back.get("models") or {}).items()},
     }
     return {"id": job.id, "rows": [{"name": k, "value": v} for k, v in rows.items() if v], "asset_ids": job.input_assets or [], "asked": p.get("asked"), "outputs": job.outputs or []}
 
 
 @router.post("/make/{job_id}/again")
-async def make_again(job_id: str, db: Session = Depends(get_db)):
-    """原样再做一份：模型、设置、随机数、素材都照旧，原来那一份不动。"""
+async def make_again(job_id: str, db: DbSession):
+    """原样再做一份：锁定当时的工作流快照、权重哈希、LoRA 与输入素材校验值，并标记旧产物的下游受影响。"""
     job = _job(db, job_id)
     if job.project_id != DESK:
         raise HTTPException(status_code=422, detail={"code": "not_here", "message": "片子里的镜头，到那部片子里去重拍"})
-    model, bound, p = _model_used(job), (job.params or {}).get("workflow") or {}, job.params or {}
+    model, bound, p, back = _model_used(job), (job.params or {}).get("workflow") or {}, job.params or {}, reported(job)
     if not model:
         raise HTTPException(status_code=409, detail={"code": "model_unrecorded", "message": "这一份没有记下当时用的模型，没法原样再做"})
     needed = [*(job.input_assets or []), *([p["photo"]] if p.get("photo") else []), *(x["asset_id"] for x in p.get("loras", []) if x.get("asset_id"))]
-    # 用自己的工作流做的，核对那一版工作流；别的核对模型
+    snap_id = back.get("workflow_snapshot_asset_id")
+    if snap_id and db.get(AssetModel, snap_id) is None:
+        raise HTTPException(status_code=409, detail={"code": "gone", "message": "当时保存的工作流快照已经不存在，无法原样再做"})
     _still_there(db, job.kind, {"workflow": bound["id"], "workflow_version": bound["version"]} if bound else {"model": model.partition("@")[0]}, needed)
-    new = production.add_job(db, DESK, job.kind, dict(p), asset_ids=job.input_assets, model_ids=[model], as_is=True)
+    input_hashes: dict[str, str] = {}
+    for aid in needed:
+        asset = db.get(AssetModel, aid)
+        if asset is None:
+            raise HTTPException(status_code=409, detail={"code": "gone", "message": "当时用的参考素材已经没有了，换一个再做"})
+        prev_hash = (p.get("input_asset_hashes") or {}).get(aid)
+        if prev_hash and prev_hash != asset.sha256:
+            raise HTTPException(status_code=409, detail={"code": "gone", "message": "当时用的参考素材内容已变化，无法原样再做"})
+        input_hashes[aid] = asset.sha256
+    locked_params = dict(p)
+    if wf_sha := back.get("workflow_sha"):
+        locked_params["expected_workflow_sha"] = wf_sha
+    if back_models := back.get("models"):
+        locked_params["expected_models"] = {k: _format_model_hash(v) for k, v in back_models.items() if _format_model_hash(v) not in {"", "ambiguous", "pending_scan"}}
+    if snap_id:
+        locked_params["workflow_snapshot_asset_id"] = snap_id
+    locked_params["input_asset_hashes"] = input_hashes
+    if p.get("loras"):
+        locked_params["lora_hashes"] = {x["filename"]: x["sha256"] for x in p["loras"] if x.get("filename") and x.get("sha256")}
+    locked_params["regenerated_from_job_id"] = job.id
+    new = production.add_job(db, DESK, job.kind, locked_params, asset_ids=job.input_assets, model_ids=[model], as_is=True)
+    for old_out in job.outputs or []:
+        lineage.mark_downstream_stale(db, old_out, None, reason=f"工作台任务 {job.id} 已发起原样重做", project_id=DESK)
     db.commit()
     await production.launch_job(db, new)
     return _serialize_job(new)
@@ -183,12 +235,12 @@ class PresetReq(BaseModel):
 
 
 @router.get("/make/presets")
-def list_presets(db: Session = Depends(get_db)):
+def list_presets(db: DbSession):
     return {"items": [{"id": i.id, "name": i.name, "asked": toolbox.now(i)["body"]} for i in reversed(toolbox.of_kind(db, "preset"))]}
 
 
 @router.post("/make/presets")
-def keep_preset(req: PresetReq, db: Session = Depends(get_db)):
+def keep_preset(req: PresetReq, db: DbSession):
     """把现在填的存成常用做法，连同当时选的模型和工作流版本。"""
     kind = next((k for k in _kinds() if k["id"] == req.asked.kind), None)
     if kind is None:
@@ -216,7 +268,7 @@ class TrashReq(ProjectsReq):
 
 
 @router.post("/projects/trash")
-async def trash_projects(req: TrashReq, db: Session = Depends(get_db)):
+async def trash_projects(req: TrashReq, db: DbSession):
     """放进回收站或拿回来。放进去时正在做的任务都停下，作品本身一点不动。"""
     projects = _projects(db, req.project_ids)
     if req.on:
@@ -226,13 +278,13 @@ async def trash_projects(req: TrashReq, db: Session = Depends(get_db)):
             await production.cancel_job(db, job, "项目放进了回收站")
     for p in projects:
         rest = {k: v for k, v in (p.settings or {}).items() if k != "trashed_at"}
-        p.settings = {**rest, "trashed_at": datetime.now(timezone.utc).isoformat()} if req.on else rest
+        p.settings = {**rest, "trashed_at": datetime.now(UTC).isoformat()} if req.on else rest
     db.commit()
     return {"project_ids": req.project_ids, "trashed": req.on}
 
 
 @router.post("/projects/purge")
-def purge_projects(req: ProjectsReq, db: Session = Depends(get_db)):
+def purge_projects(req: ProjectsReq, db: DbSession):
     """彻底删掉回收站里的项目。素材文件留在素材库里。"""
     projects = _projects(db, req.project_ids)
     if any("trashed_at" not in (p.settings or {}) for p in projects):
@@ -249,7 +301,7 @@ def purge_projects(req: ProjectsReq, db: Session = Depends(get_db)):
 
 
 @router.post("/projects/{project_id}/duplicate")
-def duplicate_project(project_id: str, db: Session = Depends(get_db)):
+def duplicate_project(project_id: str, db: DbSession):
     """连同剧本、分镜、画面、时间线整部复制一份，两部互不影响。"""
     old = _projects(db, [project_id])[0]
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == old.id).order_by(ShotModel.order_index)).all()
@@ -287,7 +339,7 @@ class ArrangeReq(ProjectsReq):
 
 
 @router.post("/projects/arrange")
-def arrange_projects(req: ArrangeReq, db: Session = Depends(get_db)):
+def arrange_projects(req: ArrangeReq, db: DbSession):
     projects = _projects(db, req.project_ids)
     if req.series_id and db.get(SeriesModel, req.series_id) is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "没有这个系列"})
@@ -305,7 +357,7 @@ def arrange_projects(req: ArrangeReq, db: Session = Depends(get_db)):
 
 
 @router.delete("/series/{series_id}")
-def delete_series(series_id: str, db: Session = Depends(get_db)):
+def delete_series(series_id: str, db: DbSession):
     """只拆掉分组，里面的片子都还在。"""
     series = db.get(SeriesModel, series_id)
     if series is None:
@@ -318,7 +370,7 @@ def delete_series(series_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/search")
-def search(q: str, limit: int = 8, db: Session = Depends(get_db)):
+def search(q: str, db: DbSession, limit: int = 8):
     """顶部搜索：任何页面都能搜到项目、镜头、素材、造型。"""
     word = q.strip()
     if not word:

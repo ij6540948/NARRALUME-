@@ -488,3 +488,103 @@ def test_scheduler_refuses_strangers(line):
     with pytest.raises(RPCError) as denied:
         asyncio.run(peek())
     assert denied.value.status == RPCStatusCode.PERMISSION_DENIED
+
+
+def test_mlt_burns_wrapped_chinese_subtitle_inside_safe_area(line, video):
+    """A28-13: 36-char unspaced Chinese subtitle wraps via BudouX and stays inside 9:16 safe margins."""
+    line.worker()
+    bg = _upload(line, "bg_dark.mp4", "video/mp4", "-f", "lavfi", "-i", "color=black:d=3:s=1080x1920:r=24", "-f", "lavfi", "-i", "sine=frequency=440:d=3", "-pix_fmt", "yuv420p", "-shortest")
+    long_zh = "清晨渡口的白雾缓缓散开船夫解开系在木桩上的缆绳准备启航前往对岸茶馆"
+    proj = httpx.post(f"{HOST}/api/v1/projects", json={"title": "中文字幕换行", "prompt": "x", "settings": {"aspect": "9:16"}}).json()
+    tracks = [
+        {"id": "V1", "kind": "video", "order": 1, "clips": [{"id": "v1", "label": "底", "asset_id": bg, "timeline_start_frame": 0, "timeline_duration_frames": 72, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "effects": []}]},
+        {"id": "T1", "kind": "subtitle", "order": 2, "clips": [{"id": "t1", "label": "长词", "text": long_zh, "timeline_start_frame": 0, "timeline_duration_frames": 72, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "effects": []}]},
+    ]
+    httpx.post(f"{HOST}/api/v1/projects/{proj['id']}/timeline/commands", json={"command": "replace_tracks", "payload": {"tracks": tracks}}).raise_for_status()
+    job = _until(httpx.post(f"{HOST}/api/v1/projects/{proj['id']}/renders", json={"preset": "h264_standard", "aspect": "9:16"}, timeout=30).json()["id"], "succeeded", 120)
+    out = line.tmp / "wrapped_zh_9x16.mp4"
+    out.write_bytes(httpx.get(f"{HOST}/api/v1/assets/{job['outputs'][0]}/content", timeout=60).content)
+    # Center safe area in subtitle band has bright white subtitle pixels; outer 5% left/right edges remain black
+    center_max = max(_pixel(out, 1.5, x, y)[0] for x in range(360, 720, 40) for y in range(1520, 1820, 12))
+    edge_max = max(_pixel(out, 1.5, x, y)[0] for x in (20, 40, 1040, 1060) for y in range(1520, 1820, 20))
+    assert center_max > 180 and edge_max < 30, (center_max, edge_max)
+
+
+def test_rendered_film_ffprobe_duration_matches_otio_timeline_length(line, video):
+    """A28-09: Final MP4 duration converted via OTIO RationalTime matches timeline_length within <= 1 frame."""
+    import opentimelineio as otio
+
+    line.worker()
+    a = _upload(line, "dur_a.mp4", "video/mp4", "-f", "lavfi", "-i", "color=red:d=3:s=640x360:r=24", "-pix_fmt", "yuv420p")
+    b = _upload(line, "dur_b.mp4", "video/mp4", "-f", "lavfi", "-i", "color=blue:d=3:s=640x360:r=24", "-pix_fmt", "yuv420p")
+    tail = _upload(line, "dur_tail.wav", "audio/wav", "-f", "lavfi", "-i", "sine=frequency=440:d=6")
+    proj = httpx.post(f"{HOST}/api/v1/projects", json={"title": "总长核对", "prompt": "x"}).json()
+    # Two 72f clips with 12f dissolve overlap -> video ends at 132f; audio ends at 142f (+10f tail)
+    tracks = [
+        {"id": "V1", "kind": "video", "order": 1, "clips": [
+            {"id": "c1", "label": "一", "asset_id": a, "timeline_start_frame": 0, "timeline_duration_frames": 72, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "effects": []},
+            {"id": "c2", "label": "二", "asset_id": b, "timeline_start_frame": 60, "timeline_duration_frames": 72, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "effects": []},
+        ]},
+        {"id": "A2", "kind": "audio", "order": 2, "clips": [
+            {"id": "m1", "label": "音尾", "asset_id": tail, "timeline_start_frame": 0, "timeline_duration_frames": 142, "source_pts": 0, "source_time_base": {"num": 1, "den": 24}, "effects": []},
+        ]},
+    ]
+    httpx.post(f"{HOST}/api/v1/projects/{proj['id']}/timeline/commands", json={"command": "replace_tracks", "payload": {"tracks": tracks}}).raise_for_status()
+    cont = httpx.get(f"{HOST}/api/v1/projects/{proj['id']}/continuity").json()
+    expected_frames = cont["length"]["timeline"]
+    assert expected_frames == 142
+
+    job = _until(httpx.post(f"{HOST}/api/v1/projects/{proj['id']}/renders", json={"preset": "h264_standard"}, timeout=30).json()["id"], "succeeded", 120)
+    out = line.tmp / "otio_dur.mp4"
+    out.write_bytes(httpx.get(f"{HOST}/api/v1/assets/{job['outputs'][0]}/content", timeout=60).content)
+    dur_s = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)], capture_output=True, text=True, check=True).stdout)
+    actual_frames = otio.opentime.RationalTime.from_seconds(dur_s, 24.0).to_frames()
+    assert abs(actual_frames - expected_frames) <= 1, (actual_frames, expected_frames)
+
+
+def test_five_minute_multichapter_render_and_partial_retry(line, video):
+    """A28-14 / A24-15 / A25-15: 5-min 3-chapter 60-shot render, partial chapter retry isolation, and chapter range export."""
+    import opentimelineio as otio
+
+    line.worker()
+    ch1_asset = _upload(line, "ch1.mp4", "video/mp4", "-f", "lavfi", "-i", "color=red:d=5:s=320x180:r=24", "-f", "lavfi", "-i", "sine=frequency=440:d=5", "-pix_fmt", "yuv420p", "-shortest")
+    ch2_bad = _upload(line, "ch2_bad.mp4", "video/mp4", "-f", "lavfi", "-i", "color=black:d=5:s=320x180:r=24", "-f", "lavfi", "-i", "sine=frequency=440:d=5", "-pix_fmt", "yuv420p", "-shortest")
+    ch2_ok = _upload(line, "ch2_ok.mp4", "video/mp4", "-f", "lavfi", "-i", "color=green:d=5:s=320x180:r=24", "-f", "lavfi", "-i", "sine=frequency=520:d=5", "-pix_fmt", "yuv420p", "-shortest")
+    ch3_asset = _upload(line, "ch3.mp4", "video/mp4", "-f", "lavfi", "-i", "color=blue:d=5:s=320x180:r=24", "-f", "lavfi", "-i", "sine=frequency=660:d=5", "-pix_fmt", "yuv420p", "-shortest")
+
+    proj = httpx.post(f"{HOST}/api/v1/projects", json={"title": "五分钟三章", "prompt": "x", "settings": {"duration_seconds": 300}}).json()
+    pid = proj["id"]
+    for i in range(60):
+        httpx.post(f"{HOST}/api/v1/projects/{pid}/commands", json={"command": "add_shot", "payload": {"title": f"镜{i + 1}", "prompt": f"p{i}", "duration_frames": 120}}).raise_for_status()
+    shots = httpx.get(f"{HOST}/api/v1/projects/{pid}/shots").json()["items"]
+    assert len(shots) == 60
+
+    chapters = [{"name": "序章", "shot_id": shots[0]["id"]}, {"name": "中章", "shot_id": shots[20]["id"]}, {"name": "终章", "shot_id": shots[40]["id"]}]
+    httpx.put(f"{HOST}/api/v1/projects/{pid}/chapters", json={"chapters": chapters}).raise_for_status()
+    for idx, s in enumerate(shots):
+        aid = ch1_asset if idx < 20 else (ch2_bad if idx == 24 else (ch2_ok if idx < 40 else ch3_asset))
+        httpx.post(f"{HOST}/api/v1/projects/{pid}/shots/{s['id']}/media", json={"asset_id": aid}).raise_for_status()
+
+    # Record chapter 1 & chapter 3 asset SHA-256 before retrying shot 25 (chapter 2 shot 5)
+    before_tl = httpx.get(f"{HOST}/api/v1/projects/{pid}/timeline").json()
+    untouched_before = {c["shot_id"]: c["asset_id"] for t in before_tl["tracks"] if t["kind"] == "video" for c in t["clips"] if c["shot_id"] not in {s["id"] for s in shots[20:40]}}
+    httpx.post(f"{HOST}/api/v1/projects/{pid}/shots/{shots[24]['id']}/media", json={"asset_id": ch2_ok}).raise_for_status()
+    after_tl = httpx.get(f"{HOST}/api/v1/projects/{pid}/timeline").json()
+    untouched_after = {c["shot_id"]: c["asset_id"] for t in after_tl["tracks"] if t["kind"] == "video" for c in t["clips"] if c["shot_id"] not in {s["id"] for s in shots[20:40]}}
+    assert untouched_before == untouched_after, "Retrying chapter 2 shot must not alter chapter 1 or chapter 3"
+
+    # Full 5-minute (300s / 7200 frames) render + chapter 2 range export (100s / 2400 frames)
+    full_job = _until(httpx.post(f"{HOST}/api/v1/projects/{pid}/exports", json={"format": "mp4", "preset": "h264_standard"}, timeout=30).json()["id"], "succeeded", 360)
+    full_mp4 = line.tmp / "five_min.mp4"
+    full_mp4.write_bytes(httpx.get(f"{HOST}/api/v1/assets/{full_job['outputs'][0]}/content", timeout=120).content)
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(full_mp4)], capture_output=True, text=True, check=True).stdout)
+    v_dur = float(next(s["duration"] for s in info["streams"] if s["codec_type"] == "video"))
+    a_dur = float(next(s["duration"] for s in info["streams"] if s["codec_type"] == "audio"))
+    assert abs(otio.opentime.RationalTime.from_seconds(v_dur, 24.0).to_frames() - 7200) <= 1
+    assert abs(otio.opentime.RationalTime.from_seconds(a_dur - v_dur, 24.0).to_frames()) <= 1
+
+    ch2_job = _until(httpx.post(f"{HOST}/api/v1/projects/{pid}/exports", json={"format": "mp4", "preset": "h264_standard", "chapter_shot_id": shots[20]["id"]}, timeout=30).json()["id"], "succeeded", 240)
+    ch2_mp4 = line.tmp / "ch2_only.mp4"
+    ch2_mp4.write_bytes(httpx.get(f"{HOST}/api/v1/assets/{ch2_job['outputs'][0]}/content", timeout=120).content)
+    ch2_dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(ch2_mp4)], capture_output=True, text=True, check=True).stdout)
+    assert abs(otio.opentime.RationalTime.from_seconds(ch2_dur, 24.0).to_frames() - 2400) <= 1

@@ -44,7 +44,7 @@ def uses_gpu(catalog: dict[str, Any], task: str) -> bool:
 
 
 def _choose(catalog: dict[str, Any], task: str, facts: dict[str, Any]) -> dict[str, Any]:
-    for tool in catalog.get(task, []):
+    for tool in sorted(catalog.get(task, []), key=lambda t: len(t.get("when", {})), reverse=True):
         if all(facts.get(k) == v for k, v in tool.get("when", {}).items()):
             return tool
     raise ToolError(f"没有登记做这件事的工具：{task}")
@@ -69,7 +69,10 @@ def _command(tool: dict[str, Any], values: dict[str, Any], path: str = "", parts
     if "uv" not in tool or args[0] in tool.get("own", []):  # own：uv 那套之外、电脑上已经装好的程序。 整套装在自己文件夹里的，用它自带的 Python 跑
         return [str(values["home"] / tool["python"]), *args] if "source" in tool else [shutil.which(args[0], path=path) or args[0], *args[1:]]
     extra = [x for pkg in tool.get("with", []) for x in ("--with", pkg)]
-    return [shutil.which("uv", path=path) or find_uv_bin(), "tool", "run", "--python", tool["python"], "--from", tool["uv"], *extra, *args]
+    uv_bin = shutil.which("uv", path=path) or find_uv_bin()
+    if args[0] == "python":
+        return [uv_bin, "run", "--no-project", "--python", tool["python"], "--with", tool["uv"], *extra, *args]
+    return [uv_bin, "tool", "run", "--python", tool["python"], "--from", tool["uv"], *extra, *args]
 
 
 def run(
@@ -90,9 +93,15 @@ def run(
         if source:
             shutil.copy(config_dir / source, out / target)
     out.mkdir(exist_ok=True)
-    values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix()} | {"input" if i == 0 else f"input{i + 1}": p.as_posix() for i, p in enumerate(inputs)}
+    values = {k: v for k, v in params.items() if v not in (None, "")} | {"out": out.as_posix(), "vendor": (config_dir.parent / "vendor").as_posix()} | {"input" if i == 0 else f"input{i + 1}": p.as_posix() for i, p in enumerate(inputs)}
     values["pictures"] = "".join(f"{p.as_posix()}," for p in inputs if (mimetypes.guess_type(p.name)[0] or "").startswith("image/"))  # 有的工具一次看好几张，用逗号接着写
-    values["inputs"] = ",".join(p.as_posix() for p in inputs)  # 有的工具一次收下全部素材
+    audios = [p for p in inputs if (mimetypes.guess_type(p.name)[0] or "").startswith("audio/")]
+    if audios and "{audio_input}" in json.dumps(tool.get("command", [])):
+        values.setdefault("audio_input", audios[0].as_posix())
+        visuals = [p for p in inputs if p not in audios]
+        values["inputs"] = ",".join(p.as_posix() for p in (visuals or inputs))
+    else:
+        values["inputs"] = ",".join(p.as_posix() for p in inputs)  # 有的工具一次收下全部素材
     if "source" in tool:
         home = LocalEngine(tool["dir"], tool)
         if not home.python():

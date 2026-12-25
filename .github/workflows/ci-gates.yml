@@ -131,6 +131,16 @@ jobs:
       - name: 失败时看各程序日志
         if: failure()
         run: tail -n 60 "$(cygpath -u "$RUNNER_TEMP")"/line/line*/*.log
+      - name: 失败时上传剪辑台阶段与线测日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-line-logs-${{ matrix.part.pick }}
+          path: |
+            ${{ runner.temp }}/line/**/edited_*.log
+            ${{ runner.temp }}/line/**/*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   frontend-and-commercial-ui-gate:
     name: 3. Frontend Build & Commercial UI Zero-Tech-Param Gate

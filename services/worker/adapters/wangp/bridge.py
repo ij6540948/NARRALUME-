@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import threading
@@ -71,7 +72,7 @@ class WanGP(LocalEngine):
         return made
 
     async def _make(self, settings: dict[str, Any], work_dir: Path, request_id: str, on_event: OnEvent, stop: threading.Event) -> list[Path] | str:
-        """交回成品；没做成就交回原因。"""
+        """交回成品；提交前先调原生 wangp_validate 预检分辨率/参数，下载产物强制校验 SHA-256。"""
         async with Client(f"{self.url}/mcp", read_timeout_seconds=600) as client:
 
             async def ask(tool: str, **arguments: Any) -> dict[str, Any]:
@@ -79,6 +80,11 @@ class WanGP(LocalEngine):
                 if answer.is_error:
                     raise RuntimeError(answer.content[0].text)
                 return answer.structured_content or json.loads(answer.content[0].text)
+
+            report = await ask("wangp_validate", settings=settings, detail="summary")
+            if isinstance(report, dict) and report.get("valid") is False:
+                issues = report.get("errors") or report.get("issues") or report.get("message") or report
+                return f"预检拦截（wangp_validate）：{json.dumps(issues, ensure_ascii=False)}"[:1500]
 
             job = await ask("wangp_generate", settings=settings, wait=False, request_id=request_id)
             asked, shown = False, None
@@ -99,12 +105,32 @@ class WanGP(LocalEngine):
                 return "；".join(said or [json.dumps(result.get("errors"), ensure_ascii=False)])[:1500]
             outputs = []
             for i, item in enumerate(made):
-                link = await ask("wangp_session", action="create_file_download", arguments={"source": item["media_id"]})
+                link = await ask("wangp_session", action="create_file_download", arguments={"source": item["media_id"], "include_sha256": True})
                 dest = work_dir / f"out_{i}_{Path(link['filename']).name}"
+                hasher = hashlib.sha256()
                 with httpx.stream("GET", f"{self.url}{link['download_url']}", timeout=300) as r:
                     r.raise_for_status()
                     with dest.open("wb") as f:
                         for chunk in r.iter_bytes():
+                            hasher.update(chunk)
                             f.write(chunk)
+                if (expected := str(link.get("sha256") or "").lower()) and hasher.hexdigest() != expected:
+                    dest.unlink(missing_ok=True)
+                    return f"下载产物 {dest.name} SHA-256 校验失败，已删除"
                 outputs.append(dest)
             return outputs
+
+    def model_availability(self) -> dict[str, Any]:
+        """Query local WanGP model availability via native MCP `wangp_models`."""
+        if not self.alive():
+            return {"total_bytes": 0, "models": []}
+
+        async def _query() -> dict[str, Any]:
+            async with Client(f"{self.url}/mcp", read_timeout_seconds=30) as client:
+                ans = await client.call_tool("wangp_models", {"action": "availability"})
+                if ans.is_error:
+                    return {"total_bytes": 0, "models": []}
+                data = ans.structured_content or json.loads(ans.content[0].text)
+                return data if isinstance(data, dict) else {"total_bytes": 0, "models": data}
+
+        return asyncio.run(_query())

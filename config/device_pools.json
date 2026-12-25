@@ -15,8 +15,10 @@
           "image.generate",
           "image.keyframe",
           "enhance.video",
+          "lora.train",
           "model.download",
           "model.remove",
+          "model.cache_evict",
           "workflow.check",
           "engine.install"
         ],
@@ -65,8 +67,10 @@
           "image.generate",
           "image.keyframe",
           "enhance.video",
+          "lora.train",
           "model.download",
           "model.remove",
+          "model.cache_evict",
           "workflow.check",
           "engine.install"
         ],
@@ -127,6 +131,7 @@
           "media.ingest",
           "model.download",
           "model.remove",
+          "model.cache_evict",
           "image.angles",
           "image.layered",
           "video.segment",
@@ -143,7 +148,8 @@
         "deny_tasks": [
           "video.generate",
           "video.extend",
-          "video.retake"
+          "video.retake",
+          "lora.train"
         ],
         "acceleration": {
           "arch": "cuda_aux",
@@ -179,7 +185,8 @@
         "deny_tasks": [
           "video.generate",
           "video.extend",
-          "video.retake"
+          "video.retake",
+          "lora.train"
         ],
         "acceleration": {
           "arch": "vulkan",
@@ -215,7 +222,8 @@
         "deny_tasks": [
           "video.generate",
           "video.extend",
-          "video.retake"
+          "video.retake",
+          "lora.train"
         ],
         "acceleration": {
           "arch": "cpu_only",
@@ -241,6 +249,13 @@
     "model.remove": [
       "video",
       "aux_cuda"
+    ],
+    "model.cache_evict": [
+      "video",
+      "aux_cuda"
+    ],
+    "lora.train": [
+      "video"
     ],
     "image.edit": [
       "aux_cuda",
@@ -297,9 +312,22 @@
   "maintenance": [
     "model.download",
     "model.remove",
+    "model.cache_evict",
     "workflow.check",
     "engine.install"
   ],
+  "thermal_and_budget": {
+    "max_gpu_temp_c": 83,
+    "resume_gpu_temp_c": 75,
+    "max_gpu_watts": null,
+    "max_ram_percent": 92,
+    "min_disk_free_gb": 20
+  },
+  "idle_power": {
+    "unload_after_minutes": 10,
+    "action": "unload_models",
+    "sleep_enabled": false
+  },
   "scheduling": {
     "说明": "patience_minutes：一条队等了这么久还没人守，闲下来的电脑就先去做它，哪怕要换模型。last_resort：这些组只在别的组都做不了时才接大家都能做的活，出片显卡留着出片",
     "patience_minutes": 15,

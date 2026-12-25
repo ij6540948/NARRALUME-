@@ -37,6 +37,7 @@
         "ComfyUI_windows_portable/ComfyUI/main.py",
         "--windows-standalone-build",
         "--disable-auto-launch",
+        "--enable-asset-hashing",
         "--listen",
         "127.0.0.1",
         "--port",
@@ -170,6 +171,9 @@
       {
         "model": "minimax-h3",
         "template": "video_minimax_h3_i2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "114.image"
@@ -186,6 +190,9 @@
       {
         "model": "minimax-h3",
         "template": "video_minimax_h3_t2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {},
         "slots": {
           "prompt": "140.prompt",
@@ -198,6 +205,9 @@
       {
         "model": "minimax-h3-ref-clip",
         "template": "video_minimax_h3_r2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": ["137.image", "139.image"],
           "video": [],
@@ -220,6 +230,9 @@
       {
         "model": "minimax-h3-ref-clip",
         "template": "video_minimax_h3_r2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": ["137.image", "139.image"],
           "video": []
@@ -240,6 +253,9 @@
       {
         "model": "minimax-h3-ref",
         "template": "video_minimax_h3_r2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "137.image",
@@ -274,6 +290,9 @@
       {
         "model": "minimax-h3-ref",
         "template": "video_minimax_h3_r2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "137.image",
@@ -300,6 +319,9 @@
       {
         "model": "wan-2.2",
         "template": "video_wan2_2_14B_i2v",
+        "native_fps": 16,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "97.image"
@@ -310,12 +332,16 @@
           "width": "129.width",
           "height": "129.height",
           "duration_s": "129.value_1",
-          "seed": "129.noise_seed"
+          "seed": "129.noise_seed",
+          "fps": "129.fps"
         }
       },
       {
         "model": "minimax-h3-control",
         "template": "video_minimax_h3_fun_controlnet_union",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "174.file"
@@ -332,6 +358,9 @@
       {
         "model": "ltx-talk",
         "template": "video_ltx2_3_ia2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "269.image"
@@ -344,13 +373,22 @@
           "prompt": "340.value",
           "width": "340.value_1",
           "height": "340.value_2",
+          "fps": "340.value_3",
           "duration_s": "340.value_4",
           "seed": "340.noise_seed"
+        },
+        "also": {
+          "340.value_3": [
+            "340.frame_rate"
+          ]
         }
       },
       {
         "model": "ltx-between",
         "template": "video_ltx2_5_flf2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "31.image",
@@ -359,15 +397,24 @@
         },
         "slots": {
           "prompt": "251.value",
+          "fps": "251.value_1",
           "duration_s": "251.value_2",
           "width": "251.value_3",
           "height": "251.value_4",
           "seed": "251.noise_seed"
+        },
+        "also": {
+          "251.value_1": [
+            "251.frame_rate"
+          ]
         }
       },
       {
         "model": "wan-keyframes",
         "template": "templates-6-key-frames",
+        "native_fps": 16,
+        "min_vram_gb": 15,
+        "max_megapixels": 0.92,
         "inputs": {
           "image": [
             "62.image",
@@ -439,6 +486,9 @@
         "engine": "wangp",
         "model": "minimax-h3",
         "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "image_start"
@@ -447,7 +497,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "set": {
           "image_prompt_type": "S"
@@ -461,11 +512,15 @@
         "engine": "wangp",
         "model": "minimax-h3",
         "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {},
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -476,6 +531,9 @@
         "engine": "wangp",
         "model": "minimax-h3-ref",
         "template": "gen_video_with_refs/MiniMax H3 Ref2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "image_refs[]"
@@ -489,7 +547,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -500,6 +559,9 @@
         "engine": "wangp",
         "model": "minimax-h3-ref",
         "template": "gen_video_with_refs/MiniMax H3 Ref2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "image_refs[]"
@@ -508,7 +570,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -519,6 +582,9 @@
         "engine": "wangp",
         "model": "previz",
         "template": "gen_video_with_refs/MiniMax H3 Ref2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "video_guide"
@@ -530,7 +596,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -549,6 +616,9 @@
         "engine": "wangp",
         "model": "previz",
         "template": "gen_video_with_refs/MiniMax H3 Ref2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "video_guide"
@@ -557,7 +627,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -576,6 +647,9 @@
         "engine": "wangp",
         "model": "camera-path",
         "template": "uni3c",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "image_start"
@@ -585,7 +659,8 @@
           "prompt": "prompt",
           "seed": "seed",
           "negative_prompt": "negative_prompt",
-          "camera": "model_mode"
+          "camera": "model_mode",
+          "fps": "force_fps"
         },
         "set": {
           "image_prompt_type": "S"
@@ -598,6 +673,9 @@
         "engine": "wangp",
         "model": "longcat-avatar",
         "template": "gen_video_with_speech/LongCat Avatar 1.6",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "image_refs[]"
@@ -609,7 +687,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -620,6 +699,9 @@
         "engine": "wangp",
         "model": "one-scene",
         "template": "joyai_echo",
+        "native_fps": 25,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "video_guide"
@@ -632,7 +714,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "frames": "video_length"
+          "frames": "video_length",
+          "fps": "force_fps"
         },
         "forms": {
           "resolution": "{width}x{height}"
@@ -642,6 +725,9 @@
         "engine": "wangp",
         "model": "one-scene",
         "template": "joyai_echo",
+        "native_fps": 25,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {},
         "set": {
           "sliding_window_size": 481
@@ -649,7 +735,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "frames": "video_length"
+          "frames": "video_length",
+          "fps": "force_fps"
         },
         "forms": {
           "resolution": "{width}x{height}"
@@ -660,6 +747,9 @@
       {
         "model": "minimax-h3",
         "template": "video_minimax_h3_i2v_continuation",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "114.image"
@@ -677,6 +767,9 @@
         "engine": "wangp",
         "model": "minimax-h3",
         "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "image_start"
@@ -685,7 +778,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "set": {
           "image_prompt_type": "S"
@@ -700,6 +794,9 @@
       {
         "model": "minimax-h3",
         "template": "video_minimax_h3_i2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "114.image"
@@ -716,6 +813,9 @@
       {
         "model": "minimax-h3",
         "template": "video_minimax_h3_t2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {},
         "slots": {
           "prompt": "140.prompt",
@@ -728,6 +828,9 @@
       {
         "model": "void",
         "template": "utility_void_video_inpainting",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "4.file"
@@ -743,6 +846,9 @@
       {
         "model": "ltx-clean-text",
         "template": "template_ltx2_3_lora_remove_subtitles_from_video",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "5160.file"
@@ -755,6 +861,9 @@
       {
         "model": "minimax-h3-swap",
         "template": "video_minimax_h3_character_swap",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "139.file"
@@ -775,6 +884,9 @@
         "engine": "wangp",
         "model": "minimax-h3",
         "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "image_start"
@@ -783,7 +895,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "set": {
           "image_prompt_type": "S"
@@ -797,11 +910,15 @@
         "engine": "wangp",
         "model": "minimax-h3",
         "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {},
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -812,6 +929,9 @@
         "engine": "wangp",
         "model": "reframe",
         "template": "minimax_h3_control_pruned",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "video_guide"
@@ -821,7 +941,8 @@
           "prompt": "prompt",
           "seed": "seed",
           "negative_prompt": "negative_prompt",
-          "aspect_ratio": "video_guide_outpainting_ratio"
+          "aspect_ratio": "video_guide_outpainting_ratio",
+          "fps": "force_fps"
         },
         "set": {
           "video_prompt_type": "V",
@@ -837,6 +958,9 @@
         "engine": "wangp",
         "model": "new-camera",
         "template": "vista4d",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 0.26,
         "inputs": {
           "video": [
             "video_guide"
@@ -857,6 +981,9 @@
         "engine": "wangp",
         "model": "say-edit",
         "template": "edit_video/Kiwi Edit Instruct-Only 5B",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "video_guide"
@@ -865,7 +992,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -876,6 +1004,9 @@
         "engine": "wangp",
         "model": "say-edit-ref",
         "template": "edit_video/Kiwi Edit Instruct-Reference 5B",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "video": [
             "video_guide"
@@ -887,7 +1018,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "forms": {
           "video_length": "{duration_s}s",
@@ -898,6 +1030,9 @@
         "engine": "wangp",
         "model": "redo-part",
         "template": "gen_video/MiniMax H3 FL2VA Pruned PDD 8 Steps",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "image_start",
@@ -907,7 +1042,8 @@
         "slots": {
           "prompt": "prompt",
           "seed": "seed",
-          "negative_prompt": "negative_prompt"
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
         },
         "set": {
           "image_prompt_type": "SE"
@@ -920,6 +1056,9 @@
       {
         "model": "redo-part",
         "template": "video_ltx2_5_flf2v",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
         "inputs": {
           "image": [
             "31.image",
@@ -928,10 +1067,16 @@
         },
         "slots": {
           "prompt": "251.value",
+          "fps": "251.value_1",
           "duration_s": "251.value_2",
           "width": "251.value_3",
           "height": "251.value_4",
           "seed": "251.noise_seed"
+        },
+        "also": {
+          "251.value_1": [
+            "251.frame_rate"
+          ]
         }
       }
     ],
@@ -939,6 +1084,8 @@
       {
         "model": "minimax-h3-image",
         "template": "image_minimax_h3_t2i",
+        "min_vram_gb": 12,
+        "max_megapixels": 4.19,
         "inputs": {},
         "slots": {
           "prompt": "58.text",
@@ -950,6 +1097,8 @@
       {
         "model": "qwen-image-2.1",
         "template": "image_qwen_image_2_1_t2i",
+        "min_vram_gb": 12,
+        "max_megapixels": 4.19,
         "inputs": {},
         "slots": {
           "prompt": "459.prompt",
@@ -962,6 +1111,8 @@
       {
         "model": "qwen-image",
         "template": "image_qwen_image",
+        "min_vram_gb": 12,
+        "max_megapixels": 4.19,
         "inputs": {},
         "slots": {
           "prompt": "76.text",
@@ -973,6 +1124,8 @@
       {
         "model": "z-image-turbo",
         "template": "image_z_image_turbo",
+        "min_vram_gb": 6,
+        "max_megapixels": 4.19,
         "inputs": {},
         "slots": {
           "prompt": "57.text",

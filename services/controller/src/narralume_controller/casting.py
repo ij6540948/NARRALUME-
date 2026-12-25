@@ -10,14 +10,13 @@ from pathlib import Path
 from typing import Any
 
 import jsonschema
-from fastapi import HTTPException
-from sqlalchemy.orm import Session
-
 from adapters.ai_director import DirectorError
 from adapters.asset_vault import AssetVault
 from adapters.script_runner import script_runner
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
 
-from . import production
+from . import lineage, production
 from .config import settings
 from .helpers import emit_event, load_config
 from .models import AssetModel, CastModel, CharacterBibleModel, JobModel, ProjectModel
@@ -33,7 +32,7 @@ def _skills() -> Path:
 def _refs(do: str, **ask: Any) -> Any:
     """character-refs 自己的函数算，这里只传话。"""
     bridge = find_resource("services", "controller", "adapters", "character_refs.mjs")
-    res = subprocess.run([script_runner(), str(bridge), (_skills() / "character-refs").as_posix()], input=json.dumps({"do": do, **ask}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    res = subprocess.run([script_runner(), str(bridge), (_skills() / "character-refs").as_posix()], input=json.dumps({"do": do, **ask}), capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
     if res.returncode:
         raise HTTPException(status_code=422, detail={"code": "character_refs", "message": res.stderr.strip()[-600:]})
     return json.loads(res.stdout)
@@ -65,7 +64,7 @@ def _novel_art(kind: str, design: dict[str, Any]) -> str:
     doc = {"source": "造型室", "dynasty": design["dynasty"], "scenes": [{"id": "S01", "primary": True, "usage": {"episodes": [1], "beats": []}, **design}], "props": []}
     with tempfile.TemporaryDirectory(prefix="nrlm_cast_") as tmp:
         (Path(tmp) / "art.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-        res = subprocess.run([script_runner(), str(_skills() / "novel-art" / "scripts" / "novel-art.mjs"), "validate", "art.json"], cwd=tmp, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        res = subprocess.run([script_runner(), str(_skills() / "novel-art" / "scripts" / "novel-art.mjs"), "validate", "art.json"], cwd=tmp, capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
     return "" if res.returncode == 0 else (res.stdout + res.stderr).strip()
 
 
@@ -192,10 +191,18 @@ def pick(db: Session, item: CastModel, view: str, asset_id: str) -> list[JobMode
     return [job for v in plan.values() if v["auto"] for job in draw(db, item, v["view"])]
 
 
+def lora_lock_id(item: CastModel) -> str | None:
+    """Return the character's bound trained LoRA toolbox item ID, if any."""
+    return (item.design or {}).get("lora_item_id") or None
+
+
 def _settle(db: Session, item: CastModel, view: str, asset_id: str, model: str) -> None:
-    """定下这张。角色图交给 character-refs 记版本：打上标识、记下参考了谁，以后才判断得出哪张过期。"""
+    """定下这张。重选主图时级联标旧所有下游衍生资产，角色图交给 character-refs 记版本。"""
+    old_current = _picture(item, view).get("current")
     if item.kind != "character":
         _keep(item, view, [asset_id], asset_id)
+        if old_current and old_current != asset_id:
+            lineage.mark_downstream_stale(db, old_current, asset_id, reason=f"造型“{item.name}”的“{view}”画面已重选", project_id=item.id)
         return
     vault = AssetVault(settings.resolved_data_dir() / "vault")
     source = db.get(AssetModel, asset_id)
@@ -206,9 +213,12 @@ def _settle(db: Session, item: CastModel, view: str, asset_id: str, model: str) 
     marked = AssetModel(project_id=item.id, sha256=digest, size=size, mime=source.mime, media_info=source.media_info, source={"origin": "cast", "from": asset_id}, original_name=f"{item.name} {view}{Path(source.original_name).suffix}")
     db.add(marked)
     db.flush()
+    lineage.record_edges(db, [asset_id], [marked.id], relation="cast_marked", project_id=item.id)
     item.design = {**item.design, "asset": done["asset"]}
     now = _picture(item, view)
     item.pictures = {**(item.pictures or {}), view: {"current": marked.id, "all": [marked.id if a == asset_id else a for a in now["all"]] if asset_id in now["all"] else [*now["all"], marked.id]}}
+    if old_current and old_current != marked.id:
+        lineage.mark_downstream_stale(db, old_current, marked.id, reason=f"造型“{item.name}”的“{view}”画面已重选", project_id=item.id)
 
 
 def on_job_done(db: Session, job: JobModel) -> None:
@@ -241,4 +251,6 @@ def join(db: Session, item: CastModel, project: ProjectModel, name: str) -> None
     row.appearance = "；".join(f["text"] for f in facts(item))
     row.ref_asset_ids = [p["current"] for p in item.pictures.values() if p["current"]]
     row.voice_profile = {"say": item.voice.get("say", ""), "asset_id": item.voice.get("current")}
+    if bound_lora := lora_lock_id(item):
+        row.lora_lock_id = bound_lora
     db.add(row)

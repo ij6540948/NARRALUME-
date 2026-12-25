@@ -9,6 +9,7 @@
     "mix_voice": "no-voice",
     "mix_stop": "materials",
     "talk": "ltx-talk",
+    "ltx_between": "ltx-between",
     "h3": "minimax-h3",
     "h3_ref": "minimax-h3-ref",
     "h3_wangp": "minimax-h3@wangp",

@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 import httpx
+from adapters.route_admission import allowed_pools_for_task
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -14,12 +15,21 @@ from .config import settings
 from .helpers import load_config, save_preference
 from .models import ToolboxItemModel
 
+WORKFLOW_MODEL_PREFIX = "workflow:"
+_UI_ONLY_NODE_TYPES = {"Note", "MarkdownNote", "Reroute", "PrimitiveNode", "Group"}
+
+
+def is_offline_mode() -> bool:
+    return bool(settings.offline_mode or load_config("platform.json").get("offline_mode", False))
+
 
 def _rules() -> dict[str, Any]:
     return load_config("generation_workflows.json")["library"]
 
 
 def _get(name: str) -> Any:
+    if is_offline_mode():
+        raise toolbox._refuse("offline_mode_enabled", "当前处于完全离线模式，已禁止访问外网官方模型库", 503)
     try:
         r = httpx.get(f"{_rules()['base']}/{name}", timeout=30, follow_redirects=True)
     except httpx.TransportError as exc:
@@ -84,11 +94,107 @@ def renew(db: Session, item: ToolboxItemModel) -> bool:
     return True
 
 
-def switch(model: str, on: bool) -> list[str]:
-    """停用的模型哪里都不再选它，文件不动，随时能再开。"""
+def dynamic_models(db: Session, stage_id: str | None = None, *, only_official: bool = False) -> list[dict[str, Any]]:
+    """Recognized workflow items promoted into the unified model view (`workflow:<id>`)."""
+    off = set(load_config("generation_workflows.json").get("off") or [])
+    out: list[dict[str, Any]] = []
+    for item in toolbox.of_kind(db, "workflow"):
+        if stage_id and item.stage != stage_id:
+            continue
+        v = toolbox.now(item)
+        if not v.get("slots"):
+            continue
+        official = any(ver.get("from") for ver in item.versions)
+        if only_official and not official:
+            continue
+        model_id = f"{WORKFLOW_MODEL_PREFIX}{item.id}"
+        missing = v.get("missing") or []
+        out.append({
+            "id": model_id, "item_id": item.id, "name": item.name, "stage": item.stage,
+            "engines": ["comfyui"], "official": official, "recognized": True, "ready": len(missing) == 0,
+            "template": next((ver["from"] for ver in reversed(item.versions) if ver.get("from")), v.get("template", "")),
+            "missing": missing, "on": model_id not in off, "dynamic": True,
+            "inputs": list(((v.get("fill") or {}).get("inputs") or {}).keys()), "worker_id": v.get("worker_id"),
+        })
+    return out
+
+
+def unified_models(db: Session, capability: str | None = None, device: str | None = None, query: str | None = None) -> list[dict[str, Any]]:
+    """Merge built-in generation models and recognized dynamic official library models."""
     config = load_config("generation_workflows.json")
-    if model not in {e["model"] for entries in config["capabilities"].values() for e in entries}:
+    stage_names = {s["id"]: s["name"] for g in toolbox.groups() for s in g["stages"]}
+    sets: dict[str, dict[str, Any]] = {}
+    for kind, entries in config["capabilities"].items():
+        if (capability and kind != capability) or (device and device not in allowed_pools_for_task(kind)):
+            continue
+        for e in entries:
+            one = sets.setdefault(e["model"], {"id": e["model"], "family": config["model_names"].get(e["model"], e["model"]), "on": e["model"] not in config["off"], "stages": [], "tasks": [], "engines": [], "recipes": [], "dynamic": False})
+            for field, value in (("stages", stage_names.get(kind)), ("tasks", kind), ("engines", config["engines"][e.get("engine", "comfyui")]["name"]), ("recipes", e["template"])):
+                if value and value not in one[field]:
+                    one[field].append(value)
+    comfy_name = config["engines"]["comfyui"]["name"]
+    for dyn in dynamic_models(db, capability):
+        if device and device not in allowed_pools_for_task(dyn["stage"]):
+            continue
+        sets[dyn["id"]] = {"id": dyn["id"], "family": dyn["name"], "on": dyn["on"], "stages": [stage_names.get(dyn["stage"], dyn["stage"])], "tasks": [dyn["stage"]], "engines": [comfy_name], "recipes": [dyn["template"] or dyn["item_id"]], "dynamic": True, "official": dyn["official"], "ready": dyn["ready"], "item_id": dyn["item_id"]}
+    models = list(sets.values())
+    if query:
+        ql = query.lower()
+        models = [m for m in models if ql in m["id"].lower() or ql in m["family"].lower()]
+    return models
+
+
+def switch(model: str, on: bool, db: Session | None = None) -> list[str]:
+    """停用的模型哪里都不再选它（含盲比默认与候选），文件不动，随时能再开。支持动态模型 workflow:<id>。"""
+    config = load_config("generation_workflows.json")
+    builtins = {e["model"] for entries in config["capabilities"].values() for e in entries}
+    known_dynamic = False
+    if model.startswith(WORKFLOW_MODEL_PREFIX):
+        item_id = model.removeprefix(WORKFLOW_MODEL_PREFIX)
+        if db is not None:
+            item = db.get(ToolboxItemModel, item_id)
+            known_dynamic = item is not None and item.kind == "workflow"
+        else:
+            from . import db as dbm
+
+            with dbm.SessionLocal() as session:
+                item = session.get(ToolboxItemModel, item_id)
+                known_dynamic = item is not None and item.kind == "workflow"
+    if model not in builtins and not known_dynamic and model not in config["off"]:
         raise toolbox._refuse("not_found", "没有这个模型", 404)
     off = sorted({*config["off"], model} - ({model} if on else set()))
     save_preference("generation_workflows.json", {"off": off})
     return off
+
+
+def check_object_info_regression(workflows: list[dict[str, Any]], object_info: dict[str, Any]) -> dict[str, Any]:
+    """Check saved workflows against ComfyUI /object_info for missing node classes or port drift (A27-04)."""
+    drifts, migrations = [], []
+    for idx, wf in enumerate(workflows):
+        wf_name = str(wf.get("name") or wf.get("template") or f"workflow-{idx}")
+        graph = wf.get("graph") if isinstance(wf.get("graph"), dict) else wf
+        if not isinstance(graph, dict):
+            continue
+        sgs = [s for s in (graph.get("definitions") or {}).get("subgraphs") or [] if isinstance(s, dict)]
+        sg_ids = {s.get("id") for s in sgs}
+        if isinstance(graph.get("nodes"), list):
+            nodes = [n for n in graph["nodes"] if isinstance(n, dict)] + [n for s in sgs for n in (s.get("nodes") or []) if isinstance(n, dict)]
+        else:
+            nodes = [{"id": nid, "type": b["class_type"], "api_inputs": b.get("inputs") or {}} for nid, b in graph.items() if isinstance(b, dict) and "class_type" in b]
+        for node in nodes:
+            ntype = str(node.get("type") or "")
+            if not ntype or ntype in _UI_ONLY_NODE_TYPES or ntype in sg_ids:
+                continue
+            spec = object_info.get(ntype)
+            if spec is None:
+                drifts.append({"workflow": wf_name, "node_id": node.get("id"), "node_type": ntype, "issue": "missing_node_class"})
+                migrations.append({"workflow": wf_name, "action": f"替换或重新安装缺失节点类 {ntype}"})
+                continue
+            inp = spec.get("input") or {}
+            known = set((inp.get("required") or {}).keys()) | set((inp.get("optional") or {}).keys())
+            ports = list(node["api_inputs"]) if "api_inputs" in node else [i.get("name") for i in (node.get("inputs") or []) if isinstance(i, dict) and i.get("name")]
+            for port in ports:
+                if known and port not in known:
+                    drifts.append({"workflow": wf_name, "node_id": node.get("id"), "node_type": ntype, "port": port, "issue": "removed_or_renamed_input"})
+                    migrations.append({"workflow": wf_name, "action": f"更新节点 {ntype} 端口 {port}"})
+    return {"ok": not drifts, "checked": len(workflows), "drifts": drifts, "migrations": migrations}

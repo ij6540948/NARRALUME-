@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import re
+import socket
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -14,10 +17,54 @@ import jsonschema
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from zeroconf import ServiceInfo, Zeroconf
 
 from .config import settings
-from .models import EventLogModel, IdempotencyModel, ProjectModel, RevisionModel, ShotModel, TakeModel
+from .models import (
+    EventLogModel,
+    IdempotencyModel,
+    ProjectModel,
+    RevisionModel,
+    ShotModel,
+    TakeModel,
+)
 from .paths import find_resource
+
+_SECRET_KEYS = {"token", "worker_token", "access_token", "refresh_token", "password", "passwd", "secret", "api_key", "apikey", "cookie", "cookies", "authorization", "x-narralume-key", "pairing_code", "credentials", "httpheaderauth"}
+_SECRET_RES = (
+    (re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}", re.IGNORECASE), r"\1***REDACTED***"),
+    (re.compile(r"\bnrlm_[A-Za-z0-9_-]{8,}\b"), "***REDACTED***"),
+    (re.compile(r"((?:token|password|passwd|secret|api[_-]?key|cookie|pairing[_-]?code|x-narralume-key)\s*[:=]\s*['\"]?)([^\s'\",;}{]+)", re.IGNORECASE), r"\1***REDACTED***"),
+)
+
+
+def redact_text(text: str) -> str:
+    """Mask tokens, passwords, cookies & pairing codes in logs/strings (A26-08)."""
+    for pat, repl in _SECRET_RES:
+        text = pat.sub(repl, text)
+    return text
+
+
+def strip_secrets(obj: Any) -> Any:
+    """Recursively strip secret/credential keys from exported dicts/lists (A26-08 / A27-14)."""
+    if isinstance(obj, dict):
+        return {k: strip_secrets(v) for k, v in obj.items() if str(k).lower() not in _SECRET_KEYS and not any(t in str(k).lower() for t in ("password", "secret", "api_key", "apikey", "bearer", "cookie", "credential"))}
+    if isinstance(obj, list):
+        return [strip_secrets(x) for x in obj]
+    return redact_text(obj) if isinstance(obj, str) else obj
+
+
+class RedactSecretsFilter(logging.Filter):
+    """Logging filter blocking credentials from entering log files."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = redact_text(record.msg)
+        if isinstance(record.args, dict):
+            record.args = {k: redact_text(v) if isinstance(v, str) else v for k, v in record.args.items()}
+        elif isinstance(record.args, tuple):
+            record.args = tuple(redact_text(a) if isinstance(a, str) else a for a in record.args)
+        return True
 
 
 def canonical_sha256(payload: Any) -> str:
@@ -55,6 +102,39 @@ def save_idempotency(db: Session, scope: str, key: str | None, payload: Any, res
         )
 
 
+def enforce_idempotent_human_action(
+    db: Session,
+    action_key: str,
+    confirmation_token: str | None,
+    payload: Any,
+    *,
+    require_token: bool = True,
+) -> dict[str, Any] | None:
+    """Guard non-replayable human actions with one-time receipt & row lock (A26-11)."""
+    token = (confirmation_token or "").strip()
+    if require_token and not token:
+        raise HTTPException(status_code=422, detail={"code": "missing_confirmation_token", "message": "不可自动重做的人工作业必须提供一次性确认凭证 confirmation_token"})
+    req_hash = canonical_sha256(payload)
+    action_lock, token_key = f"human_action:{action_key}", f"human_token:{action_key}:{token}" if token else f"human_action:{action_key}"
+    if (hit := db.scalar(select(IdempotencyModel).where(IdempotencyModel.key == token_key).with_for_update())) is not None:
+        if hit.request_hash != req_hash:
+            raise HTTPException(status_code=409, detail={"code": "confirmation_token_conflict", "message": "一次性确认凭证已被用于不同载荷，禁止覆盖重放"})
+        return hit.response_body
+    if (prior := db.scalar(select(IdempotencyModel).where(IdempotencyModel.key == action_lock).with_for_update())) is not None:
+        if prior.request_hash == req_hash:
+            return prior.response_body
+        raise HTTPException(status_code=409, detail={"code": "already_decided", "message": "该人工确认操作已完成，禁止静默重复执行或覆盖结果"})
+    return None
+
+
+def record_human_action_result(db: Session, action_key: str, confirmation_token: str | None, payload: Any, response: dict[str, Any]) -> None:
+    """Persist committed human-action receipt & one-time confirmation token (A26-11)."""
+    req_hash = canonical_sha256(payload)
+    for k in {f"human_action:{action_key}", *([f"human_token:{action_key}:{confirmation_token.strip()}"] if (confirmation_token or "").strip() else [])}:
+        if db.get(IdempotencyModel, k) is None:
+            db.add(IdempotencyModel(key=k, request_hash=req_hash, response_body=response))
+
+
 def emit_event(db: Session, event_type: str, payload: dict[str, Any], project_id: str | None = None) -> EventLogModel:
     ev = EventLogModel(event_type=event_type, project_id=project_id, payload=payload)
     db.add(ev)
@@ -85,6 +165,66 @@ def save_preference(name: str, change: dict[str, Any]) -> None:
     file.parent.mkdir(parents=True, exist_ok=True)
     with _preferences:
         file.write_text(json.dumps(_merge(json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}, change), ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def migrate_preferences(name: str, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Upgrade-safe preference merge: preserves user overrides and archives legacy keys (F17)."""
+    base = defaults if defaults is not None else json.loads(find_resource("config", name).read_text(encoding="utf-8"))
+    file = _preference_file(name)
+    if not file.is_file():
+        return base
+    with _preferences:
+        raw = json.loads(file.read_text(encoding="utf-8"))
+        legacy = dict(raw.get("_migrated_legacy") or {})
+        active = {k: v for k, v in raw.items() if k != "_migrated_legacy" and k in base}
+        for k, v in raw.items():
+            if k != "_migrated_legacy" and k not in base:
+                legacy[k] = v
+        persisted = {**active, **({"_migrated_legacy": legacy} if legacy else {})}
+        file.write_text(json.dumps(persisted, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {**_merge(base, active), **({"_migrated_legacy": legacy} if legacy else {})}
+
+
+_mdns_lock = threading.Lock()
+_mdns_state: dict[str, Any] = {"zc": None, "info": None, "meta": None}
+
+
+def start_mdns_advertiser(port: int, version: str, *, host_ip: str | None = None) -> dict[str, Any]:
+    """Advertise `_narralume._tcp.local.` via python-zeroconf without any secrets (A22-01)."""
+    with _mdns_lock:
+        if _mdns_state["zc"] is not None:
+            return dict(_mdns_state["meta"] or {})
+        hostname = socket.gethostname()
+        ip_str = host_ip or "127.0.0.1"
+        if not host_ip:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.connect(("10.255.255.255", 1))
+                    ip_str = s.getsockname()[0]
+            except OSError:
+                ip_str = "127.0.0.1"
+        stype = "_narralume._tcp.local."
+        sname = f"narralume-{hostname}.{stype}"
+        props = {"version": str(version), "schema_version": str(settings.schema_version), "fingerprint": str(settings.controller_fingerprint), "hostname": hostname, "port": str(port)}
+        info = ServiceInfo(stype, sname, addresses=[socket.inet_aton(ip_str)], port=int(port), properties=props, server=f"{hostname}.local.")
+        zc = Zeroconf()
+        zc.register_service(info)
+        meta = {"service_type": stype, "service_name": sname, "ip": ip_str, "port": int(port), "properties": props}
+        _mdns_state.update(zc=zc, info=info, meta=meta)
+        return dict(meta)
+
+
+def stop_mdns_advertiser() -> None:
+    """Stop mDNS advertisement cleanly on shutdown."""
+    with _mdns_lock:
+        zc, info = _mdns_state.get("zc"), _mdns_state.get("info")
+        _mdns_state.update(zc=None, info=None, meta=None)
+    if zc is not None:
+        try:
+            if info is not None:
+                zc.unregister_service(info)
+        finally:
+            zc.close()
 
 
 def project_fps(project: ProjectModel) -> Fraction:
@@ -270,7 +410,7 @@ def record_revision(db: Session, project: ProjectModel, command: str, delta: dic
     parent = project.current_revision or None
     new_rev_id = str(uuid.uuid4())
     project.current_revision = new_rev_id
-    project.updated_at = datetime.now(timezone.utc)
+    project.updated_at = datetime.now(UTC)
     snapshot = {
         "title": project.title,
         "prompt": project.prompt,

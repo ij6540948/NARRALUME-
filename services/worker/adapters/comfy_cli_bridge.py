@@ -1,19 +1,25 @@
 """调用 ComfyUI 官方命令行 comfy-cli：取官方模板、填参数、运行、取消。流程全部来自 ComfyUI 自带的官方模板包。"""
 from __future__ import annotations
 
-import hashlib
 import json
 import mimetypes
 import os
 import shutil
 import subprocess
 import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 from uv import find_uv_bin
+
+from . import model_trust
+
+sync_extra_model_paths = model_trust.sync_extra_model_paths
+system_vram = model_trust.system_vram
+is_oom_error = model_trust.is_oom_error
 
 
 class ComfyCliError(RuntimeError):
@@ -46,11 +52,11 @@ def _server_args(url: str) -> list[str]:
 
 
 def _env() -> dict[str, str]:
-    return {**os.environ, "PYTHONUTF8": "1", "NO_COLOR": "1", "DO_NOT_TRACK": "1"}
+    return model_trust.offline_env({**os.environ, "PYTHONUTF8": "1", "NO_COLOR": "1", "DO_NOT_TRACK": "1"})
 
 
 def call(*args: str) -> dict[str, Any]:
-    res = subprocess.run(_command("--json", *args), capture_output=True, text=True, encoding="utf-8", env=_env(), timeout=300)
+    res = subprocess.run(_command("--json", *args), capture_output=True, text=True, encoding="utf-8", env=_env(), timeout=300, check=False)
     lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
     if not lines:
         raise ComfyCliError(res.stderr[-800:] or f"comfy-cli 无输出（{res.returncode}）")
@@ -94,26 +100,14 @@ def remove_models(url: str, files: list[dict[str, str]], on_event: Callable[[flo
         on_event(i / len(files), f["filename"])
         for home in (h for h in folders.get(f["folder"], []) if (h / f["filename"]).is_file()):
             # 这条官方命令只打印一行字，不给结构化结果，所以看文件还在不在
-            res = subprocess.run(_command("--workspace", str(home.parent), "model", "remove", "--relative-path", home.name, "--model-names", f["filename"], "--confirm"), capture_output=True, text=True, encoding="utf-8", env=_env(), timeout=300)
+            res = subprocess.run(_command("--workspace", str(home.parent), "model", "remove", "--relative-path", home.name, "--model-names", f["filename"], "--confirm"), capture_output=True, text=True, encoding="utf-8", env=_env(), timeout=300, check=False)
             if (home / f["filename"]).is_file():
                 raise ComfyCliError(f"{f['filename']} 没有删掉，可能正在用。{(res.stderr or res.stdout)[-300:]}")
 
 
-def digests(url: str, files: list[dict[str, str]], kept: Path) -> dict[str, str]:
-    """这份工作流用到的模型文件的校验值。文件很大，算过的记下来，文件没变就不再算。"""
-    folders, known, out = _folders(url), json.loads(kept.read_text(encoding="utf-8")) if kept.is_file() else {}, {}
-    for f in files:
-        file = next((h / f["filename"] for h in folders.get(f["folder"], []) if (h / f["filename"]).is_file()), None)
-        if file is None:
-            continue
-        key = f"{file}|{file.stat().st_size}|{file.stat().st_mtime_ns}"
-        if key not in known:
-            with file.open("rb") as f_in:
-                known[key] = hashlib.file_digest(f_in, "sha256").hexdigest()
-        out[f["filename"]] = known[key]
-    kept.parent.mkdir(parents=True, exist_ok=True)
-    kept.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
-    return out
+def resolved_model_hashes(url: str, final_workflow: Path) -> dict[str, str]:
+    """Resolve real model hashes of final workflow via `comfy workflow models` + ComfyUI `/api/assets`."""
+    return model_trust.resolve_comfy_asset_hashes(url, model_files(url, final_workflow))
 
 
 def recognize(url: str, workflow: Path, work_dir: Path) -> dict[str, Any]:
@@ -123,9 +117,20 @@ def recognize(url: str, workflow: Path, work_dir: Path) -> dict[str, Any]:
     return {"graph": json.loads(workflow.read_text(encoding="utf-8")), "slots": slots, "models": [f for f, _ in files], "missing": [f for f, here in files if not here]}
 
 
-def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[float | None, str], None], stop: threading.Event) -> None:
-    """用官方命令行把缺的模型下到这台 ComfyUI 会扫描的文件夹；断线重试、去重、清理半截文件都由它负责。"""
+def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[float | None, str], None], stop: threading.Event) -> list[dict[str, Any]]:
+    """HF 链接走 huggingface_hub LFS SHA-256 校验与去重；其余走 comfy-cli 并验信任。"""
+    if model_trust.is_offline_mode():
+        raise ComfyCliError("offline_mode_enabled: 当前处于完全离线模式，禁止从外网下载模型")
+    folders, results = _folders(url), []
     for i, f in enumerate(files):
+        roots = folders.get(f["folder"], [])
+        if model_trust.parse_hf_url(f["url"]) is not None and roots:
+            on_event(i / len(files), f"{f['filename']}（{i + 1}/{len(files)}）")
+            try:
+                results.append(model_trust.download_hf_file(f["url"], roots[0] / Path(f["filename"]).name, expected_sha256=f.get("sha256", ""), allowed_roots=roots))
+            except model_trust.ModelTrustError as exc:
+                raise ComfyCliError(str(exc)) from exc
+            continue
         number = call("model", "download", "--url", f["url"], "--type", f["folder"], "--filename", f["filename"], "--background", *_server_args(url))["download_id"]
         while True:
             row = call("model", "download-status", number)
@@ -136,28 +141,38 @@ def download_models(url: str, files: list[dict[str, str]], on_event: Callable[[f
                 raise ComfyCliError(f"{f['filename']} 没有下完：{row['error']}")
             if stop.wait(3):
                 call("model", "download-cancel", number)
-                return
+                return results
+        if found := next((h / Path(f["filename"]).name for h in roots if (h / Path(f["filename"]).name).is_file()), None):
+            try:
+                results.append(model_trust.verify_model_trust(found, expected_sha256=f.get("sha256", ""), allowed_roots=roots))
+            except model_trust.ModelTrustError as exc:
+                found.unlink(missing_ok=True)
+                raise ComfyCliError(str(exc)) from exc
+    return results
 
 
 def fetch_loras(url: str, loras: list[dict[str, Any]], bring: Callable[[str, Path], None], on_event: Callable[[float | None, str], None], stop: threading.Event) -> None:
-    """用户自己的画风、人物模型：缺的先下到 ComfyUI 的文件夹里，校验值对不上的不许用。"""
+    """用户自己的画风、人物模型：缺的先下到 ComfyUI 的文件夹里，信任与 SHA-256 校验不过立即删除拒用。"""
     folders = _folders(url)["loras"]
     for lora in loras:
         name = Path(lora["filename"]).name
-        here = lambda: next((f / name for f in folders if (f / name).is_file()), None)  # noqa: E731
-        if here() is None:
+
+        def _locate(fname: str = name) -> Path | None:
+            return next((f / fname for f in folders if (f / fname).is_file()), None)
+
+        if _locate() is None:
             if lora.get("asset_id"):
                 bring(lora["asset_id"], folders[0] / name)
             else:
-                download_models(url, [{"url": lora["url"], "folder": "loras", "filename": name}], on_event, stop)
-        file = here()
+                download_models(url, [{"url": lora["url"], "folder": "loras", "filename": name, "sha256": lora["sha256"]}], on_event, stop)
+        file = _locate()
         if file is None:
             raise ComfyCliError(f"{name} 没有下完")
-        with file.open("rb") as f:
-            same = hashlib.file_digest(f, "sha256").hexdigest() == lora["sha256"]
-        if not same:
-            file.unlink()
-            raise ComfyCliError(f"{name} 和模型站上的不一样，已经删掉，没有使用")
+        try:
+            model_trust.verify_model_trust(file, expected_sha256=lora["sha256"], allowed_roots=folders)
+        except model_trust.ModelTrustError as exc:
+            file.unlink(missing_ok=True)
+            raise ComfyCliError(f"{name} 校验未通过，已经删掉，没有使用：{exc}") from exc
 
 
 def _places(doc: dict[str, Any]) -> Iterator[tuple[list[str], list[dict[str, Any]], list[tuple[Any, Any, Any]]]]:
@@ -228,6 +243,7 @@ def run_template(
     work_dir: Path,
     on_event: Callable[[dict[str, Any]], None],
     stop: threading.Event,
+    before_run: Callable[[Path], None] | None = None,
 ) -> list[Path]:
     workflow = work_dir / "workflow.json"
     if "graph" in entry:  # 用户自己的工作流随任务一起发来
@@ -267,6 +283,8 @@ def run_template(
         call("workflow", "set-slot", str(workflow), *values, *nodes)
     if params.get("loras") and "graph" not in entry:
         wear_loras(workflow, catalog["loras"], params["loras"], nodes)
+    if before_run is not None:
+        before_run(workflow)
 
     cmd = _command("run", "--workflow", str(workflow), "--wait", "--json", "--timeout", "900", *_server_args(url))
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=_env())

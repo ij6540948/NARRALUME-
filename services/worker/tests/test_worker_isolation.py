@@ -118,10 +118,7 @@ def test_catalog_picks_official_template_by_media_and_model():
 
 
 def test_pictures_in_a_row_need_two_and_files_are_fingerprinted_once(tmp_path, monkeypatch):
-    """多图连片至少两张才接；模型文件的校验值算过一次就记住，文件变了才重算。"""
-    import hashlib
-    import json
-
+    """多图连片至少两张才接；模型文件指纹由 ComfyUI 原生 /api/assets 与 comfy workflow models 提供（无自研 digests 缓存）。"""
     from adapters import comfy_cli_bridge as comfy
 
     catalog = comfy.load_catalog(config_path("generation_workflows.json"))
@@ -130,12 +127,16 @@ def test_pictures_in_a_row_need_two_and_files_are_fingerprinted_once(tmp_path, m
     with pytest.raises(comfy.ComfyCliError):
         comfy.choose(catalog, "video.generate", NAMES["wan_keyframes"], {"image": pictures[:1]})
 
-    (tmp_path / "a.safetensors").write_bytes(b"weights")
-    monkeypatch.setattr(comfy, "_folders", lambda url: {"vae": [tmp_path]})
-    kept, files = tmp_path / "kept/digests.json", [{"folder": "vae", "filename": "a.safetensors"}, {"folder": "vae", "filename": "none.safetensors"}]
-    assert comfy.digests("", files, kept) == {"a.safetensors": hashlib.sha256(b"weights").hexdigest()}
-    kept.write_text(json.dumps(dict.fromkeys(json.loads(kept.read_text(encoding="utf-8")), "记住的")), encoding="utf-8")
-    assert comfy.digests("", files, kept) == {"a.safetensors": "记住的"}
+    assert not hasattr(comfy, "digests")
+    wf_file = tmp_path / "workflow.json"
+    wf_file.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(comfy, "model_files", lambda _url, _wf: [{"folder": "vae", "filename": "a.safetensors", "installed_as": "a.safetensors"}])
+    monkeypatch.setattr(
+        comfy.model_trust,
+        "resolve_comfy_asset_hashes",
+        lambda _url, _items: {"a.safetensors": "blake3:" + "a" * 64},
+    )
+    assert comfy.resolved_model_hashes("http://127.0.0.1:8188", wf_file)["a.safetensors"] == "blake3:" + "a" * 64
 
 
 def test_official_command_really_deletes_a_model(tmp_path, monkeypatch):
@@ -342,8 +343,9 @@ def test_own_style_model_is_checked_and_wired(tmp_path, monkeypatch):
         json = staticmethod(lambda: [{"name": "loras", "folders": [str(tmp_path)]}])
 
     monkeypatch.setattr(c.httpx, "get", lambda *a, **k: Folders)
-    bring = lambda _, dest: dest.write_bytes(b"ok")  # noqa: E731
-    lora = {"filename": "x_high.safetensors", "asset_id": "a", "sha256": hashlib.sha256(b"ok").hexdigest(), "strength": 0.8}
+    valid_st = b"\x02\x00\x00\x00\x00\x00\x00\x00{}"
+    bring = lambda _, dest: dest.write_bytes(valid_st)  # noqa: E731
+    lora = {"filename": "x_high.safetensors", "asset_id": "a", "sha256": hashlib.sha256(valid_st).hexdigest(), "strength": 0.8}
     c.fetch_loras("", [lora], bring, lambda p, n: None, threading.Event())
     assert (tmp_path / "x_high.safetensors").exists()
     with pytest.raises(c.ComfyCliError):

@@ -1,12 +1,14 @@
-"""设置页里的备份和恢复。"""
+"""设置页里的备份和恢复：支持恢复验证日志查询、安全任务真续跑摘要与人工核实解锁。"""
 from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from .. import backup, production
+from ..db import get_db
 from ..helpers import load_config, save_preference
 
 router = APIRouter(prefix="/api/v1/platform/backup", tags=["platform"])
@@ -27,6 +29,12 @@ async def look():
         except backup.BackupError as exc:
             out["error"] = f"打不开存备份的地方：{exc}"
     return out
+
+
+@router.get("/verify-log")
+def verify_log():
+    """最近一次备份独立目录还原验证耗时与结果（A26-16）。"""
+    return backup.read_verify_log()
 
 
 class PlaceReq(BaseModel):
@@ -56,12 +64,26 @@ async def run():
 
 class RestoreReq(BaseModel):
     id: str
+    wait: bool = False
 
 
 @router.post("/restore")
 async def restore(req: RestoreReq, later: BackgroundTasks):
     if backup.state["doing"] or await asyncio.to_thread(backup.busy):
         raise HTTPException(status_code=409, detail={"code": "busy", "message": "还有任务在做，先等它们做完或停掉，再恢复"})
+    if req.wait:
+        summary = await backup.doing("正在恢复", backup.restore, req.id)
+        return {"doing": "", **summary}
     backup.state["doing"] = "正在恢复"
     later.add_task(backup.doing, "正在恢复", backup.restore, req.id)
     return {"doing": backup.state["doing"]}
+
+
+class ConfirmJobReq(BaseModel):
+    decision: str
+    confirmation_token: str
+
+
+@router.post("/confirm-job/{job_id}")
+def confirm_job_after_restore(job_id: str, req: ConfirmJobReq, db: Session = Depends(get_db)):
+    return backup.confirm_after_restore(db, job_id, req.decision, req.confirmation_token)

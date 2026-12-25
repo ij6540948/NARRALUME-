@@ -1,0 +1,92 @@
+{
+  "说明": "经审查许可的 ComfyUI 自定义节点白名单与精确提交锁（A27-03）。ComfyUI 启动前核对 custom_nodes/ 目录，未登记或提交号不符的节点自动阻断并隔离到 quarantine 目录。",
+  "lock_version": "1.0.0",
+  "quarantine_dir_name": "custom_nodes_quarantine",
+  "enforce_commit_match": true,
+  "nodes": {
+    "ComfyUI-KJNodes": {
+      "repo": "https://github.com/kijai/ComfyUI-KJNodes",
+      "commit": "01cec8f4519e35fdbd4f3e40c8e72bcf3fe692db",
+      "enabled": true,
+      "license": "GPL-3.0",
+      "dependencies": []
+    },
+    "ComfyUI-GGUF": {
+      "repo": "https://github.com/city96/ComfyUI-GGUF",
+      "commit": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": ["gguf"]
+    },
+    "ComfyUI-SeedVR2_VideoUpscaler": {
+      "repo": "https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler",
+      "commit": "f7362118d67db1045f4374428a0f5c814c7d0b7a",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "ComfyUI_MiniMaxH3_Director": {
+      "repo": "https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director",
+      "commit": "6aad6daaa8b80f4231ba624a5a85bcaf4df9fe26",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "ComfyUI-Manager": {
+      "repo": "https://github.com/Comfy-Org/ComfyUI-Manager",
+      "commit": "bc403168c526961812d1bc65204a514a3753a4b8",
+      "enabled": true,
+      "license": "GPL-3.0",
+      "dependencies": []
+    },
+    "ComfyUI-WanVideoWrapper": {
+      "repo": "https://github.com/kijai/ComfyUI-WanVideoWrapper",
+      "commit": "a7439db30bed0c5b5fa437d77ae8a7bb220dfd00",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "ComfyUI-VideoHelperSuite": {
+      "repo": "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite",
+      "commit": "079c7abc852394afeec2f516696b13372e23fb35",
+      "enabled": true,
+      "license": "GPL-3.0",
+      "dependencies": []
+    },
+    "ComfyUI-Frame-Interpolation": {
+      "repo": "https://github.com/Fannovel16/ComfyUI-Frame-Interpolation",
+      "commit": "1dc610da0a3785753c8746eea1ffda77db1b2665",
+      "enabled": true,
+      "license": "MIT",
+      "dependencies": []
+    },
+    "ComfyUI-RMBG": {
+      "repo": "https://github.com/1038lab/ComfyUI-RMBG",
+      "commit": "d97dbd2133439a213085425ffe668856a815036f",
+      "enabled": true,
+      "license": "GPL-3.0",
+      "dependencies": []
+    },
+    "ComfyUI-Impact-Pack": {
+      "repo": "https://github.com/ltdrdata/ComfyUI-Impact-Pack",
+      "commit": "662a650a1242881b6f364bb8c23a34e7fe5686a8",
+      "enabled": true,
+      "license": "GPL-3.0",
+      "dependencies": []
+    },
+    "comfyui_controlnet_aux": {
+      "repo": "https://github.com/Fannovel16/comfyui_controlnet_aux",
+      "commit": "31f5a0558a8453ba1305d5fc10b4f75ed8f82b7c",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "ComfyUI-WanAnimatePreprocess": {
+      "repo": "https://github.com/kijai/ComfyUI-WanAnimatePreprocess",
+      "commit": "0e0b6a2a555625acf4d4aefb780e27d06937132f",
+      "enabled": true,
+      "license": "Apache-2.0",
+      "dependencies": []
+    }
+  }
+}

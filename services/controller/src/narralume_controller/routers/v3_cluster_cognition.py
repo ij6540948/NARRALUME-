@@ -2,21 +2,29 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+from adapters.ai_director import build_handoff_envelope
+from adapters.route_admission import load_route_policy
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from adapters.ai_director import build_handoff_envelope
-from adapters.route_admission import load_route_policy
-
 from .. import production
-from ..worker_auth import WORKER, paired_worker
+from ..config import settings
 from ..db import get_db
-from ..helpers import check_idempotency, emit_event, save_idempotency, save_preference, validate_domain_def
+from ..helpers import (
+    check_idempotency,
+    emit_event,
+    enforce_idempotent_human_action,
+    record_human_action_result,
+    save_idempotency,
+    save_preference,
+    validate_domain_def,
+)
 from ..models import (
     ClusterPolicyModel,
     CognitionTaskModel,
@@ -24,6 +32,7 @@ from ..models import (
     QualificationModel,
     WorkerModel,
 )
+from ..worker_auth import WORKER, local_only, paired_worker
 
 router = APIRouter(prefix="/api/v3", tags=["v3-cluster-cognition"])
 
@@ -89,7 +98,7 @@ def register_qualification(req: QualificationReq, caller_worker_id: str = Depend
             status_code=422,
             detail={"code": "unsupported_capability", "message": f"硬件隔离红线拦截：{req.pool} 禁止承接 {req.task_type}"},
         )
-    expiry = datetime.now(timezone.utc) + timedelta(days=90)
+    expiry = datetime.now(UTC) + timedelta(days=90)
     q = QualificationModel(
         device_uuid=req.device_uuid,
         pool=req.pool,
@@ -206,7 +215,7 @@ def connect_provider(req: ProviderConnectReq, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=409, detail={"code": "single_subscription_conflict", "message": "系统仅允许一个激活的单订阅，请先切换或断开现有连接"})
     _use_client(req.provider_id)
-    exp = datetime.now(timezone.utc) + timedelta(days=30)
+    exp = datetime.now(UTC) + timedelta(days=30)
     conn = ProviderConnectionModel(
         provider_id=req.provider_id,
         official_flow_id=req.official_flow_id,
@@ -342,6 +351,8 @@ class HandoffReq(BaseModel):
     expected_schema: str | None = None
     payload: dict[str, Any] | None = None
     handoff_id: str | None = None
+    idempotency_key: str | None = None
+    confirmation_token: str | None = None
 
 
 @router.post("/cognition/tasks/{task_id}/handoff")
@@ -356,13 +367,76 @@ def cognition_handoff(task_id: str, req: HandoffReq, db: Session = Depends(get_d
             raise HTTPException(status_code=409, detail={"code": "handoff_mismatch", "message": "交接 ID 不匹配，拒绝覆盖"})
         schema_name = req.expected_schema or task.schema_id
         data = req.payload or {}
+        token = req.confirmation_token or req.idempotency_key
+        action_key = f"cognition.handoff.import:{task.id}"
+        idem_payload = {"task_id": task.id, "schema": schema_name, "payload": data}
+        cached = enforce_idempotent_human_action(db, action_key, token, idem_payload, require_token=False)
+        if cached is not None:
+            return cached
+        if task.state == "SUCCEEDED":
+            raise HTTPException(status_code=409, detail={"code": "already_completed", "message": "该认知任务已完成校验，禁止静默覆盖已确认结果"})
         errs = validate_domain_def(schema_name, data)
         if errs:
             raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
         task.validated_result = data
         task.state = "SUCCEEDED"
-        task.receipts = [*(task.receipts or []), {"source": "manual_handoff", "schema": schema_name, "verified_at": datetime.now(timezone.utc).isoformat()}]
+        task.receipts = [*(task.receipts or []), {"source": "manual_handoff", "schema": schema_name, "verified_at": datetime.now(UTC).isoformat(), "confirmation_token": token}]
         emit_event(db, "cognition.handoff.validated", {"task_id": task.id, "schema": schema_name}, project_id=task.project_id)
+        resp = {"validated_result": data, "state": task.state, "errors": []}
+        record_human_action_result(db, action_key, token, idem_payload, resp)
         db.commit()
-        return {"validated_result": data, "state": task.state, "errors": []}
+        return resp
     raise HTTPException(status_code=422, detail={"code": "invalid_action", "message": "action 必须为 export 或 import"})
+
+
+def _bench_history_file() -> Path:
+    return settings.resolved_data_dir() / "network-bench-history.json"
+
+
+class NetworkBenchReq(BaseModel):
+    target_host: str = "127.0.0.1"
+    port: int = Field(default=5201, ge=1, le=65535)
+    seconds: int = Field(default=3, ge=1, le=60)
+    bidir: bool = True
+    link_nominal_gbps: float = Field(default=10.0, gt=0)
+    iperf3_json: dict[str, Any] | None = None
+
+
+@router.post("/cluster/network-bench", dependencies=[Depends(local_only)])
+def post_network_bench(req: NetworkBenchReq):
+    """Run or ingest official iperf3 -J bidirectional LAN benchmark (A22-02)."""
+    import importlib.util
+    import json
+
+    from adapters.route_admission import REPO_ROOT
+
+    nb_path = REPO_ROOT / "services" / "worker" / "adapters" / "net_bench.py"
+    spec = importlib.util.spec_from_file_location("narralume_net_bench", str(nb_path))
+    if spec is None or spec.loader is None:
+        raise HTTPException(status_code=500, detail={"code": "net_bench_missing", "message": "缺少 net_bench 适配器"})
+    nb = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(nb)
+    try:
+        if req.iperf3_json is not None:
+            result = nb.parse_iperf3_json(req.iperf3_json, link_nominal_gbps=req.link_nominal_gbps)
+        elif req.target_host in {"127.0.0.1", "localhost"}:
+            result = nb.run_loopback_bench(seconds=req.seconds, link_nominal_gbps=req.link_nominal_gbps)
+        else:
+            result = nb.run_iperf3_bench(req.target_host, port=req.port, seconds=req.seconds, bidir=req.bidir, link_nominal_gbps=req.link_nominal_gbps)
+    except nb.NetBenchError as exc:
+        raise HTTPException(status_code=422, detail={"code": "network_bench_failed", "message": str(exc)}) from exc
+    entry = {"id": str(uuid.uuid4()), "recorded_at": datetime.now(UTC).isoformat(), "target_host": req.target_host, **result}
+    hist_file = _bench_history_file()
+    items = json.loads(hist_file.read_text(encoding="utf-8")) if hist_file.is_file() else []
+    items.insert(0, entry)
+    hist_file.write_text(json.dumps(items[:50], ensure_ascii=False, indent=2), encoding="utf-8")
+    return entry
+
+
+@router.get("/cluster/network-bench")
+def get_network_bench():
+    import json
+
+    hist_file = _bench_history_file()
+    items = json.loads(hist_file.read_text(encoding="utf-8")) if hist_file.is_file() else []
+    return {"items": items}
