@@ -33,7 +33,7 @@ const OFFLINE_WORLD_GEOJSON = {
   ],
 };
 
-const OFFLINE_GRATICULE_GEOJSON = {
+const OFFLINE_GRATICULE_MAJOR_GEOJSON = {
   type: 'FeatureCollection' as const,
   features: [
     ...[-60, -30, 0, 30, 60].map((lat) => ({
@@ -49,13 +49,45 @@ const OFFLINE_GRATICULE_GEOJSON = {
   ],
 };
 
+const OFFLINE_GRATICULE_MINOR_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: [
+    ...Array.from({ length: 15 }, (_, i) => -70 + i * 10)
+      .filter((lat) => lat % 30 !== 0)
+      .map((lat) => ({
+        type: 'Feature' as const,
+        properties: {},
+        geometry: { type: 'LineString' as const, coordinates: [[-180, lat], [180, lat]] },
+      })),
+    ...Array.from({ length: 35 }, (_, i) => -170 + i * 10)
+      .filter((lng) => lng % 30 !== 0)
+      .map((lng) => ({
+        type: 'Feature' as const,
+        properties: {},
+        geometry: { type: 'LineString' as const, coordinates: [[lng, -80], [lng, 80]] },
+      })),
+  ],
+};
+
 const SCOUT_LOCATION_PRESETS: Array<{ label: string; lng: number; lat: number; zoom: number }> = [
-  { label: '上海外滩', lng: 121.49, lat: 31.24, zoom: 4 },
-  { label: '东京涩谷', lng: 139.7, lat: 35.66, zoom: 4 },
-  { label: '巴黎左岸', lng: 2.34, lat: 48.85, zoom: 4 },
-  { label: '冰岛黑沙滩', lng: -19.05, lat: 63.4, zoom: 4 },
-  { label: '洛杉矶', lng: -118.25, lat: 34.05, zoom: 4 },
+  { label: '上海外滩', lng: 121.49, lat: 31.24, zoom: 3.6 },
+  { label: '东京涩谷', lng: 139.7, lat: 35.66, zoom: 3.8 },
+  { label: '巴黎左岸', lng: 2.34, lat: 48.85, zoom: 3.8 },
+  { label: '冰岛黑沙滩', lng: -19.05, lat: 63.4, zoom: 4.0 },
+  { label: '洛杉矶', lng: -118.25, lat: 34.05, zoom: 3.6 },
+  { label: '香港维港', lng: 114.17, lat: 22.29, zoom: 4.0 },
+  { label: '伦敦泰晤士', lng: -0.12, lat: 51.51, zoom: 3.8 },
+  { label: '纽约曼哈顿', lng: -74.0, lat: 40.71, zoom: 3.8 },
 ];
+
+const OFFLINE_LANDMARKS_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: SCOUT_LOCATION_PRESETS.map((loc) => ({
+    type: 'Feature' as const,
+    properties: { name: loc.label },
+    geometry: { type: 'Point' as const, coordinates: [loc.lng, loc.lat] },
+  })),
+};
 
 const CAMERA_PRESETS: Record<string, { label: string; pos: [number, number, number]; lens_mm: number }> = {
   wide: { label: '广角全景', pos: [6, 3.6, 6.8], lens_mm: 24 },
@@ -144,20 +176,27 @@ const ActorMannequin: React.FC<{
   );
 };
 
-const OrbitControlsBridge: React.FC<{ onInteractStart?: () => void; resetSignal?: number }> = ({ onInteractStart, resetSignal = 0 }) => {
+const OrbitControlsBridge: React.FC<{
+  onInteractStart?: () => void;
+  resetSignal?: number;
+  zoomDeltaSignal?: { seq: number; factor: number };
+}> = ({ onInteractStart, resetSignal = 0, zoomDeltaSignal }) => {
   const { camera, gl } = useThree();
   const controlsRef = useRef<OrbitControls | null>(null);
+  const onInteractRef = useRef(onInteractStart);
+  onInteractRef.current = onInteractStart;
 
   useEffect(() => {
     const controls = new OrbitControls(camera, gl.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.zoomSpeed = 0.9;
+    controls.enableZoom = true;
+    controls.zoomSpeed = 1.05;
     controls.target.set(0, 1.05, 0);
-    controls.minDistance = 1.2;
-    controls.maxDistance = 18;
+    controls.minDistance = 1.4;
+    controls.maxDistance = 16;
     controls.maxPolarAngle = Math.PI * 0.49;
-    const handleStart = () => onInteractStart?.();
+    const handleStart = () => onInteractRef.current?.();
     controls.addEventListener('start', handleStart);
     controls.update();
     controlsRef.current = controls;
@@ -166,13 +205,23 @@ const OrbitControlsBridge: React.FC<{ onInteractStart?: () => void; resetSignal?
       controls.dispose();
       controlsRef.current = null;
     };
-  }, [camera, gl, onInteractStart]);
+  }, [camera, gl]);
 
   useEffect(() => {
     if (resetSignal <= 0 || !controlsRef.current) return;
     controlsRef.current.target.set(0, 1.05, 0);
     controlsRef.current.update();
   }, [resetSignal]);
+
+  useEffect(() => {
+    if (!zoomDeltaSignal || zoomDeltaSignal.seq <= 0 || !controlsRef.current) return;
+    const ctrl = controlsRef.current;
+    const offset = camera.position.clone().sub(ctrl.target);
+    const nextLen = Math.max(ctrl.minDistance, Math.min(ctrl.maxDistance, offset.length() * zoomDeltaSignal.factor));
+    offset.setLength(nextLen);
+    camera.position.copy(ctrl.target).add(offset);
+    ctrl.update();
+  }, [camera, zoomDeltaSignal]);
 
   useFrame(() => {
     controlsRef.current?.update();
@@ -221,26 +270,31 @@ const CameraRig: React.FC<{
   movement?: string;
   speed?: number;
   playing?: boolean;
-}> = ({ position, fov, targetX = 0, movement = 'static', speed = 1, playing = true }) => {
+  resetSignal?: number;
+}> = ({ position, fov, targetX = 0, movement = 'static', speed = 1, playing = false, resetSignal = 0 }) => {
   const { camera } = useThree();
   const phaseRef = useRef(0);
+  const [px, py, pz] = position;
 
+  // Destructure primitive coords so unrelated re-renders NEVER snap back the user's wheel-zoomed/orbited camera!
   useEffect(() => {
     phaseRef.current = 0;
-    camera.position.set(position[0], position[1], position[2]);
+    camera.position.set(px, py, pz);
     if ('fov' in camera) {
       (camera as { fov: number; updateProjectionMatrix: () => void }).fov = fov;
       (camera as { fov: number; updateProjectionMatrix: () => void }).updateProjectionMatrix();
     }
     camera.lookAt(targetX, 1.05, 0);
-  }, [camera, position, fov, targetX, movement]);
+  }, [camera, px, py, pz, fov, targetX, resetSignal]);
 
   useFrame((_, delta) => {
     if (!playing || movement === 'static') return;
     phaseRef.current = (phaseRef.current + Math.min(delta, 0.05) * Math.max(0.3, speed) * 0.65) % (Math.PI * 2);
     const wave = Math.sin(phaseRef.current); // -1..1 smooth preview cycle
     const ramp = (Math.sin(phaseRef.current - Math.PI / 2) + 1) * 0.5; // 0..1 smooth push/pull
-    let [x, y, z] = position;
+    let x = px;
+    let y = py;
+    let z = pz;
     let lookX = targetX;
     let lookY = 1.05;
 
@@ -253,8 +307,8 @@ const CameraRig: React.FC<{
       x *= s;
       z *= s;
     } else if (movement === 'orbit' || movement === 'acw') {
-      const radius = Math.hypot(position[0], position[2]);
-      const baseAngle = Math.atan2(position[0], position[2]);
+      const radius = Math.hypot(px, pz);
+      const baseAngle = Math.atan2(px, pz);
       const dir = movement === 'acw' ? -1 : 1;
       const angle = baseAngle + dir * phaseRef.current;
       x = Math.sin(angle) * radius;
@@ -268,10 +322,10 @@ const CameraRig: React.FC<{
     } else if (movement === 'pan_down') {
       lookY = 1.05 - ramp * 0.65;
     } else if (movement === 'truck_left' || movement === 'tracking') {
-      x = position[0] + wave * 1.35;
+      x = px + wave * 1.35;
       lookX = targetX + wave * (movement === 'tracking' ? 0.5 : 1.1);
     } else if (movement === 'pedestal_up') {
-      y = position[1] + ramp * 1.2;
+      y = py + ramp * 1.2;
     }
 
     camera.position.set(x, y, z);
@@ -316,19 +370,29 @@ export const StudioPrevisTools: React.FC<{
   const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 640, h: 360 });
   const [zoom2d, setZoom2d] = useState<number>(1);
+  const [pan2d, setPan2d] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [camPreset, setCamPreset] = useState<string>('medium');
   const [movement, setMovement] = useState<string>('push_in');
   const [lensMm, setLensMm] = useState<number>(35);
   const [dof, setDof] = useState<'shallow' | 'medium' | 'deep'>('medium');
   const [camSpeed, setCamSpeed] = useState<number>(1.0);
-  const [motionPreviewOn, setMotionPreviewOn] = useState<boolean>(true);
+  const [motionPreviewOn, setMotionPreviewOn] = useState<boolean>(false);
   const [reset3dTick, setReset3dTick] = useState<number>(0);
+  const [zoom3dSignal, setZoom3dSignal] = useState<{ seq: number; factor: number }>({ seq: 0, factor: 1 });
   const [actorPose, setActorPose] = useState<'standing' | 'walking' | 'confrontation' | 'seated'>('confrontation');
   const [lightPreset, setLightPreset] = useState<string>('studio_3point');
   const [actorYaw, setActorYaw] = useState<number>(0.25);
   const [mapCoord, setMapCoord] = useState({ lng: 121.49, lat: 31.24 });
   const [mapLabel, setMapLabel] = useState('上海外滩');
+  const [mapZoomVal, setMapZoomVal] = useState<number>(2.0);
   const isDrawingRef = useRef(false);
+  const isPanning2dRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
   const rectStartRef = useRef<{ x: number; y: number } | null>(null);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const threeContainerRef = useRef<HTMLDivElement | null>(null);
@@ -404,24 +468,32 @@ export const StudioPrevisTools: React.FC<{
       style: {
         version: 8,
         sources: {
-          graticule: { type: 'geojson', data: OFFLINE_GRATICULE_GEOJSON },
+          graticuleMajor: { type: 'geojson', data: OFFLINE_GRATICULE_MAJOR_GEOJSON },
+          graticuleMinor: { type: 'geojson', data: OFFLINE_GRATICULE_MINOR_GEOJSON },
           landmass: { type: 'geojson', data: OFFLINE_WORLD_GEOJSON },
+          landmarks: { type: 'geojson', data: OFFLINE_LANDMARKS_GEOJSON },
         },
         layers: [
-          { id: 'ocean', type: 'background', paint: { 'background-color': '#101722' } },
-          { id: 'grid', type: 'line', source: 'graticule', paint: { 'line-color': '#1E2C3E', 'line-width': 1, 'line-dasharray': [3, 3] } },
-          { id: 'land-fill', type: 'fill', source: 'landmass', paint: { 'fill-color': '#203142', 'fill-opacity': 0.92 } },
-          { id: 'land-outline', type: 'line', source: 'landmass', paint: { 'line-color': '#38BDF8', 'line-width': 1.1, 'line-opacity': 0.55 } },
+          { id: 'ocean', type: 'background', paint: { 'background-color': '#0E1520' } },
+          { id: 'grid-minor', type: 'line', source: 'graticuleMinor', paint: { 'line-color': '#182436', 'line-width': 0.8, 'line-opacity': 0.7 } },
+          { id: 'grid-major', type: 'line', source: 'graticuleMajor', paint: { 'line-color': '#253952', 'line-width': 1.1, 'line-dasharray': [3, 3] } },
+          { id: 'land-fill', type: 'fill', source: 'landmass', paint: { 'fill-color': '#1E3144', 'fill-opacity': 0.94 } },
+          { id: 'land-outline', type: 'line', source: 'landmass', paint: { 'line-color': '#38BDF8', 'line-width': 1.25, 'line-opacity': 0.65 } },
+          { id: 'landmark-halo', type: 'circle', source: 'landmarks', paint: { 'circle-radius': 6, 'circle-color': '#14B8A6', 'circle-opacity': 0.25 } },
+          { id: 'landmark-dot', type: 'circle', source: 'landmarks', paint: { 'circle-radius': 3, 'circle-color': '#2DD4BF', 'circle-stroke-width': 1, 'circle-stroke-color': '#0E1520' } },
         ],
       },
       center: [mapCoord.lng, mapCoord.lat],
-      zoom: 2.2,
-      minZoom: 0.8,
-      maxZoom: 14,
+      zoom: 2.0,
+      minZoom: 0.9,
+      maxZoom: 6.5,
       renderWorldCopies: true,
       attributionControl: false,
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    map.on('zoom', () => {
+      setMapZoomVal(Number(map.getZoom().toFixed(1)));
+    });
     const marker = new maplibregl.Marker({ color: '#14B8A6', draggable: true })
       .setLngLat([mapCoord.lng, mapCoord.lat])
       .addTo(map);
@@ -503,8 +575,8 @@ export const StudioPrevisTools: React.FC<{
   const logicalH = Math.round(logicalW / effectiveAr);
   const baseScale2d = fit2dW / logicalW;
   const renderScale2d = baseScale2d * zoom2d;
-  const offsetX2d = (stageSize.w - logicalW * renderScale2d) / 2;
-  const offsetY2d = (stageSize.h - logicalH * renderScale2d) / 2;
+  const offsetX2d = (stageSize.w - logicalW * renderScale2d) / 2 + pan2d.x;
+  const offsetY2d = (stageSize.h - logicalH * renderScale2d) / 2 + pan2d.y;
 
   const getLogicalPointer = (stage: Konva.Stage | null): { x: number; y: number } | null => {
     const pos = stage?.getPointerPosition();
@@ -609,7 +681,13 @@ export const StudioPrevisTools: React.FC<{
             <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-1.5 py-0.5 text-[10.5px]">
               <button
                 type="button"
-                onClick={() => setZoom2d((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                onClick={() => {
+                  setZoom2d((z) => {
+                    const next = Math.max(0.5, Number((z - 0.25).toFixed(2)));
+                    if (next <= 1) setPan2d({ x: 0, y: 0 });
+                    return next;
+                  });
+                }}
                 className="px-1 hover:text-[var(--text)]"
                 title="缩小画布"
               >
@@ -617,7 +695,10 @@ export const StudioPrevisTools: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={() => setZoom2d(1)}
+                onClick={() => {
+                  setZoom2d(1);
+                  setPan2d({ x: 0, y: 0 });
+                }}
                 className="timecode px-1 text-[var(--text)] hover:text-[var(--accent)]"
                 title="复位至适应窗口"
               >
@@ -690,10 +771,27 @@ export const StudioPrevisTools: React.FC<{
           className="block h-full w-full"
           onWheel={(e) => {
             e.evt.preventDefault();
+            e.evt.stopPropagation();
             const delta = e.evt.deltaY > 0 ? -0.15 : 0.15;
-            setZoom2d((z) => Math.max(0.5, Math.min(3.5, Number((z + delta).toFixed(2)))));
+            setZoom2d((z) => {
+              const next = Math.max(0.5, Math.min(3.5, Number((z + delta).toFixed(2))));
+              if (next <= 1) setPan2d({ x: 0, y: 0 });
+              return next;
+            });
           }}
           onMouseDown={(e) => {
+            // Alt+Drag or Middle-Button pans cleanly when zoomed in
+            if (e.evt.button === 1 || e.evt.altKey) {
+              e.evt.preventDefault();
+              isPanning2dRef.current = {
+                active: true,
+                startX: e.evt.clientX,
+                startY: e.evt.clientY,
+                origX: pan2d.x,
+                origY: pan2d.y,
+              };
+              return;
+            }
             const pos = getLogicalPointer(e.target.getStage());
             if (!pos) return;
             onAnchorChange?.({ x: Math.round(pos.x), y: Math.round(pos.y) });
@@ -711,6 +809,12 @@ export const StudioPrevisTools: React.FC<{
             }
           }}
           onMouseMove={(e) => {
+            if (isPanning2dRef.current.active) {
+              const dx = e.evt.clientX - isPanning2dRef.current.startX;
+              const dy = e.evt.clientY - isPanning2dRef.current.startY;
+              setPan2d({ x: isPanning2dRef.current.origX + dx, y: isPanning2dRef.current.origY + dy });
+              return;
+            }
             if (!isDrawingRef.current) return;
             const pos = getLogicalPointer(e.target.getStage());
             if (!pos) return;
@@ -733,6 +837,7 @@ export const StudioPrevisTools: React.FC<{
           }}
           onMouseUp={() => {
             isDrawingRef.current = false;
+            isPanning2dRef.current.active = false;
             rectStartRef.current = null;
           }}
         >
@@ -828,18 +933,44 @@ export const StudioPrevisTools: React.FC<{
             >
               {motionPreviewOn ? '动态预演中 · 暂停' : '▶ 动态预演运镜'}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCamPreset('medium');
-                setLensMm(35);
-                setReset3dTick((t) => t + 1);
-                emitCamera('medium', movement, 35, dof, camSpeed);
-              }}
-              className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-            >
-              复位视角
-            </button>
+            <div className="flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMotionPreviewOn(false);
+                  setZoom3dSignal((s) => ({ seq: s.seq + 1, factor: 1.2 }));
+                }}
+                className="px-1 text-[var(--muted)] hover:text-[var(--text)]"
+                title="拉远机位"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMotionPreviewOn(false);
+                  setCamPreset('medium');
+                  setLensMm(35);
+                  setReset3dTick((t) => t + 1);
+                  emitCamera('medium', movement, 35, dof, camSpeed);
+                }}
+                className="px-1 text-[var(--text)] hover:text-[var(--accent)]"
+                title="复位 3D 视角"
+              >
+                复位
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMotionPreviewOn(false);
+                  setZoom3dSignal((s) => ({ seq: s.seq + 1, factor: 0.82 }));
+                }}
+                className="px-1 text-[var(--muted)] hover:text-[var(--text)]"
+                title="拉近机位"
+              >
+                +
+              </button>
+            </div>
           </div>
           <div className="flex flex-wrap gap-1">
             {Object.entries(CAMERA_PRESETS).map(([id, p]) => (
@@ -994,8 +1125,19 @@ export const StudioPrevisTools: React.FC<{
           </div>
           <Canvas resize={{ scroll: false, debounce: { scroll: 50, resize: 0 } }} camera={{ position: active.pos, fov }}>
             <ThreeViewportResizeBridge containerRef={threeContainerRef} />
-            <OrbitControlsBridge onInteractStart={() => setMotionPreviewOn(false)} resetSignal={reset3dTick} />
-            <CameraRig position={active.pos} fov={fov} movement={movement} speed={camSpeed} playing={motionPreviewOn} />
+            <OrbitControlsBridge
+              onInteractStart={() => setMotionPreviewOn(false)}
+              resetSignal={reset3dTick}
+              zoomDeltaSignal={zoom3dSignal}
+            />
+            <CameraRig
+              position={active.pos}
+              fov={fov}
+              movement={movement}
+              speed={camSpeed}
+              playing={motionPreviewOn}
+              resetSignal={reset3dTick}
+            />
             <ambientLight intensity={lighting.ambient} />
             <directionalLight position={lighting.keyPos} intensity={lighting.keyIntensity} color={lighting.keyColor} />
             <pointLight position={[-3.5, 3.2, -3]} intensity={0.85} color={lighting.rimColor} />
@@ -1042,6 +1184,25 @@ export const StudioPrevisTools: React.FC<{
           <span className="timecode text-[var(--accent)]">
             LNG:{mapCoord.lng} LAT:{mapCoord.lat}
           </span>
+          <div className="flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[10.5px]">
+            <button
+              type="button"
+              onClick={() => mapInstanceRef.current?.zoomOut({ duration: 250 })}
+              className="px-1 text-[var(--muted)] hover:text-[var(--text)]"
+              title="缩小地图"
+            >
+              −
+            </button>
+            <span className="timecode px-1 text-[var(--text)]">{mapZoomVal.toFixed(1)}×</span>
+            <button
+              type="button"
+              onClick={() => mapInstanceRef.current?.zoomIn({ duration: 250 })}
+              className="px-1 text-[var(--muted)] hover:text-[var(--text)]"
+              title="放大地图"
+            >
+              +
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => {

@@ -301,6 +301,15 @@ export const ManualEditorPage: React.FC = () => {
   const monitorViewportRef = useRef<HTMLDivElement | null>(null);
   const [monitorViewportSize, setMonitorViewportSize] = useState<{ w: number; h: number }>({ w: 640, h: 360 });
   const [monitorZoom, setMonitorZoom] = useState<number>(1);
+  const [monitorPan, setMonitorPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const monitorPanDragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
+  const [showSubtitleOverlay, setShowSubtitleOverlay] = useState<boolean>(true);
   const [isMonitorFullscreen, setIsMonitorFullscreen] = useState<boolean>(false);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const handPanRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({ active: false, startX: 0, scrollLeft: 0 });
@@ -567,13 +576,13 @@ export const ManualEditorPage: React.FC = () => {
     }
     return 16 / 9;
   })();
-  const monitorPad = isMonitorFullscreen ? 12 : 8;
+  const monitorPad = isMonitorFullscreen ? 8 : 2;
   const availMonW = Math.max(120, monitorViewportSize.w - monitorPad * 2);
   const availMonH = Math.max(80, monitorViewportSize.h - monitorPad * 2);
   const baseFrameW = Math.min(availMonW, availMonH * projectAspectRatio);
   const baseFrameH = baseFrameW / projectAspectRatio;
-  const displayFrameW = Math.round(baseFrameW * monitorZoom);
-  const displayFrameH = Math.round(baseFrameH * monitorZoom);
+  const displayFrameW = Math.round(baseFrameW);
+  const displayFrameH = Math.round(baseFrameH);
   const tlFps = tl?.fps ? tl.fps.num / Math.max(1, tl.fps.den) : 24;
   const activeClipSeekSec = activeVideoClip
     ? Math.max(0, (playheadFrame - activeVideoClip.timeline_start_frame) / tlFps)
@@ -750,19 +759,29 @@ export const ManualEditorPage: React.FC = () => {
     return 'standard';
   });
   const [timelineHeightPx, setTimelineHeightPx] = useState<number>(() => {
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    const cap = Math.max(180, Math.min(280, Math.round(vh * 0.28)));
     try {
       const n = Number(localStorage.getItem('narralume_nle_tl_h_v1'));
-      if (n >= 180 && n <= 520) return n;
+      if (n >= 168 && n <= 460) return Math.min(n, Math.max(210, Math.round(vh * 0.34)));
     } catch {
       // ignore
     }
-    return 264;
+    return cap;
   });
 
   const applyLayoutPreset = (preset: 'standard' | 'review' | 'timeline' | 'color') => {
     setLayoutPreset(preset);
-    const maxSafeTl = typeof window !== 'undefined' ? Math.max(220, Math.min(340, Math.floor(window.innerHeight * 0.36))) : 320;
-    const nextH = preset === 'timeline' ? maxSafeTl : preset === 'review' ? 190 : preset === 'color' ? 236 : 260;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    const maxSafeTl = Math.max(200, Math.min(280, Math.floor(vh * 0.31)));
+    const nextH =
+      preset === 'timeline'
+        ? maxSafeTl
+        : preset === 'review'
+          ? 168
+          : preset === 'color'
+            ? Math.min(210, Math.floor(vh * 0.24))
+            : Math.min(220, Math.floor(vh * 0.26));
     setTimelineHeightPx(nextH);
     try {
       localStorage.setItem('narralume_nle_layout_v1', preset);
@@ -803,7 +822,7 @@ export const ManualEditorPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="flex min-h-[calc(100vh-96px)] flex-col gap-2 px-3.5 py-2 lg:h-[calc(100vh-92px)] lg:overflow-hidden lg:px-4">
+      <div className="flex min-h-[calc(100vh-92px)] flex-col gap-1.5 px-3 py-1.5 lg:h-[calc(100vh-88px)] lg:overflow-hidden lg:px-3.5">
         {/* Commercial NLE Workspace Layout Presets Bar (Audit §3.4: DaVinci / Premiere adaptable workspace) */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11.5px]">
           <div className="flex items-center gap-1.5">
@@ -1008,29 +1027,35 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </aside>
 
-          {/* Center Broadcast Preview Monitor (aspect-ratio locked + dynamic 2D/3D/Map + fullscreen ready) */}
-          <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-3">
+          {/* Center Broadcast Preview Monitor (aspect-ratio locked + GPU zoom/pan + dynamic 2D/3D/Map + fullscreen ready) */}
+          <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-2">
             <div
               ref={previewMonitorRef}
-              className={`cinema-monitor relative flex min-h-[160px] flex-1 flex-col overflow-hidden ${
-                isMonitorFullscreen ? 'h-screen w-screen rounded-none bg-[#090A0D]' : 'rounded-[14px]'
+              className={`cinema-monitor relative flex min-h-[180px] flex-1 flex-col overflow-hidden ${
+                isMonitorFullscreen ? 'h-screen w-screen rounded-none bg-[#090A0D]' : 'rounded-[12px]'
               }`}
             >
               {/* Clean Dedicated Monitor Top Header Bar (NEVER overlaps video, 2D, 3D, or Map!) */}
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0B0C0F]/95 px-2.5 py-1.5 text-[11px] text-[#E5E7EB]">
-                <div className="flex min-w-0 items-center gap-2">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0B0C0F]/95 px-2.5 py-1 text-[11px] text-[#E5E7EB]">
+                <div className="flex min-w-0 items-center gap-1.5">
                   {previsOpen === 'none' ? (
                     <>
-                      <span className="max-w-[200px] truncate rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/90">
+                      <span className="max-w-[180px] truncate rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/90">
                         {activeVideoClip
                           ? formatFriendlyAssetName({ original_name: activeVideoClip.label || 'V1 主画面' })
                           : '主画面监看'}
                         {activeLut !== 'none' ? ' · LUT' : ''}
                       </span>
-                      <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/40 px-1.5 py-0.5 text-[10.5px]">
+                      <div className="flex items-center gap-0.5 rounded-full border border-white/15 bg-black/40 px-1.5 py-0.5 text-[10.5px]">
                         <button
                           type="button"
-                          onClick={() => setMonitorZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                          onClick={() => {
+                            setMonitorZoom((z) => {
+                              const next = Math.max(0.5, Number((z - 0.25).toFixed(2)));
+                              if (next <= 1) setMonitorPan({ x: 0, y: 0 });
+                              return next;
+                            });
+                          }}
                           className="px-1 text-white/75 hover:text-white"
                           title="缩小监看画面"
                         >
@@ -1039,9 +1064,12 @@ export const ManualEditorPage: React.FC = () => {
                         <button
                           type="button"
                           data-testid="monitor-zoom-reset"
-                          onClick={() => setMonitorZoom(1)}
+                          onClick={() => {
+                            setMonitorZoom(1);
+                            setMonitorPan({ x: 0, y: 0 });
+                          }}
                           className="timecode px-1 text-white hover:text-[var(--accent)]"
-                          title="复位至适应窗口"
+                          title="复位至适应窗口（双击画面也可复位）"
                         >
                           {monitorZoom === 1 ? '适应' : `${Math.round(monitorZoom * 100)}%`}
                         </button>
@@ -1049,19 +1077,31 @@ export const ManualEditorPage: React.FC = () => {
                           type="button"
                           onClick={() => setMonitorZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
                           className="px-1 text-white/75 hover:text-white"
-                          title="放大监看画面"
+                          title="放大监看画面（放大后可拖拽平移）"
                         >
                           +
                         </button>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowSubtitleOverlay((v) => !v)}
+                        title={showSubtitleOverlay ? '隐藏监看字幕叠层' : '显示监看字幕叠层'}
+                        className={`rounded-full border px-2 py-0.5 text-[10.5px] transition ${
+                          showSubtitleOverlay
+                            ? 'border-white/20 bg-white/10 text-white/90 hover:border-white/40'
+                            : 'border-white/10 bg-transparent text-white/45 hover:text-white/80'
+                        }`}
+                      >
+                        字幕{showSubtitleOverlay ? '开' : '关'}
+                      </button>
                     </>
                   ) : (
                     <span className="truncate text-[11px] text-white/75">
                       {previsOpen === '2d'
-                        ? '2D 遮罩与构图画布（滚轮可缩放）'
+                        ? '2D 遮罩画布（滚轮缩放 · Alt+拖拽平移）'
                         : previsOpen === '3d'
-                          ? '3D 机位与走位预演（拖拽旋转 · 滚轮缩放）'
-                          : '外景与世界观动线地图（拖拽平移 · 滚轮缩放）'}
+                          ? '3D 机位预演（左键旋转 · 滚轮缩放）'
+                          : '外景动线地图（拖拽平移 · 滚轮缩放）'}
                     </span>
                   )}
                 </div>
@@ -1105,34 +1145,68 @@ export const ManualEditorPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Dynamic Viewport Stage — 100% responsive in normal view, layout presets, divider drag & Fullscreen */}
+              {/* Dynamic Viewport Stage — GPU transform zoom & drag-pan in 画面 mode, zero scrollbar clipping! */}
               <div
                 ref={monitorViewportRef}
                 onWheel={(e) => {
                   if (previsOpen !== 'none') return;
-                  if (e.ctrlKey || e.metaKey || monitorZoom !== 1) {
-                    e.preventDefault();
-                    const delta = e.deltaY > 0 ? -0.15 : 0.15;
-                    setMonitorZoom((z) => Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2)))));
-                  }
+                  e.preventDefault();
+                  const delta = e.deltaY > 0 ? -0.15 : 0.15;
+                  setMonitorZoom((z) => {
+                    const next = Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2))));
+                    if (next <= 1) setMonitorPan({ x: 0, y: 0 });
+                    return next;
+                  });
+                }}
+                onMouseDown={(e) => {
+                  if (previsOpen !== 'none' || monitorZoom <= 1) return;
+                  monitorPanDragRef.current = {
+                    active: true,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: monitorPan.x,
+                    origY: monitorPan.y,
+                  };
+                }}
+                onMouseMove={(e) => {
+                  if (!monitorPanDragRef.current.active) return;
+                  const maxPanX = Math.max(40, (displayFrameW * (monitorZoom - 1)) / 2 + 80);
+                  const maxPanY = Math.max(40, (displayFrameH * (monitorZoom - 1)) / 2 + 80);
+                  const nx = Math.max(-maxPanX, Math.min(maxPanX, monitorPanDragRef.current.origX + (e.clientX - monitorPanDragRef.current.startX)));
+                  const ny = Math.max(-maxPanY, Math.min(maxPanY, monitorPanDragRef.current.origY + (e.clientY - monitorPanDragRef.current.startY)));
+                  setMonitorPan({ x: nx, y: ny });
+                }}
+                onMouseUp={() => {
+                  monitorPanDragRef.current.active = false;
+                }}
+                onMouseLeave={() => {
+                  monitorPanDragRef.current.active = false;
                 }}
                 onDoubleClick={() => {
-                  if (previsOpen === 'none') setMonitorZoom(1);
+                  if (previsOpen === 'none') {
+                    setMonitorZoom(1);
+                    setMonitorPan({ x: 0, y: 0 });
+                  }
                 }}
-                className={`relative flex min-h-0 flex-1 w-full ${
+                className={`relative flex min-h-0 flex-1 w-full overflow-hidden ${
                   previsOpen === 'none'
                     ? monitorZoom > 1
-                      ? 'items-center justify-center overflow-auto'
-                      : 'items-center justify-center overflow-hidden'
-                    : 'items-stretch justify-stretch overflow-hidden'
+                      ? 'cursor-grab items-center justify-center active:cursor-grabbing'
+                      : 'items-center justify-center'
+                    : 'items-stretch justify-stretch'
                 }`}
               >
               {previsOpen === 'none' ? (
                 activeVideoClip ? (
                   <div
                     data-testid="manual-video-stage-frame"
-                    style={{ width: `${displayFrameW}px`, height: `${displayFrameH}px` }}
-                    className="relative shrink-0 overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(255,255,255,0.12)]"
+                    style={{
+                      width: `${displayFrameW}px`,
+                      height: `${displayFrameH}px`,
+                      transformOrigin: 'center center',
+                      transform: `translate(${monitorPan.x}px, ${monitorPan.y}px) scale(${monitorZoom})`,
+                    }}
+                    className="relative shrink-0 overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(255,255,255,0.12)] transition-transform duration-75"
                   >
                     <MediaPreview
                       src={
@@ -1182,11 +1256,14 @@ export const ManualEditorPage: React.FC = () => {
                         style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.45) 1px, transparent 0)', backgroundSize: '3px 3px' }}
                       />
                     )}
-                    {activeSubtitle?.text && (
+                    {showSubtitleOverlay && activeSubtitle?.text && (
                       <div
                         data-testid="manual-live-subtitle"
-                        style={{ fontSize: `${Math.max(12, Math.round(subtitleFontSize * Math.min(1.5, Math.max(0.75, displayFrameH / 320))))}px` }}
-                        className="pointer-events-none absolute bottom-[6%] left-1/2 max-w-[84%] -translate-x-1/2 rounded-lg bg-black/65 px-3.5 py-1 text-center font-medium text-white backdrop-blur-sm"
+                        style={{
+                          fontSize: `${Math.max(10, Math.min(20, Math.round(Math.min(subtitleFontSize, displayFrameH * 0.056))))}px`,
+                          lineHeight: 1.32,
+                        }}
+                        className="pointer-events-none absolute bottom-[3.5%] left-1/2 line-clamp-2 max-w-[92%] -translate-x-1/2 rounded-md bg-black/58 px-2.5 py-0.5 text-center font-medium text-white shadow-sm backdrop-blur-xs"
                       >
                         {activeSubtitle.text}
                       </div>
@@ -1311,7 +1388,7 @@ export const ManualEditorPage: React.FC = () => {
               )}
             </div>
 
-            <div className="mt-2.5 space-y-2">
+            <div className="mt-1.5 space-y-1">
               <input
                 type="range"
                 min={0}
@@ -1408,25 +1485,12 @@ export const ManualEditorPage: React.FC = () => {
                   </button>
                 </div>
               </div>
-              {activeVideoClip && (
-                <div className="border-t border-[var(--border-subtle)] pt-2">
-                  <ContextualActionBar
-                    compact
-                    objectType="video"
-                    projectId={project.id}
-                    assetId={activeVideoClip.asset_id}
-                    previewUrl={activeVideoClip.preview_url || undefined}
-                    shotId={activeVideoClip.shot_id}
-                    label={activeVideoClip.label}
-                  />
-                </div>
-              )}
             </div>
           </section>
 
           {/* Right Inspector Panel (画面 / 声音 / 字幕 — all 3 real and live!) */}
-          <aside className="surface-card flex min-h-0 flex-col overflow-y-auto p-3.5">
-            <div className="mb-3 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
+          <aside className="surface-card flex min-h-0 flex-col overflow-y-auto p-3">
+            <div className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'video', label: '画面' },
                 { id: 'audio', label: '声音' },
@@ -1446,6 +1510,19 @@ export const ManualEditorPage: React.FC = () => {
                 </button>
               ))}
             </div>
+            {activeVideoClip && inspectorTab === 'video' && (
+              <div className="mb-2.5 border-b border-[var(--border-subtle)] pb-2">
+                <ContextualActionBar
+                  compact
+                  objectType="video"
+                  projectId={project.id}
+                  assetId={activeVideoClip.asset_id}
+                  previewUrl={activeVideoClip.preview_url || undefined}
+                  shotId={activeVideoClip.shot_id}
+                  label={activeVideoClip.label}
+                />
+              </div>
+            )}
 
             {inspectorTab === 'video' ? (
               <div className="space-y-4 text-[12px]">
