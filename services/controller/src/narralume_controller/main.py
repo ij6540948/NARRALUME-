@@ -204,6 +204,15 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    @app.exception_handler(RuntimeError)
+    async def _handle_infra_runtime_error(_request: Request, exc: RuntimeError):
+        msg = str(exc)
+        if "VAULT_UNAVAILABLE" in msg:
+            return JSONResponse(status_code=503, content={"detail": {"code": "VAULT_UNAVAILABLE", "message": msg}})
+        if "TEMPORAL_UNAVAILABLE" in msg or "Temporal 服务不可达" in msg:
+            return JSONResponse(status_code=503, content={"detail": {"code": "TEMPORAL_UNAVAILABLE", "message": msg}})
+        raise exc
+
     from adapters.studio_config import load_studio_settings
 
     sec_cfg = dict(load_studio_settings().get("security") or {})

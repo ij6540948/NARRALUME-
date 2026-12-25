@@ -15,7 +15,7 @@ from adapters.route_admission import allowed_pools_for_task
 from adapters.series_continuity import authorized_asset_ids_for_project
 from narralume_controller.config import settings as ctrl_settings
 from narralume_controller.helpers import canonical_sha256, emit_event
-from narralume_controller.models import AssetModel, BrandKitModel, JobModel, ProductionPlanModel, ProductionRunModel, ProjectModel, WorkerModel, WorkflowRunModel
+from narralume_controller.models import AssetModel, BrandKitModel, JobModel, ProductionPlanModel, ProductionRunModel, ProjectModel, QualificationModel, WorkerModel, WorkflowRunModel
 
 
 def _wants_rife_interpolation(proj: ProjectModel | None, run: WorkflowRunModel | None) -> bool:
@@ -49,7 +49,14 @@ def maybe_dispatch_rife_interpolate(
     proj = db.get(ProjectModel, run.project_id)
     if not _wants_rife_interpolation(proj, run):
         return None
-    enh_res = resolve_capability_engine("enhance.video", project_settings=(proj.settings if proj else None), run_inputs=(run.inputs or {}))
+    run_in, proj_cfg = (run.inputs or {}), ((proj.settings or {}) if proj else {})
+    explicit_cap = str((run_in.get("capability_overrides") or {}).get("enhance.video") or (proj_cfg.get("capability_overrides") or {}).get("enhance.video") or "").strip()
+    amd_rife = bool(db.scalar(select(QualificationModel.id).join(WorkerModel, WorkerModel.gpu_uuid == QualificationModel.device_uuid).where(WorkerModel.pool == "aux_amd", WorkerModel.health == "online", QualificationModel.pool == "aux_amd", QualificationModel.task_type == "enhance.video", QualificationModel.model_lock == "rife-ncnn-vulkan", QualificationModel.enabled.is_(True)).limit(1)))
+    rife_override = explicit_cap if (explicit_cap and "rife" in explicit_cap.lower()) else ("rife-ncnn-vulkan" if amd_rife else "rife-v4.26")
+    try:
+        enh_res = resolve_capability_engine("enhance.video", override_id=rife_override, project_settings=proj_cfg, run_inputs=run_in)
+    except ValueError:
+        enh_res = resolve_capability_engine("enhance.video", override_id="rife-v4.26", project_settings=proj_cfg, run_inputs=run_in)
     pools = allowed_pools_for_task("enhance.video") or ["video"]
     ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all())
     j_state = "queued" if ready else "WAITING_DEVICE"

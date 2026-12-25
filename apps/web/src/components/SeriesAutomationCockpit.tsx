@@ -464,7 +464,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         episode_from: epFrom.trim() ? Number(epFrom) : null,
         episode_to: epTo.trim() ? Number(epTo) : null,
         strategy: buildCurrentStrategyPayload(),
-        budget_cap: { max_gpu_minutes: budgetMinutes },
+        budget_cap: { max_gpu_minutes: budgetMinutes, max_gpu_seconds: budgetMinutes * 60 },
         authorization_receipt: authReceipt.trim() || 'studio_owner_approved',
         priority: 100,
       });
@@ -724,7 +724,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         priority: queuePriority,
         authorization_receipt: queueReceipt.trim() || 'studio_owner_approved',
         strategy: buildCurrentStrategyPayload(),
-        budget_cap: { max_gpu_minutes: budgetMinutes },
+        budget_cap: { max_gpu_minutes: budgetMinutes, max_gpu_seconds: budgetMinutes * 60 },
         launch_relay_now: queueLaunchRelay,
       });
       setToast(

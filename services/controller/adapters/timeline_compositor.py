@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import Any
 
 from adapters.mlt_exporter import export_mlt_xml, flatten_compound_clips, mlt_consumer_codec_args, parse_clip_speed
-from adapters.studio_config import load_studio_settings
+try:
+    from adapters.studio_config import load_studio_settings
+except ImportError:
+    try:
+        from adapters.workflow_loader import load_worker_studio_settings as load_studio_settings
+    except ImportError:
+        def load_studio_settings() -> dict[str, Any]:
+            return {}
 
 PRESET_GEOMETRY: dict[str, tuple[int, int]] = {
     "4k": (3840, 2160), "2160": (3840, 2160), "9x16": (1080, 1920), "vertical": (1080, 1920),

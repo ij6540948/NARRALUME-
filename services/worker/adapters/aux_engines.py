@@ -172,7 +172,7 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
         if kind == "render.final" and isinstance(params.get("render_plan"), dict) and ffmpeg:
             id_order = list(params.get("asset_id_order") or [])
             resolver = {aid: input_files[idx] for idx, aid in enumerate(id_order) if idx < len(input_files)}
-            # Try frozen/bundled `adapters.timeline_compositor` first (PyInstaller NarralumeWorker.exe), then source tree fallback
+            # Try frozen/bundled `adapters.timeline_compositor` first (PyInstaller NarralumeWorker.exe), then frozen `controller_adapters` / source tree fallback
             mod = None
             try:
                 import adapters.timeline_compositor as _bundled_comp  # type: ignore[import-not-found]
@@ -181,20 +181,26 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
             except Exception:
                 import importlib.util
                 import sys
+                import adapters as _adapters_pkg
 
-                ctrl_root = Path(__file__).resolve().parents[2] / "controller"
-                comp_file = ctrl_root / "adapters" / "timeline_compositor.py"
-                if comp_file.is_file():
-                    try:
-                        if str(ctrl_root) not in sys.path:
-                            sys.path.append(str(ctrl_root))
-                        spec = importlib.util.spec_from_file_location("_narralume_ctrl_timeline_compositor", str(comp_file))
-                        if spec and spec.loader:
-                            _loaded = importlib.util.module_from_spec(spec)
-                            spec.loader.exec_module(_loaded)
-                            mod = _loaded
-                    except Exception:
-                        mod = None
+                cand_dirs = [Path(__file__).resolve().parents[2] / "controller" / "adapters"]
+                if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+                    cand_dirs.insert(0, Path(getattr(sys, "_MEIPASS")) / "controller_adapters")
+                for ad_dir in cand_dirs:
+                    comp_file = ad_dir / "timeline_compositor.py"
+                    if comp_file.is_file():
+                        try:
+                            if str(ad_dir) not in _adapters_pkg.__path__:
+                                _adapters_pkg.__path__.append(str(ad_dir))
+                            spec = importlib.util.spec_from_file_location("adapters.timeline_compositor", str(comp_file))
+                            if spec and spec.loader:
+                                _loaded = importlib.util.module_from_spec(spec)
+                                sys.modules["adapters.timeline_compositor"] = _loaded
+                                spec.loader.exec_module(_loaded)
+                                mod = _loaded
+                                break
+                        except Exception:
+                            mod = None
             if mod is not None:
                 try:
                     prefer_amf = bool(params.get("_prefer_amf"))
@@ -211,8 +217,10 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
                         prefer_amf=prefer_amf,
                     )
                     return [_pack_artifact(out, mime_map[ext])]
-                except Exception:
-                    pass
+                except Exception as exc:
+                    import logging
+
+                    logging.getLogger(__name__).warning("composite_multitrack_mlt failed; falling back to melt/ffmpeg: %s", exc)
         if engines["melt"] and kind == "render.final":
             prefer_amf = bool(params.get("_prefer_amf"))
             if ext == "webm":

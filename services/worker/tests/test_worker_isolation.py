@@ -605,6 +605,62 @@ def test_vulkan_upscayl_rife_and_temporal_worker_isolation(tmp_path, monkeypatch
     assert captured_enhance["params"]["_prefer_amf"] is True
 
 
+def test_frozen_worker_timeline_compositor_without_narralume_controller(tmp_path, monkeypatch):
+    """R2-BLOCK-1: Frozen NarralumeWorker.exe has NO `narralume_controller` package; timeline_compositor & mlt_exporter must import cleanly and execute_aux_task('render.final') must invoke composite_multitrack_mlt."""
+    import importlib
+    import sys
+    import adapters
+    from adapters import aux_engines
+
+    ctrl_root = Path(__file__).resolve().parents[2] / "controller"
+    ctrl_adapters = str(ctrl_root / "adapters")
+    monkeypatch.syspath_prepend(str(ctrl_root))
+    if ctrl_adapters not in adapters.__path__:
+        monkeypatch.setattr(adapters, "__path__", [*adapters.__path__, ctrl_adapters])
+    # Simulate frozen NarralumeWorker.exe where narralume_controller & controller studio_config are NOT bundled
+    for mod_name in list(sys.modules):
+        if mod_name == "narralume_controller" or mod_name.startswith("narralume_controller.") or mod_name in {
+            "adapters.studio_config",
+            "adapters.timeline_compositor",
+            "adapters.mlt_exporter",
+            "_narralume_ctrl_timeline_compositor",
+        }:
+            monkeypatch.delitem(sys.modules, mod_name, raising=False)
+    monkeypatch.setitem(sys.modules, "narralume_controller", None)
+    monkeypatch.setitem(sys.modules, "adapters.studio_config", None)
+
+    tc_mod = importlib.import_module("adapters.timeline_compositor")
+    me_mod = importlib.import_module("adapters.mlt_exporter")
+    assert isinstance(tc_mod.load_studio_settings(), dict)
+    assert isinstance(me_mod.load_studio_settings(), dict)
+
+    called: dict = {}
+
+    def _spy_composite(ffmpeg, render_plan, tracks, resolver, out_path, **kwargs):
+        called["ffmpeg"] = ffmpeg
+        called["render_plan"] = render_plan
+        called["resolver_keys"] = sorted(resolver.keys())
+        called["kwargs"] = kwargs
+        Path(out_path).write_bytes(b"real-mlt-composited-mp4-bytes")
+        return {"output": str(out_path)}
+
+    monkeypatch.setattr(tc_mod, "composite_multitrack_mlt", _spy_composite)
+    monkeypatch.setattr(aux_engines, "discover_aux_engines", lambda: {"ffmpeg": "ffmpeg", "ffprobe": None, "melt": None})
+    clip = tmp_path / "shot1.mp4"
+    clip.write_bytes(b"fake-clip-input")
+    plan = {"tracks": [{"id": "V1", "kind": "video", "clips": [{"id": "c1", "asset_id": "a1", "timeline_start_frame": 0, "timeline_duration_frames": 48}]}]}
+    arts = aux_engines.execute_aux_task(
+        "render.final",
+        {"render_plan": plan, "asset_id_order": ["a1"], "preset": "1080p_h264", "_prefer_amf": True},
+        [clip],
+        tmp_path / "work",
+    )
+    assert called.get("resolver_keys") == ["a1"], "execute_aux_task MUST call composite_multitrack_mlt instead of silently falling back!"
+    assert called["kwargs"].get("prefer_amf") is True and called["kwargs"].get("prefer_nvenc") is False
+    assert arts and arts[0]["bytes"] == b"real-mlt-composited-mp4-bytes"
+
+
+
 
 
 

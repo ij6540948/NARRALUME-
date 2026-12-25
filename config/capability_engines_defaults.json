@@ -165,6 +165,18 @@
         "default_params": {"mode": "interpolate", "multiplier": 2},
         "enabled": true,
         "builtin": true
+      },
+      {
+        "id": "rife-ncnn-vulkan",
+        "name": "RIFE NCNN Vulkan 智能补帧（AMD RX 6700/6600 辅助加速）",
+        "capability": "enhance.video",
+        "pool": "aux_amd",
+        "runner_kind": "builtin_runner",
+        "builtin_adapter": "rife_vulkan",
+        "output_mime": "video/mp4",
+        "default_params": {"mode": "interpolate", "multiplier": 2},
+        "enabled": true,
+        "builtin": true
       }
     ],
     "audio.lip": [

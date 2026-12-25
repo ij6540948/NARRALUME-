@@ -9,7 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from adapters.mlt_filters import affine_geometry_str, attach_color_filters, attach_dialogue_eq_and_ducking, attach_real_mlt_effects, mlt_consumer_codec_args
-from adapters.studio_config import load_studio_settings
+try:
+    from adapters.studio_config import load_studio_settings
+except ImportError:
+    try:
+        from adapters.workflow_loader import load_worker_studio_settings as load_studio_settings
+    except ImportError:
+        def load_studio_settings() -> dict[str, Any]:
+            return {}
 
 
 def flatten_compound_clips(timeline: dict[str, Any], clips: list[dict[str, Any]]) -> list[dict[str, Any]]:

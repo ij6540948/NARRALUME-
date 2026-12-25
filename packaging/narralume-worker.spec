@@ -41,6 +41,12 @@ RUNNERS_DIR = ROOT / "services" / "worker" / "engine_runners"
 if RUNNERS_DIR.is_dir():
     datas.append((str(RUNNERS_DIR), "engine_runners"))
 
+CTRL_ADAPTERS = ROOT / "services" / "controller" / "adapters"
+for _mlt_py in ("mlt_filters.py", "mlt_exporter.py", "timeline_compositor.py"):
+    _fp = CTRL_ADAPTERS / _mlt_py
+    if _fp.is_file():
+        datas.append((str(_fp), "controller_adapters"))
+
 CONFIG_DIR = ROOT / "config"
 if (CONFIG_DIR / "studio_settings.json").is_file():
     datas.append((str(CONFIG_DIR / "studio_settings.json"), "config"))

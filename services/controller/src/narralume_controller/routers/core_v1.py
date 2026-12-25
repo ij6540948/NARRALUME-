@@ -420,7 +420,21 @@ async def get_health(db: Session = Depends(get_db)):
                 active_lan_sessions += 1
     except Exception:
         pass
-    lan_info = {**_detect_lan_access_urls(), "lan_auth_required": True, "active_sessions": active_lan_sessions}
+    sec_path = settings.resolved_data_dir() / "system_security.json"
+    lan_req = True
+    if sec_path.is_file():
+        try:
+            lan_req = bool(json.loads(sec_path.read_text(encoding="utf-8")).get("lan_session_required", True))
+        except Exception:
+            pass
+    lan_info = {**_detect_lan_access_urls(), "lan_auth_required": lan_req, "active_sessions": active_lan_sessions}
+    try:
+        storage_st = {**_vault().storage_info(), "vault_available": True}
+    except RuntimeError as exc:
+        if "VAULT_UNAVAILABLE" in str(exc):
+            storage_st = {"backend": "external_vault_offline", "vault_available": False, "vault_error": str(exc)}
+        else:
+            raise
     return {
         "status": "ok",
         "brand": "NARRALUME · 叙光",
@@ -441,7 +455,7 @@ async def get_health(db: Session = Depends(get_db)):
             "ffmpeg_ok": find_ffmpeg_binary("ffmpeg") is not None,
             "melt_ok": find_ffmpeg_binary("melt") is not None,
         },
-        "storage": _vault().storage_info(),
+        "storage": storage_st,
         "hardware_honesty": {
             "video_50xx_online": len(video_workers),
             "aux_3050_online": len(aux_cuda_workers),
@@ -480,6 +494,7 @@ def get_ux_capability_map(db: Session = Depends(get_db)):
     cog = probe_provider_capabilities(active_conn.provider_id if active_conn else None)
     has_video_gpu = len(video_workers) > 0
     has_aux_cuda = len(aux_cuda_workers) > 0
+    has_aux_amd = len(aux_amd_workers) > 0
     has_asr = bool(dict_cap.get("faster_whisper_local") or dict_cap.get("server_asr_ready"))
     has_ai_brain = bool(cog.get("live_llm_available"))
 
@@ -496,9 +511,27 @@ def get_ux_capability_map(db: Session = Depends(get_db)):
             "detail": "主力显卡在线，支持 MiniMax H3 / Wan 2.2 等引擎出片（需 ComfyUI 就绪）" if has_video_gpu else "待接入 RTX 50 系算力机或使用云端订阅出片通道",
         },
         "video_enhance": {
-            "ready": has_video_gpu,
-            "label": "超分/补帧就绪" if has_video_gpu else "待接入主力显卡",
-            "detail": "支持 4K 超分增强与 60fps 流畅补帧（需主力显卡引擎就绪）" if has_video_gpu else "需主力显卡节点在线后执行",
+            "ready": has_video_gpu or has_aux_amd,
+            "label": (
+                f"超分/补帧就绪（主力 {len(video_workers)} 台 + AMD 辅助 {len(aux_amd_workers)} 台）"
+                if (has_video_gpu and has_aux_amd)
+                else ("超分/补帧就绪" if has_video_gpu else f"AMD 辅助补帧/画质增强就绪（{len(aux_amd_workers)} 台，视频超分待接入主力卡）")
+                if (has_video_gpu or has_aux_amd)
+                else "待接入主力显卡或 AMD 辅助节点"
+            ),
+            "detail": (
+                "主力显卡负责 SeedVR2 视频超分，AMD 辅助节点负责 RIFE Vulkan 补帧与图片超分"
+                if (has_video_gpu and has_aux_amd)
+                else (
+                    "支持 4K 超分增强与 60fps 流畅补帧（需主力显卡引擎就绪）"
+                    if has_video_gpu
+                    else (
+                        "AMD 辅助节点在线，可分担 RIFE 智能补帧与图片超分（视频级 SeedVR2 超分需主力 RTX 50 系显卡）"
+                        if has_aux_amd
+                        else "需主力显卡或 AMD 辅助节点在线后执行"
+                    )
+                )
+            ),
         },
         "audio_studio": {
             "ready": has_aux_cuda or has_asr,
@@ -1287,6 +1320,7 @@ def create_upload(req: UploadCreateReq, db: Session = Depends(get_db)):
     cached = check_idempotency(db, "asset_upload", req.idempotency_key, req.model_dump())
     if cached is not None:
         return cached
+    _vault()  # Fail fast with HTTP 503 VAULT_UNAVAILABLE if external file-server vault is unreachable
     sess = UploadSessionModel(
         sha256=req.sha256.lower(),
         size=req.size,
@@ -1732,8 +1766,17 @@ def worker_lease(worker_id: str, req: WorkerLeaseReq, db: Session = Depends(get_
         effective_model_sha = model_sha
         q_set = qualified_map.get(w.gpu_uuid, set())
         eng_spec = (job.params or {}).get("engine_spec")
+        if w.pool == "aux_amd" and job.kind == "enhance.video":
+            mode_l = str((job.params or {}).get("mode") or "").strip().lower()
+            if mode_l == "interpolate" and (w.pool, job.kind, job.workflow_sha, "rife-ncnn-vulkan") in q_set:
+                effective_model_sha = "rife-ncnn-vulkan"
+            elif mode_l == "upscale" and (w.pool, job.kind, job.workflow_sha, "upscayl-vulkan") in q_set:
+                first_aid = (job.input_assets or [None])[0]
+                in_asset = db.get(AssetModel, first_aid) if first_aid else None
+                if in_asset and str(in_asset.mime or "").lower().startswith("image/"):
+                    effective_model_sha = "upscayl-vulkan"
         if (
-            (w.pool, job.kind, job.workflow_sha, model_sha) not in q_set
+            (w.pool, job.kind, job.workflow_sha, effective_model_sha) not in q_set
             and (w.pool, job.kind, job.workflow_sha, "default") in q_set
             and isinstance(eng_spec, dict)
             and (w.pool != "aux_amd" or str(eng_spec.get("pool") or "") == w.pool)
@@ -3489,22 +3532,36 @@ def approve_run(run_id: str, req: RunApproveReq, db: Session = Depends(get_db)):
         db.commit()
         return resp
 
+    ep_wf = (run.orchestrator_meta or {}).get("episode_temporal_workflow_id")
     if req.decision == "approve" and proj:
         if run.state in {"WAITING_APPROVAL", "WAITING_MANUAL", "WAITING_AI_HANDOFF"}:
-            db.commit()
-            try:
-                _, tr_disp = execute_step_via_temporal(run.id, "auto_dispatch_jobs", "video.generate", {"project_id": proj.id, "workflow_id": run.workflow_id, "workflow_run_id": run.id}, "autofilm.dispatch_jobs")
-            except RuntimeError as exc:
-                if _is_temporal_unavailable_error(exc):
-                    raise HTTPException(status_code=503, detail={"code": "TEMPORAL_UNAVAILABLE", "message": str(exc)}) from exc
-                raise
-            db.expire_all()
-            run = db.get(WorkflowRunModel, run_id) or run
-            run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": [*(run.orchestrator_meta or {}).get("step_traces", []), tr_disp], "unified_execution": True}
+            sig_sent = False
+            if ep_wf:
+                from adapters.temporal_facade import signal_temporal_workflow
+
+                sig_res = signal_temporal_workflow(str(ep_wf), "approve_gate")
+                sig_sent = bool(sig_res.get("sent"))
+                if sig_sent:
+                    run.orchestrator_meta = {**(run.orchestrator_meta or {}), "gate_approved_signal_sent": True}
+            if not sig_sent:
+                db.commit()
+                try:
+                    _, tr_disp = execute_step_via_temporal(run.id, "auto_dispatch_jobs", "video.generate", {"project_id": proj.id, "workflow_id": run.workflow_id, "workflow_run_id": run.id}, "autofilm.dispatch_jobs")
+                except RuntimeError as exc:
+                    if _is_temporal_unavailable_error(exc):
+                        raise HTTPException(status_code=503, detail={"code": "TEMPORAL_UNAVAILABLE", "message": str(exc)}) from exc
+                    raise
+                db.expire_all()
+                run = db.get(WorkflowRunModel, run_id) or run
+                run.orchestrator_meta = {**(run.orchestrator_meta or {}), "step_traces": [*(run.orchestrator_meta or {}).get("step_traces", []), tr_disp], "unified_execution": True}
     else:
         control_run_child_jobs(db, list((run.outputs or {}).get("dispatched_job_ids") or []), "cancel")
         run.steps = [{**st, "state": "CANCELED"} if st.get("step_id") == req.step_id else st for st in (run.steps or [])]
         run.state = "CANCELED"
+        if ep_wf:
+            from adapters.temporal_facade import signal_temporal_workflow
+
+            signal_temporal_workflow(str(ep_wf), "cancel_episode")
     resp = {"id": run.id, "state": run.state, "steps": run.steps, "outputs": run.outputs, "logs": run.logs}
     save_idempotency(db, f"wf_approve:{run_id}", req.idempotency_key, req.model_dump(), resp)
     db.commit()

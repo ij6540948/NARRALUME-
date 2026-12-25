@@ -172,7 +172,9 @@ def admit_series_wave_sync(payload: dict[str, Any]) -> dict[str, Any]:
     pending, inflight = list(payload.get("pending_project_ids") or []), list(payload.get("inflight_project_ids") or [])
     strategy, bcap = dict(payload.get("strategy") or {}), dict(payload.get("budget_cap") or {})
     pilot_limit, completed_count = int(payload.get("pilot_limit") or 0), int(payload.get("completed_count") or 0)
-    max_eps, max_gpu_s, max_usd = int(bcap.get("max_episodes") or 0), float(bcap.get("max_gpu_seconds") or 0.0), float(bcap.get("max_usd") or 0.0)
+    max_eps = int(bcap.get("max_episodes") or 0)
+    max_gpu_s = float(bcap.get("max_gpu_seconds") or 0.0) or (float(bcap.get("max_gpu_minutes") or 0.0) * 60.0)
+    max_usd = float(bcap.get("max_usd") or 0.0)
     if max_eps > 0 and completed_count + len(inflight) >= max_eps:
         return {"admitted_project_ids": [], "budget_cap_reached": True, "wait_state": "WAITING_BUDGET_APPROVAL", "budget_reason": "max_episodes"}
     cfg = load_automation_strategies().get("dynamic_admission") or {}

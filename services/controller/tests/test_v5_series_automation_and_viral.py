@@ -1080,5 +1080,163 @@ def test_v5_wave2c_gates_budget_audio_only_candidates_dag_and_configs(v5_client:
     assert r_quota["state"] == "FAILED" and r_quota.get("reason") == "max_quota_wait_cycles_exceeded"
 
 
+def test_v5_reaudit2_vault_503_budget_minutes_amd_rife_and_approve_signal(v5_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Verify Supervisor Re-Audit #2 fixes:
+    - R2-BLOCK-2: Offline vault_dir keeps GET /api/v1/health at HTTP 200 (vault_available=False) and maps POST /api/v1/assets/uploads to HTTP 503 VAULT_UNAVAILABLE.
+    - R2-BLOCK-3: Frontend `budget_cap={"max_gpu_minutes": 2}` triggers WAITING_BUDGET_APPROVAL against 150s GPU job.
+    - R2-BLOCK-4: Auto-dispatched RIFE uses rife-ncnn-vulkan/rife-v4.26 (NEVER seedvr2), leases cleanly on AMD RX 6700, while seedvr2 video upscale is strictly blocked on AMD, plus UX capability-map AMD readiness & approve_gate Signal.
+    """
+    from datetime import datetime, timedelta, timezone
+    from adapters.auto_quality_post import maybe_dispatch_rife_interpolate
+    from adapters.temporal_activities import admit_series_wave_sync
+    from narralume_controller.db import SessionLocal
+    from narralume_controller.models import JobModel, QualificationModel, WorkerModel, WorkflowRunModel
+
+    proj = v5_client.post("/api/v1/projects", json={"title": "复审2阻塞闭环测试", "prompt": "测试"}).json()
+    pid = proj["id"]
+    clip_asset = _upload_test_asset(v5_client, pid, b"dummy-mp4-video-content", "video/mp4", "src_clip.mp4")
+
+    # 1. R2-BLOCK-2: Unreachable external file server vault_dir -> /health 200 degraded + /assets/uploads 503 VAULT_UNAVAILABLE
+    blocker_file = tmp_path / "offline_vault_blocker_file"
+    blocker_file.write_text("file-blocking-mkdir", encoding="utf-8")
+    monkeypatch.setenv("NARRALUME_VAULT_DIR", str(blocker_file / "vault"))
+    h_off = v5_client.get("/api/v1/health")
+    assert h_off.status_code == 200, f"Offline vault MUST NOT crash /health with 500: {h_off.status_code} {h_off.text}"
+    h_json = h_off.json()
+    assert h_json["storage"]["vault_available"] is False and "VAULT_UNAVAILABLE" in h_json["storage"]["vault_error"]
+    up_off = v5_client.post(
+        "/api/v1/assets/uploads",
+        json={"project_id": pid, "filename": "x.mp4", "media_type": "video/mp4", "size": 12, "sha256": "a" * 64},
+    )
+    assert up_off.status_code == 503, f"Expected HTTP 503 VAULT_UNAVAILABLE, got {up_off.status_code} {up_off.text}"
+    assert up_off.json()["detail"]["code"] == "VAULT_UNAVAILABLE"
+    monkeypatch.delenv("NARRALUME_VAULT_DIR", raising=False)
+
+    # 2. R2-BLOCK-3: Frontend payload `{"max_gpu_minutes": 2}` stops 150s GPU usage cleanly
+    ser = v5_client.post("/api/v1/series", json={"title": "预算分钟换算测试剧", "logline": "测试", "genre": "short_drama"}).json()
+    ep = v5_client.post("/api/v1/projects", json={"title": "第1集", "prompt": "测试", "series_id": ser["id"], "episode_number": 1}).json()
+    with SessionLocal() as db:
+        t0 = datetime.now(timezone.utc) - timedelta(seconds=180)
+        db.add(JobModel(project_id=ep["id"], kind="video.generate", input_digest="gpu-min-1", state="succeeded", created_at=t0, updated_at=t0 + timedelta(seconds=150), idempotency_key="gpu-min-1"))
+        db.commit()
+    admit_min = admit_series_wave_sync({"series_id": ser["id"], "pending_project_ids": [ep["id"]], "inflight_project_ids": [], "budget_cap": {"max_gpu_minutes": 2}})
+    assert admit_min["budget_cap_reached"] is True
+    assert admit_min["wait_state"] == "WAITING_BUDGET_APPROVAL"
+    assert admit_min["spent_gpu_seconds"] >= 150.0
+
+    # 3. R2-BLOCK-4: AMD RX 6700 qualified for rife-ncnn-vulkan leases auto-dispatched RIFE, blocks SeedVR2 video upscale
+    with SessionLocal() as db:
+        # Mark any existing queued jobs done so AMD lease only sees our test jobs
+        for old_j in db.query(JobModel).filter(JobModel.state.in_(["queued", "WAITING_DEVICE"])).all():
+            old_j.state = "succeeded"
+        amd_w = WorkerModel(
+            id="worker-aux-amd-rx6700",
+            gpu_uuid="AMD-RX6700-10GB-TEST",
+            gpu_name="AMD Radeon RX 6700",
+            vram_bytes=10 * 1024**3,
+            ram_bytes=32 * 1024**3,
+            pool="aux_amd",
+            health="online",
+            metrics={"gpu_vendor": "amd", "has_amf": True, "has_rife_vulkan": True},
+        )
+        db.add(amd_w)
+        db.add(
+            QualificationModel(
+                device_uuid=amd_w.gpu_uuid,
+                pool="aux_amd",
+                task_type="enhance.video",
+                workflow_sha="default",
+                model_lock="rife-ncnn-vulkan",
+                evidence_hash="e" * 64,
+                expiry=datetime.now(timezone.utc) + timedelta(days=30),
+                enabled=True,
+            )
+        )
+        run_rife = WorkflowRunModel(project_id=pid, workflow_id="auto-film-v1", state="RUNNING", inputs={"auto_interpolate_rife": True, "target_fps": 60}, outputs={})
+        db.add(run_rife)
+        db.flush()
+        src_vjob = JobModel(project_id=pid, kind="video.generate", input_digest="rife-src-v1", state="succeeded", outputs=[clip_asset["id"]], params={"workflow_run_id": run_rife.id}, idempotency_key="rife-src-v1")
+        db.add(src_vjob)
+        db.flush()
+        rife_j = maybe_dispatch_rife_interpolate(db, run_rife, src_vjob, clip_asset["id"])
+        assert rife_j is not None
+        assert rife_j.model_ids == ["rife-ncnn-vulkan"], f"Expected rife-ncnn-vulkan (never seedvr2!), got {rife_j.model_ids}"
+        assert "seedvr2" not in str(rife_j.model_ids).lower()
+        rife_job_id = rife_j.id
+        db.commit()
+
+    # UX capability-map honestly reflects AMD enhance readiness
+    ux_cap = v5_client.get("/api/v1/ux/capability-map").json()["live_availability"]["video_enhance"]
+    assert ux_cap["ready"] is True and "AMD" in ux_cap["label"]
+
+    # AMD worker leases the auto-dispatched RIFE job cleanly
+    lease_rife = v5_client.post("/api/v1/workers/worker-aux-amd-rx6700/lease", json={})
+    assert lease_rife.status_code == 200, lease_rife.text
+    leased_data = lease_rife.json()
+    assert leased_data is not None and leased_data["job_id"] == rife_job_id
+
+    # Release lease & enqueue a SeedVR2 video upscale job -> AMD worker MUST refuse it (returns None)!
+    with SessionLocal() as db:
+        w_row = db.get(WorkerModel, "worker-aux-amd-rx6700")
+        assert w_row is not None
+        w_row.active_attempt = None
+        db.add(
+            JobModel(
+                project_id=pid,
+                kind="enhance.video",
+                input_digest="seedvr2-blocked-amd",
+                input_assets=[clip_asset["id"]],
+                model_ids=["seedvr2-3b-int8"],
+                params={"mode": "upscale", "engine": "seedvr2", "engine_spec": {"id": "seedvr2-3b-int8", "pool": "video"}},
+                state="queued",
+                idempotency_key="seedvr2-blocked-amd",
+            )
+        )
+        db.commit()
+    lease_seedvr2 = v5_client.post("/api/v1/workers/worker-aux-amd-rx6700/lease", json={})
+    assert lease_seedvr2.status_code == 200
+    assert lease_seedvr2.json() is None, f"SeedVR2 video upscale MUST NEVER lease onto AMD worker! Got {lease_seedvr2.json()}"
+
+    # Also verify a queued rife-v4.26 interpolate job dynamically maps to rife-ncnn-vulkan on qualified AMD worker
+    with SessionLocal() as db:
+        rife_v426 = JobModel(
+            project_id=pid,
+            kind="enhance.video",
+            input_digest="rife-v426-amd-map",
+            input_assets=[clip_asset["id"]],
+            model_ids=["rife-v4.26"],
+            params={"mode": "interpolate", "engine_spec": {"id": "rife-v4.26", "pool": "video"}},
+            state="queued",
+            idempotency_key="rife-v426-amd-map",
+        )
+        db.add(rife_v426)
+        db.commit()
+        rife_v426_id = rife_v426.id
+    lease_rife2 = v5_client.post("/api/v1/workers/worker-aux-amd-rx6700/lease", json={})
+    assert lease_rife2.status_code == 200 and lease_rife2.json() is not None and lease_rife2.json()["job_id"] == rife_v426_id
+
+    # 4. Bonus P1: POST /api/v1/runs/{run_id}/approve signals approve_gate on NarralumeEpisodeWorkflow
+    import adapters.temporal_facade as tf
+
+    sent_signals: list[tuple[str, str]] = []
+    monkeypatch.setattr(tf, "signal_temporal_workflow", lambda wf_id, sig, *a: (sent_signals.append((wf_id, sig)) or {"sent": True, "workflow_id": wf_id, "signal": sig}))
+    with SessionLocal() as db:
+        ep_run = WorkflowRunModel(
+            project_id=pid,
+            workflow_id="auto-film-v1",
+            state="WAITING_APPROVAL",
+            inputs={},
+            outputs={},
+            orchestrator_meta={"episode_temporal_workflow_id": "narralume-ep-test-gate-sig"},
+        )
+        db.add(ep_run)
+        db.commit()
+        ep_run_id = ep_run.id
+    ap_resp = v5_client.post(f"/api/v1/runs/{ep_run_id}/approve", json={"step_id": "storyboard", "decision": "approve"})
+    assert ap_resp.status_code == 200, ap_resp.text
+    assert ("narralume-ep-test-gate-sig", "approve_gate") in sent_signals
+
+
+
 
 
