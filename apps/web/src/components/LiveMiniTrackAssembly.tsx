@@ -102,7 +102,7 @@ export const LiveMiniTrackAssembly: React.FC<LiveMiniTrackAssemblyProps> = ({
                             渲染中
                           </span>
                         )}
-                        {shot.locked && <Lock className="h-2.5 w-2.5 text-amber-300" />}
+                        {shot.locked && <Lock className="h-2.5 w-2.5 text-sky-300" />}
                       </div>
                     </div>
                     <div className="absolute inset-x-1.5 bottom-1 flex items-center justify-between gap-1 text-[10px] text-white/92">

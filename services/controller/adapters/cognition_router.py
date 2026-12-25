@@ -173,16 +173,19 @@ def _resolve_cli_for_provider(provider_id: str | None) -> tuple[str, list[str]] 
     return None
 
 
-def _run_official_cli(exe: str, flags: list[str], system_prompt: str, user_prompt: str, timeout_s: float, env: dict[str, str] | None = None, image_paths: list[Path] | None = None) -> str:
+def _run_official_cli(exe: str, flags: list[str], system_prompt: str, user_prompt: str, timeout_s: float, env: dict[str, str] | None = None, image_paths: list[Path] | None = None, media_paths: list[Path] | None = None) -> str:
     valid_imgs = [p.resolve() for p in (image_paths or [])[:4] if p.is_file()]
+    valid_media = [p.resolve() for p in (media_paths or [])[:2] if p.is_file()]
     exe_low, extra_flags, img_note = Path(exe).stem.lower(), [], ""
-    if valid_imgs:
+    if valid_imgs or valid_media:
         if "codex" in exe_low:
-            extra_flags, img_note = [tok for ip in valid_imgs for tok in ("-i", str(ip))], "\n\n已附带关键帧图像输入，请结合画面内容完成分析。"
+            extra_flags = [tok for ip in valid_imgs for tok in ("-i", str(ip))]
+            img_note = "\n\n已附带关键帧图像输入，请结合画面内容完成分析。" if valid_imgs else ""
         elif "gemini" in exe_low:
-            img_note = "\n\n请重点观察以下关键帧画面文件并结合视觉内容分析：" + " ".join(f"@{ip.as_posix()}" for ip in valid_imgs)
+            img_note = "\n\n请重点观察并聆听以下音视频与关键帧媒体文件，结合画面与听觉完成分析：" + " ".join(f"@{ip.as_posix()}" for ip in [*valid_imgs, *valid_media])
         else:
-            extra_flags, img_note = [tok for d in sorted({str(ip.parent) for ip in valid_imgs}) for tok in ("--add-dir", d)], "\n\n请读取并视觉分析以下本地关键帧图片：\n" + "\n".join(f"- {ip}" for ip in valid_imgs)
+            all_m = [*valid_imgs, *valid_media]
+            extra_flags, img_note = [tok for d in sorted({str(ip.parent) for ip in all_m}) for tok in ("--add-dir", d)], "\n\n请读取并多模态分析以下本地媒体文件：\n" + "\n".join(f"- {ip}" for ip in all_m)
     combined = f"{system_prompt}\n\n---\n\n{user_prompt}{img_note}\n\n严格仅输出合法 JSON 对象，不要附加多余解释。"
     if "codex" in exe_low:
         cmd, stdin_payload = [exe, *flags, *extra_flags, "-"], combined
@@ -222,7 +225,22 @@ def _persist_account_cooldown(account_id: str | None, minutes: int = 30) -> bool
         return False
 
 
-def _invoke_candidate(cand: dict[str, Any], sys_p: str, usr_p: str, active_provider: dict[str, Any] | None, history: list[dict[str, str]] | None, image_paths: list[Path] | None, provider_model: str | None, timeout_s: float, routing: dict[str, Any]) -> tuple[dict[str, Any] | None, bool, int, list[str]]:
+def _encode_media_block(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    ext = path.suffix.lower().lstrip(".")
+    if not ext:
+        ext = "wav" if raw[:4] == b"RIFF" and raw[8:12] == b"WAVE" else ("mp3" if raw[:3] == b"ID3" or raw[:2] == b"\xff\xfb" else ("ogg" if raw[:4] == b"OggS" else ("flac" if raw[:4] == b"fLaC" else ("mp4" if raw[4:8] == b"ftyp" else ("webm" if raw[:4] == b"\x1a\x45\xdf\xa3" else "")))))
+    if ext in {"wav", "mp3", "m4a", "ogg", "flac"} and len(raw) <= 12 * 1024 * 1024:
+        return {"type": "input_audio", "input_audio": {"data": base64.b64encode(raw).decode("ascii"), "format": ext}}
+    if ext in {"mp4", "mov", "webm"} and len(raw) <= 16 * 1024 * 1024:
+        mime = "video/quicktime" if ext == "mov" else f"video/{ext}"
+        return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"}}
+    return None
+
+
+def _invoke_candidate(cand: dict[str, Any], sys_p: str, usr_p: str, active_provider: dict[str, Any] | None, history: list[dict[str, str]] | None, image_paths: list[Path] | None, provider_model: str | None, timeout_s: float, routing: dict[str, Any], media_paths: list[Path] | None = None) -> tuple[dict[str, Any] | None, bool, int, list[str]]:
     from adapters.account_vault import build_isolated_cli_env
 
     errors: list[str] = []
@@ -233,9 +251,9 @@ def _invoke_candidate(cand: dict[str, Any], sys_p: str, usr_p: str, active_provi
         exe, flags = cli_spec
         cli_env = build_isolated_cli_env(vendor, cand.get("cli_config_dir"), cand.get("api_key")) if cand else None
         try:
-            raw = _run_official_cli(exe, flags, sys_p, usr_p, timeout_s, env=cli_env, image_paths=image_paths)
+            raw = _run_official_cli(exe, flags, sys_p, usr_p, timeout_s, env=cli_env, image_paths=image_paths, media_paths=media_paths)
             if (parsed := extract_json_object(raw)) is not None:
-                return {"ok": True, "data": parsed, "raw_text": raw, "route_source": f"official_cli:{Path(exe).stem}:{cand.get('label', 'default')}", "model": str(cand.get("label") or (active_provider or {}).get("provider_id") or Path(exe).stem), "account_id": cand.get("account_id"), "vendor": vendor, "multimodal_cli": bool(image_paths), "quota_exhausted": False, "errors": errors}, False, 0, errors
+                return {"ok": True, "data": parsed, "raw_text": raw, "route_source": f"official_cli:{Path(exe).stem}:{cand.get('label', 'default')}", "model": str(cand.get("label") or (active_provider or {}).get("provider_id") or Path(exe).stem), "account_id": cand.get("account_id"), "vendor": vendor, "multimodal_cli": bool(image_paths or media_paths), "quota_exhausted": False, "errors": errors}, False, 0, errors
             errors.append("official_cli returned non-JSON output")
         except Exception as exc:
             is_rl, retry_s = _match_rate_limit(vendor, str(exc), routing)
@@ -255,7 +273,8 @@ def _invoke_candidate(cand: dict[str, Any], sys_p: str, usr_p: str, active_provi
         api_base, model, api_key, route_tag = local["api_base"], local_model, "local-narralume-llm", f"local_llm:{local['provider']}:{local_model}"
     if model and api_key:
         msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_p}, *[{"role": "assistant" if t.get("role") in {"director", "assistant"} else "user", "content": txt} for t in (history or [])[-8:] if (txt := str(t.get("text") or t.get("content") or "").strip())]]
-        msgs.append({"role": "user", "content": [{"type": "text", "text": usr_p}, *[{"type": "image_url", "image_url": {"url": u}} for ip in image_paths[:4] if (u := _encode_image_data_url(ip))]]} if image_paths else {"role": "user", "content": usr_p})
+        mm_blocks = [*[{"type": "image_url", "image_url": {"url": u}} for ip in (image_paths or [])[:4] if (u := _encode_image_data_url(ip))], *[b for mp in (media_paths or [])[:2] if (b := _encode_media_block(mp))]]
+        msgs.append({"role": "user", "content": [{"type": "text", "text": usr_p}, *mm_blocks]} if mm_blocks else {"role": "user", "content": usr_p})
         kw: dict[str, Any] = {"model": model, "messages": msgs, "timeout": timeout_s, "temperature": 0.4, "api_key": api_key, **({"api_base": api_base} if api_base else {})}
         for attempt in range(2):
             try:
@@ -277,7 +296,7 @@ def _invoke_candidate(cand: dict[str, Any], sys_p: str, usr_p: str, active_provi
 def invoke_cognition_json(
     system_prompt: str, user_prompt: str, *, active_provider: dict[str, Any] | None = None,
     account_credentials: dict[str, Any] | None = None, history: list[dict[str, str]] | None = None,
-    image_paths: list[Path] | None = None, provider_model: str | None = None, timeout_s: float = 35.0,
+    image_paths: list[Path] | None = None, media_paths: list[Path] | None = None, provider_model: str | None = None, timeout_s: float = 35.0,
     task_role: str | None = None, session_id: str | None = None, allow_handoff: bool | None = None,
     raise_on_scoped_rate_limit: bool = False,
 ) -> dict[str, Any]:
@@ -309,7 +328,7 @@ def invoke_cognition_json(
             rl_count, last_rl = rl_count + 1, (skey, vendor, acct_id, rem)
             all_errors.append(f"scope cooling down: {skey} ({rem}s)")
             continue
-        res, is_rl, retry_s, errs = _invoke_candidate(cand, system_prompt, user_prompt, active_provider, history, image_paths, provider_model, timeout_s, routing)
+        res, is_rl, retry_s, errs = _invoke_candidate(cand, system_prompt, user_prompt, active_provider, history, image_paths, provider_model, timeout_s, routing, media_paths=media_paths)
         all_errors.extend(errs)
         if res is not None:
             res["scope_key"], res["context_handoff_occurred"] = _build_scope_key(vendor, acct_id, session_id), idx > 0

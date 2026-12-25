@@ -1,16 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
   Cpu,
   Eye,
-  Flame,
   Maximize2,
   Minimize2,
   Monitor,
   RefreshCw,
   TrendingUp,
+  Zap,
 } from 'lucide-react';
 
 import { BrandLogo } from '@/components/BrandLogo';
@@ -63,6 +63,26 @@ const WallSparkline: React.FC<{ points: Array<{ t: string; v: number }> }> = ({ 
  *  - Global Publish Viewership Monitor Wall (YouTube / Shorts / Douyin / TikTok / Bilibili / Reels)
  *  - GPU Cluster & Active Jobs Wall (6×50xx Video Pool + Aux Pool + Thermal/VRAM Telemetry)
  */
+const WALL_CACHE_KEY = 'narralume_wall_snapshot_v1';
+
+interface WallSnapshotCache {
+  workers?: Array<Record<string, unknown>>;
+  jobs?: Array<Record<string, unknown>>;
+  monitors?: PublishMonitorRecord[];
+  monitorSummary?: Record<string, number>;
+  lanUrl?: string;
+}
+
+function readWallCache(): WallSnapshotCache {
+  try {
+    const raw = typeof window !== 'undefined' ? window.sessionStorage.getItem(WALL_CACHE_KEY) : null;
+    if (raw) return JSON.parse(raw) as WallSnapshotCache;
+  } catch {
+    // ignore cache errors
+  }
+  return {};
+}
+
 export const StudioWallPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -73,20 +93,27 @@ export const StudioWallPage: React.FC = () => {
     setSearchParams({ view: next }, { replace: true });
   };
 
+  const initialCache = React.useMemo(() => readWallCache(), []);
+  const hasCachedData = Boolean(
+    (initialCache.workers && initialCache.workers.length > 0) ||
+      (initialCache.jobs && initialCache.jobs.length > 0) ||
+      (initialCache.monitors && initialCache.monitors.length > 0),
+  );
+
   const [refreshSec, setRefreshSec] = useState(30);
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('zh-CN', { hour12: false }));
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadedOnce, setLoadedOnce] = useState(false);
-  const [workers, setWorkers] = useState<Array<Record<string, unknown>>>([]);
-  const [jobs, setJobs] = useState<Array<Record<string, unknown>>>([]);
-  const [monitors, setMonitors] = useState<PublishMonitorRecord[]>([]);
-  const [monitorSummary, setMonitorSummary] = useState<Record<string, number>>({});
-  const [lanUrl, setLanUrl] = useState<string>('');
+  const [refreshing, setRefreshing] = useState(true);
+  const [loadedOnce, setLoadedOnce] = useState(hasCachedData);
+  const [workers, setWorkers] = useState<Array<Record<string, unknown>>>(() => initialCache.workers || []);
+  const [jobs, setJobs] = useState<Array<Record<string, unknown>>>(() => initialCache.jobs || []);
+  const [monitors, setMonitors] = useState<PublishMonitorRecord[]>(() => initialCache.monitors || []);
+  const [monitorSummary, setMonitorSummary] = useState<Record<string, number>>(() => initialCache.monitorSummary || {});
+  const [lanUrl, setLanUrl] = useState<string>(() => initialCache.lanUrl || '');
   const [failedSources, setFailedSources] = useState<string[]>([]);
   const [lastOkAt, setLastOkAt] = useState<string | null>(null);
 
-  const loadAll = async () => {
+  const loadAll = useCallback(async () => {
     setRefreshing(true);
     const failed: string[] = [];
     const mark = <T,>(label: string, fallback: T) => () => {
@@ -101,29 +128,54 @@ export const StudioWallPage: React.FC = () => {
         narralumeApi.getHealth().catch(mark('主控健康', null)),
       ]);
       // Keep last-known-good data when a source fails instead of pretending "0 / all normal"
-      if (cl) setWorkers(((cl as Record<string, unknown>).workers as Array<Record<string, unknown>>) || []);
-      if (jb) setJobs(((jb as Record<string, unknown>).items as Array<Record<string, unknown>>) || []);
-      if (mn) {
-        setMonitors(((mn as Record<string, unknown>).items as PublishMonitorRecord[]) || []);
-        setMonitorSummary(((mn as Record<string, unknown>).summary as Record<string, number>) || {});
-      }
+      const nextWorkers = cl ? (((cl as Record<string, unknown>).workers as Array<Record<string, unknown>>) || []) : undefined;
+      const nextJobs = jb ? (((jb as Record<string, unknown>).items as Array<Record<string, unknown>>) || []) : undefined;
+      const nextMonitors = mn ? (((mn as Record<string, unknown>).items as PublishMonitorRecord[]) || []) : undefined;
+      const nextSummary = mn ? (((mn as Record<string, unknown>).summary as Record<string, number>) || {}) : undefined;
       const primaryLan = ((hl as Record<string, unknown> | null)?.lan_access as { primary_url?: string } | undefined)?.primary_url;
+
+      if (nextWorkers !== undefined) setWorkers(nextWorkers);
+      if (nextJobs !== undefined) setJobs(nextJobs);
+      if (nextMonitors !== undefined) setMonitors(nextMonitors);
+      if (nextSummary !== undefined) setMonitorSummary(nextSummary);
       if (primaryLan) setLanUrl(primaryLan);
       setFailedSources(failed);
-      if (failed.length === 0) setLastOkAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+      if (failed.length === 0) {
+        setLastOkAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+        try {
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem(
+              WALL_CACHE_KEY,
+              JSON.stringify({
+                workers: nextWorkers,
+                jobs: nextJobs,
+                monitors: nextMonitors,
+                monitorSummary: nextSummary,
+                lanUrl: primaryLan || undefined,
+              }),
+            );
+          }
+        } catch {
+          // ignore storage quota errors
+        }
+      }
     } finally {
       setRefreshing(false);
       setLoadedOnce(true);
     }
-  };
+  }, []);
 
+  // Immediate first-paint hydration on mount (decoupled from interval reconfiguration)
   useEffect(() => {
     void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
     const t = window.setInterval(() => {
       void loadAll();
     }, refreshSec * 1000);
     return () => window.clearInterval(t);
-  }, [refreshSec]);
+  }, [refreshSec, loadAll]);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -312,10 +364,10 @@ export const StudioWallPage: React.FC = () => {
           <div className="rounded-2xl border border-white/10 bg-[#141413] p-5">
             <div className="flex items-center justify-between text-[11.5px] tracking-wider text-white/55 uppercase">
               <span>ALERTS · 爆款与停滞雷达</span>
-              <Flame className="h-4 w-4 text-[#E05A3F]" />
+              <Zap className="h-4 w-4 text-rose-400" />
             </div>
             <div className="timecode mt-2 flex items-baseline gap-3 text-[34px] font-semibold leading-none">
-              <span className="text-[#E05A3F]">{monitorSummary.breakout_count || 0}</span>
+              <span className="text-rose-400">{monitorSummary.breakout_count || 0}</span>
               <span className="text-[13px] font-normal text-white/45">起量爆款</span>
               <span className="text-sky-300">{monitorSummary.stalled_count || 0}</span>
               <span className="text-[13px] font-normal text-white/45">停滞预警</span>
@@ -335,19 +387,24 @@ export const StudioWallPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => navigate('/media?tab=monitor')}
+                  onClick={() => navigate('/viral?view=monitor')}
                   className="rounded-full border border-white/14 bg-white/[0.06] px-3 py-1 text-[11.5px] text-white/80 hover:border-white/35 hover:text-white"
                 >
                   管理监控清单 →
                 </button>
               </div>
 
-              {monitors.length === 0 ? (
+              {!loadedOnce ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center text-white/55">
+                  <RefreshCw className="h-6 w-6 animate-spin opacity-70" />
+                  <div className="text-[13.5px] font-medium text-white/80">正在同步全网发布监察数据…</div>
+                </div>
+              ) : monitors.length === 0 ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center text-white/50">
                   <Eye className="h-8 w-8 opacity-60" />
                   <div className="text-[14px] font-medium text-white/80">暂无在监发布作品</div>
                   <p className="max-w-md text-[12px]">
-                    前往「爆款与出海 → 发布监察」粘贴 YouTube / Shorts / 抖音 / TikTok / B站 链接后，此大屏将自动实时刷新播放曲线与增速。
+                    前往「爆款复刻 → 发布回流与配方迭代」粘贴 YouTube / Shorts / 抖音 / TikTok / B站 链接后，此大屏将自动实时刷新播放曲线与增速。
                   </p>
                 </div>
               ) : (
@@ -435,7 +492,11 @@ export const StudioWallPage: React.FC = () => {
                   </button>
                 </div>
 
-                {workers.length === 0 ? (
+                {!loadedOnce ? (
+                  <div className="py-10 text-center text-[13px] text-white/55">
+                    正在同步局域网 GPU 算力机状态…
+                  </div>
+                ) : workers.length === 0 ? (
                   <div className="py-10 text-center text-[13px] text-white/50">
                     暂未检测到局域网 GPU 算力机在线
                   </div>
@@ -451,9 +512,15 @@ export const StudioWallPage: React.FC = () => {
                       const poolBadge =
                         poolStr === 'video'
                           ? '50系主力视频池'
-                          : poolStr.startsWith('aux')
-                            ? '3050 音频/解析辅助池'
-                            : String(w.pool || '通用节点');
+                          : poolStr === 'aux_amd'
+                            ? 'AMD 渲染/补帧辅助池'
+                            : poolStr === 'aux_cuda'
+                              ? '3050 音频/识别辅助池'
+                              : poolStr === 'external'
+                                ? '外部云端/扩展算力组'
+                                : poolStr === 'cpu'
+                                  ? '主控 CPU 处理池'
+                                  : String(w.pool || '通用节点');
                       const assignedJob = activeJobs.find((j) => String(j.worker_id || '') === String(w.id));
                       const assignedParams = (assignedJob?.params as Record<string, unknown> | undefined) || {};
                       const assignedProg = assignedJob?.progress != null ? Math.round(Number(assignedJob.progress) * 100) : null;
@@ -563,7 +630,9 @@ export const StudioWallPage: React.FC = () => {
                     );
                   })}
                   {jobs.length === 0 && (
-                    <div className="py-8 text-center text-white/45">当前无排队或进行中任务</div>
+                    <div className="py-8 text-center text-white/45">
+                      {!loadedOnce ? '正在同步渲染与生成队列…' : '当前无排队或进行中任务'}
+                    </div>
                   )}
                 </div>
               </div>

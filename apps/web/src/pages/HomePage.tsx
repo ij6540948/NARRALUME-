@@ -139,6 +139,18 @@ const PACING_OPTIONS: Array<{ id: 'cinematic' | 'short_drama' | 'commercial'; la
   { id: 'commercial', label: '商业广告片' },
 ];
 
+const SHORT_QUICK_TASK_TITLES: Record<string, string> = {
+  'qt-image-outfit': '生图与局部改图',
+  'qt-video-retake': '视频生成与精修',
+  'qt-video-enhance': '4K 超分与补帧',
+  'qt-voice-lipsync': '配音与口型同步',
+  'qt-camera-3d': '3D 导演运镜',
+  'qt-character-pack': '角色锁脸参考包',
+  'qt-viral-localize': '爆款拆解与出海',
+  'qt-pro-timeline': '多轨精剪与导出',
+  'qt-publish-monitor': '全网播放量监察',
+};
+
 type StudioPillarId = 'workspaces' | 'creation' | 'global' | 'cluster';
 
 function formatShortUpdatedAt(raw?: string): string {
@@ -192,6 +204,8 @@ export const HomePage: React.FC = () => {
   const [projectFilter, setProjectFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
+  const [optimizingPrompt, setOptimizingPrompt] = useState(false);
+  const [promptBeforeOptimize, setPromptBeforeOptimize] = useState<string | null>(null);
   const scriptInputRef = useRef<HTMLInputElement | null>(null);
   const frameInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
@@ -298,7 +312,7 @@ export const HomePage: React.FC = () => {
       }
       return undefined;
     } catch (err) {
-      setToast(`本地素材上传失败：${formatApiError(err)}`);
+      setToast(`本地素材上传失败：${formatApiError(err)}`, 'error');
       return undefined;
     } finally {
       setUploadingAttached(false);
@@ -343,6 +357,8 @@ export const HomePage: React.FC = () => {
     try {
       const created = await cloneStarterRecipe(recipeId, recMode);
       navigate(`/projects/${created.id}/${recMode || created.active_mode || 'guided'}`);
+    } catch (err) {
+      setToast(`复制教学样板失败：${formatApiError(err)}`, 'error');
     } finally {
       setCloningRecipeId(null);
     }
@@ -360,7 +376,11 @@ export const HomePage: React.FC = () => {
         duration_seconds: durationS,
       });
       if (selectedVaultAssetId && backendOnline) {
-        await narralumeApi.setProjectCover(proj.id, selectedVaultAssetId).catch(() => {});
+        try {
+          await narralumeApi.setProjectCover(proj.id, selectedVaultAssetId);
+        } catch (coverErr) {
+          setToast(`项目已创建，但设置封面失败：${formatApiError(coverErr)}`, 'warning');
+        }
         if (attachedMediaKind === 'video') {
           useStudioStore.getState().appendClipToTrack(proj.id, 'V1', {
             asset_id: selectedVaultAssetId,
@@ -375,7 +395,11 @@ export const HomePage: React.FC = () => {
           if (uploaded?.id) {
             const uploadedId = String(uploaded.id);
             setSelectedVaultAssetId(uploadedId);
-            await narralumeApi.setProjectCover(proj.id, uploadedId).catch(() => {});
+            try {
+              await narralumeApi.setProjectCover(proj.id, uploadedId);
+            } catch (coverErr) {
+              setToast(`参考文件已上传，但设为项目封面失败：${formatApiError(coverErr)}`, 'warning');
+            }
             if (attachedMediaKind === 'video') {
               useStudioStore.getState().appendClipToTrack(proj.id, 'V1', {
                 asset_id: uploadedId,
@@ -384,12 +408,16 @@ export const HomePage: React.FC = () => {
                 preview_url: `/api/v1/assets/${uploadedId}/content`,
               });
             }
+          } else {
+            setToast('项目已创建，但参考文件未能完成入库，请在工作台素材库重试上传', 'warning');
           }
-        } catch {
-          // non-blocking
+        } catch (uploadErr) {
+          setToast(`项目已创建，但参考文件上传失败：${formatApiError(uploadErr)}`, 'warning');
         }
       }
       navigate(`/projects/${proj.id}/${targetMode}`);
+    } catch (err) {
+      setToast(`创建项目失败：${formatApiError(err)}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -453,7 +481,7 @@ export const HomePage: React.FC = () => {
         setToast(`离线预览模式已完整载入剧本《${file.name}》（共 ${parsedScenes.length} 个完整场次）`);
       }
     } catch (err) {
-      setToast(`剧本导入失败：${formatApiError(err)}`);
+      setToast(`剧本导入失败：${formatApiError(err)}`, 'error');
     } finally {
       setBusy(false);
       e.target.value = '';
@@ -653,6 +681,13 @@ export const HomePage: React.FC = () => {
               className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-black/38 px-3 py-1 text-[11px] font-medium tracking-wide text-white/88 backdrop-blur-md transition hover:border-white/35 hover:bg-black/55"
             >
               <span
+                title={
+                  backendOnline && videoWorkersOnline > 0
+                    ? `叙光主控与 ${videoWorkersOnline} 台本地算力机已在线就绪`
+                    : backendOnline
+                      ? '叙光主控服务已在线（未连入视频算力机时仍可编剧、分镜、剪辑与配音）'
+                      : '当前处于本地预览模式，启动主控服务后解锁全部算力能力'
+                }
                 className={`h-1.5 w-1.5 rounded-full ${
                   backendOnline && videoWorkersOnline > 0
                     ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
@@ -801,6 +836,15 @@ export const HomePage: React.FC = () => {
                       <button type="button" disabled={uploadingAttached || busy} onClick={() => void handleStart('manual')} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         直接进多轨精剪
                       </button>
+                      <button
+                        type="button"
+                        data-testid="home-attached-video-enhance-btn"
+                        disabled={uploadingAttached}
+                        onClick={() => void openStudioWithAttached('video', { subMode: 'video_enhance' })}
+                        className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50"
+                      >
+                        4K 超分 / 60fps 补帧
+                      </button>
                       <button type="button" disabled={uploadingAttached} onClick={() => void openStudioWithAttached('video', { subMode: 'video_edit' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         视频局部去物/精修
                       </button>
@@ -849,7 +893,7 @@ export const HomePage: React.FC = () => {
                       <span>锁定角色/场景</span>
                     </button>
                     {refsOpen && (
-                      <div className="absolute bottom-full left-0 z-50 mb-2 w-[264px] rounded-2xl border border-white/16 bg-[#171716]/98 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
+                      <div className="absolute left-0 top-full z-50 mt-2 w-[264px] rounded-2xl border border-white/16 bg-[#171716]/98 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
                           <div className="mb-2 flex items-center justify-between text-[11.5px] font-semibold text-white/85">
                             <span>插入 @ 参考资产包</span>
                             <button
@@ -912,7 +956,7 @@ export const HomePage: React.FC = () => {
                       <span>选用素材</span>
                     </button>
                     {assetsOpen && (
-                      <div className="absolute bottom-full left-0 z-50 mb-2 w-[290px] rounded-2xl border border-white/16 bg-[#171716]/98 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
+                      <div className="absolute left-0 top-full z-50 mt-2 w-[290px] rounded-2xl border border-white/16 bg-[#171716]/98 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
                           <div className="mb-2 flex items-center justify-between text-[11.5px] font-semibold text-white/85">
                             <span>从素材库直接引用（不离开当前输入）</span>
                             <button
@@ -1024,7 +1068,7 @@ export const HomePage: React.FC = () => {
                     {paramsOpen && (
                       <div
                         data-testid="home-params-popover"
-                        className="absolute bottom-full right-0 z-50 mb-2 w-[min(360px,calc(100vw-32px))] space-y-3.5 rounded-2xl border border-white/16 bg-[#161615]/98 p-4 text-left text-white shadow-2xl backdrop-blur-2xl"
+                        className="absolute right-0 top-full z-50 mt-2 w-[min(360px,calc(100vw-32px))] space-y-3.5 rounded-2xl border border-white/16 bg-[#161615]/98 p-4 text-left text-white shadow-2xl backdrop-blur-2xl"
                       >
                           <div className="space-y-1.5">
                             <div className="text-[11px] font-semibold tracking-wide text-white/60">成片画幅</div>
@@ -1091,6 +1135,72 @@ export const HomePage: React.FC = () => {
                         </div>
                     )}
                   </div>
+
+                  <button
+                    type="button"
+                    data-testid="home-optimize-prompt-btn"
+                    disabled={optimizingPrompt || busy}
+                    title={prompt.trim() ? '由「提示词精修师」按电影语言扩写与润色当前创意提示词' : '请先输入简短想法或剧情梗概，再点击 AI 优化提示词'}
+                    onClick={async () => {
+                      const raw = prompt.trim();
+                      if (!raw) {
+                        setToast('请先输入一句简单想法，再使用 AI 优化提示词', 'warning');
+                        return;
+                      }
+                      if (!backendOnline) {
+                        setToast('主控端离线，暂无法调用 AI 提示词优化器', 'warning');
+                        return;
+                      }
+                      setOptimizingPrompt(true);
+                      try {
+                        const res = await narralumeApi.workstationAssistAgent({
+                          role: 'prompt_engineer',
+                          station: 'home_composer',
+                          prompt: `请把下面这句创作想法润色成更具体、有画面感与节奏张力的影视创作提示词（画幅 ${aspect}、目标时长 ${durationS} 秒、节奏 ${pacing}）：\n${raw}`,
+                          context: { aspect, duration_seconds: durationS, pacing },
+                        });
+                        const sd = (res.structured_data || {}) as Record<string, unknown>;
+                        const candidate =
+                          (typeof sd.optimized_prompt === 'string' && sd.optimized_prompt.trim()) ||
+                          (res.suggestions && res.suggestions[0]) ||
+                          res.summary ||
+                          '';
+                        if (candidate) {
+                          setPromptBeforeOptimize(raw);
+                          setPrompt(candidate);
+                          setToast(
+                            res.mode === 'live_llm'
+                              ? `已由【${res.agent_title} · ${res.model}】润色提示词`
+                              : `已生成基础优化提示词（未接在线 AI · 可随时点「撤回原文」或到设置接入三方订阅）`,
+                            res.mode === 'live_llm' ? 'success' : 'info',
+                          );
+                        }
+                      } catch (err) {
+                        setToast(`AI 优化提示词失败：${formatApiError(err)}`, 'error');
+                      } finally {
+                        setOptimizingPrompt(false);
+                      }
+                    }}
+                    className="flex items-center gap-1 whitespace-nowrap rounded-full border border-white/18 bg-white/[0.08] px-3 py-1.5 text-[12px] font-medium text-white/90 transition hover:bg-white/[0.16] disabled:opacity-50"
+                  >
+                    <Sparkles className={`h-3.5 w-3.5 ${optimizingPrompt ? 'animate-spin' : ''}`} />
+                    <span>{optimizingPrompt ? '润色中…' : 'AI 优化提示词'}</span>
+                  </button>
+
+                  {promptBeforeOptimize && (
+                    <button
+                      type="button"
+                      data-testid="home-undo-optimize-btn"
+                      onClick={() => {
+                        setPrompt(promptBeforeOptimize);
+                        setPromptBeforeOptimize(null);
+                        setToast('已恢复优化前的原始提示词', 'info');
+                      }}
+                      className="whitespace-nowrap rounded-full border border-white/14 bg-white/[0.05] px-2.5 py-1.5 text-[11.5px] text-white/75 transition hover:bg-white/[0.12] hover:text-white"
+                    >
+                      撤回原文
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1436,19 +1546,25 @@ export const HomePage: React.FC = () => {
                         mode?: CreationMode;
                         availability_key: string;
                       }> | undefined) || [
-                        { id: 'qt-image-outfit', title: '生图 / 局部改图与换装', subtitle: '涂抹重绘、服装换装、扩图超分', action_type: 'drawer', drawer_tab: 'image' as const, availability_key: 'image_generation' },
-                        { id: 'qt-video-retake', title: '视频生成 / 局部修改', subtitle: '首尾帧、去物换字、动作迁移', action_type: 'drawer', drawer_tab: 'video' as const, availability_key: 'video_generation' },
-                        { id: 'qt-video-enhance', title: '视频 4K 超分与 60fps 补帧', subtitle: '直传模糊/低帧率视频变高清（无需首尾帧）', action_type: 'drawer', drawer_tab: 'video' as const, drawer_sub_mode: 'video_enhance', availability_key: 'video_enhance' },
-                        { id: 'qt-voice-lipsync', title: '配音 / 声音克隆 / 口型', subtitle: '情绪配音、克隆音色、口型与字幕', action_type: 'drawer', drawer_tab: 'audio' as const, availability_key: 'audio_studio' },
-                        { id: 'qt-camera-3d', title: '3D 导演运镜与景别', subtitle: '拖拽机位、推拉摇移环绕动态预演', action_type: 'drawer', drawer_tab: 'camera' as const, availability_key: 'always_ready' },
-                        { id: 'qt-character-pack', title: '虚拟演员锁脸参考包', subtitle: '跨作品保持人物、服装与场景一致', action_type: 'route', route: '/media?tab=packs', availability_key: 'lora_or_ref_pack' },
-                        { id: 'qt-viral-localize', title: '爆款拆解与多语出海', subtitle: '逐镜拉片、本土化改编、批量变体', action_type: 'route', route: '/viral?view=breakdown', availability_key: 'always_ready' },
+                        { id: 'qt-image-outfit', title: '生图与局部改图', subtitle: '涂抹重绘、服装换装、扩图超分', action_type: 'drawer', drawer_tab: 'image' as const, availability_key: 'image_generation' },
+                        { id: 'qt-video-retake', title: '视频生成与精修', subtitle: '首尾帧、去物换字、动作迁移', action_type: 'drawer', drawer_tab: 'video' as const, availability_key: 'video_generation' },
+                        { id: 'qt-video-enhance', title: '4K 超分与补帧', subtitle: '直传模糊/低帧率视频变高清流畅', action_type: 'drawer', drawer_tab: 'video' as const, drawer_sub_mode: 'video_enhance', availability_key: 'video_enhance' },
+                        { id: 'qt-voice-lipsync', title: '配音与口型同步', subtitle: '情绪配音、克隆音色、口型与字幕', action_type: 'drawer', drawer_tab: 'audio' as const, availability_key: 'audio_studio' },
+                        { id: 'qt-camera-3d', title: '3D 导演运镜', subtitle: '拖拽机位、推拉摇移环绕动态预演', action_type: 'drawer', drawer_tab: 'camera' as const, availability_key: 'always_ready' },
+                        { id: 'qt-character-pack', title: '角色锁脸参考包', subtitle: '跨作品保持人物、服装与场景一致', action_type: 'route', route: '/media?tab=packs', availability_key: 'lora_or_ref_pack' },
+                        { id: 'qt-viral-localize', title: '爆款拆解与出海', subtitle: '逐镜拉片、本土化改编、批量变体', action_type: 'route', route: '/viral?view=breakdown', availability_key: 'always_ready' },
                       ]
                     )
                       .slice(0, 8)
                       .map((qt) => {
                         const av = liveAvailability[qt.availability_key];
                         const isReady = av ? av.ready : true;
+                        const displayTitle = SHORT_QUICK_TASK_TITLES[qt.id] || qt.title;
+                        const dotTitle = av
+                          ? `${isReady ? '当前就绪' : '需先配置或连接算力'}：${av.label}${av.detail ? `（${av.detail}）` : ''}`
+                          : isReady
+                            ? '当前功能已就绪，点击即可直接使用'
+                            : '当前功能需先连接算力或完成相关配置';
                         return (
                           <button
                             key={qt.id}
@@ -1462,13 +1578,17 @@ export const HomePage: React.FC = () => {
                                 void handleStart(qt.mode);
                               }
                             }}
-                            title={av?.detail || qt.subtitle}
+                            title={`${displayTitle} · ${av?.detail || qt.subtitle}`}
                             className="group flex items-start justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3 text-left transition hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--text)]">
-                                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isReady ? 'bg-[var(--success)]' : 'bg-[var(--muted)]'}`} />
-                                <span className="truncate">{qt.title}</span>
+                                <span
+                                  title={dotTitle}
+                                  aria-label={dotTitle}
+                                  className={`h-2 w-2 shrink-0 rounded-full ${isReady ? 'bg-[var(--success)]' : 'bg-[var(--muted-dim)]'}`}
+                                />
+                                <span className="truncate">{displayTitle}</span>
                               </div>
                               <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{qt.subtitle}</div>
                             </div>

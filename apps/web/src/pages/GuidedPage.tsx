@@ -17,6 +17,9 @@ import {
   RotateCcw,
   Sparkles,
   Unlock,
+  UserCheck,
+  Users,
+  X,
 } from 'lucide-react';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 
@@ -28,6 +31,7 @@ import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect } from '@/components/StudioControls';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
@@ -50,19 +54,79 @@ interface EditableScene {
   dialogues: Array<{ speaker: string; line: string }>;
 }
 
+interface CharacterLockItem {
+  id: string;
+  name: string;
+  role: string;
+  appearance: string;
+  costume: string;
+}
+
+function getShotBoundCharacterNames(shot: ShotItem): string[] {
+  const fromCamera = Array.isArray((shot.camera as Record<string, unknown> | undefined)?.cast_character_names)
+    ? ((shot.camera as Record<string, unknown>).cast_character_names as unknown[]).map((x) => String(x || '').trim()).filter(Boolean)
+    : [];
+  const fromStates = Array.isArray(shot.character_states)
+    ? shot.character_states
+        .map((st) => String((st as Record<string, unknown>)?.name || (st as Record<string, unknown>)?.character_name || '').trim())
+        .filter(Boolean)
+    : [];
+  return Array.from(new Set([...fromCamera, ...fromStates]));
+}
+
 const DraggableShotCard: React.FC<{
   shot: ShotItem;
   index: number;
   editing: boolean;
+  characters: CharacterLockItem[];
   onToggleEdit: () => void;
   onUpdate: (patch: Partial<ShotItem>) => void;
   onOptimizePrompt?: () => void;
   onOpenCamera?: () => void;
   onOpenDirector?: () => void;
+  onGoToCharacters?: () => void;
   onDropReorder: (fromId: string, toId: string) => void;
-}> = ({ shot, index, editing, onToggleEdit, onUpdate, onOptimizePrompt, onOpenCamera, onOpenDirector, onDropReorder }) => {
+}> = ({
+  shot,
+  index,
+  editing,
+  characters,
+  onToggleEdit,
+  onUpdate,
+  onOptimizePrompt,
+  onOpenCamera,
+  onOpenDirector,
+  onGoToCharacters,
+  onDropReorder,
+}) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [over, setOver] = useState(false);
+  const boundCharNames = getShotBoundCharacterNames(shot);
+
+  const toggleCharacterBinding = (ch: CharacterLockItem) => {
+    const exists = boundCharNames.includes(ch.name);
+    const nextNames = exists ? boundCharNames.filter((n) => n !== ch.name) : [...boundCharNames, ch.name];
+    const nextMatched = characters.filter((c) => nextNames.includes(c.name));
+    const nextStates = nextNames.map((nm) => {
+      const found = nextMatched.find((c) => c.name === nm);
+      return {
+        character_id: found?.id || nm,
+        name: nm,
+        role: found?.role || '角色',
+        costume: found?.costume || '',
+        appearance: found?.appearance || '',
+      };
+    });
+    const nextIds = nextMatched.map((c) => c.id);
+    onUpdate({
+      character_states: nextStates,
+      camera: {
+        ...(shot.camera || {}),
+        cast_character_names: nextNames,
+        cast_character_ids: nextIds,
+      },
+    });
+  };
 
   useEffect(() => {
     const el = cardRef.current;
@@ -157,6 +221,49 @@ const DraggableShotCard: React.FC<{
               })}
             </div>
           </div>
+          <div className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)]/75 p-2 text-[11.5px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--text)]">
+                <UserCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>出场角色绑定（点击多选锁定外观服装）</span>
+              </span>
+              {characters.length === 0 && onGoToCharacters && (
+                <button
+                  type="button"
+                  onClick={onGoToCharacters}
+                  className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                >
+                  去第 2 步新增角色 →
+                </button>
+              )}
+            </div>
+            {characters.length === 0 ? (
+              <div className="text-[11px] text-[var(--muted)]">当前工程尚未登记角色锁，返回第 2 步新增角色后可在此逐镜勾选出场人物。</div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {characters.map((ch) => {
+                  const selected = boundCharNames.includes(ch.name);
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      data-testid={`shot-char-bind-${shot.id}-${ch.name}`}
+                      onClick={() => toggleCharacterBinding(ch)}
+                      title={ch.costume ? `${ch.name} · 服装锁：${ch.costume}` : ch.name}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                        selected
+                          ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {selected && <Check className="h-2.5 w-2.5" />}
+                      <span>{ch.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           <div className="flex items-center justify-between gap-2">
             {onOptimizePrompt ? (
               <button
@@ -180,62 +287,78 @@ const DraggableShotCard: React.FC<{
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-between gap-2 px-4 py-3 text-[13px]">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[12px] font-semibold text-[var(--text)]">
-              {index + 1}
-            </span>
-            <span className="truncate font-medium text-[var(--text)]">{shot.title}</span>
-          </div>
+        <div className="space-y-1.5 px-4 py-3 text-[13px]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[12px] font-semibold text-[var(--text)]">
+                {index + 1}
+              </span>
+              <span className="truncate font-medium text-[var(--text)]">{shot.title}</span>
+            </div>
 
-          <div className="flex shrink-0 items-center gap-2.5 text-[12px] text-[var(--muted)]">
-            <span className="timecode">{formatShortDuration(shot.duration_frames)}</span>
-            <span className="h-3.5 w-px bg-[var(--border-subtle)]" />
-            <button
-              type="button"
-              onClick={() => onUpdate({ locked: !shot.locked })}
-              title={shot.locked ? '解锁镜头' : '锁定满意镜头，防误改'}
-              className={`flex items-center gap-1 ${shot.locked ? 'text-[var(--accent)]' : 'hover:text-[var(--text)]'}`}
-            >
-              {shot.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-              <span>{shot.locked ? '已锁' : '锁定'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleEdit}
-              className="flex items-center gap-1 hover:text-[var(--text)]"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              <span>编辑</span>
-            </button>
-            {onOpenCamera && (
+            <div className="flex shrink-0 items-center gap-2.5 text-[12px] text-[var(--muted)]">
+              <span className="timecode">{formatShortDuration(shot.duration_frames)}</span>
+              <span className="h-3.5 w-px bg-[var(--border-subtle)]" />
               <button
                 type="button"
-                onClick={onOpenCamera}
-                title="进入 3D 运镜工作台调整机位"
-                className="hover:text-[var(--accent)]"
+                onClick={() => onUpdate({ locked: !shot.locked })}
+                title={shot.locked ? '解锁镜头' : '锁定满意镜头，防误改'}
+                className={`flex items-center gap-1 ${shot.locked ? 'text-[var(--accent)]' : 'hover:text-[var(--text)]'}`}
               >
-                3D运镜
+                {shot.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                <span>{shot.locked ? '已锁' : '锁定'}</span>
               </button>
-            )}
-            {onOpenDirector && (
               <button
                 type="button"
-                onClick={onOpenDirector}
-                title="进入 AI 辅助导演模式精细打磨该镜"
-                className="hover:text-[var(--accent)]"
+                onClick={onToggleEdit}
+                className="flex items-center gap-1 hover:text-[var(--text)]"
               >
-                AI导演细调
+                <Pencil className="h-3.5 w-3.5" />
+                <span>编辑</span>
               </button>
-            )}
-            <span
-              title="拖拽镜头卡片调整排序"
-              className="flex cursor-grab items-center gap-1 hover:text-[var(--text)]"
-            >
-              <GripHorizontal className="h-3.5 w-3.5" />
-              <span>排序</span>
-            </span>
+              {onOpenCamera && (
+                <button
+                  type="button"
+                  onClick={onOpenCamera}
+                  title="进入 3D 运镜工作台调整机位"
+                  className="hover:text-[var(--accent)]"
+                >
+                  3D运镜
+                </button>
+              )}
+              {onOpenDirector && (
+                <button
+                  type="button"
+                  onClick={onOpenDirector}
+                  title="进入 AI 辅助导演模式精细打磨该镜"
+                  className="hover:text-[var(--accent)]"
+                >
+                  AI导演细调
+                </button>
+              )}
+              <span
+                title="拖拽镜头卡片调整排序"
+                className="flex cursor-grab items-center gap-1 hover:text-[var(--text)]"
+              >
+                <GripHorizontal className="h-3.5 w-3.5" />
+                <span>排序</span>
+              </span>
+            </div>
           </div>
+          {boundCharNames.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 pl-8 text-[11px]">
+              <span className="text-[var(--muted-dim)]">出场角色：</span>
+              {boundCharNames.map((nm) => (
+                <span
+                  key={nm}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent)]"
+                >
+                  <UserCheck className="h-2.5 w-2.5" />
+                  <span>{nm}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -278,6 +401,17 @@ export const GuidedPage: React.FC = () => {
   const [exportOpen, setExportOpen] = useState(false);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewFrame, setPreviewFrame] = useState(0);
+  const [step1ChangedForScript, setStep1ChangedForScript] = useState(false);
+  const [scriptChangedForStoryboard, setScriptChangedForStoryboard] = useState(false);
+  const [awaitingBatchConfirm, setAwaitingBatchConfirm] = useState(false);
+  const [characters, setCharacters] = useState<CharacterLockItem[]>([]);
+  const [charFormOpen, setCharFormOpen] = useState(false);
+  const [editingCharName, setEditingCharName] = useState<string | null>(null);
+  const [charNameInput, setCharNameInput] = useState('');
+  const [charRoleInput, setCharRoleInput] = useState('主角');
+  const [charAppearanceInput, setCharAppearanceInput] = useState('');
+  const [charCostumeInput, setCharCostumeInput] = useState('');
+  const [charSaving, setCharSaving] = useState(false);
 
   const [scenes, setScenes] = useState<EditableScene[]>([]);
   const loadedProjectIdRef = useRef<string | null>(null);
@@ -303,6 +437,11 @@ export const GuidedPage: React.FC = () => {
       ideaDirtyRef.current = false;
       titleDirtyRef.current = false;
       scenesDirtyRef.current = false;
+      setStep1ChangedForScript(false);
+      setScriptChangedForStoryboard(false);
+      setAwaitingBatchConfirm(false);
+      setCharFormOpen(false);
+      setEditingCharName(null);
       setIdeaText(project.prompt || '');
       setSeriesTitle(project.title || '短剧系列 · 第一季');
       setGenre(String(project.settings?.genre || 'cinema_short'));
@@ -335,6 +474,52 @@ export const GuidedPage: React.FC = () => {
       }
     }
   }, [project?.id, project?.prompt, project?.title, project?.script_data]);
+
+  const loadCharacters = async (targetProjectId?: string) => {
+    const idToLoad = targetProjectId || project?.id;
+    if (!idToLoad) return;
+    const mergedByName = new Map<string, CharacterLockItem>();
+    const scriptChars = (project?.script_data as Record<string, unknown> | undefined)?.characters;
+    if (Array.isArray(scriptChars)) {
+      for (let i = 0; i < scriptChars.length; i++) {
+        const sc = scriptChars[i] as Record<string, unknown>;
+        const nm = String(sc?.name || '').trim();
+        if (!nm) continue;
+        mergedByName.set(nm.toLowerCase(), {
+          id: `script-char-${i}-${nm}`,
+          name: nm,
+          role: String(sc?.role || '角色'),
+          appearance: String(sc?.appearance || ''),
+          costume: String(sc?.costume || ''),
+        });
+      }
+    }
+    if (backendOnline && idToLoad !== 'workspace-default' && idToLoad !== 'coast-light' && !idToLoad.startsWith('proj-')) {
+      try {
+        const res = await narralumeApi.listCharacters(idToLoad);
+        for (const item of res.items || []) {
+          const nm = String(item.name || '').trim();
+          if (!nm) continue;
+          // Keep newest DB entry per character name so edits supersede earlier records cleanly
+          mergedByName.set(nm.toLowerCase(), {
+            id: String(item.id || nm),
+            name: nm,
+            role: String(item.role || '主角'),
+            appearance: String(item.appearance || ''),
+            costume: String(item.costume || ''),
+          });
+        }
+      } catch (err) {
+        setToast(`读取角色定妆锁列表失败：${formatApiError(err)}`, 'warning');
+      }
+    }
+    setCharacters(Array.from(mergedByName.values()));
+  };
+
+  useEffect(() => {
+    void loadCharacters(project?.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.id, backendOnline, project?.script_data]);
 
   const shots = project?.shots ?? [];
   const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
@@ -377,6 +562,17 @@ export const GuidedPage: React.FC = () => {
     const mainEl = document.querySelector('main');
     if (mainEl) mainEl.scrollTop = 0;
   }, [step, project?.id]);
+
+  // Synchronize top AppShell studio-journey-rail highlight with Guided Step 1..5
+  useEffect(() => {
+    const rail = document.querySelector('[data-testid="studio-journey-rail"]');
+    if (!rail) return;
+    const mappedStage = step <= 3 ? '0' : step === 4 ? '1' : '3';
+    rail.setAttribute('data-guided-sync-stage', mappedStage);
+    return () => {
+      rail.removeAttribute('data-guided-sync-stage');
+    };
+  }, [step]);
 
   useEffect(() => {
     return () => {
@@ -424,6 +620,78 @@ export const GuidedPage: React.FC = () => {
   const isCoastProject = project.id === 'coast-light' || project.title.includes('海岸');
   const aspect = String(project.settings.aspect || '16:9');
   const durationSec = String(project.settings.duration_seconds || 60);
+  const durationNum = Math.max(5, Number(durationSec) || 60);
+  const estimatedShotCount = Math.max(3, Math.round(durationNum / 5));
+
+  const openNewCharacterForm = () => {
+    setEditingCharName(null);
+    setCharNameInput('');
+    setCharRoleInput('主角');
+    setCharAppearanceInput('');
+    setCharCostumeInput('');
+    setCharFormOpen(true);
+  };
+
+  const openEditCharacterForm = (ch: CharacterLockItem) => {
+    setEditingCharName(ch.name);
+    setCharNameInput(ch.name);
+    setCharRoleInput(ch.role || '主角');
+    setCharAppearanceInput(ch.appearance || '');
+    setCharCostumeInput(ch.costume || '');
+    setCharFormOpen(true);
+  };
+
+  const handleSaveCharacter = async () => {
+    const cleanName = charNameInput.trim();
+    if (!cleanName) {
+      setToast('请先填写角色姓名后再保存角色与服装锁', 'warning');
+      return;
+    }
+    const cleanRole = charRoleInput.trim() || '主角';
+    const cleanApp = charAppearanceInput.trim() || '保持跨镜头五官、发型与神态一致';
+    const cleanCostume = charCostumeInput.trim() || '保持标志性服装款式与配色一致';
+    setCharSaving(true);
+    try {
+      let resolvedId = `char-${Date.now().toString(36)}`;
+      if (backendOnline && project.id !== 'workspace-default' && project.id !== 'coast-light' && !project.id.startsWith('proj-')) {
+        const created = await narralumeApi.createCharacter({
+          project_id: project.id,
+          name: cleanName,
+          role: cleanRole,
+          appearance: cleanApp,
+          costume: cleanCostume,
+        });
+        if (created && typeof created.id === 'string' && created.id) {
+          resolvedId = created.id;
+        }
+      }
+      const nextItem: CharacterLockItem = {
+        id: resolvedId,
+        name: cleanName,
+        role: cleanRole,
+        appearance: cleanApp,
+        costume: cleanCostume,
+      };
+      setCharacters((prev) => {
+        const prevKey = (editingCharName || cleanName).toLowerCase();
+        const filtered = prev.filter((c) => c.name.toLowerCase() !== prevKey && c.name.toLowerCase() !== cleanName.toLowerCase());
+        return [...filtered, nextItem];
+      });
+      setCharFormOpen(false);
+      setEditingCharName(null);
+      setCharNameInput('');
+      setCharAppearanceInput('');
+      setCharCostumeInput('');
+      setToast(`${editingCharName ? '已更新' : '已保存'}角色「${cleanName}」人设与服装锁`, 'success');
+      if (backendOnline) {
+        void loadCharacters(project.id);
+      }
+    } catch (err) {
+      setToast(`保存角色设定失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setCharSaving(false);
+    }
+  };
 
   // Resolve current preview shot & in-shot seek offset in Step 5 from previewFrame
   let accF = 0;
@@ -500,12 +768,12 @@ export const GuidedPage: React.FC = () => {
       if (backendOnline) {
         const res = await narralumeApi.aiIdeate(project.id, { prompt: ideaText || project.title, genre });
         setAiConcepts(res.concepts || []);
-        setToast(`AI 已结合编剧规则生成 ${(res.concepts || []).length} 组创意方向`);
+        setToast(`AI 已结合编剧规则生成 ${(res.concepts || []).length} 组创意方向`, 'success');
       } else {
-        setToast('启动主控端后即可一键由 AI 构思多组创意方案');
+        setToast('启动主控端后即可一键由 AI 构思多组创意方案', 'warning');
       }
     } catch (err) {
-      setToast(`创意构思提示：${formatApiError(err)}`);
+      setToast(`创意构思失败：${formatApiError(err)}`, 'error');
     } finally {
       setAiBusy(false);
     }
@@ -517,19 +785,22 @@ export const GuidedPage: React.FC = () => {
       if (backendOnline) {
         scenesDirtyRef.current = false;
         await narralumeApi.aiGenerateScript(project.id, {
-          prompt: ideaText || project.prompt,
+          prompt: ideaText || project.prompt || project.title,
           genre,
           mood,
-          duration_seconds: Number(durationSec) || 60,
+          duration_seconds: durationNum,
           aspect,
         });
         await selectProject(project.id);
-        setToast('AI 编剧已按您的创意生成结构化分场剧本与角色锁');
+        await loadCharacters(project.id);
+        setStep1ChangedForScript(false);
+        setScriptChangedForStoryboard(true);
+        setToast('AI 编剧已按最新创意与目标时长生成分场剧本与角色锁', 'success');
       } else {
-        setToast('已保留当前本地可编辑分场剧本');
+        setToast('主控服务未连接，已保留当前本地可编辑分场剧本', 'warning');
       }
     } catch (err) {
-      setToast(`AI 编剧提示：${formatApiError(err)}`);
+      setToast(`AI 编剧生成失败：${formatApiError(err)}`, 'error');
     } finally {
       setAiBusy(false);
     }
@@ -540,21 +811,23 @@ export const GuidedPage: React.FC = () => {
     try {
       if (backendOnline) {
         const res = await narralumeApi.aiGenerateStoryboard(project.id, {
-          duration_seconds: Number(durationSec) || 60,
+          duration_seconds: durationNum,
           aspect,
           mood,
         });
         await selectProject(project.id);
+        setScriptChangedForStoryboard(false);
         setToast(
           res.gpu_pacing?.summary
             ? `${res.gpu_pacing.summary}（共 ${res.gpu_pacing.shot_count ?? (res.project?.shots?.length || 0)} 镜 / ${res.total_frames} 帧）`
             : `AI 分镜完成（共 ${res.total_frames} 帧，已同步时间线并保护锁定镜头）`,
+          'success',
         );
       } else {
-        setToast('离线预览模式下可直接拖拽或编辑分镜卡片');
+        setToast('离线预览模式下可直接拖拽或编辑分镜卡片', 'warning');
       }
     } catch (err) {
-      setToast(`AI 分镜提示：${formatApiError(err)}`);
+      setToast(`AI 分镜拆解失败：${formatApiError(err)}`, 'error');
     } finally {
       setAiBusy(false);
     }
@@ -580,25 +853,29 @@ export const GuidedPage: React.FC = () => {
 
   const handleApplyDirectorTip = async () => {
     const target = suggestedTipShot;
-    if (target) {
-      if (backendOnline) {
-        try {
-          const opt = await narralumeApi.aiOptimizePrompt(project.id, target.prompt, target.id);
-          await updateShot(project.id, target.id, { prompt: opt.optimized_prompt });
-          setTipApplied(true);
-          setToast(`已由 AI 导演精修第 ${shots.indexOf(target) + 1} 镜画面语言`);
-          return;
-        } catch {
-          // fallback below
-        }
-      }
-      updateShot(project.id, target.id, {
-        title: target.title || '特写 · 情绪近景',
-        prompt: `${target.prompt} 镜头再推近至肩上特写，放大微表情与环境光影层次。`,
-      });
+    if (!target) {
+      setToast('请先在第 3 步生成或新增至少一个镜头，再执行 AI 导演精修', 'warning');
+      return;
     }
+    if (backendOnline) {
+      try {
+        const opt = await narralumeApi.aiOptimizePrompt(project.id, target.prompt, target.id);
+        await updateShot(project.id, target.id, { prompt: opt.optimized_prompt });
+        setTipApplied(true);
+        setToast(`已由 AI 导演精修第 ${shots.indexOf(target) + 1} 镜画面语言`, 'success');
+        return;
+      } catch (err) {
+        setToast(`AI 导演精修接口暂不可用（${formatApiError(err)}），已应用本地镜头构图润色`, 'warning');
+      }
+    }
+    await updateShot(project.id, target.id, {
+      title: target.title || '特写 · 情绪近景',
+      prompt: `${target.prompt} 镜头再推近至肩上特写，放大微表情与环境光影层次。`,
+    });
     setTipApplied(true);
-    setToast('已应用导演建议并更新镜头构图');
+    if (!backendOnline) {
+      setToast('已应用本地导演建议并更新镜头构图', 'success');
+    }
   };
 
   const handleConfirmNext = async () => {
@@ -607,10 +884,24 @@ export const GuidedPage: React.FC = () => {
         clearTimeout(dictationFlushTimerRef.current);
         dictationFlushTimerRef.current = null;
       }
+      const promptTrimmed = ideaText.trim();
+      const existingLogline = String(project.script_data?.logline || '').trim();
+      const needsScriptSync =
+        scenes.length === 0 ||
+        step1ChangedForScript ||
+        (Boolean(promptTrimmed) && Boolean(existingLogline) && promptTrimmed !== existingLogline && ideaDirtyRef.current);
       ideaDirtyRef.current = false;
       titleDirtyRef.current = false;
-      await updateProjectSettings(project.id, { style_mood: mood, genre, series_title: seriesTitle, title: seriesTitle, prompt: ideaText });
-      if (backendOnline && scenes.length === 0) {
+      await updateProjectSettings(project.id, {
+        style_mood: mood,
+        genre,
+        aspect,
+        duration_seconds: durationNum,
+        series_title: seriesTitle,
+        title: seriesTitle,
+        prompt: ideaText,
+      });
+      if (backendOnline && needsScriptSync) {
         scenesDirtyRef.current = false;
         setAiBusy(true);
         try {
@@ -618,12 +909,16 @@ export const GuidedPage: React.FC = () => {
             prompt: ideaText || project.prompt || project.title,
             genre,
             mood,
-            duration_seconds: Number(durationSec) || 60,
+            duration_seconds: durationNum,
             aspect,
           });
           await selectProject(project.id);
-        } catch {
-          // Allow manual script editing in Step 2
+          await loadCharacters(project.id);
+          setStep1ChangedForScript(false);
+          setScriptChangedForStoryboard(true);
+          setToast('已按最新创意与目标时长同步生成分场剧本与角色锁', 'success');
+        } catch (err) {
+          setToast(`按最新创意自动生成剧本失败：${formatApiError(err)}（可在第 2 步手动编辑或重试）`, 'error');
         } finally {
           setAiBusy(false);
         }
@@ -632,6 +927,7 @@ export const GuidedPage: React.FC = () => {
       return;
     }
     if (step === 2) {
+      const hadDirtyScenes = scenesDirtyRef.current;
       if (scenes.length > 0) {
         scenesDirtyRef.current = false;
         await updateScriptOutline(
@@ -647,17 +943,19 @@ export const GuidedPage: React.FC = () => {
           })),
         );
       }
-      if (backendOnline && shots.length === 0) {
+      if (backendOnline && (shots.length === 0 || scriptChangedForStoryboard || hadDirtyScenes)) {
         setAiBusy(true);
         try {
           await narralumeApi.aiGenerateStoryboard(project.id, {
-            duration_seconds: Number(durationSec) || 60,
+            duration_seconds: durationNum,
             aspect,
             mood,
           });
           await selectProject(project.id);
-        } catch {
-          // Allow manual storyboard editing in Step 3
+          setScriptChangedForStoryboard(false);
+          setToast(`已按最新剧本与 ${durationNum} 秒目标时长同步拆解分镜`, 'success');
+        } catch (err) {
+          setToast(`按剧本自动拆解分镜失败：${formatApiError(err)}（可在第 3 步手动添加或重试）`, 'error');
         } finally {
           setAiBusy(false);
         }
@@ -666,8 +964,9 @@ export const GuidedPage: React.FC = () => {
       return;
     }
     if (step === 3) {
+      setAwaitingBatchConfirm(true);
       await updateGuidedStep(project.id, 4);
-      await generateAllShots(project.id, genCapability);
+      setToast('已确认分镜并进入第 4 步生成准备区，请核对出图/出视频模式后点击「立即开始批量生成」', 'info');
       return;
     }
     if (step === 4) {
@@ -677,9 +976,50 @@ export const GuidedPage: React.FC = () => {
     navigate(`/projects/${project.id}/manual`);
   };
 
+  const renderLiveSamplingNote = () => {
+    if (livePreview.hasLivePreview) {
+      return `引擎已推回第 ${livePreview.step}/${livePreview.totalSteps || '?'} 步实时采样预览帧，渲染完成后将自动写入当前分镜与时间线。`;
+    }
+    if (!livePreview.livePreviewEnabled || livePreview.engineNote.includes('已手动关闭')) {
+      return (
+        <>
+          实时预览已按省流模式暂停（
+          <button
+            type="button"
+            onClick={() => livePreview.setLivePreviewEnabled(true)}
+            className="font-medium text-[var(--accent)] underline hover:opacity-80"
+          >
+            点击随时开启
+          </button>
+          ）
+        </>
+      );
+    }
+    return livePreview.engineNote || '已提交推理队列，等待显卡回传采样预览帧。';
+  };
+
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1680px] flex-col gap-5 px-4 py-5 pb-24 md:px-7">
+      <style>{`
+        [data-testid="studio-journey-rail"][data-guided-sync-stage="1"] > div:first-child button:nth-of-type(1),
+        [data-testid="studio-journey-rail"][data-guided-sync-stage="3"] > div:first-child button:nth-of-type(1) {
+          background-color: transparent !important;
+          font-weight: 400 !important;
+          color: var(--muted) !important;
+        }
+        [data-testid="studio-journey-rail"][data-guided-sync-stage="1"] > div:first-child button:nth-of-type(2),
+        [data-testid="studio-journey-rail"][data-guided-sync-stage="3"] > div:first-child button:nth-of-type(4) {
+          background-color: var(--accent-soft) !important;
+          font-weight: 600 !important;
+          color: var(--text) !important;
+        }
+        [data-testid="studio-journey-rail"][data-guided-sync-stage="1"] > div:first-child button:nth-of-type(2) > span:first-child,
+        [data-testid="studio-journey-rail"][data-guided-sync-stage="3"] > div:first-child button:nth-of-type(4) > span:first-child {
+          background-color: var(--accent) !important;
+          color: var(--on-accent) !important;
+        }
+      `}</style>
+      <div className={`mx-auto flex max-w-[1680px] flex-col gap-5 px-4 py-5 md:px-7 ${step === 4 ? 'pb-36' : 'pb-24'}`}>
         {/* Cinema Production-Slate 5-Step Horizontal Stepper Bar */}
         <div className="surface-card flex items-center justify-between gap-2 overflow-x-auto px-4 py-3.5 md:px-7">
           {STEPS.map((s, idx) => {
@@ -732,7 +1072,52 @@ export const GuidedPage: React.FC = () => {
 
         {/* Step 1: Idea, Series & Living Cinema Treatment Board (Audit §3.2) */}
         {step === 1 && (
-          <div className="space-y-5">
+          <div className="space-y-4">
+          <WorkstationAgentStrip
+            compact
+            station="guided_step1"
+            projectId={project.id}
+            agents={[
+              {
+                role: 'creative_ideator',
+                label: '爆款创意策划',
+                actionLabel: 'AI 创意策划专家',
+                hint: '根据当前题材、画幅与目标时长，生成高完播率创意方向与 3 秒开场钩子',
+              },
+            ]}
+            buildPrompt={() =>
+              `项目名称：《${seriesTitle || project.title}》\n题材：${genre}，氛围：${mood}，画幅：${aspect}，目标时长：${durationNum} 秒（约 ${estimatedShotCount} 镜）。\n当前创意文案：${ideaText || project.prompt || '尚未填写具体故事'}\n请帮我提炼更具视觉冲突与情绪钩子的创意方向与开场画面。`
+            }
+            buildContext={() => ({
+              title: seriesTitle,
+              genre,
+              mood,
+              aspect,
+              duration_seconds: durationNum,
+              estimated_shots: estimatedShotCount,
+            })}
+            onApplyResult={(_role, data) => {
+              const sd = data.structured_data || {};
+              const concepts = Array.isArray(sd.concepts) ? (sd.concepts as Array<Record<string, unknown>>) : [];
+              const first = concepts[0];
+              let nextText = '';
+              if (first) {
+                const logline = String(first.logline || first.summary || '').trim();
+                const hook = String(first.hook_3s || first.hook || '').trim();
+                nextText = [logline, hook ? `开场钩子：${hook}` : ''].filter(Boolean).join('\n');
+              } else {
+                nextText = [data.summary, ...(data.suggestions || []).slice(0, 2)].filter(Boolean).join('\n');
+              }
+              if (nextText) {
+                ideaDirtyRef.current = true;
+                ideaTextRef.current = nextText;
+                setIdeaText(nextText);
+                setStep1ChangedForScript(true);
+                void updateProjectSettings(project.id, { prompt: nextText, aspect, duration_seconds: durationNum });
+              }
+            }}
+            applyLabel="一键填入创意文案"
+          />
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_0.85fr]">
             <div className="surface-card space-y-4 p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -750,6 +1135,7 @@ export const GuidedPage: React.FC = () => {
                     value={seriesTitle}
                     onChange={(e) => {
                       titleDirtyRef.current = true;
+                      setStep1ChangedForScript(true);
                       setSeriesTitle(e.target.value);
                     }}
                     onBlur={() => {
@@ -769,6 +1155,7 @@ export const GuidedPage: React.FC = () => {
                     value={genre}
                     onValueChange={(v) => {
                       setGenre(v);
+                      setStep1ChangedForScript(true);
                       void updateProjectSettings(project.id, { genre: v, prompt: ideaText, title: seriesTitle });
                     }}
                     className="w-full"
@@ -786,15 +1173,17 @@ export const GuidedPage: React.FC = () => {
                     <StudioSelect
                       testId="guided-aspect-select"
                       value={aspect}
-                      onValueChange={(v) =>
+                      onValueChange={(v) => {
+                        setStep1ChangedForScript(true);
+                        setScriptChangedForStoryboard(true);
                         void updateProjectSettings(project.id, {
                           aspect: v,
                           prompt: ideaText,
                           title: seriesTitle,
                           genre,
                           style_mood: mood,
-                        })
-                      }
+                        });
+                      }}
                       className="w-full whitespace-nowrap"
                       options={[
                         { value: '16:9', label: '16:9 横屏' },
@@ -805,15 +1194,17 @@ export const GuidedPage: React.FC = () => {
                     <StudioSelect
                       testId="guided-duration-select"
                       value={durationSec}
-                      onValueChange={(v) =>
+                      onValueChange={(v) => {
+                        setStep1ChangedForScript(true);
+                        setScriptChangedForStoryboard(true);
                         void updateProjectSettings(project.id, {
                           duration_seconds: Number(v),
                           prompt: ideaText,
                           title: seriesTitle,
                           genre,
                           style_mood: mood,
-                        })
-                      }
+                        });
+                      }}
                       className="w-full whitespace-nowrap"
                       options={(() => {
                         const base = [
@@ -841,6 +1232,7 @@ export const GuidedPage: React.FC = () => {
                 value={ideaText}
                 onChange={(e) => {
                   ideaDirtyRef.current = true;
+                  setStep1ChangedForScript(true);
                   setIdeaText(e.target.value);
                 }}
                 onBlur={() => {
@@ -864,6 +1256,7 @@ export const GuidedPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setMood(m);
+                        setStep1ChangedForScript(true);
                         void updateProjectSettings(project.id, { style_mood: m, prompt: ideaText, title: seriesTitle });
                       }}
                       className={`rounded-full px-4 py-1.5 text-[13px] ${
@@ -882,6 +1275,7 @@ export const GuidedPage: React.FC = () => {
                       value={ideaText}
                       onChange={(nextText) => {
                         ideaDirtyRef.current = true;
+                        setStep1ChangedForScript(true);
                         ideaTextRef.current = nextText;
                         setIdeaText(nextText);
                         if (dictationFlushTimerRef.current) clearTimeout(dictationFlushTimerRef.current);
@@ -903,6 +1297,7 @@ export const GuidedPage: React.FC = () => {
                   <button
                     type="button"
                     disabled={aiBusy}
+                    title={aiBusy ? 'AI 正在构思创意方向，请稍候…' : '由 AI 结合当前题材生成 3 组可选创意'}
                     onClick={handleAiIdeate}
                     className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
                   >
@@ -920,9 +1315,10 @@ export const GuidedPage: React.FC = () => {
                       onClick={() => {
                         const nextTxt = `${c.logline}\n开场钩子：${c.hook_3s || ''}`;
                         ideaDirtyRef.current = true;
+                        setStep1ChangedForScript(true);
                         setIdeaText(nextTxt);
                         void updateProjectSettings(project.id, { prompt: nextTxt });
-                        setToast(`已选用创意方向：${c.title}`);
+                        setToast(`已选用创意方向：${c.title}`, 'success');
                       }}
                       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-left text-[12px] hover:border-[var(--accent)]"
                     >
@@ -939,7 +1335,7 @@ export const GuidedPage: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[15px] font-semibold text-[var(--text)]">实时成片画幅与视觉氛围监看</div>
                   <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                    {aspect} · {durationSec}s
+                    {aspect} · {durationNum}s
                   </span>
                 </div>
                 <div className="cinema-monitor relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#0C0C0B] p-3">
@@ -960,9 +1356,12 @@ export const GuidedPage: React.FC = () => {
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-2.5 py-2">
                     <div className="text-[10.5px] text-[var(--muted)]">预估镜头数</div>
-                    <div className="timecode mt-0.5 text-[14px] font-semibold text-[var(--text)]">
-                      {shots.length > 0 ? `${shots.length} 镜` : `~${Math.max(4, Math.round(Number(durationSec || 60) / 4))} 镜`}
+                    <div data-testid="guided-estimated-shots" className="timecode mt-0.5 text-[14px] font-semibold text-[var(--text)]">
+                      ~{estimatedShotCount} 镜
                     </div>
+                    {shots.length > 0 && shots.length !== estimatedShotCount && (
+                      <div className="mt-0.5 text-[10px] text-[var(--muted-dim)]">现有 {shots.length} 镜</div>
+                    )}
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-2.5 py-2">
                     <div className="text-[10.5px] text-[var(--muted)]">单镜节奏</div>
@@ -976,10 +1375,14 @@ export const GuidedPage: React.FC = () => {
 
                 <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[12px] text-[var(--muted)]">
                   <div><strong className="text-[var(--text)]">系列：</strong>{seriesTitle}</div>
-                  <div><strong className="text-[var(--text)]">基调：</strong>{mood} · {aspect}</div>
+                  <div><strong className="text-[var(--text)]">基调：</strong>{mood} · {aspect} · {durationNum} 秒</div>
                   <div>
                     <strong className="text-[var(--text)]">角色锁：</strong>
-                    {isCoastProject ? '主角 · 锈棕连帽大衣' : '已启用跨集角色外观与服装一致性锁定'}
+                    {characters.length > 0
+                      ? characters.slice(0, 3).map((c) => `${c.name}${c.costume ? `（${c.costume.slice(0, 12)}）` : ''}`).join('、')
+                      : isCoastProject
+                        ? '主角 · 锈棕连帽大衣'
+                        : '第 2 步可查看并编辑角色外观与服装锁'}
                   </div>
                 </div>
               </div>
@@ -1024,12 +1427,309 @@ export const GuidedPage: React.FC = () => {
           </div>
         )}
 
-        {/* Step 2: Editable Multi-Scene & Dialogue Script Editor */}
+        {/* Step 2: Editable Multi-Scene, Dialogue Script Editor & Character/Costume Lock */}
         {step === 2 && (
+          <div className="space-y-4 pt-1">
+            {step1ChangedForScript && scenes.length > 0 && (
+              <div className="surface-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/50 bg-[var(--accent-soft)]/50 px-4 py-3 text-[12.5px]">
+                <span className="text-[var(--text)]">
+                  检测到第 1 步创意文案、画幅（{aspect}）或目标时长（{durationNum} 秒）已更新，当前剧本可能仍为旧内容。
+                </span>
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  title={aiBusy ? 'AI 编剧正在重新生成剧本，请稍候…' : '按第 1 步最新创意与目标时长重新生成分场剧本与角色锁'}
+                  onClick={handleAiGenerateScript}
+                  className="btn-iris shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium disabled:opacity-40"
+                >
+                  {aiBusy ? '重新生成中…' : '一键按最新创意重写剧本'}
+                </button>
+              </div>
+            )}
+
+            <WorkstationAgentStrip
+              compact
+              station="guided_step2"
+              projectId={project.id}
+              agents={[
+                { role: 'scriptwriter', label: '首席编剧', actionLabel: '首席编剧建议', hint: '审阅并扩充当前分场结构与戏剧转折' },
+                { role: 'dialogue_coach', label: '对白润色', actionLabel: '对白润色指导', hint: '打磨角色台词的口语节奏、潜台词与情绪张力，支持一键填入首场对白' },
+                { role: 'character_designer', label: '角色服装圣经', actionLabel: '角色定妆设计', hint: '提取或细化主角与配角的外貌、服装与辨识特征，支持一键写入角色锁' },
+              ]}
+              buildPrompt={(role) => {
+                const sceneDigest = scenes.map((sc, i) => `第${i + 1}场 ${sc.title}（${sc.location}）：${sc.summary}；台词：${sc.dialogues.map((d) => `${d.speaker}：「${d.line}」`).join(' / ')}`).join('\n');
+                const charDigest = characters.map((c) => `${c.name}（${c.role}）- 外观：${c.appearance}；服装：${c.costume}`).join('；');
+                return `作品：《${seriesTitle || project.title}》（${aspect} · ${durationNum}秒 · ${mood}）\n核心创意：${ideaText || project.prompt}\n现有角色：${charDigest || '暂无'}\n现有分场剧本：\n${sceneDigest || '尚未拆场'}\n请以【${role}】身份给出可直接落地的专业方案。`;
+              }}
+              buildContext={() => ({
+                aspect,
+                duration_seconds: durationNum,
+                mood,
+                scene_count: scenes.length,
+                characters: characters.map((c) => ({ name: c.name, role: c.role, costume: c.costume })),
+              })}
+              onApplyResult={(role, data) => {
+                const sd = data.structured_data || {};
+                if (role === 'dialogue_coach') {
+                  const rawDlgs = Array.isArray(sd.dialogues) ? (sd.dialogues as Array<Record<string, unknown> | string>) : [];
+                  const parsedDlgs = rawDlgs
+                    .map((item) => {
+                      if (typeof item === 'string') {
+                        const parts = item.split(/[：:]/);
+                        return parts.length >= 2
+                          ? { speaker: parts[0].trim() || '主角', line: parts.slice(1).join('：').trim() }
+                          : { speaker: '主角', line: item.trim() };
+                      }
+                      return {
+                        speaker: String(item.speaker || item.character || '主角').trim(),
+                        line: String(item.line || item.text || item.dialogue || '').trim(),
+                      };
+                    })
+                    .filter((d) => Boolean(d.line));
+                  const fallbackLines =
+                    parsedDlgs.length > 0
+                      ? parsedDlgs
+                      : (data.suggestions || [])
+                          .map((s) => s.replace(/^[\d.\-、\s]+/, '').trim())
+                          .filter(Boolean)
+                          .slice(0, 3)
+                          .map((line) => ({ speaker: characters[0]?.name || '主角', line }));
+                  if (fallbackLines.length > 0) {
+                    scenesDirtyRef.current = true;
+                    setScriptChangedForStoryboard(true);
+                    setScenes((prev) => {
+                      if (prev.length === 0) {
+                        return [
+                          {
+                            scene_id: 'scene-01',
+                            title: '第一场 · 对白精修',
+                            location: '主场景',
+                            summary: ideaText || data.summary,
+                            dialogues: fallbackLines,
+                          },
+                        ];
+                      }
+                      return prev.map((sc, i) => (i === 0 ? { ...sc, dialogues: fallbackLines } : sc));
+                    });
+                  }
+                } else if (role === 'character_designer') {
+                  const rawChars = Array.isArray(sd.characters) ? (sd.characters as Array<Record<string, unknown>>) : [];
+                  const parsed = rawChars
+                    .map((c, idx) => ({
+                      id: `agent-char-${Date.now()}-${idx}`,
+                      name: String(c.name || '').trim(),
+                      role: String(c.role || '主角').trim(),
+                      appearance: String(c.appearance || c.look || '保持人物轮廓与发型一致').trim(),
+                      costume: String(c.costume || c.wardrobe || '保持标志服装一致').trim(),
+                    }))
+                    .filter((c) => Boolean(c.name));
+                  if (parsed.length > 0) {
+                    setCharacters((prev) => {
+                      const map = new Map(prev.map((c) => [c.name.toLowerCase(), c]));
+                      for (const p of parsed) map.set(p.name.toLowerCase(), p);
+                      return Array.from(map.values());
+                    });
+                    if (backendOnline && project.id !== 'workspace-default' && project.id !== 'coast-light' && !project.id.startsWith('proj-')) {
+                      void Promise.allSettled(
+                        parsed.map((p) =>
+                          narralumeApi.createCharacter({
+                            project_id: project.id,
+                            name: p.name,
+                            role: p.role,
+                            appearance: p.appearance,
+                            costume: p.costume,
+                          }),
+                        ),
+                      ).then(() => loadCharacters(project.id));
+                    }
+                  } else {
+                    setEditingCharName(null);
+                    setCharNameInput(characters[0]?.name || '主角');
+                    setCharAppearanceInput(data.summary.slice(0, 80));
+                    setCharCostumeInput((data.suggestions[0] || '').slice(0, 80));
+                    setCharFormOpen(true);
+                  }
+                } else if (role === 'scriptwriter') {
+                  const rawScenes = Array.isArray(sd.scenes) ? (sd.scenes as Array<Record<string, unknown>>) : [];
+                  if (rawScenes.length > 0) {
+                    scenesDirtyRef.current = true;
+                    setScriptChangedForStoryboard(true);
+                    setScenes(
+                      rawScenes.map((sc, idx) => ({
+                        scene_id: String(sc.scene_id || `scene-0${idx + 1}`),
+                        title: String(sc.title || `第 ${idx + 1} 场`),
+                        location: String(sc.location || '主场景'),
+                        summary: String(sc.summary || ''),
+                        dialogues: Array.isArray(sc.dialogues) && sc.dialogues.length > 0
+                          ? (sc.dialogues as Array<Record<string, unknown>>).map((d) => ({
+                              speaker: String(d.speaker || '主角'),
+                              line: String(d.line || ''),
+                            }))
+                          : [{ speaker: '旁白', line: String(sc.summary || '') }],
+                      })),
+                    );
+                  } else if (data.summary) {
+                    scenesDirtyRef.current = true;
+                    setScriptChangedForStoryboard(true);
+                    setScenes((prev) => [
+                      ...prev,
+                      {
+                        scene_id: `scene-0${prev.length + 1}`,
+                        title: `第 ${prev.length + 1} 场 · AI 编剧建议场次`,
+                        location: '主场景',
+                        summary: data.summary,
+                        dialogues: [{ speaker: characters[0]?.name || '主角', line: data.suggestions[0] || '' }],
+                      },
+                    ]);
+                  }
+                }
+              }}
+              applyLabel="一键填入剧本/角色"
+            />
+
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_290px]">
             <div className="space-y-3.5">
+              {/* Step 2 Character Bible & Costume Lock Cards */}
+              <section
+                data-testid="guided-character-lock-panel"
+                className="surface-card scroll-mt-16 space-y-3 p-4 md:p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-[var(--accent)]" />
+                    <h3 className="text-[15px] font-semibold text-[var(--text)]">角色人设与服装锁</h3>
+                    <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                      {characters.length} 位角色已锁定
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="guided-add-character-btn"
+                    onClick={openNewCharacterForm}
+                    className="flex items-center gap-1 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>新增角色锁</span>
+                  </button>
+                </div>
+
+                {charFormOpen && (
+                  <div className="space-y-2.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--bg)]/80 p-3.5 text-[12.5px]">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[var(--text)]">
+                        {editingCharName ? `编辑角色锁：${editingCharName}` : '新增角色人设与服装定妆锁'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCharFormOpen(false)}
+                        className="text-[var(--muted)] hover:text-[var(--text)]"
+                        aria-label="关闭角色编辑表单"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        data-testid="guided-char-name-input"
+                        value={charNameInput}
+                        onChange={(e) => setCharNameInput(e.target.value)}
+                        placeholder="角色姓名（如：林澈 / 主角）"
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12.5px] text-[var(--text)]"
+                      />
+                      <input
+                        type="text"
+                        data-testid="guided-char-role-input"
+                        value={charRoleInput}
+                        onChange={(e) => setCharRoleInput(e.target.value)}
+                        placeholder="角色定位（如：主角 / 配角 / 记者）"
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12.5px] text-[var(--text)]"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      data-testid="guided-char-appearance-input"
+                      value={charAppearanceInput}
+                      onChange={(e) => setCharAppearanceInput(e.target.value)}
+                      placeholder="外观特征（年龄、发型、五官与气质，例如：26岁东亚女性，齐肩微卷黑发，眼神坚毅）"
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12.5px] text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      data-testid="guided-char-costume-input"
+                      value={charCostumeInput}
+                      onChange={(e) => setCharCostumeInput(e.target.value)}
+                      placeholder="标志服装与道具锁（例如：锈棕连帽防风大衣 + 复古胶片相机，全程保持不变）"
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12.5px] text-[var(--text)]"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCharFormOpen(false)}
+                        className="rounded-lg border border-[var(--border)] px-3 py-1 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="guided-char-save-btn"
+                        disabled={charSaving}
+                        title={charSaving ? '正在保存角色人设与服装锁，请稍候…' : '保存角色外观与服装定妆锁并供第 3 步分镜绑定'}
+                        onClick={() => void handleSaveCharacter()}
+                        className="btn-iris rounded-lg px-4 py-1 text-[12px] font-medium disabled:opacity-40"
+                      >
+                        {charSaving ? '保存中…' : '保存角色锁'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {characters.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/45 px-4 py-3 text-[12px] text-[var(--muted)]">
+                    尚未检测到角色设定卡片。点击右上角「新增角色锁」或运行「AI 按创意生成分场剧本」后，角色外观与服装锁将清晰呈现在此，供第 3 步逐镜绑定。
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {characters.map((ch) => (
+                      <div
+                        key={ch.id}
+                        className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <Lock className="h-3 w-3 shrink-0 text-[var(--accent)]" />
+                              <span className="truncate font-semibold text-[var(--text)]">{ch.name}</span>
+                              <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
+                                {ch.role}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openEditCharacterForm(ch)}
+                              className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-[var(--muted)] hover:text-[var(--accent)]"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              <span>编辑</span>
+                            </button>
+                          </div>
+                          <div className="text-[11.5px] text-[var(--muted)]">
+                            <strong className="text-[var(--text)]/85">外观：</strong>
+                            {ch.appearance || '保持人物五官与发色跨镜一致'}
+                          </div>
+                          <div className="text-[11.5px] text-[var(--muted)]">
+                            <strong className="text-[var(--text)]/85">服装：</strong>
+                            {ch.costume || '保持标志性服装款式一致'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
               {scenes.length === 0 && (
-                <div className="surface-card flex flex-col items-center justify-center gap-3 p-8 text-center">
+                <div className="surface-card scroll-mt-16 flex flex-col items-center justify-center gap-3 p-8 text-center">
                   <Sparkles className="h-7 w-7 text-[var(--accent)]" />
                   <div className="text-[15px] font-semibold text-[var(--text)]">还没有分场剧本</div>
                   <p className="max-w-[420px] text-[12.5px] text-[var(--muted)]">
@@ -1039,6 +1739,7 @@ export const GuidedPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={aiBusy}
+                      title={aiBusy ? 'AI 编剧正在生成分场剧本，请稍候…' : '根据第 1 步创意与时长一键生成分场剧本和角色锁'}
                       onClick={handleAiGenerateScript}
                       className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium disabled:opacity-40"
                     >
@@ -1049,13 +1750,14 @@ export const GuidedPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         scenesDirtyRef.current = true;
+                        setScriptChangedForStoryboard(true);
                         setScenes([
                           {
                             scene_id: 'scene-01',
                             title: '第一场 · 开场建立',
                             location: '主场景 · 日/夜',
                             summary: ideaText || '开场建立人物处境与视觉悬念。',
-                            dialogues: [{ speaker: '主角', line: '' }],
+                            dialogues: [{ speaker: characters[0]?.name || '主角', line: '' }],
                           },
                         ]);
                       }}
@@ -1067,13 +1769,14 @@ export const GuidedPage: React.FC = () => {
                 </div>
               )}
               {scenes.map((sc, idx) => (
-                <div key={sc.scene_id} className="surface-card space-y-3 p-5">
+                <div key={sc.scene_id} className="surface-card scroll-mt-16 space-y-3 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <input
                       type="text"
                       value={sc.title}
                       onChange={(e) => {
                         scenesDirtyRef.current = true;
+                        setScriptChangedForStoryboard(true);
                         setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it)));
                       }}
                       className="min-w-[200px] flex-1 bg-transparent text-[15.5px] font-semibold text-[var(--text)] focus:outline-none"
@@ -1083,6 +1786,7 @@ export const GuidedPage: React.FC = () => {
                       value={sc.location}
                       onChange={(e) => {
                         scenesDirtyRef.current = true;
+                        setScriptChangedForStoryboard(true);
                         setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, location: e.target.value } : it)));
                       }}
                       className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--muted)]"
@@ -1093,6 +1797,7 @@ export const GuidedPage: React.FC = () => {
                     value={sc.summary}
                     onChange={(e) => {
                       scenesDirtyRef.current = true;
+                      setScriptChangedForStoryboard(true);
                       setScenes((prev) => prev.map((it, i) => (i === idx ? { ...it, summary: e.target.value } : it)));
                     }}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[13px] leading-relaxed text-[var(--text)]"
@@ -1106,10 +1811,11 @@ export const GuidedPage: React.FC = () => {
                         type="button"
                         onClick={() => {
                           scenesDirtyRef.current = true;
+                          setScriptChangedForStoryboard(true);
                           setScenes((prev) =>
                             prev.map((it, i) =>
                               i === idx
-                                ? { ...it, dialogues: [...it.dialogues, { speaker: '主角', line: '' }] }
+                                ? { ...it, dialogues: [...it.dialogues, { speaker: characters[0]?.name || '主角', line: '' }] }
                                 : it,
                             ),
                           );
@@ -1127,6 +1833,7 @@ export const GuidedPage: React.FC = () => {
                           value={dlg.speaker}
                           onChange={(e) => {
                             scenesDirtyRef.current = true;
+                            setScriptChangedForStoryboard(true);
                             setScenes((prev) =>
                               prev.map((it, i) =>
                                 i === idx
@@ -1145,6 +1852,7 @@ export const GuidedPage: React.FC = () => {
                           value={dlg.line}
                           onChange={(e) => {
                             scenesDirtyRef.current = true;
+                            setScriptChangedForStoryboard(true);
                             setScenes((prev) =>
                               prev.map((it, i) =>
                                 i === idx
@@ -1167,6 +1875,7 @@ export const GuidedPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   scenesDirtyRef.current = true;
+                  setScriptChangedForStoryboard(true);
                   setScenes((prev) => [
                     ...prev,
                     {
@@ -1174,7 +1883,7 @@ export const GuidedPage: React.FC = () => {
                       title: `第 ${prev.length + 1} 场 · 剧情推进`,
                       location: '主场景',
                       summary: '延续前场因果逻辑与角色造型，推进核心冲突。',
-                      dialogues: [{ speaker: '主角', line: '' }],
+                      dialogues: [{ speaker: characters[0]?.name || '主角', line: '' }],
                     },
                   ]);
                 }}
@@ -1190,6 +1899,7 @@ export const GuidedPage: React.FC = () => {
                 type="button"
                 data-testid="guided-save-script-btn"
                 disabled={scenes.length === 0}
+                title={scenes.length === 0 ? '请先生成或手动新增至少一场剧本，再保存修改' : '保存当前所有场次与对白到工程版本历史'}
                 onClick={async () => {
                   scenesDirtyRef.current = false;
                   await updateScriptOutline(
@@ -1213,6 +1923,7 @@ export const GuidedPage: React.FC = () => {
               <button
                 type="button"
                 disabled={aiBusy}
+                title={aiBusy ? 'AI 编剧正在生成分场剧本，请稍候…' : '按第 1 步最新创意与目标时长生成分场剧本与角色锁'}
                 onClick={handleAiGenerateScript}
                 className="btn-iris flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-[13px] font-medium disabled:opacity-40"
               >
@@ -1225,16 +1936,92 @@ export const GuidedPage: React.FC = () => {
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px] text-[var(--muted)]">
                 <div>当前场次：{scenes.length} 场</div>
                 <div className="mt-1">总台词句数：{scenes.reduce((n, s) => n + s.dialogues.length, 0)} 句</div>
+                <div className="mt-1">已锁角色数：{characters.length} 位</div>
               </div>
             </aside>
           </div>
+          </div>
         )}
 
-        {/* Step 3: 1:1 Storyboard matching reference 02_引导制作.png + Per-Shot Lock */}
+        {/* Step 3: 1:1 Storyboard matching reference 02_引导制作.png + Per-Shot Lock & Character Binding */}
         {step === 3 && (
+          <div className="space-y-4">
+            {scriptChangedForStoryboard && shots.length > 0 && (
+              <div className="surface-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/50 bg-[var(--accent-soft)]/50 px-4 py-3 text-[12.5px]">
+                <span className="text-[var(--text)]">
+                  检测到剧本内容或目标时长（{durationNum} 秒 / 约 {estimatedShotCount} 镜）已更新，点击可按最新剧本重拆未锁定分镜。
+                </span>
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  title={aiBusy ? 'AI 分镜导演正在拆解分镜，请稍候…' : '按最新剧本与目标时长重新拆解未锁定分镜（已锁定镜头受保护）'}
+                  onClick={handleAiGenerateStoryboard}
+                  className="btn-iris shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium disabled:opacity-40"
+                >
+                  {aiBusy ? '拆镜中…' : '按最新剧本重拆未锁定分镜'}
+                </button>
+              </div>
+            )}
+
+            <WorkstationAgentStrip
+              compact
+              station="guided_step3"
+              projectId={project.id}
+              agents={[
+                { role: 'storyboard', label: '分镜运镜导演', actionLabel: '分镜运镜建议', hint: '审视当前分镜景别、运镜衔接与总时长节奏' },
+                { role: 'prompt_engineer', label: '画面提示词精修', actionLabel: '提示词精修专家', hint: '强化当前选中/编辑镜头的电影光影、材质与镜头语言，支持一键填入' },
+              ]}
+              buildPrompt={(role) => {
+                const focusShot = shots.find((s) => s.id === editingShotId) || suggestedTipShot || shots[0];
+                const charList = characters.map((c) => `${c.name}（${c.costume || c.appearance}）`).join('、');
+                return `作品：《${seriesTitle || project.title}》（${aspect} · ${durationNum}秒 · ${mood}）\n角色锁：${charList || '无'}\n当前共 ${shots.length} 镜；焦点镜头：${focusShot ? `「${focusShot.title}」描述：${focusShot.prompt}` : '尚未拆镜'}\n请以【${role}】身份给出可直接填入镜头的电影感画面描述与运镜优化建议。`;
+              }}
+              buildContext={() => ({
+                aspect,
+                duration_seconds: durationNum,
+                mood,
+                shot_count: shots.length,
+                editing_shot_id: editingShotId,
+              })}
+              onApplyResult={(role, data) => {
+                const sd = data.structured_data || {};
+                const targetShot = shots.find((s) => s.id === editingShotId) || suggestedTipShot || shots[0];
+                if (role === 'prompt_engineer') {
+                  const refined =
+                    (typeof sd.optimized_prompt === 'string' && sd.optimized_prompt.trim()) ||
+                    (data.suggestions[0] && data.suggestions[0].trim()) ||
+                    data.summary.trim();
+                  if (targetShot && refined) {
+                    void updateShot(project.id, targetShot.id, { prompt: refined });
+                    setEditingShotId(targetShot.id);
+                  } else if (!targetShot) {
+                    setToast('请先添加或拆解至少一个镜头，再填入精修提示词', 'warning');
+                  }
+                } else if (role === 'storyboard') {
+                  const rawShots = Array.isArray(sd.shots) ? (sd.shots as Array<Record<string, unknown>>) : [];
+                  if (rawShots.length > 0 && rawShots[0]?.prompt) {
+                    const first = rawShots[0];
+                    if (targetShot && !targetShot.locked) {
+                      void updateShot(project.id, targetShot.id, {
+                        title: String(first.title || targetShot.title),
+                        prompt: String(first.prompt),
+                      });
+                    } else {
+                      void addShot(project.id, String(first.title || 'AI 建议新镜头'), String(first.prompt));
+                    }
+                  } else if (targetShot && !targetShot.locked && (data.suggestions[0] || data.summary)) {
+                    void updateShot(project.id, targetShot.id, {
+                      prompt: `${targetShot.prompt}；${(data.suggestions[0] || data.summary).slice(0, 120)}`,
+                    });
+                  }
+                }
+              }}
+              applyLabel="一键填入当前镜头"
+            />
+
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_270px]">
             {/* T10 Real-Time Sampling Broadcast Monitor for Step 3 Active Generation */}
-            {livePreview.activeJobId && (
+            {hasActiveGuidedJobs && livePreview.activeJobId && (
               <div className="surface-card col-span-full grid grid-cols-1 gap-4 p-4 md:grid-cols-[1.15fr_1fr]">
                 <div className="cinema-monitor relative aspect-[16/9] overflow-hidden rounded-xl bg-[#0D0D0C]">
                   <MediaPreview
@@ -1242,15 +2029,11 @@ export const GuidedPage: React.FC = () => {
                     alt="当前渲染镜头"
                     className="h-full w-full object-cover"
                   />
-                  <LiveSamplingOverlay preview={livePreview} />
+                  {livePreview.activeJobId !== 'preview-paused' && <LiveSamplingOverlay preview={livePreview} />}
                 </div>
                 <div className="flex flex-col justify-center gap-2 px-1">
                   <div className="text-[15px] font-semibold text-[var(--text)]">正在实时渲染镜头画面</div>
-                  <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
-                    {livePreview.hasLivePreview
-                      ? `引擎已推回第 ${livePreview.step}/${livePreview.totalSteps || '?'} 步实时采样预览帧，渲染完成后将自动写入当前分镜与时间线。`
-                      : livePreview.engineNote}
-                  </p>
+                  <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">{renderLiveSamplingNote()}</p>
                 </div>
               </div>
             )}
@@ -1266,6 +2049,7 @@ export const GuidedPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={aiBusy}
+                      title={aiBusy ? 'AI 分镜导演正在拆解分镜，请稍候…' : '根据当前剧本与目标时长自动拆解分镜表'}
                       onClick={handleAiGenerateStoryboard}
                       className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-2 text-[13px] font-medium disabled:opacity-40"
                     >
@@ -1288,20 +2072,21 @@ export const GuidedPage: React.FC = () => {
                   shot={shot}
                   index={idx}
                   editing={editingShotId === shot.id}
+                  characters={characters}
                   onToggleEdit={() => setEditingShotId(editingShotId === shot.id ? null : shot.id)}
                   onUpdate={(patch) => updateShot(project.id, shot.id, patch)}
                   onOptimizePrompt={async () => {
                     if (!backendOnline) {
                       updateShot(project.id, shot.id, { prompt: `${shot.prompt}（35mm 电影镜头，层次光影与细节特写）` });
-                      setToast('已优化镜头提示词');
+                      setToast('已优化镜头提示词', 'success');
                       return;
                     }
                     try {
                       const opt = await narralumeApi.aiOptimizePrompt(project.id, shot.prompt, shot.id);
                       await updateShot(project.id, shot.id, { prompt: opt.optimized_prompt });
-                      setToast(`AI 导演已优化第 ${idx + 1} 镜画面描述`);
+                      setToast(`AI 导演已优化第 ${idx + 1} 镜画面描述`, 'success');
                     } catch (err) {
-                      setToast(`提示词优化提示：${formatApiError(err)}`);
+                      setToast(`提示词优化失败：${formatApiError(err)}`, 'error');
                     }
                   }}
                   onOpenCamera={() => {
@@ -1312,6 +2097,7 @@ export const GuidedPage: React.FC = () => {
                     setActiveShotId(shot.id);
                     navigate(`/projects/${project.id}/assisted`);
                   }}
+                  onGoToCharacters={() => void handleGoToStep(2)}
                   onDropReorder={handleDropReorder}
                 />
               ))}
@@ -1328,6 +2114,7 @@ export const GuidedPage: React.FC = () => {
                 <button
                   type="button"
                   disabled={shots.length === 0}
+                  title={shots.length === 0 ? '请先生成或新增至少一个分镜后，再一键精修关键镜头' : '由 AI 导演精修关键镜头的景别、光影与构图描述'}
                   onClick={handleApplyDirectorTip}
                   className="btn-iris mt-4 w-full rounded-xl py-2 text-[13.5px] font-medium disabled:opacity-40"
                 >
@@ -1338,6 +2125,7 @@ export const GuidedPage: React.FC = () => {
               <button
                 type="button"
                 disabled={aiBusy}
+                title={aiBusy ? 'AI 分镜导演正在拆解分镜，请稍候…' : '按第 2 步剧本与目标时长拆解分镜（已锁定镜头受保护）'}
                 onClick={handleAiGenerateStoryboard}
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/60 bg-[var(--accent-soft)] py-2.5 text-[13px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
               >
@@ -1357,16 +2145,54 @@ export const GuidedPage: React.FC = () => {
               <div className="mt-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5 text-[12px] text-[var(--muted)]">
                 <div className="font-medium text-[var(--text)]">当前阶段：{STEPS[step - 1]?.label}</div>
                 <p className="mt-1 leading-relaxed">
-                  共 {shots.length} 个分镜（已锁定 {shots.filter((s) => s.locked).length} 镜），支持拖拽排序、单镜锁定与随时切换至 AI 辅助或专业手动。
+                  共 {shots.length} 个分镜（已锁定 {shots.filter((s) => s.locked).length} 镜），点单镜「编辑」可绑定出场角色锁，随时切入 AI 辅助或专业精剪。
                 </p>
               </div>
             </aside>
           </div>
+          </div>
         )}
 
-        {/* Step 4: Honest Per-Shot Generation Monitor & Lock Queue */}
+        {/* Step 4: Honest Per-Shot Generation Monitor & Safe Batch Confirmation Queue */}
         {step === 4 && (
-          <div className="space-y-4">
+          <div className="space-y-4 pb-28">
+            {awaitingBatchConfirm && shots.filter((s) => !s.locked).length > 0 && !hasActiveGuidedJobs && (
+              <div
+                data-testid="guided-batch-confirm-banner"
+                className="surface-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/55 bg-[var(--accent-soft)]/60 px-4 py-3.5 text-[13px]"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-semibold text-[var(--text)]">
+                    分镜已确认，尚未推送 GPU 队列 · 请先核对生成模式再启动
+                  </div>
+                  <div className="text-[12px] text-[var(--muted)]">
+                    将生成 {shots.filter((s) => !s.locked).length} 个未锁定镜头（已锁定 {shots.filter((s) => s.locked).length} 镜受保护）；建议新手先选「先出高清首帧关键帧」预览构图再生成动态视频。
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAwaitingBatchConfirm(false)}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+                  >
+                    稍后逐镜提交
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="guided-confirm-start-batch-btn"
+                    onClick={async () => {
+                      setAwaitingBatchConfirm(false);
+                      await generateAllShots(project.id, genCapability);
+                    }}
+                    className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-medium"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>立即开始批量生成（{shots.filter((s) => !s.locked).length} 镜）</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="flex items-center gap-2.5 text-[14px]">
                 <Clock className="h-4 w-4 text-[var(--accent)]" />
@@ -1388,16 +2214,27 @@ export const GuidedPage: React.FC = () => {
                 />
                 <button
                   type="button"
-                  onClick={() => generateAllShots(project.id, genCapability)}
-                  className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium"
+                  disabled={shots.filter((s) => !s.locked).length === 0}
+                  title={
+                    shots.length === 0
+                      ? '当前工程尚未建立分镜，请先返回第 3 步拆镜'
+                      : shots.filter((s) => !s.locked).length === 0
+                        ? '全部镜头均已锁定受保护，请先解锁需要重新生成的镜头'
+                        : '按当前所选模式批量提交全部未锁定镜头至生成队列'
+                  }
+                  onClick={async () => {
+                    setAwaitingBatchConfirm(false);
+                    await generateAllShots(project.id, genCapability);
+                  }}
+                  className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium disabled:opacity-40"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>批量提交全部未锁定镜头</span>
+                  <span>立即开始批量生成</span>
                 </button>
               </div>
             </div>
-            {/* T10 Real-Time Sampling Broadcast Monitor for Step 3 Active Generation */}
-            {livePreview.activeJobId && (
+            {/* T10 Real-Time Sampling Broadcast Monitor for Step 4 Active Generation */}
+            {hasActiveGuidedJobs && livePreview.activeJobId && (
               <div className="surface-card col-span-full grid grid-cols-1 gap-4 p-4 md:grid-cols-[1.15fr_1fr]">
                 <div className="cinema-monitor relative aspect-[16/9] overflow-hidden rounded-xl bg-[#0D0D0C]">
                   <MediaPreview
@@ -1405,15 +2242,11 @@ export const GuidedPage: React.FC = () => {
                     alt="当前渲染镜头"
                     className="h-full w-full object-cover"
                   />
-                  <LiveSamplingOverlay preview={livePreview} />
+                  {livePreview.activeJobId !== 'preview-paused' && <LiveSamplingOverlay preview={livePreview} />}
                 </div>
                 <div className="flex flex-col justify-center gap-2 px-1">
                   <div className="text-[15px] font-semibold text-[var(--text)]">正在实时渲染镜头画面</div>
-                  <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
-                    {livePreview.hasLivePreview
-                      ? `引擎已推回第 ${livePreview.step}/${livePreview.totalSteps || '?'} 步实时采样预览帧，渲染完成后将自动写入当前分镜与时间线。`
-                      : livePreview.engineNote}
-                  </p>
+                  <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">{renderLiveSamplingNote()}</p>
                 </div>
               </div>
             )}
@@ -1463,6 +2296,7 @@ export const GuidedPage: React.FC = () => {
                         <button
                           type="button"
                           disabled={shot.locked}
+                          title={shot.locked ? '当前镜头已锁定受保护，请先点击右侧「已锁定」解锁后再提交生成' : '提交当前镜头至算力队列生成'}
                           onClick={() => submitShotGenerate(project.id, shot.id, genCapability)}
                           className="flex items-center gap-1 rounded-lg border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[12px] text-[var(--text)] disabled:opacity-40"
                         >
@@ -1499,22 +2333,36 @@ export const GuidedPage: React.FC = () => {
           </div>
         )}
 
-        {/* Step 5: Playable Sequence Preview & Commercial Export Hub */}
+        {/* Step 5: Playable Sequence Preview (Respecting Project Aspect Ratio) & Commercial Export Hub */}
         {step === 5 && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.25fr_1fr]">
             <div className="surface-card flex flex-col gap-3 overflow-hidden p-4">
-              <div className="relative aspect-[16/9] overflow-hidden rounded-xl bg-[#151515]">
-                <MediaPreview
-                  src={previewShot?.preview_url}
-                  alt={previewShot?.title || '成片预览'}
-                  playing={previewPlaying}
-                  seekTimeSec={previewSeekSec}
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm">
-                  {shots.length > 0
-                    ? `镜头 ${previewShotIdx + 1} / ${shots.length} · ${previewShot?.title}`
-                    : '尚未生成分镜画面 · 请先返回第 3 步拆镜'}
+              <div className="cinema-monitor relative flex min-h-[280px] items-center justify-center overflow-hidden rounded-xl bg-[#0D0D0C] p-3">
+                <div
+                  data-testid="guided-step5-preview-frame"
+                  className={`relative overflow-hidden rounded-lg border border-white/15 bg-black shadow-2xl ${
+                    aspect === '9:16'
+                      ? 'aspect-[9/16] h-[440px] max-h-[58vh]'
+                      : aspect === '1:1'
+                        ? 'aspect-square h-[360px] max-h-[54vh]'
+                        : 'aspect-[16/9] w-full'
+                  }`}
+                >
+                  <MediaPreview
+                    src={previewShot?.preview_url}
+                    alt={previewShot?.title || '成片预览'}
+                    playing={previewPlaying}
+                    seekTimeSec={previewSeekSec}
+                    className="h-full w-full object-contain bg-black"
+                  />
+                  <div className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm">
+                    {shots.length > 0
+                      ? `镜头 ${previewShotIdx + 1} / ${shots.length} · ${previewShot?.title}`
+                      : '尚未生成分镜画面 · 请先返回第 3 步拆镜'}
+                  </div>
+                  <div className="timecode absolute right-3 top-3 rounded-full bg-black/68 px-2 py-0.5 text-[10.5px] text-white/85 backdrop-blur-sm">
+                    {aspect}
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-3 text-[12px] text-[var(--muted)]">
@@ -1629,14 +2477,18 @@ export const GuidedPage: React.FC = () => {
 
           <button
             type="button"
+            disabled={aiBusy}
+            title={aiBusy ? 'AI 正在同步生成内容，请稍候…' : undefined}
             onClick={handleConfirmNext}
-            className="btn-iris flex items-center gap-2 rounded-full px-6 py-2.5 text-[14px] font-medium"
+            className="btn-iris flex items-center gap-2 rounded-full px-6 py-2.5 text-[14px] font-medium disabled:opacity-50"
           >
             <span>
               {step === 3
-                ? `确认分镜，开始生成（${shots.filter((s) => !s.locked).length} 镜）`
+                ? `确认分镜，进入生成准备（${shots.filter((s) => !s.locked).length} 镜）`
                 : step < 5
-                  ? '保存并进入下一步'
+                  ? aiBusy
+                    ? '正在保存并同步…'
+                    : '保存并进入下一步'
                   : '进入专业精剪'}
             </span>
             <ArrowRight className="h-4 w-4" />
@@ -1666,10 +2518,13 @@ export const GuidedPage: React.FC = () => {
             label: s.label,
             state: s.num < step ? 'done' : s.num === step ? 'active' : 'pending',
           }))}
-          onStartOrResume={() => generateAllShots(project.id, genCapability)}
+          onStartOrResume={() => {
+            setAwaitingBatchConfirm(false);
+            void generateAllShots(project.id, genCapability);
+          }}
           onPause={async () => {
             if (!backendOnline) {
-              setToast('已暂停当前引导生成队列');
+              setToast('已暂停当前引导生成队列', 'info');
               return;
             }
             try {
@@ -1677,21 +2532,28 @@ export const GuidedPage: React.FC = () => {
               const pending = (res.items || []).filter((j) =>
                 ['queued', 'waiting_device', 'running', 'leased'].includes(String(j.state || '').toLowerCase()),
               );
-              await Promise.all(pending.map((j) => narralumeApi.cancelJob(String(j.id), 'guided_paused').catch(() => {})));
+              const cancelRes = await Promise.allSettled(
+                pending.map((j) => narralumeApi.cancelJob(String(j.id), 'guided_paused')),
+              );
+              const failedCancelCount = cancelRes.filter((r) => r.status === 'rejected').length;
               for (const sh of shots) {
                 if (['queued', 'waiting_device', 'running', 'generating', 'leased'].includes(String(sh.status || '').toLowerCase())) {
                   await updateShot(project.id, sh.id, { status: 'storyboard_ready' });
                 }
               }
               await selectProject(project.id);
-              setToast(`已暂停并撤回 ${pending.length} 个未完成镜头生成任务`);
+              if (failedCancelCount > 0) {
+                setToast(`已暂停并撤回 ${pending.length - failedCancelCount} 项任务，另有 ${failedCancelCount} 项取消未获确认`, 'warning');
+              } else {
+                setToast(`已暂停并撤回 ${pending.length} 个未完成镜头生成任务`, 'success');
+              }
             } catch (err) {
-              setToast(`暂停镜头生成失败：${formatApiError(err)}`);
+              setToast(`暂停镜头生成失败：${formatApiError(err)}`, 'error');
             }
           }}
           onTakeover={() => navigate(`/projects/${project.id}/manual`)}
         />
-        {step === 4 && <div className="h-20" />}
+        {step === 4 && <div className="h-24" />}
       </div>
     </AppShell>
   );

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 
 import { StudioSwitch } from '@/components/StudioControls';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const TEMPLATE_KIND_LABELS: Record<string, string> = {
@@ -62,6 +62,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
   const [newTplId, setNewTplId] = useState<string>('');
   const [newTplKind, setNewTplKind] = useState<'comfyui_workflow' | 'pipeline_dag'>('comfyui_workflow');
   const [savingTpl, setSavingTpl] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const hydrateSettingsForm = (cfg: Record<string, unknown>) => {
     setSettings(cfg);
@@ -104,8 +105,13 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
         setSelectedTplId('');
         setTplJsonDraft('{}');
       }
-    } catch {
-      // Backend offline — keep clean empty state without inventing hardcoded fallbacks
+      setLoadError(null);
+    } catch (err) {
+      const msg = `加载创作偏好与工作流模板失败：${formatApiError(err)}`;
+      setLoadError(msg);
+      if (backendOnline) {
+        setToast(msg, 'error');
+      }
     } finally {
       setLoading(false);
     }
@@ -160,9 +166,9 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
       }
       const res = await narralumeApi.patchStudioSettings(patch);
       hydrateSettingsForm(res.settings || {});
-      setToast('创作偏好已保存，新建与后续生成将立即生效');
+      setToast('创作偏好已保存，新建与后续生成将立即生效', 'success');
     } catch (err) {
-      setToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`保存创作偏好失败：${formatApiError(err)}`, 'error');
     } finally {
       setSavingSettings(false);
     }
@@ -173,9 +179,9 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
     try {
       const res = await narralumeApi.resetStudioSettings();
       hydrateSettingsForm(res.settings || {});
-      setToast('已恢复出厂推荐创作设置');
+      setToast('已恢复出厂推荐创作设置', 'success');
     } catch (err) {
-      setToast(`恢复默认设置失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`恢复默认设置失败：${formatApiError(err)}`, 'error');
     } finally {
       setSavingSettings(false);
     }
@@ -187,15 +193,18 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
   };
 
   const handleSaveTemplate = async () => {
-    if (!selectedTplId.trim()) return;
+    if (!selectedTplId.trim()) {
+      setToast('请先在左侧列表选择一个要保存的工作流模板', 'warning');
+      return;
+    }
     setSavingTpl(true);
     try {
       const parsed = JSON.parse(tplJsonDraft) as Record<string, unknown>;
       await narralumeApi.saveWorkflowTemplate(selectedTplId, parsed);
       await loadAll(selectedTplId);
-      setToast(`自定义工作流「${selectedTplId}」已保存，下次生成立即生效`);
+      setToast(`自定义工作流「${selectedTplId}」已保存，下次生成立即生效`, 'success');
     } catch (err) {
-      setToast(`保存工作流失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`保存工作流失败：${formatApiError(err)}`, 'error');
     } finally {
       setSavingTpl(false);
     }
@@ -203,7 +212,10 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
 
   const handleCreateTemplate = async () => {
     const tid = newTplId.trim();
-    if (!tid) return;
+    if (!tid) {
+      setToast('请先输入新工作流模板名称（例如 custom_video_flow）', 'warning');
+      return;
+    }
     setSavingTpl(true);
     try {
       const skeleton: Record<string, unknown> =
@@ -214,24 +226,27 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
       setNewTplId('');
       setSelectedTplId(tid);
       await loadAll(tid);
-      setToast(`已新建工作流模板：${tid}`);
+      setToast(`已新建工作流模板：${tid}`, 'success');
     } catch (err) {
-      setToast(`新建模板失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`新建模板失败：${formatApiError(err)}`, 'error');
     } finally {
       setSavingTpl(false);
     }
   };
 
   const handleDeleteTemplate = async () => {
-    if (!selectedTplId.trim()) return;
+    if (!selectedTplId.trim()) {
+      setToast('请先在左侧列表选择一个要删除的工作流模板', 'warning');
+      return;
+    }
     setSavingTpl(true);
     try {
       await narralumeApi.deleteWorkflowTemplate(selectedTplId);
       setSelectedTplId('');
       await loadAll('');
-      setToast(`已删除工作流模板：${selectedTplId}`);
+      setToast(`已删除工作流模板：${selectedTplId}`, 'success');
     } catch (err) {
-      setToast(`删除模板失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`删除模板失败：${formatApiError(err)}`, 'error');
     } finally {
       setSavingTpl(false);
     }
@@ -247,9 +262,9 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
         setSelectedTplId(String(items[0].id));
         setTplJsonDraft(JSON.stringify(items[0], null, 2));
       }
-      setToast(`已恢复全部 ${items.length} 套出厂工作流模板`);
+      setToast(`已恢复全部 ${items.length} 套出厂工作流模板`, 'success');
     } catch (err) {
-      setToast(`恢复工作流模板失败：${err instanceof Error ? err.message : String(err)}`);
+      setToast(`恢复工作流模板失败：${formatApiError(err)}`, 'error');
     } finally {
       setSavingTpl(false);
     }
@@ -291,6 +306,22 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/45 bg-[var(--warning)]/10 px-3.5 py-2 text-[12px] text-[var(--text)]"
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-0.5 text-[11.5px] font-medium hover:border-[var(--accent)]"
+            >
+              重新加载
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 p-5 text-[13px] text-[var(--muted)]">
@@ -623,6 +654,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                   <button
                     type="button"
                     disabled={!newTplId.trim() || savingTpl}
+                    title={!newTplId.trim() ? '请先在左侧输入框填写新模板名称' : savingTpl ? '正在处理模板请求…' : '新建自定义工作流模板'}
                     onClick={handleCreateTemplate}
                     className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
                   >
@@ -685,6 +717,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                       <button
                         type="button"
                         disabled={!selectedTplId || savingTpl}
+                        title={!selectedTplId ? '请先在左侧列表选择一个模板' : savingTpl ? '正在处理模板请求…' : '删除当前选中的工作流模板'}
                         onClick={handleDeleteTemplate}
                         className="flex items-center gap-1 rounded-lg border border-[var(--error)]/40 px-2.5 py-1 text-[12px] text-[var(--error)] hover:bg-[var(--error)]/10 disabled:opacity-40"
                       >
@@ -695,6 +728,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
                         type="button"
                         data-testid="save-workflow-template-btn"
                         disabled={!selectedTplId || savingTpl}
+                        title={!selectedTplId ? '请先在左侧列表选择一个模板' : savingTpl ? '正在保存模板修改…' : '保存当前工作流模板修改'}
                         onClick={handleSaveTemplate}
                         className="btn-iris flex items-center gap-1 rounded-lg px-3.5 py-1 text-[12px] font-medium disabled:opacity-40"
                       >

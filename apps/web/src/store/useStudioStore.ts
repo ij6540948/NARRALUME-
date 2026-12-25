@@ -163,11 +163,13 @@ interface StudioState {
   timelineRedoStack: TimelineState[];
   projectHistoryStack: Record<string, Array<{ revision: string; label: string; shots: ShotItem[]; ts: string }>>;
   toastMessage: string | null;
+  toastLevel: 'info' | 'success' | 'warning' | 'error';
+  toastAction: { label: string; route?: string } | null;
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
   toggleLocale: () => void;
-  setToast: (msg: string | null) => void;
+  setToast: (msg: string | null, level?: 'info' | 'success' | 'warning' | 'error', action?: { label: string; route?: string } | null) => void;
   bootstrap: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectRecord | undefined>;
   setActiveMode: (mode: CreationMode) => void;
@@ -288,8 +290,23 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   timelineRedoStack: [],
   projectHistoryStack: {},
   toastMessage: null,
+  toastLevel: 'info',
+  toastAction: null,
 
-  setToast: (msg) => set({ toastMessage: msg }),
+  setToast: (msg, level, action = null) => {
+    const inferred: 'info' | 'success' | 'warning' | 'error' =
+      level ||
+      (!msg
+        ? 'info'
+        : /(失败|错误|报错|异常|不可用|拒绝|无法|超时|拦截|未通过)/.test(msg)
+          ? 'error'
+          : /(警告|请先|未连接|等待|离线|缺少|暂无|注意|锁定)/.test(msg)
+            ? 'warning'
+            : /(已保存|已创建|已完成|已提交|已采纳|已添加|已导出|已删除|已生成|已开启|已切回|已入队|已启动|已成功|已复制|已回滚|已恢复|已同步)/.test(msg)
+              ? 'success'
+              : 'info');
+    set({ toastMessage: msg, toastLevel: inferred, toastAction: action ?? null });
+  },
 
   setTheme: (theme) => {
     if (typeof window !== 'undefined') {
@@ -539,9 +556,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             set((s) => ({
               projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
             }));
-          } catch {
-            // keep local step
+          } catch (retryErr) {
+            get().setToast(`保存进度步骤失败（已保留本地状态）：${formatApiError(retryErr)}`, 'error');
           }
+        } else {
+          get().setToast(`保存进度步骤失败：${formatApiError(err)}`, 'error');
         }
       }
     }
@@ -566,7 +585,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }));
         return;
       } catch (err) {
-        set({ toastMessage: `添加镜头失败（主控端报错）：${String(err)}` });
+        get().setToast(`添加镜头失败：${formatApiError(err)}`, 'error');
         return;
       }
     }
@@ -659,13 +678,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
                 const latestProj = await narralumeApi.getProject(projectId);
                 const res = await exec(latestProj.current_revision);
                 applyServerProject(res.project);
-              } catch {
+              } catch (retryErr) {
                 const latest = shotUpdateTimers.get(key);
                 if (!latest || latest.seq === seq) shotUpdateTimers.delete(key);
+                get().setToast(`保存镜头修改失败：${formatApiError(retryErr)}`, 'error');
               }
             } else {
               const latest = shotUpdateTimers.get(key);
               if (!latest || latest.seq === seq) shotUpdateTimers.delete(key);
+              get().setToast(`保存镜头修改失败：${formatApiError(err)}`, 'error');
             }
           } finally {
             cur.resolvers.forEach((fn) => fn());
@@ -713,9 +734,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             set((s) => ({
               projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)),
             }));
-          } catch {
-            // local already updated
+          } catch (retryErr) {
+            get().setToast(`保存镜头排序失败：${formatApiError(retryErr)}`, 'error');
           }
+        } else {
+          get().setToast(`保存镜头排序失败：${formatApiError(err)}`, 'error');
         }
       }
     }
@@ -753,16 +776,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }));
         return;
       } catch (err) {
+        const friendly = formatApiError(err);
         set((s) => ({
           directorMessages: {
             ...s.directorMessages,
             [projectId]: [
               ...(s.directorMessages[projectId] ?? []),
-              { role: 'director', text: `导演服务请求失败（严禁伪造方案）：${String(err)}。请检查配置后重试。` },
+              { role: 'director', text: `导演服务请求失败：${friendly}。请检查 AI 大脑连接或主控状态后重试。` },
             ],
           },
-          toastMessage: `AI 导演请求失败：${String(err)}`,
         }));
+        get().setToast(`AI 导演请求失败：${friendly}`, 'error', { label: '检查 AI 大脑', route: '/settings?tab=ai' });
         return;
       }
     }
@@ -823,7 +847,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         set({ toastMessage: '已采纳导演方案并写入新版本（随时可一键撤销回滚）' });
         return;
       } catch (err) {
-        set({ toastMessage: `采纳导演方案失败（主控端报错）：${String(err)}` });
+        get().setToast(`采纳导演方案失败：${formatApiError(err)}`, 'error');
         return;
       }
     }
@@ -911,7 +935,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   invalidateAutoRunForShot: async (projectId, shotId) => {
     const run = get().workflowRuns[projectId];
     if (run && get().backendOnline) {
-      narralumeApi.invalidateRun(run.id, [`shot:${shotId}`]).catch(() => {});
+      narralumeApi.invalidateRun(run.id, [`shot:${shotId}`]).catch((err) => {
+        get().setToast(`通知流水线重算受影响节点失败：${formatApiError(err)}`, 'warning');
+      });
     }
     if (run) {
       set((s) => ({
@@ -1550,8 +1576,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       try {
         const res = await narralumeApi.projectCommand(projectId, { command: 'update_meta', payload });
         set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
-      } catch {
-        // preserve optimistic local state on transient network failure
+      } catch (err) {
+        get().setToast(`保存项目设定失败：${formatApiError(err)}`, 'error');
       }
     }
   },

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Layers, Palette, Plus, Sparkles, Trash2 } from 'lucide-react';
 
 import { VisualAssetPicker, type VisualPickerAsset } from './VisualAssetPicker';
+import { WorkstationAgentStrip } from './WorkstationAgentStrip';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -20,7 +21,8 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
   playheadFrame,
   onOverlayMounted,
 }) => {
-  const { backendOnline, setToast } = useStudioStore();
+  const { backendOnline, projects, setToast } = useStudioStore();
+  const currentProject = projects.find((p) => p.id === projectId);
   const [kits, setKits] = useState<Array<Record<string, unknown>>>([]);
   const [selectedKitId, setSelectedKitId] = useState('');
   const [templates, setTemplates] = useState<Array<Record<string, unknown>>>([]);
@@ -47,11 +49,24 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
 
   const loadAll = async () => {
     if (!backendOnline) return;
+    let loadErrCount = 0;
     const [kRes, tRes, aRes] = await Promise.all([
-      narralumeApi.listBrandKits(projectId).catch(() => ({ items: [] })),
-      narralumeApi.listMotionTemplates().catch(() => ({ items: [] })),
-      narralumeApi.listAssets(projectId, { mime_prefix: 'image/' }).catch(() => ({ items: [] })),
+      narralumeApi.listBrandKits(projectId).catch(() => {
+        loadErrCount += 1;
+        return { items: [] };
+      }),
+      narralumeApi.listMotionTemplates().catch(() => {
+        loadErrCount += 1;
+        return { items: [] };
+      }),
+      narralumeApi.listAssets(projectId, { mime_prefix: 'image/' }).catch(() => {
+        loadErrCount += 1;
+        return { items: [] };
+      }),
     ]);
+    if (loadErrCount === 3) {
+      setToast('加载品牌套件与动效模板失败，请检查主控服务状态', 'warning');
+    }
     setKits(kRes.items || []);
     setTemplates(tRes.items || []);
     setLogoAssets(aRes.items || []);
@@ -72,7 +87,7 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
 
   const handleSaveBrandKit = async () => {
     if (!backendOnline) {
-      setToast('启动主控端后可持久化保存多套品牌色与 Logo 套件');
+      setToast('启动主控端后可持久化保存多套品牌色与 Logo 套件', 'warning');
       return;
     }
     const cleanName = kitName.trim() || '自定义品牌套件';
@@ -90,16 +105,20 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
         accent_color: accentColor,
       });
       setSelectedKitId(String(saved.id));
-      setToast(`${dup ? '已更新' : '已保存'}品牌套件「${String(saved.name)}」，全片自动锁定品牌色与 Logo 一致性`);
+      setToast(`${dup ? '已更新' : '已保存'}品牌套件「${String(saved.name)}」，全片自动锁定品牌色与 Logo 一致性`, 'success');
       await loadAll();
     } catch (err) {
-      setToast(`保存品牌套件失败：${formatApiError(err)}`);
+      setToast(`保存品牌套件失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleRenderAndMount = async () => {
     if (!backendOnline) {
-      setToast('主控端未连接，启动主控服务后即可渲染确定性品牌/动效图层上轨');
+      setToast('主控端未连接，启动主控服务后即可渲染确定性品牌/动效图层上轨', 'warning');
+      return;
+    }
+    if (overlayKind !== 'logo_overlay' && !title.trim() && !subtitle.trim()) {
+      setToast('请先填写主标题或副标题文案，或呼叫上方品牌花字设计师 AI 生成', 'warning');
       return;
     }
     setBusy(true);
@@ -136,11 +155,68 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
         accent_color: accentColor,
       });
       await onOverlayMounted?.();
-      setToast('已生成高清透明品牌图层并自动挂载至 V2 叠加轨，导出成片直接生效！');
+      setToast('已生成高清透明品牌图层并自动挂载至 V2 叠加轨，导出成片直接生效！', 'success');
     } catch (err) {
-      setToast(`品牌图层生成失败：${formatApiError(err)}`);
+      setToast(`品牌图层生成失败：${formatApiError(err)}`, 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleApplyBrandAgentResult = (
+    _role: string,
+    data: { summary: string; suggestions: string[]; structured_data: Record<string, unknown> },
+  ) => {
+    const sd = data.structured_data || {};
+    const overlays = Array.isArray(sd.overlays) ? (sd.overlays as Array<Record<string, unknown>>) : [];
+    const first = overlays[0] || sd;
+    const validKinds = ['title_card', 'dynamic_text', 'logo_overlay', 'product_showcase', 'dynamic_chart', 'dynamic_diagram'];
+    const validAnims = ['fade_slide_up', 'slide_left', 'fade_in', 'zoom_in'];
+    const validPositions = ['center', 'top_right', 'top_left', 'bottom_right', 'bottom_left'];
+
+    if (typeof first.kind === 'string' && validKinds.includes(first.kind)) {
+      setOverlayKind(first.kind);
+    }
+    if (typeof first.animation === 'string' && validAnims.includes(first.animation)) {
+      setAnimation(first.animation);
+    }
+    if (typeof first.position === 'string' && validPositions.includes(first.position)) {
+      setPosition(first.position);
+    }
+
+    const pickTitle =
+      (typeof first.title === 'string' && first.title.trim()) ||
+      (typeof first.headline === 'string' && first.headline.trim()) ||
+      (typeof first.text === 'string' && first.text.trim()) ||
+      '';
+    const pickSubtitle =
+      (typeof first.subtitle === 'string' && first.subtitle.trim()) ||
+      (typeof first.lower_third === 'string' && first.lower_third.trim()) ||
+      (typeof first.subtext === 'string' && first.subtext.trim()) ||
+      '';
+    const pickBadge =
+      (typeof first.badge === 'string' && first.badge.trim()) ||
+      (typeof first.tag === 'string' && first.tag.trim()) ||
+      '';
+
+    if (pickTitle || pickSubtitle || pickBadge) {
+      if (pickTitle) setTitle(pickTitle.slice(0, 48));
+      if (pickSubtitle) setSubtitle(pickSubtitle.slice(0, 64));
+      if (pickBadge) setBadge(pickBadge.slice(0, 20));
+      return;
+    }
+
+    const cleanSug = (data.suggestions || []).map((s) => s.replace(/^[\d一二三四五.\-、\s]+/, '').trim()).filter(Boolean);
+    if (cleanSug.length >= 2) {
+      setTitle(cleanSug[0].slice(0, 40));
+      setSubtitle(cleanSug[1].slice(0, 56));
+      if (cleanSug[2]) setBadge(cleanSug[2].slice(0, 16));
+    } else if (cleanSug.length === 1) {
+      const parts = cleanSug[0].split(/[｜|—–-]/).map((p) => p.trim()).filter(Boolean);
+      setTitle((parts[0] || cleanSug[0]).slice(0, 40));
+      if (parts[1]) setSubtitle(parts[1].slice(0, 56));
+    } else if (data.summary) {
+      setTitle(data.summary.slice(0, 32));
     }
   };
 
@@ -161,9 +237,9 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
                   await narralumeApi.deleteBrandKit(selectedKitId);
                   setSelectedKitId('');
                   await loadAll();
-                  setToast('已删除当前品牌套件');
+                  setToast('已删除当前品牌套件', 'success');
                 } catch (err) {
-                  setToast(`删除品牌套件失败：${formatApiError(err)}`);
+                  setToast(`删除品牌套件失败：${formatApiError(err)}`, 'error');
                 }
               }}
               className="text-[11px] text-[var(--muted)] hover:text-[var(--error)]"
@@ -254,6 +330,34 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
           />
         </div>
       </div>
+
+      {/* Specialist Agent: Brand Motion Designer for 1-click Title Card / Lower-Third Copy */}
+      <WorkstationAgentStrip
+        compact
+        station="manual_brand_motion"
+        projectId={projectId}
+        agents={[
+          {
+            role: 'brand_motion_designer',
+            label: '品牌花字包装专家',
+            actionLabel: 'AI 生成片头/花字文案',
+            hint: '结合当前作品题材、品牌色与图层类型，一键生成片头标题卡与下三分之一花字文案并支持填入',
+          },
+        ]}
+        buildPrompt={() =>
+          `作品名称：《${currentProject?.title || '叙光短片'}》\n作品创意：${currentProject?.prompt || title}\n当前品牌套件：${kitName}（主色 ${primaryColor}，强调色 ${accentColor}）\n当前图层类型：${overlayKind}，现有主标题「${title}」，副标题「${subtitle}」，角标「${badge}」。请生成适合片头主标题卡或下三分之一动态名条的高质感中文花字主副标题与角标方案。`
+        }
+        buildContext={() => ({
+          overlay_kind: overlayKind,
+          brand_kit: { name: kitName, primary_color: primaryColor, secondary_color: secondaryColor, accent_color: accentColor },
+          current_title: title,
+          current_subtitle: subtitle,
+          current_badge: badge,
+          aspect: currentProject?.settings?.aspect || '16:9',
+        })}
+        onApplyResult={handleApplyBrandAgentResult}
+        applyLabel="一键填入花字文案"
+      />
 
       {/* Motion Template Picker & Deterministic Overlay Builder (A13-02..09, A13-11) */}
       <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3">
@@ -370,6 +474,7 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
         <button
           type="button"
           disabled={busy}
+          title={busy ? '正在渲染高清透明品牌图层并挂载到 V2 轨道，请稍候…' : '按当前品牌套件与文案生成透明动效图层并自动挂载至 V2 叠加轨'}
           data-testid="brand-mount-v2-btn"
           onClick={handleRenderAndMount}
           className="btn-iris flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] font-medium disabled:opacity-50"

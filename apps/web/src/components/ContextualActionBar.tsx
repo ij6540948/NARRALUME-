@@ -14,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export type ContextObjectType = 'image' | 'video' | 'audio' | 'export';
@@ -64,7 +64,7 @@ const DEFAULT_ACTIONS: Record<ContextObjectType, ContextActionItem[]> = {
   ],
   audio: [
     { id: 'aud-to-timeline', label: '加入时间线音轨', desc: '挂载到 A1 对白或 A2 配乐轨', target: 'action:send_to_timeline_audio', availability_key: 'always_ready', priority: 'primary' },
-    { id: 'aud-asr', label: '语音自动转字幕', desc: '生成 T1 字幕轨精准时间码', target: 'action:auto_asr', availability_key: 'asr_local', priority: 'primary' },
+    { id: 'aud-asr', label: '语音自动转字幕', desc: '自动识别语音并生成精准时间码字幕', target: 'action:auto_asr', availability_key: 'asr_local', priority: 'primary' },
     { id: 'aud-lipsync', label: '驱动人物口型同步', desc: '将本音频同步到指定镜头嘴型', target: 'drawer:audio_lipsync', availability_key: 'audio_studio', priority: 'primary' },
     { id: 'aud-denoise', label: '降噪 / 人声分离', desc: '消除底噪或拆分人声伴奏', target: 'drawer:audio_clean', availability_key: 'always_ready', priority: 'secondary' },
   ],
@@ -106,6 +106,7 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
   const {
     uxMap,
     liveAvailability,
+    projects,
     activeProjectId,
     backendOnline,
     openStudioDrawer,
@@ -173,10 +174,27 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
     setBusyId(item.id);
     try {
       if (t === 'action:extend_shot') {
+        const proj = projects.find((p) => p.id === pid);
+        const matchedShot = shotId ? proj?.shots?.find((s) => s.id === shotId) : undefined;
+        const effectivePreview = String(previewUrl || matchedShot?.preview_url || '').trim();
+        const isClearlyImageUrl = /\.(png|jpe?g|webp|gif|bmp|svg)(\?.*)?$/i.test(effectivePreview);
+        const hasValidAssetId = Boolean(
+          assetId &&
+            assetId.trim() &&
+            !assetId.startsWith('clip-') &&
+            !assetId.startsWith('placeholder'),
+        );
+        const hasRealVideoAsset =
+          hasValidAssetId ||
+          (Boolean(effectivePreview) && !isClearlyImageUrl && !effectivePreview.startsWith('/studio-art/'));
+        if (!hasRealVideoAsset) {
+          setToast('请先生成或上传该镜头的视频，再使用末帧续写延长', 'warning');
+          return;
+        }
         if (onExtendShot) {
           onExtendShot();
         } else {
-          openStudioDrawer('video', { assetId, previewUrl, shotId, subMode: 'extend' });
+          openStudioDrawer('video', { assetId, previewUrl: effectivePreview || undefined, shotId, subMode: 'extend' });
         }
         return;
       }
@@ -327,7 +345,7 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
         return;
       }
     } catch (err) {
-      setToast(`操作提示：${String(err)}`);
+      setToast(`操作失败：${formatApiError(err)}`, 'error');
     } finally {
       setBusyId(null);
     }

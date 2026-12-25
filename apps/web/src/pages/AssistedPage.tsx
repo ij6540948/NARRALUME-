@@ -44,6 +44,7 @@ import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
@@ -69,6 +70,21 @@ interface CharacterBibleItem {
 }
 
 const DEFAULT_CHARACTERS: CharacterBibleItem[] = [];
+
+function sanitizeDirectorText(raw?: string | null): string {
+  if (!raw) return '';
+  return raw
+    .replace(/[\[【]\s*锁定[：:][^\]】]*[\]】]\s*/g, '')
+    .replace(
+      /[（(]?\s*(?:shot_id|asset_id|project_id|plan_id|take_id|session_id|id)\s*[：:=]?\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*[)）]?/gi,
+      '',
+    )
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '')
+    .replace(/[（(]\s*[)）]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([，。！？；、])/g, '$1')
+    .trim();
+}
 
 export const AssistedPage: React.FC = () => {
   const navigate = useNavigate();
@@ -262,11 +278,19 @@ export const AssistedPage: React.FC = () => {
     if (!payload || typeof payload !== 'object') return '操作已完成并保存至工程历史';
     const obj = payload as Record<string, unknown>;
     const parts: string[] = [];
-    if (obj.prompt) parts.push(`指令：${String(obj.prompt).slice(0, 42)}`);
-    if (obj.shot_id) parts.push(`目标镜头：${String(obj.shot_id).slice(0, 8)}`);
+    if (obj.prompt) {
+      const cleanP = sanitizeDirectorText(String(obj.prompt));
+      if (cleanP) parts.push(`指令：${cleanP.slice(0, 42)}`);
+    }
     if (obj.count !== undefined) parts.push(`处理 ${String(obj.count)} 项`);
-    if (obj.summary) parts.push(String(obj.summary));
-    if (obj.message) parts.push(String(obj.message));
+    if (obj.summary) {
+      const cleanS = sanitizeDirectorText(String(obj.summary));
+      if (cleanS) parts.push(cleanS);
+    }
+    if (obj.message) {
+      const cleanM = sanitizeDirectorText(String(obj.message));
+      if (cleanM) parts.push(cleanM);
+    }
     return parts.join(' · ') || '已同步更新当前工程状态';
   };
 
@@ -288,19 +312,25 @@ export const AssistedPage: React.FC = () => {
       narralumeApi
         .listAgentSessions(project.id)
         .then((res) => setAgentSessions(res.items ?? []))
-        .catch(() => {});
+        .catch((err) => {
+          setToast(`加载历史导演会话失败：${formatApiError(err)}`, 'warning');
+        });
     }
     if (rightTab === 'history') {
       narralumeApi
         .listRevisions(project.id)
         .then((res) => setServerRevisions(res.items ?? []))
-        .catch(() => {});
+        .catch((err) => {
+          setToast(`加载版本历史失败：${formatApiError(err)}`, 'warning');
+        });
       narralumeApi
         .getAgentAuditLog(project.id, 40)
         .then((res) => setAgentAuditLogs(res.items ?? []))
-        .catch(() => {});
+        .catch((err) => {
+          setToast(`加载导演操作日志失败：${formatApiError(err)}`, 'warning');
+        });
     }
-  }, [backendOnline, project?.id, rightTab]);
+  }, [backendOnline, project?.id, rightTab, setToast]);
 
   const shots = project?.shots ?? [];
   const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
@@ -379,7 +409,11 @@ export const AssistedPage: React.FC = () => {
           },
         ]) ||
     [];
-  const latestDirectorMsg = [...messages].reverse().find((m) => m.role === 'director' && m.proposals?.length);
+  const lastMessage = messages[messages.length - 1];
+  const latestDirectorMsg =
+    lastMessage && lastMessage.role === 'director' && lastMessage.proposals && lastMessage.proposals.length > 0
+      ? lastMessage
+      : undefined;
   const chosenProposal =
     latestDirectorMsg?.proposals?.find((p) => p.option_id === selectedOption) || latestDirectorMsg?.proposals?.[0];
   const historyItems = projectHistoryStack[project.id] ?? [];
@@ -435,6 +469,10 @@ export const AssistedPage: React.FC = () => {
   };
 
   const handleOpenDiffPreview = async () => {
+    if (!chosenProposal) {
+      setToast('当前没有待对比的导演提案，请先发送修改指令生成方案', 'warning');
+      return;
+    }
     setDiffOpen(true);
     setServerPreviewInfo(null);
     if (backendOnline && latestDirectorMsg?.plan_id) {
@@ -446,21 +484,28 @@ export const AssistedPage: React.FC = () => {
         );
         const diffAction = String((res.diff as Record<string, unknown> | undefined)?.action || 'append_shot');
         setServerPreviewInfo(`主控端已生成结构化差异预演（操作：${diffAction}，需创作者人工审批生效）`);
-      } catch {
-        setServerPreviewInfo('当前展示本地即时差异预演，确认后写入新版本并保留回滚检查点。');
+      } catch (err) {
+        setServerPreviewInfo(`主控预演暂不可用（${formatApiError(err)}），当前展示本地差异预演，确认后写入新版本并保留回滚检查点。`);
       }
     }
   };
 
   const handleSend = async () => {
-    if (!chatInput.trim()) return;
-    const text = chatInput;
+    if (!chatInput.trim()) {
+      setToast('请先输入或口述想让 AI 导演执行的修改指令', 'warning');
+      return;
+    }
+    const text = chatInput.trim();
     setChatInput('');
     const lockPrefix = continuityLocks.length ? `[锁定：${continuityLocks.join('、')}] ` : '';
     await sendDirectorPrompt(project.id, `${lockPrefix}${text}`, planningDepth);
   };
 
   const handleConfirmApply = async () => {
+    if (!chosenProposal) {
+      setToast('当前没有可采纳的导演提案，请先发送指令生成方案', 'warning');
+      return;
+    }
     setDiffOpen(false);
     const prevCount = shots.length;
     await applyDirectorProposal(project.id, latestDirectorMsg?.plan_id, selectedOption);
@@ -477,33 +522,48 @@ export const AssistedPage: React.FC = () => {
   };
 
   const handleSelectTake = async (take: TakeCandidate) => {
-    if (!activeShot) return;
+    if (!activeShot) {
+      setToast('请先在左侧选择要切换候选版本的镜头', 'warning');
+      return;
+    }
     setSelectedTakesByShot((prev) => ({ ...prev, [activeShot.id]: take.id }));
     if (backendOnline) {
       try {
         await narralumeApi.selectShotTake(project.id, activeShot.id, take.id, project.current_revision);
         await selectProject(project.id);
-        setToast(`已切换镜头 ${safeIdx + 1} 为 ${take.label}`);
+        setToast(`已切换镜头 ${safeIdx + 1} 为 ${take.label}`, 'success');
         return;
-      } catch {
-        // fallback to updateShot below
+      } catch (err) {
+        setToast(`主控同步选片受阻（${formatApiError(err)}），已暂存本地镜头切换`, 'warning');
       }
     }
     await updateShot(project.id, activeShot.id, { selected_take_id: take.id, preview_url: take.preview_url });
-    setToast(`已切换镜头 ${safeIdx + 1} 为 ${take.label}`);
+    if (!backendOnline) {
+      setToast(`已切换镜头 ${safeIdx + 1} 为 ${take.label}`, 'success');
+    }
   };
 
   const handleWardrobeRetake = async () => {
-    if (!activeShot) return;
-    const updatedPrompt = `${activeShot.prompt.replace(/\[服装：[^\]]+\]\s*/g, '')} [服装：${wardrobePreset}]`;
+    if (!activeShot) {
+      setToast('请先选择一个镜头后再执行局部换装重拍', 'warning');
+      return;
+    }
+    if (!wardrobePreset.trim()) {
+      setToast('请先输入目标服装或造型描述（如：黑色风衣、复古衬衫）', 'warning');
+      return;
+    }
+    const updatedPrompt = `${activeShot.prompt.replace(/\[服装：[^\]]+\]\s*/g, '')} [服装：${wardrobePreset.trim()}]`;
     await updateShot(project.id, activeShot.id, { prompt: updatedPrompt });
     await submitShotGenerate(project.id, activeShot.id, 'video.retake');
     setQuickEditOpen(false);
-    setToast(`已提交单镜局部换装重拍（${wardrobePreset}），其余已锁定镜头不受影响`);
+    setToast(`已提交单镜局部换装重拍（${wardrobePreset.trim()}），其余已锁定镜头不受影响`, 'success');
   };
 
   const handleAddCharacterLock = async () => {
-    if (!newCharName.trim()) return;
+    if (!newCharName.trim()) {
+      setToast('请先填写角色姓名后再写入角色设定锁', 'warning');
+      return;
+    }
     const baseItem = {
       name: newCharName.trim(),
       role: '跨集角色',
@@ -525,7 +585,7 @@ export const AssistedPage: React.FC = () => {
           resolvedId = created.id;
         }
       } catch (err) {
-        setToast(`写入角色锁失败：${formatApiError(err)}`);
+        setToast(`写入角色锁失败：${formatApiError(err)}`, 'error');
         return;
       }
     }
@@ -534,7 +594,7 @@ export const AssistedPage: React.FC = () => {
     setContinuityLocks((prev) => [...prev, `${item.name} · ${item.costume}`]);
     setNewCharName('');
     setNewCharCostume('');
-    setToast(`已将「${item.name}」写入故事圣经并锁定跨集一致性`);
+    setToast(`已将「${item.name}」写入故事圣经并锁定跨集一致性`, 'success');
   };
 
   const toggleLockTag = (tag: string) => {
@@ -543,12 +603,12 @@ export const AssistedPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex min-h-[calc(100vh-100px)] max-w-[1840px] flex-col gap-3.5 px-5 pb-32 pt-4 md:px-7">
+      <div className="mx-auto flex min-h-[calc(100vh-100px)] max-w-[1840px] flex-col gap-2.5 px-5 pb-32 pt-3 md:px-7">
         {/* Header Bar with Continuity Locks + One-Click Rollback + Manual Handoff */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div>
-            <h1 className="text-[22px] font-semibold text-[var(--text)]">AI 导演 · 对话式创作</h1>
-            <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+            <h1 className="text-[20px] font-semibold text-[var(--text)]">AI 导演 · 对话式创作</h1>
+            <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
               基于项目《{project.title}》，可视化对比导演提案、预览改前改后差异、多版本挑选与随时人工微调回滚。
             </p>
           </div>
@@ -578,7 +638,11 @@ export const AssistedPage: React.FC = () => {
               data-testid="ai-rollback-btn"
               disabled={!canRollback}
               onClick={() => rollbackProjectRevision(project.id, historyItems.length === 0 ? fallbackServerRevisionId : undefined)}
-              title="撤销上一次 AI 方案采纳，恢复改前镜头序列"
+              title={
+                canRollback
+                  ? '撤销上一次 AI 方案采纳，恢复改前镜头序列'
+                  : '当前处于初始版本，采纳导演方案或修改镜头后才可撤销回滚'
+              }
               className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
             >
               <Undo2 className="h-3.5 w-3.5" />
@@ -596,10 +660,60 @@ export const AssistedPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 3-Column Cinema Director Cockpit (Full-Height Responsive Studio Canvas) */}
-        <div className="grid min-h-[440px] flex-1 grid-cols-1 gap-4 lg:grid-cols-[188px_1fr_410px]">
+        {/* Specialist AI Crew Strip for Assisted Director Mode */}
+        <WorkstationAgentStrip
+          compact
+          station="assisted_director"
+          projectId={project.id}
+          agents={[
+            { role: 'director', label: '总导演调度', actionLabel: '总导演拆解', hint: '结合当前镜头与连续性锁定，提出调度与叙事升级方案' },
+            { role: 'character_designer', label: '角色服装圣经', actionLabel: '角色定妆锁', hint: '审查并补全出场角色的外貌、服装与跨镜锚点' },
+            { role: 'take_critic', label: '多候选审片官', actionLabel: '审片选优建议', hint: '点评当前镜头及多个候选 Take 的表演、景别与构图优劣' },
+            { role: 'consistency_auditor', label: '连续性复审官', actionLabel: '连续性体检', hint: '核查跨镜头人物脸型、服装与影调是否发生漂移' },
+          ]}
+          buildPrompt={(role) => {
+            const shotCtx = activeShot
+              ? `当前焦点：第 ${safeIdx + 1}/${shots.length} 镜「${activeShot.title}」，描述：${activeShot.prompt}`
+              : `当前项目尚无镜头，创意：${project.prompt}`;
+            const charCtx = characters.map((c) => `${c.name}（${c.costume}）`).join('、');
+            return `项目：《${project.title}》（共 ${shots.length} 镜）\n${shotCtx}\n已登记角色锁：${charCtx || '暂无'}\n连续性约束：${continuityLocks.join('、')}\n请以【${role}】身份给出简洁可执行的专业建议。`;
+          }}
+          buildContext={() => ({
+            active_shot_id: activeShot?.id,
+            shot_count: shots.length,
+            takes_count: shotTakes.length,
+            continuity_locks: continuityLocks,
+          })}
+          onApplyResult={(role, data) => {
+            const cleanSuggestion = sanitizeDirectorText(data.suggestions[0] || data.summary);
+            if (role === 'character_designer') {
+              const sd = data.structured_data || {};
+              const rawChars = Array.isArray(sd.characters) ? (sd.characters as Array<Record<string, unknown>>) : [];
+              if (rawChars.length > 0 && rawChars[0]?.name) {
+                const c0 = rawChars[0];
+                setNewCharName(String(c0.name));
+                setNewCharCostume(String(c0.costume || c0.appearance || ''));
+                setRightTab('bible');
+              } else if (cleanSuggestion) {
+                setRightTab('bible');
+                setNewCharCostume(cleanSuggestion.slice(0, 60));
+              }
+            } else if (role === 'take_critic') {
+              setTakesOpen(true);
+              setQuickEditOpen(false);
+              if (cleanSuggestion) setChatInput(cleanSuggestion.slice(0, 120));
+            } else if (cleanSuggestion) {
+              setRightTab('chat');
+              setChatInput(cleanSuggestion.slice(0, 160));
+            }
+          }}
+          applyLabel="填入导演指令 / 面板"
+        />
+
+        {/* 3-Column Cinema Director Cockpit (1440×900 Above-the-Fold Chat Input Guaranteed) */}
+        <div className="grid min-h-[440px] flex-1 grid-cols-1 gap-3.5 lg:grid-cols-[188px_1fr_410px]">
           {/* Left Shot Filmstrip with Per-Shot Status & Lock */}
-          <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-3 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
+          <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-3 lg:max-h-[calc(100vh-220px)] lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
             <div className="hidden items-center justify-between text-[12px] font-semibold text-[var(--muted)] lg:flex">
               <span>镜头列表</span>
               <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">{shots.length}</span>
@@ -665,22 +779,66 @@ export const AssistedPage: React.FC = () => {
           </aside>
 
           {/* Center Broadcast Cinema Preview Monitor + Inline Quick-Edit + Multi-Take Comparison */}
-          <section className="surface-card flex flex-col overflow-hidden p-3.5">
-            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[300px] max-h-[540px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
-              <LiveSamplingOverlay preview={livePreview} shotId={activeShot?.id} />
+          <section className="surface-card flex flex-col overflow-hidden p-3.5 lg:max-h-[calc(100vh-220px)]">
+            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
+              {hasActiveAssistedJobs && livePreview.activeJobId && livePreview.activeJobId !== 'preview-paused' && (
+                <LiveSamplingOverlay preview={livePreview} shotId={activeShot?.id} />
+              )}
+              {hasActiveAssistedJobs && !livePreview.livePreviewEnabled && (
+                <div className="absolute bottom-12 right-3 z-20 flex items-center gap-1.5 rounded-full border border-white/18 bg-black/78 px-3 py-1 text-[11px] text-white/90 backdrop-blur-md">
+                  <span>实时预览已按省流模式暂停</span>
+                  <button
+                    type="button"
+                    onClick={() => livePreview.setLivePreviewEnabled(true)}
+                    className="underline hover:text-white"
+                  >
+                    点击随时开启
+                  </button>
+                </div>
+              )}
               {activeShot ? (
-                <MediaPreview
-                  src={activeTake?.preview_url || activeShot.preview_url}
-                  mime={activeTake?.mime}
-                  alt={activeShot.title}
-                  playing={playing}
-                  muted={previewMuted}
-                  className="h-full w-full object-cover"
-                />
+                activeTake?.preview_url || activeShot.preview_url ? (
+                  <MediaPreview
+                    src={activeTake?.preview_url || activeShot.preview_url}
+                    mime={activeTake?.mime}
+                    alt={activeShot.title}
+                    playing={playing}
+                    muted={previewMuted}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div
+                    data-testid="assisted-monitor-empty-state"
+                    className="flex max-w-[420px] flex-col items-center justify-center gap-2.5 px-6 text-center text-white"
+                  >
+                    <Sparkles className="h-7 w-7 text-white/60" />
+                    <div className="text-[14.5px] font-semibold">
+                      {hasActiveAssistedJobs ? '镜头渲染排队中 · 等待算力节点返回画面' : '暂无预览画面 · 点击下方生成或发送导演指令'}
+                    </div>
+                    <p className="line-clamp-2 text-[12px] leading-relaxed text-white/60">
+                      当前镜头：{activeShot.title}
+                      {activeShot.prompt ? ` — ${sanitizeDirectorText(activeShot.prompt).slice(0, 72)}` : ''}
+                    </p>
+                    {!hasActiveAssistedJobs && (
+                      <button
+                        type="button"
+                        disabled={activeShot.locked}
+                        title={activeShot.locked ? '当前镜头已锁定，请先解锁后再提交生成' : '立即提交当前镜头生成预览画面'}
+                        onClick={() => submitShotGenerate(project.id, activeShot.id)}
+                        className="mt-1 rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-[#111110] hover:bg-white/90 disabled:opacity-45"
+                      >
+                        生成当前镜头预览
+                      </button>
+                    )}
+                  </div>
+                )
               ) : (
-                <div className="flex max-w-[440px] flex-col items-center justify-center gap-3 px-6 text-center text-white">
+                <div
+                  data-testid="assisted-monitor-empty-state"
+                  className="flex max-w-[440px] flex-col items-center justify-center gap-3 px-6 text-center text-white"
+                >
                   <Sparkles className="h-8 w-8 text-white/75" />
-                  <div className="text-[16px] font-semibold">AI 导演工作台已就绪</div>
+                  <div className="text-[16px] font-semibold">暂无预览画面 · 点击下方生成或发送导演指令</div>
                   <p className="text-[12.5px] leading-relaxed text-white/65">
                     当前工程还没有分镜画面。你可以直接在右侧和 AI 导演对话生成第一镜，或点击下方按钮快速开拍。
                   </p>
@@ -754,6 +912,7 @@ export const AssistedPage: React.FC = () => {
                     type="button"
                     data-testid="ai-cloud-veo-btn"
                     disabled={cloudFlowBusy}
+                    title={cloudFlowBusy ? '正在准备 Google 订阅出片通道，请稍候…' : '通过已绑定的 Google 订阅（Veo / Flow）为当前镜头出片'}
                     onClick={async () => {
                       setCloudFlowOpen(true);
                       setQuickEditOpen(false);
@@ -854,6 +1013,13 @@ export const AssistedPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={cloudFlowBusy || !backendOnline}
+                      title={
+                        !backendOnline
+                          ? '主控服务未连接，请先启动主控服务再启用备用直连通道'
+                          : cloudFlowBusy
+                            ? '正在调用云端备用出片通道，请稍候…'
+                            : '使用已配置的备用 API 通道直接为当前镜头出片'
+                      }
                       onClick={async () => {
                         setCloudFlowBusy(true);
                         try {
@@ -865,13 +1031,13 @@ export const AssistedPage: React.FC = () => {
                           });
                           if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
                             updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
-                            setToast('备用通道已完成云端出片并自动挂载至本镜头与时间线！');
+                            setToast('备用通道已完成云端出片并自动挂载至本镜头与时间线！', 'success');
                             setCloudFlowOpen(false);
                           } else {
-                            setToast(String(res.message || '暂未配置备用密钥，请直接使用上方 Google Flow 订阅通道'));
+                            setToast(String(res.message || '暂未配置备用密钥，请直接使用上方 Google Flow 订阅通道'), 'warning');
                           }
                         } catch (err) {
-                          setToast(`备用直连提示：${String(err)}`);
+                          setToast(`备用直连失败：${formatApiError(err)}`, 'error');
                         } finally {
                           setCloudFlowBusy(false);
                         }
@@ -898,15 +1064,20 @@ export const AssistedPage: React.FC = () => {
                         className="hidden"
                         onChange={async (e) => {
                           const f = e.target.files?.[0];
-                          if (!f || !backendOnline) return;
+                          e.target.value = '';
+                          if (!f) return;
+                          if (!backendOnline) {
+                            setToast('主控服务未连接，请先启动主控服务后再导入 Google Flow 成片', 'warning');
+                            return;
+                          }
                           try {
                             const uploaded = await narralumeApi.uploadAssetFile(f, project.id);
                             const imp = await narralumeApi.googleFlowImport(project.id, activeShot.id, String(uploaded.id));
                             updateShot(project.id, activeShot.id, { preview_url: imp.preview_url, status: 'ready' });
-                            setToast('已将 Google Flow 成片自动挂载至本镜头与时间线！');
+                            setToast('已将 Google Flow 成片自动挂载至本镜头与时间线！', 'success');
                             setCloudFlowOpen(false);
                           } catch (err) {
-                            setToast(`导入失败：${String(err)}`);
+                            setToast(`导入 Google Flow 成片失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                       />
@@ -968,6 +1139,7 @@ export const AssistedPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={activeShot.locked}
+                      title={activeShot.locked ? '当前镜头已锁定受保护，请先解锁后再执行局部换装重拍' : '仅重拍当前镜头服装造型，其余已锁定镜头不受影响'}
                       onClick={handleWardrobeRetake}
                       className="btn-iris rounded-lg px-3.5 py-1 font-medium disabled:opacity-40"
                     >
@@ -1002,9 +1174,9 @@ export const AssistedPage: React.FC = () => {
                           try {
                             const sel = await narralumeApi.autoSelectBestTake(project.id, activeShot.id);
                             await selectProject(project.id);
-                            setToast(`AI 选片完成：${sel.rationale || '已锁定最佳候选版本'}`);
+                            setToast(`AI 选片完成：${sel.rationale || '已锁定最佳候选版本'}`, 'success');
                           } catch (err) {
-                            setToast(`AI 智能选片提示：${String(err)}`);
+                            setToast(`AI 智能选片失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                         className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
@@ -1015,6 +1187,7 @@ export const AssistedPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={activeShot.locked}
+                      title={activeShot.locked ? '当前镜头已锁定受保护，请先解锁后再拍摄新候选 Take' : '为当前镜头额外生成一个新的候选版本用于对比挑选'}
                       onClick={() => submitShotGenerate(project.id, activeShot.id)}
                       className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-0.5 text-[11px] text-[var(--accent)] disabled:opacity-40"
                     >
@@ -1136,8 +1309,8 @@ export const AssistedPage: React.FC = () => {
           </section>
 
           {/* Right 3-Tab Panel: AI 导演对话 | 角色与世界观 | 版本历史 */}
-          <aside className="surface-card flex flex-col overflow-hidden p-4">
-            <div className="mb-3 flex items-center gap-1 rounded-xl bg-[var(--bg)] p-1 text-[12px]">
+          <aside className="surface-card flex max-h-[calc(100vh-220px)] min-h-[440px] flex-col overflow-hidden p-3.5">
+            <div className="mb-2.5 flex shrink-0 items-center gap-1 rounded-xl bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'chat', label: 'AI 导演', icon: Sparkles },
                 { id: 'bible', label: '角色与世界观', icon: BookOpen },
@@ -1189,9 +1362,9 @@ export const AssistedPage: React.FC = () => {
                         onClick={async () => {
                           try {
                             const res = await narralumeApi.agentAutoOrganize(project.id);
-                            setToast(`AI 导演已自动整理 ${res.organized_count} 项项目素材并归档`);
+                            setToast(`AI 导演已自动整理 ${res.organized_count} 项项目素材并归档`, 'success');
                           } catch (err) {
-                            setToast(`素材整理提示：${String(err)}`);
+                            setToast(`自动整理素材失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                         className="whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -1209,9 +1382,9 @@ export const AssistedPage: React.FC = () => {
                             const s = await narralumeApi.createAgentSession(project.id, 'assisted');
                             setAgentSessions((prev) => [{ id: s.id, mode: 'assisted', message_count: 0, messages: [], created_at: new Date().toISOString() }, ...prev]);
                             setActiveAgentSession(project.id, s.id, []);
-                            setToast(`已新建并切换至导演会话（当前共 ${agentSessions.length + 1} 个会话）`);
-                          } catch {
-                            // ignore
+                            setToast(`已新建并切换至导演会话（当前共 ${agentSessions.length + 1} 个会话）`, 'success');
+                          } catch (err) {
+                            setToast(`新建导演会话失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                         className="whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -1223,8 +1396,10 @@ export const AssistedPage: React.FC = () => {
                     <button
                       type="button"
                       data-testid="ai-diff-preview-btn"
+                      disabled={!chosenProposal}
+                      title={chosenProposal ? '查看所选方案修改前后的画面与镜头差异' : '当前暂无待审导演方案，发送指令生成提案后可对比差异'}
                       onClick={handleOpenDiffPreview}
-                      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-40"
                     >
                       <GitCompareArrows className="h-3 w-3" />
                       <span>改前改后对比</span>
@@ -1269,9 +1444,9 @@ export const AssistedPage: React.FC = () => {
                                   const next = remaining[0];
                                   setActiveAgentSession(project.id, next ? next.id : '', next && Array.isArray(next.messages) ? (next.messages as DirectorMessage[]) : []);
                                 }
-                                setToast('已删除该导演会话');
+                                setToast('已删除该导演会话', 'success');
                               } catch (err) {
-                                setToast(`删除会话失败：${String(err)}`);
+                                setToast(`删除导演会话失败：${formatApiError(err)}`, 'error');
                               }
                             }}
                             className="opacity-70 hover:text-[var(--error)] hover:opacity-100"
@@ -1284,19 +1459,24 @@ export const AssistedPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex flex-1 flex-col gap-3 overflow-y-auto pr-1">
-                  {messages.map((m, idx) => (
+                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+                  {messages.map((m, idx) => {
+                    const cleanMsgText = sanitizeDirectorText(m.text) || m.text;
+                    const cleanWarnings = (m.critic_warnings || [])
+                      .map((w) => sanitizeDirectorText(w))
+                      .filter(Boolean);
+                    return (
                     <div key={idx} className="space-y-2.5">
                       <div className="flex items-start gap-2.5">
                         <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text)]">
                           {m.role === 'user' ? <User className="h-3.5 w-3.5" /> : <FlowingNMark size={14} />}
                         </span>
                         <div className="flex-1 space-y-1.5 rounded-xl bg-[var(--surface-raised)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--text)]">
-                          <div>{m.text}</div>
-                          {m.critic_warnings && m.critic_warnings.length > 0 && (
+                          <div>{cleanMsgText}</div>
+                          {cleanWarnings.length > 0 && (
                             <div className="space-y-1 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)]/60 px-2.5 py-1.5 text-[11px] text-[var(--text)]">
                               <div className="font-semibold text-[var(--accent)]">AI 导演连续性复核提示</div>
-                              {m.critic_warnings.map((w, wi) => (
+                              {cleanWarnings.map((w, wi) => (
                                 <div key={wi}>· {w}</div>
                               ))}
                             </div>
@@ -1308,6 +1488,8 @@ export const AssistedPage: React.FC = () => {
                         <div className="space-y-2">
                           {m.proposals.map((opt) => {
                             const chosen = selectedOption === opt.option_id;
+                            const cleanTitle = sanitizeDirectorText(opt.title) || opt.title;
+                            const cleanDesc = sanitizeDirectorText(opt.description) || opt.description;
                             return (
                               <button
                                 key={opt.option_id}
@@ -1322,20 +1504,20 @@ export const AssistedPage: React.FC = () => {
                                 <MediaPreview
                                   compact
                                   src={opt.preview_url}
-                                  alt={opt.title}
+                                  alt={cleanTitle}
                                   className="h-14 w-22 shrink-0 rounded-lg object-cover"
                                 />
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center justify-between gap-1">
                                     <span className="truncate text-[13px] font-semibold text-[var(--text)]">
-                                      {opt.title}
+                                      {cleanTitle}
                                     </span>
                                     <span className="timecode shrink-0 text-[10.5px] text-[var(--accent)]">
                                       {formatShortDuration(opt.duration_frames)}
                                     </span>
                                   </div>
                                   <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--muted)]">
-                                    {opt.description}
+                                    {cleanDesc}
                                   </p>
                                 </div>
                               </button>
@@ -1344,12 +1526,14 @@ export const AssistedPage: React.FC = () => {
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
-                {/* Approve / Reject / Regenerate Actions */}
+                {/* Approve / Reject / Regenerate Actions + Pinned Chat Input */}
+                <div className="shrink-0 pt-2">
                 {messages.length <= 1 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                  <div className="mb-2 flex flex-wrap gap-1.5">
                     {[
                       '把开场改为 3 秒强悬念特写镜头',
                       '增加一段人物微表情推进与反转镜头',
@@ -1366,29 +1550,51 @@ export const AssistedPage: React.FC = () => {
                     ))}
                   </div>
                 )}
-                <div className="mt-3 grid grid-cols-3 gap-2">
+                {!chosenProposal && (
+                  <div className="mb-1.5 text-center text-[11px] text-[var(--muted-dim)]">
+                    暂无待审提案 · 在下方输入导演指令后可在此采纳、拒绝或换一组
+                  </div>
+                )}
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     data-testid="ai-apply-proposal-btn"
                     disabled={!chosenProposal}
+                    title={
+                      chosenProposal
+                        ? '采纳当前选中的导演方案并写入工程（随时可一键回滚）'
+                        : '当前暂无待审导演方案，请先在下方发送导演指令生成提案'
+                    }
                     onClick={handleConfirmApply}
-                    className="btn-iris rounded-full py-2 text-[12.5px] font-medium disabled:opacity-40"
+                    className="btn-iris rounded-full py-1.5 text-[12.5px] font-medium disabled:opacity-40"
                   >
                     采纳方案
                   </button>
                   <button
                     type="button"
                     data-testid="ai-reject-proposal-btn"
+                    disabled={!chosenProposal}
+                    title={
+                      chosenProposal
+                        ? '拒绝当前待审方案，保持原工程与镜头序列不变'
+                        : '当前暂无待审导演方案，无需执行拒绝操作'
+                    }
                     onClick={() => rejectDirectorProposal(project.id)}
-                    className="flex items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-2 text-[12.5px] text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)]"
+                    className="flex items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-1.5 text-[12.5px] text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)] disabled:opacity-40"
                   >
                     <XCircle className="h-3.5 w-3.5" />
                     <span>拒绝</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => sendDirectorPrompt(project.id, '请提供另一组不同景别与节奏的备选方案')}
-                    className="flex items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-2 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                    disabled={!chosenProposal}
+                    title={
+                      chosenProposal
+                        ? '让 AI 导演重新提供另一组不同景别与节奏的备选方案'
+                        : '当前暂无待审导演方案，请先在下方输入导演指令生成首组方案'
+                    }
+                    onClick={() => sendDirectorPrompt(project.id, '请提供另一组不同景别与节奏的备选方案', planningDepth)}
+                    className="flex items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>换一组</span>
@@ -1396,7 +1602,7 @@ export const AssistedPage: React.FC = () => {
                 </div>
 
                 {/* Chat Input with live @asset & @pack mentions + Microphone Dictation (A03-08, A14-04) */}
-                <div className="mt-2.5 flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5">
+                <div className="mt-2 flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]/60 py-1.5 pl-4 pr-1.5">
                   <AssetMentionInput
                     projectId={project.id}
                     value={chatInput}
@@ -1422,6 +1628,7 @@ export const AssistedPage: React.FC = () => {
                   >
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
+                </div>
                 </div>
               </>
             )}
@@ -1651,8 +1858,12 @@ export const AssistedPage: React.FC = () => {
                         alt="修改后"
                         className="aspect-[16/9] w-full rounded-lg object-cover"
                       />
-                      <div className="mt-2 text-[13px] font-semibold">{chosenProposal?.title || '方案一 · 中景跟随'}</div>
-                      <p className="mt-1 text-[11.5px] text-[var(--muted)]">{chosenProposal?.description}</p>
+                      <div className="mt-2 text-[13px] font-semibold">
+                        {sanitizeDirectorText(chosenProposal?.title) || '方案一 · 中景跟随'}
+                      </div>
+                      <p className="mt-1 text-[11.5px] text-[var(--muted)]">
+                        {sanitizeDirectorText(chosenProposal?.description)}
+                      </p>
                       <div className="timecode mt-1 text-[11.5px] text-[var(--text)]">
                         变更后总时长：{formatShortDuration(totalFrames + deltaFrames)}
                         {deltaFrames > 0 ? `（+${formatShortDuration(deltaFrames)}）` : '（时长不变，原镜更新）'}
@@ -1720,8 +1931,16 @@ export const AssistedPage: React.FC = () => {
 
           <button
             type="button"
+            disabled={!activeShot || activeShot.locked}
+            title={
+              !activeShot
+                ? '当前工程还没有分镜镜头，请先新增镜头或让 AI 导演生成开场方案'
+                : activeShot.locked
+                  ? '当前镜头已锁定受保护，请先解锁后再提交生成'
+                  : '提交当前选中镜头至算力队列生成预览视频'
+            }
             onClick={() => activeShot && submitShotGenerate(project.id, activeShot.id)}
-            className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2.5 text-[13.5px] font-medium"
+            className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2.5 text-[13.5px] font-medium disabled:opacity-40"
           >
             <Sparkles className="h-4 w-4" />
             <span>生成当前镜头</span>
@@ -1842,10 +2061,13 @@ export const AssistedPage: React.FC = () => {
             );
           }}
           onRetry={async () => {
-            if (!backendOnline) return;
+            if (!backendOnline) {
+              setToast('主控服务未连接，请先启动主控服务后再重试失败任务', 'warning');
+              return;
+            }
             const results = await Promise.allSettled(failedJobsList.map((j) => narralumeApi.retryJob(String(j.id))));
             const okCnt = results.filter((r) => r.status === 'fulfilled').length;
-            setToast(okCnt > 0 ? `已重新提交 ${okCnt} 项失败任务` : '暂无可重试的失败任务或主控未响应');
+            setToast(okCnt > 0 ? `已重新提交 ${okCnt} 项失败任务` : '暂无可重试的失败任务或主控未响应', okCnt > 0 ? 'success' : 'warning');
           }}
           onStop={async () => {
             setAiPaused(false);
@@ -1855,29 +2077,35 @@ export const AssistedPage: React.FC = () => {
               const errCnt = results.length - okCnt;
               const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
               if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
-              setToast(errCnt > 0 ? `已停止 ${okCnt} 项，${errCnt} 项取消失败待同步` : `已确认停止全部 ${okCnt} 项镜头生成任务`);
+              setToast(errCnt > 0 ? `已停止 ${okCnt} 项，${errCnt} 项取消失败待同步` : `已确认停止全部 ${okCnt} 项镜头生成任务`, errCnt > 0 ? 'warning' : 'success');
               return;
             }
-            setToast('当前无运行中的镜头生成任务');
+            setToast('当前无运行中的镜头生成任务', 'info');
           }}
           onOpenSettings={() => setStudioDrawerOpen(true)}
           onRetryJob={(jid) => {
-            narralumeApi.retryJob(jid).then(() => setToast('已重新提交该任务')).catch((err) => setToast(`重试失败：${String(err)}`));
+            narralumeApi
+              .retryJob(jid)
+              .then(() => setToast('已重新提交该任务', 'success'))
+              .catch((err) => setToast(`重试失败：${formatApiError(err)}`, 'error'));
           }}
           onCancelJob={(jid) => {
-            narralumeApi.cancelJob(jid).then(() => setToast('主控已确认取消该任务')).catch((err) => setToast(`取消失败：${String(err)}`));
+            narralumeApi
+              .cancelJob(jid)
+              .then(() => setToast('主控已确认取消该任务', 'success'))
+              .catch((err) => setToast(`取消失败：${formatApiError(err)}`, 'error'));
           }}
         />
         <LiveMiniTrackAssembly
           shots={shots}
           timeline={project.timeline_data}
           activeShotIdx={safeIdx}
-          activeJobShotId={livePreview.shotId}
+          activeJobShotId={hasActiveAssistedJobs ? livePreview.shotId : null}
           onSelectShot={(i) => jumpToShot(i)}
           onOpenManual={() => navigate(`/projects/${project.id}/manual`)}
           title="导演同步故事板与多轨装配条"
         />
-        <div className="h-14" />
+        <div className="h-24" />
       </div>
     </AppShell>
   );

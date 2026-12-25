@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity,
+  AlertCircle,
+  AlertTriangle,
   ArrowRight,
   Bot,
   Camera,
   Check,
+  CheckCircle2,
   Clapperboard,
   Command,
   Copy,
@@ -20,6 +24,7 @@ import {
   History,
   Home,
   Image as ImageIcon,
+  Info,
   Layers,
   LayoutGrid,
   Mic,
@@ -114,6 +119,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     setActiveMode,
     studioDrawerOpen,
     studioDrawerTab,
+    studioDrawerContext,
     openStudioDrawer,
     closeStudioDrawer,
     openCopilot,
@@ -123,6 +129,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     projectHistoryStack,
     rollbackProjectRevision,
     toastMessage,
+    toastLevel,
+    toastAction,
     setToast,
   } = useStudioStore();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -170,15 +178,23 @@ export const AppShell: React.FC<AppShellProps> = ({
     const onLanAuthRequired = () => {
       setLanAuthNeeded(true);
     };
+    const onOpenTasks = () => {
+      setTasksOpen(true);
+      setHistoryOpen(false);
+      setToolsPopoverOpen(false);
+      setLanPopoverOpen(false);
+    };
     window.addEventListener('narralume:open-studio', onOpenStudio);
     window.addEventListener('narralume:open-atlas', onOpenAtlas);
     window.addEventListener('narralume:open-copilot', onOpenCopilot);
     window.addEventListener('narralume:lan-auth-required', onLanAuthRequired);
+    window.addEventListener('narralume:open-tasks', onOpenTasks);
     return () => {
       window.removeEventListener('narralume:open-studio', onOpenStudio);
       window.removeEventListener('narralume:open-atlas', onOpenAtlas);
       window.removeEventListener('narralume:open-copilot', onOpenCopilot);
       window.removeEventListener('narralume:lan-auth-required', onLanAuthRequired);
+      window.removeEventListener('narralume:open-tasks', onOpenTasks);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -318,9 +334,10 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   useEffect(() => {
     if (!toastMessage) return;
-    const t = window.setTimeout(() => setToast(null), 3600);
+    const durationMs = toastLevel === 'error' ? 10000 : toastLevel === 'warning' ? 6000 : 4000;
+    const t = window.setTimeout(() => setToast(null), durationMs);
     return () => window.clearTimeout(t);
-  }, [toastMessage, setToast]);
+  }, [toastMessage, toastLevel, toastAction, setToast]);
 
   // Global keyboard shortcuts: Ctrl+K Command Palette & ? Shortcuts Help (A01-10, A21-12/21, A29-10)
   useEffect(() => {
@@ -634,7 +651,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       <header
         role="banner"
         aria-label="叙光顶栏导航"
-        className={`z-30 flex h-[54px] shrink-0 items-center justify-between gap-3 px-4 transition-all duration-300 md:px-6 ${
+        className={`z-30 flex h-[54px] shrink-0 items-center justify-between gap-2 px-3.5 transition-all duration-300 md:px-5 ${
           heroOverlayMode
             ? 'fixed inset-x-0 top-0 border-b border-white/10 bg-black/22 text-white backdrop-blur-md'
             : isHomeRoute
@@ -643,14 +660,17 @@ export const AppShell: React.FC<AppShellProps> = ({
         }`}
       >
         {/* Anchor 1 · Single Clean Cinema Brand */}
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 shrink items-center gap-2">
           <button type="button" data-testid="brand-home-btn" onClick={() => navigate('/')} className="shrink-0 cursor-pointer text-left">
             <BrandLogo inverted={heroOverlayMode} />
           </button>
           {isStudioRoute && currentProject && (
             <>
-              <span className="hidden h-3.5 w-px shrink-0 bg-[var(--border)] sm:inline-block" />
-              <span className="hidden min-w-[72px] max-w-[220px] truncate text-[12.5px] font-medium text-[var(--text)] sm:inline-block" title={currentProject.title}>
+              <span className="hidden h-3.5 w-px shrink-0 bg-[var(--border)] lg:inline-block" />
+              <span
+                className="hidden min-w-0 max-w-[110px] truncate text-[12px] font-medium text-[var(--text)] lg:inline-block xl:max-w-[152px]"
+                title={currentProject.title}
+              >
                 {currentProject.title}
               </span>
             </>
@@ -662,7 +682,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div
             role="tablist"
             aria-label="创作模式切换"
-            className="flex max-w-[54vw] items-center gap-0.5 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/90 p-0.5 shadow-2xs sm:max-w-none"
+            className="flex max-w-[56vw] shrink-0 items-center gap-0.5 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/90 p-0.5 shadow-2xs md:max-w-none md:overflow-visible"
           >
             {MODE_TABS.map((tab) => {
               const isAct = currentModeFromPath === tab.id;
@@ -674,7 +694,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   aria-selected={isAct}
                   data-testid={tab.testId}
                   onClick={() => handleModeSwitch(tab.id)}
-                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-medium md:px-3 md:text-[12px] ${
+                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11.5px] font-medium xl:gap-1.5 xl:px-2.5 xl:text-[12px] ${
                     isAct
                       ? 'btn-iris'
                       : 'text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
@@ -718,7 +738,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         )}
 
         {/* Anchor 3 · Full-Studio Atlas Trigger + Single Quiet Unified Glass Utility Capsule */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {isStudioRoute && currentProject && (
             <>
               <button
@@ -740,7 +760,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 data-testid="topbar-export-btn"
                 onClick={() => setExportOpen(true)}
-                className="btn-iris flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[12px] font-medium"
+                className="btn-iris flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1 text-[12px] font-medium"
               >
                 <Upload className="h-3.5 w-3.5" />
                 <span>{tUi(locale, 'export_btn')}</span>
@@ -761,7 +781,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               }}
               title="展开全部 20 项专业工坊与设置全景"
               aria-label="全部功能全景"
-              className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-all ${
+              className={`flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-all ${
                 heroOverlayMode
                   ? toolsPopoverOpen
                     ? 'border-white/50 bg-white text-[#121211]'
@@ -1361,7 +1381,12 @@ export const AppShell: React.FC<AppShellProps> = ({
                   {backendOnline && (
                     <button
                       type="button"
-                      onClick={() => narralumeApi.listJobs().then((r) => setLiveJobs((r.items ?? []).slice(0, 20))).catch(() => {})}
+                      onClick={() =>
+                        narralumeApi
+                          .listJobs()
+                          .then((r) => setLiveJobs((r.items ?? []).slice(0, 20)))
+                          .catch((err) => setToast(`刷新任务队列失败：${formatApiError(err)}`, 'error'))
+                      }
                       className="rounded-lg p-1 text-[var(--muted)] hover:text-[var(--text)]"
                       title="刷新队列"
                     >
@@ -1405,11 +1430,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                                 narralumeApi
                                   .cancelJob(jid)
                                   .then(() => {
-                                    setToast('已取消任务并通知算力机清理资源');
+                                    setToast('已取消任务并通知算力机清理资源', 'success');
                                     return narralumeApi.listJobs();
                                   })
                                   .then((r) => setLiveJobs((r.items ?? []).slice(0, 20)))
-                                  .catch(() => {})
+                                  .catch((err) => setToast(`取消任务失败：${formatApiError(err)}`, 'error'))
                               }
                               className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)]"
                             >
@@ -1424,11 +1449,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                                 narralumeApi
                                   .retryJob(jid)
                                   .then(() => {
-                                    setToast('已重新入队执行');
+                                    setToast('已重新入队执行', 'success');
                                     return narralumeApi.listJobs();
                                   })
                                   .then((r) => setLiveJobs((r.items ?? []).slice(0, 20)))
-                                  .catch(() => {})
+                                  .catch((err) => setToast(`重试任务失败：${formatApiError(err)}`, 'error'))
                               }
                               className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
                             >
@@ -1563,7 +1588,10 @@ export const AppShell: React.FC<AppShellProps> = ({
             }}
             projectId={currentProjectId}
             activeShot={
-              currentProject?.shots?.find((s) => s.id === activeShotId) || currentProject?.shots?.[0]
+              isStudioRoute
+                ? currentProject?.shots?.find((s) => s.id === (studioDrawerContext?.shotId || activeShotId)) ||
+                  currentProject?.shots?.[0]
+                : undefined
             }
             initialTab={studioDrawerTab}
             onCameraApplied={(cam) => {
@@ -1622,33 +1650,68 @@ export const AppShell: React.FC<AppShellProps> = ({
             </Dialog.Portal>
           </Dialog.Root>
 
-          {toastMessage && (
-            <div
-              role="status"
-              data-testid="studio-toast"
-              className="fixed left-1/2 top-16 z-[65] flex max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/96 px-4 py-2 text-[12.5px] text-[var(--text)] shadow-2xl backdrop-blur-xl"
-            >
-              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
-              <span className="line-clamp-2">{toastMessage}</span>
-              {(toastMessage.includes('失败') || toastMessage.includes('错误')) && (
+          {typeof document !== 'undefined' &&
+            toastMessage &&
+            createPortal(
+              <div
+                role={toastLevel === 'error' ? 'alert' : 'status'}
+                aria-live={toastLevel === 'error' ? 'assertive' : 'polite'}
+                data-testid="studio-toast"
+                data-toast-level={toastLevel}
+                className={`pointer-events-auto fixed bottom-6 right-6 z-[120] flex w-fit max-w-[min(460px,calc(100vw-32px))] items-start gap-2.5 rounded-2xl px-4 py-3 text-[12.5px] text-[var(--text)] shadow-2xl backdrop-blur-xl transition-all ${
+                  toastLevel === 'error'
+                    ? 'border-2 border-rose-600/80 bg-[var(--surface)]/98 ring-1 ring-rose-500/20 dark:border-rose-500/80'
+                    : toastLevel === 'warning'
+                      ? 'border border-[var(--cinema-mark)]/70 bg-[var(--surface)]/98 ring-1 ring-[var(--cinema-mark)]/18'
+                      : toastLevel === 'success'
+                        ? 'border border-emerald-500/65 bg-[var(--surface)]/98 ring-1 ring-emerald-500/15'
+                        : 'border border-[var(--border)] bg-[var(--surface)]/98'
+                }`}
+              >
+                <span className="mt-0.5 shrink-0">
+                  {toastLevel === 'error' ? (
+                    <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                  ) : toastLevel === 'warning' ? (
+                    <AlertCircle className="h-4 w-4 text-[var(--cinema-mark)]" />
+                  ) : toastLevel === 'success' ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Info className="h-4 w-4 text-[var(--accent)]" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="break-words leading-relaxed">{toastMessage}</div>
+                  {(toastLevel === 'error' || toastAction) && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetRoute = toastAction?.route || '/settings';
+                          setToast(null);
+                          navigate(targetRoute);
+                        }}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                          toastLevel === 'error'
+                            ? 'border border-rose-500/55 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-200'
+                            : 'border border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent)]'
+                        }`}
+                      >
+                        {toastAction?.label || '查看/诊断'}
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={() => navigate('/settings')}
-                  className="ml-1 shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
+                  aria-label="关闭提示"
+                  onClick={() => setToast(null)}
+                  className="mt-0.5 shrink-0 rounded-full p-0.5 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
                 >
-                  诊断修复
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              )}
-              <button
-                type="button"
-                aria-label="关闭提示"
-                onClick={() => setToast(null)}
-                className="ml-0.5 shrink-0 text-[var(--muted)] hover:text-[var(--text)]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
+              </div>,
+              document.body,
+            )}
         </main>
       </div>
 

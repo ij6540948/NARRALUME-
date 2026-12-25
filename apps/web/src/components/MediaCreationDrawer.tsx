@@ -1,13 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  AlertCircle,
   Camera,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Film,
   Image as ImageIcon,
+  Loader2,
   Mic,
+  Music,
   Play,
+  RotateCcw,
   Save,
   Scissors,
   Sparkles,
@@ -20,9 +25,11 @@ import {
 import { AssetMentionInput } from './AssetMentionInput';
 import { BeforeAfterCompare } from './BeforeAfterCompare';
 import { ContextualActionBar } from './ContextualActionBar';
+import { MediaPreview } from './MediaPreview';
 import { StudioPrevisTools, type Camera3DConfig, type CropBoxPayload } from './StudioPrevisTools';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
 import { VoiceDictationButton } from './VoiceDictationButton';
+import { WorkstationAgentStrip } from './WorkstationAgentStrip';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
@@ -36,9 +43,24 @@ interface MediaCreationDrawerProps {
   onCameraApplied?: (cam: Camera3DConfig) => void;
 }
 
+interface StudioOutputItem {
+  id: string;
+  jobId?: string;
+  kind: 'image' | 'video' | 'audio';
+  label: string;
+  state: 'queued' | 'leased' | 'running' | 'WAITING_DEVICE' | 'succeeded' | 'failed' | 'cancelled' | 'retry_wait';
+  progress?: number | null;
+  waitReason?: string | null;
+  errorMessage?: string | null;
+  previewUrl?: string;
+  assetId?: string;
+}
+
+const TERMINAL_JOB_STATES = new Set(['succeeded', 'failed', 'cancelled']);
+
 const IMAGE_EDIT_OPS: Array<{ id: string; label: string }> = [
   { id: 'natural_edit', label: '自然语言改图' },
-  { id: 'inpaint', label: '遮罩局部重绘' },
+  { id: 'inpaint', label: '局部涂抹重绘' },
   { id: 'add_object', label: '画面添加物体' },
   { id: 'remove_object', label: '画面删除物体' },
   { id: 'replace_object', label: '替换指定物体' },
@@ -49,7 +71,7 @@ const IMAGE_EDIT_OPS: Array<{ id: string; label: string }> = [
   { id: 'style_transfer', label: '画面风格转换' },
   { id: 'outpaint', label: '画幅智能扩展' },
   { id: 'crop', label: '非破坏精准裁剪' },
-  { id: 'upscale', label: '高清神经放大' },
+  { id: 'upscale', label: '高清细节放大' },
 ];
 
 const VIDEO_EDIT_OPS: Array<{ id: string; label: string }> = [
@@ -66,12 +88,124 @@ const VIDEO_EDIT_OPS: Array<{ id: string; label: string }> = [
   { id: 'style_transfer', label: '视频风格转换' },
 ];
 
+const MUSIC_STYLE_TAGS = ['史诗电影', '悬疑紧张', '温暖治愈', '赛博电子', '轻松幽默'] as const;
+
+function sanitizePlainText(raw?: string | null): string {
+  if (!raw) return '';
+  return String(raw)
+    .replace(/6×16GB\s*RTX\s*50\s*系显卡节点/gi, '本地视频算力机')
+    .replace(/6×16GB\s*RTX\s*50\s*系算力机/gi, '本地视频算力机')
+    .replace(/RTX\s*50\s*系算力机/gi, '本地视频算力机')
+    .replace(/50\s*系算力机/gi, '本地视频算力机')
+    .replace(/16GB\s*卡/gi, '主力显卡')
+    .replace(/50\s*系/gi, '本地主力')
+    .replace(/14B\s*LightX2V/gi, '')
+    .replace(/LightX2V/gi, '')
+    .replace(/WanGP/gi, '轻量')
+    .replace(/Google\s*订阅出片/gi, '云端协作出片')
+    .replace(/生成遮罩资产/g, '保存局部选区')
+    .replace(/PNG\s*遮罩资产/g, '局部涂抹选区')
+    .replace(/\bT1\s*字幕轨/g, '主字幕轨')
+    .replace(/\s*\[[^\]]*受限[^\]]*\]/g, '')
+    .replace(/\s*\([^)]*(?:ComfyUI|WanGP|轻量)[^)]*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function formatPlainVideoEngineName(eng: Record<string, unknown>): string {
+  const rawName = String(eng.name || eng.label || eng.id || '').trim();
+  const cleaned = sanitizePlainText(rawName)
+    .replace(/\s*\([^)]*\/[^)]*\)\s*$/g, '')
+    .replace(/^Wan\s*2\.2$/i, '电影质感主力视频引擎')
+    .replace(/轻量\s*独立推理引擎/g, '轻量省显存视频引擎')
+    .replace(/独立推理引擎/g, '轻量视频引擎')
+    .replace(/商用许可视频引擎/g, '视频生成引擎')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned || '推荐视频生成引擎';
+}
+
+function extractAgentText(
+  data: { summary: string; suggestions: string[]; structured_data: Record<string, unknown> },
+  preferredKeys: string[],
+): string {
+  const sd = data.structured_data || {};
+  for (const key of preferredKeys) {
+    const val = sd[key];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  if (Array.isArray(data.suggestions) && data.suggestions.length > 0 && typeof data.suggestions[0] === 'string' && data.suggestions[0].trim()) {
+    return data.suggestions[0].trim();
+  }
+  return (data.summary || '').trim();
+}
+
+function extractJobErrorMessage(job: Record<string, unknown>): string {
+  if (typeof job.wait_reason === 'string' && job.wait_reason.trim()) {
+    return sanitizePlainText(job.wait_reason);
+  }
+  if (typeof job.error === 'string' && job.error.trim()) {
+    return sanitizePlainText(job.error);
+  }
+  if (Array.isArray(job.events)) {
+    for (let i = job.events.length - 1; i >= 0; i -= 1) {
+      const ev = job.events[i] as Record<string, unknown> | null;
+      if (!ev || typeof ev !== 'object') continue;
+      for (const k of ['error', 'message', 'reason', 'detail']) {
+        const v = ev[k];
+        if (typeof v === 'string' && v.trim()) return sanitizePlainText(v);
+      }
+    }
+  }
+  return '任务执行失败，请检查算力机状态或输入素材后重试';
+}
+
+function extractJobOutputAssetId(job: Record<string, unknown>): string | undefined {
+  if (Array.isArray(job.outputs) && job.outputs.length > 0) {
+    const first = job.outputs[0];
+    if (typeof first === 'string' && first.trim()) return first.trim();
+    if (first && typeof first === 'object') {
+      const obj = first as Record<string, unknown>;
+      const aid = obj.asset_id || obj.id;
+      if (typeof aid === 'string' && aid.trim()) return aid.trim();
+    }
+  }
+  if (typeof job.output_asset_id === 'string' && job.output_asset_id.trim()) {
+    return job.output_asset_id.trim();
+  }
+  return undefined;
+}
+
+function jobStateLabel(state: StudioOutputItem['state'], progress?: number | null): string {
+  switch (state) {
+    case 'queued':
+      return '排队中';
+    case 'leased':
+      return '已派发算力';
+    case 'running':
+      return typeof progress === 'number' && progress > 0 ? `生成中 · ${Math.round(progress * 100)}%` : '生成中…';
+    case 'WAITING_DEVICE':
+      return '等待算力机';
+    case 'succeeded':
+      return '已完成';
+    case 'failed':
+      return '生成失败';
+    case 'cancelled':
+      return '已取消';
+    case 'retry_wait':
+      return '等待重试';
+    default:
+      return '处理中';
+  }
+}
+
 /**
  * Progressive-Disclosure Commercial Media Creation & Edit Studio Modal (A04–A08).
  * Keeps main canvas clean while giving creators 1-click access to:
- * - Image Generation & Edit (multi-ref packs, batch, Konva mask/crop, outpaint, before/after)
- * - Video Generation & Edit (dynamic engine switch incl. MiniMax H3 sync AV, motion track, localized edit, frame extract)
- * - 3D Director Camera Previs (16 camera controls synced directly to shot)
+ * - Image Generation & Edit (multi-ref packs, batch, mask/crop, outpaint, before/after)
+ * - Video Generation, Localized Edit & Direct 4K Upscale / 60fps Interpolation
+ * - Audio Studio (TTS, Voice Clone, Lip-Sync, Music/SFX, Subtitle/Denoise)
+ * - 3D Director Camera Previs & 2D Subject Motion Trajectory
  */
 export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   open,
@@ -89,12 +223,19 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [audioEmotion, setAudioEmotion] = useState('neutral');
   const [cloneVoiceAssetId, setCloneVoiceAssetId] = useState('');
   const [lipAudioAssetId, setLipAudioAssetId] = useState('');
-  const [recentOutputs, setRecentOutputs] = useState<Array<{ id: string; kind: 'image' | 'video' | 'audio'; label: string; previewUrl?: string; assetId?: string }>>([]);
+  const [musicStyleTag, setMusicStyleTag] = useState<string>('史诗电影');
+  const [musicDurationS, setMusicDurationS] = useState<number>(30);
+  const [musicRefVideoId, setMusicRefVideoId] = useState('');
+  const [audioCleanMode, setAudioCleanMode] = useState<'asr' | 'denoise'>('asr');
+  const [cleanMediaAssetId, setCleanMediaAssetId] = useState('');
+  const [recentOutputs, setRecentOutputs] = useState<StudioOutputItem[]>([]);
   const [cameraSubView, setCameraSubView] = useState<'3d' | 'track'>('3d');
   const [imageMode, setImageMode] = useState<'generate' | 'edit'>('generate');
   const [videoMode, setVideoMode] = useState<'generate' | 'edit' | 'enhance'>('generate');
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
+  const [optimizingPrompt, setOptimizingPrompt] = useState(false);
+  const [promptUndoText, setPromptUndoText] = useState<string | null>(null);
   const [aspect, setAspect] = useState('16:9');
   const [resolution, setResolution] = useState('hd');
   const [videoResolution, setVideoResolution] = useState('draft');
@@ -107,7 +248,6 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [refPacks, setRefPacks] = useState<Array<Record<string, unknown>>>([]);
   const [selectedPackIds, setSelectedPackIds] = useState<string[]>([]);
   const [projectAssets, setProjectAssets] = useState<Array<Record<string, unknown>>>([]);
-  const [liveModels, setLiveModels] = useState<Array<Record<string, unknown>>>([]);
   const [videoCapEngines, setVideoCapEngines] = useState<Array<Record<string, unknown>>>([]);
 
   // Image Edit controls
@@ -134,6 +274,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [firstFrameId, setFirstFrameId] = useState('');
   const [lastFrameId, setLastFrameId] = useState('');
   const [motionTrackPts, setMotionTrackPts] = useState<Array<{ x: number; y: number }>>([]);
+  const [trackRefImageId, setTrackRefImageId] = useState('');
   const [videoEditOp, setVideoEditOp] = useState('retake_range');
   const [sourceVideoAssetId, setSourceVideoAssetId] = useState('');
   const [editStartS, setEditStartS] = useState(0.5);
@@ -152,7 +293,25 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     structural_engine: 'wan_camera_embedding',
   });
   const [busy, setBusy] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
   const prevProjectIdRef = useRef(projectId);
+  const trackCanvasWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const reportError = (prefix: string, err: unknown) => {
+    const msg = `${prefix}：${formatApiError(err)}`;
+    setInlineError(msg);
+    setToast(msg, 'error');
+  };
+
+  const reportValidation = (msg: string) => {
+    setInlineError(msg);
+    setToast(msg, 'warning');
+  };
+
+  const pushOutputs = (items: StudioOutputItem[]) => {
+    if (items.length === 0) return;
+    setRecentOutputs((prev) => [...items, ...prev].slice(0, 6));
+  };
 
   useEffect(() => {
     if (prevProjectIdRef.current === projectId) return;
@@ -163,6 +322,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     setLastFrameId('');
     setLipAudioAssetId('');
     setCloneVoiceAssetId('');
+    setMusicRefVideoId('');
+    setCleanMediaAssetId('');
+    setTrackRefImageId('');
     setEditSessionId(null);
     setEditTurnHistory([]);
     setBatchImageIds([]);
@@ -170,6 +332,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     setMultiKeyframes([]);
     setSelectedPackIds([]);
     setProjectAssets([]);
+    setRecentOutputs([]);
+    setPrompt('');
+    setInlineError(null);
   }, [projectId]);
 
   useEffect(() => {
@@ -177,8 +342,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       setCompareAfterUrl(null);
       setMaskAssetId(null);
       setMotionRanking([]);
+      setInlineError(null);
       return;
     }
+    setInlineError(null);
     setAspect(projectAspect || '16:9');
     if (initialTab) setStudioTab(initialTab);
     if (studioDrawerContext) {
@@ -216,9 +383,18 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         const mime = String(matched?.mime || '');
         if (sub?.startsWith('image') || initialTab === 'image') {
           setSourceImageAssetId(ctxAid);
-        } else if (sub === 'video_edit' || sub === 'video_enhance' || sub === 'enhance_video' || sub === 'video_upscale' || sub === 'extract_frame' || sub === 'extend') {
+        } else if (
+          sub === 'video_edit' ||
+          sub === 'video_enhance' ||
+          sub === 'enhance_video' ||
+          sub === 'video_upscale' ||
+          sub === 'extract_frame' ||
+          sub === 'extend'
+        ) {
           setSourceVideoAssetId(ctxAid);
-        } else if (sub === 'audio' || sub === 'audio_lipsync' || sub === 'audio_clean' || initialTab === 'audio') {
+        } else if (sub === 'audio_clean') {
+          setCleanMediaAssetId(ctxAid);
+        } else if (sub === 'audio' || sub === 'audio_lipsync' || initialTab === 'audio') {
           const isVideoForAudio = mime.startsWith('video/') || (!mime && sub === 'audio');
           if (isVideoForAudio) {
             setSourceVideoAssetId(ctxAid);
@@ -237,15 +413,25 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           setSourceVideoAssetId(ctxAid);
         }
       }
-      if (studioDrawerContext.prompt) setPrompt(studioDrawerContext.prompt);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialTab, studioDrawerContext, projectAspect]);
 
+  // Prevent cross-project prompt leakage when opened from HomePage or standalone quick tools
   useEffect(() => {
     if (!open) return;
-    if (!studioDrawerContext?.prompt) {
-      setPrompt(activeShot?.prompt || '');
+    const isStandaloneRoute =
+      typeof window !== 'undefined' && !window.location.pathname.startsWith('/projects/');
+    if (studioDrawerContext?.prompt !== undefined) {
+      setPrompt(studioDrawerContext.prompt);
+    } else if (studioDrawerContext?.shotId && activeShot) {
+      setPrompt(activeShot.prompt || '');
+    } else if (isStandaloneRoute || !activeShot) {
+      setPrompt('');
+    } else if (studioDrawerContext?.subMode === 'video_enhance') {
+      setPrompt('');
+    } else {
+      setPrompt(activeShot.prompt || '');
     }
     setEditSessionId(null);
     setEditTurnHistory([]);
@@ -254,9 +440,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       narralumeApi.listReferencePacks(projectId).catch(() => ({ items: [] })),
       narralumeApi.listAssets(projectId).catch(() => ({ items: [] })),
       narralumeApi.listCreationPresets(projectId).catch(() => ({ items: [] })),
-      narralumeApi.listModels().catch(() => ({ items: [] })),
       narralumeApi.listCapabilityEngines().catch(() => null),
-    ]).then(([pks, asts, prs, mods, caps]) => {
+    ]).then(([pks, asts, prs, caps]) => {
       setRefPacks(pks.items || []);
       const aItems = asts.items || [];
       setProjectAssets(aItems);
@@ -268,7 +453,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         studioDrawerContext?.subMode === 'audio_lipsync' ||
         studioDrawerContext?.subMode === 'audio_clean' ||
         initialTab === 'audio';
-      if (ctxAid && isAudioCtx && ctxMime) {
+      if (ctxAid && studioDrawerContext?.subMode === 'audio_clean') {
+        setCleanMediaAssetId(ctxAid);
+      } else if (ctxAid && isAudioCtx && ctxMime) {
         if (ctxMime.startsWith('video/')) {
           setSourceVideoAssetId(ctxAid);
           setLipAudioAssetId((prev) => (prev === ctxAid ? '' : prev));
@@ -279,20 +466,124 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       }
       const firstImg = aItems.find((a) => String(a.mime || '').startsWith('image/'));
       const firstVid = aItems.find((a) => String(a.mime || '').startsWith('video/'));
-      if (firstImg) setSourceImageAssetId((prev) => prev || String(firstImg.id));
+      if (firstImg) {
+        setSourceImageAssetId((prev) => prev || String(firstImg.id));
+        setTrackRefImageId((prev) => prev || String(firstImg.id));
+      }
       if (firstVid && !(ctxAid && isAudioCtx && ctxMime.startsWith('video/'))) {
         setSourceVideoAssetId((prev) => prev || String(firstVid.id));
       }
       setPresets(prs.items || []);
-      setLiveModels(mods.items || []);
       setVideoCapEngines(caps?.engines_by_capability?.['video.generate'] || []);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, backendOnline, projectId, activeShot?.id]);
+  }, [open, backendOnline, projectId, activeShot?.id, studioDrawerContext]);
+
+  // Auto-switch Konva 2D canvas into 'track' mode when opening 2D Motion Trajectory sub-tab
+  useEffect(() => {
+    if (!open || studioTab !== 'camera' || cameraSubView !== 'track') return;
+    const raf = window.requestAnimationFrame(() => {
+      const btn = trackCanvasWrapRef.current?.querySelector<HTMLButtonElement>('[data-testid="konva-mode-track"]');
+      btn?.click();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, studioTab, cameraSubView]);
+
+  // Real polling of /api/v1/jobs/{id} for all active recentOutputs (zero fake completion!)
+  const hasActivePollingJobs = recentOutputs.some(
+    (item) => Boolean(item.jobId) && !TERMINAL_JOB_STATES.has(item.state),
+  );
+
+  useEffect(() => {
+    if (!open || !backendOnline || !hasActivePollingJobs) return;
+    let cancelled = false;
+
+    const pollOnce = async () => {
+      const targets = recentOutputs.filter(
+        (item) => Boolean(item.jobId) && !TERMINAL_JOB_STATES.has(item.state),
+      );
+      if (targets.length === 0) return;
+      let anyNewlySucceeded = false;
+
+      const updates = await Promise.all(
+        targets.map(async (item) => {
+          try {
+            const resp = await fetch(`/api/v1/jobs/${encodeURIComponent(item.jobId!)}`, {
+              credentials: 'same-origin',
+              headers: { 'X-Narralume-Csrf': '1' },
+            });
+            if (!resp.ok) return null;
+            const job = (await resp.json()) as Record<string, unknown>;
+            const nextState = String(job.state || item.state) as StudioOutputItem['state'];
+            const nextProgress = typeof job.progress === 'number' ? job.progress : item.progress ?? null;
+            const nextWaitReason =
+              typeof job.wait_reason === 'string' && job.wait_reason.trim() ? sanitizePlainText(job.wait_reason) : null;
+            let nextAssetId = item.assetId;
+            let nextPreviewUrl = item.previewUrl;
+            let nextError: string | null = item.errorMessage ?? null;
+
+            if (nextState === 'succeeded') {
+              const outAid = extractJobOutputAssetId(job);
+              if (outAid) {
+                nextAssetId = outAid;
+                nextPreviewUrl = `/api/v1/assets/${outAid}/content`;
+              }
+              if (item.state !== 'succeeded') anyNewlySucceeded = true;
+              nextError = null;
+            } else if (nextState === 'failed') {
+              nextError = extractJobErrorMessage(job);
+            }
+            return {
+              id: item.id,
+              state: nextState,
+              progress: nextProgress,
+              waitReason: nextWaitReason,
+              assetId: nextAssetId,
+              previewUrl: nextPreviewUrl,
+              errorMessage: nextError,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+
+      if (cancelled) return;
+      const updateMap = new Map(updates.filter(Boolean).map((u) => [u!.id, u!]));
+      if (updateMap.size > 0) {
+        setRecentOutputs((prev) =>
+          prev.map((item) => {
+            const u = updateMap.get(item.id);
+            return u ? { ...item, ...u } : item;
+          }),
+        );
+      }
+      if (anyNewlySucceeded) {
+        narralumeApi
+          .listAssets(projectId)
+          .then((asts) => {
+            if (!cancelled) setProjectAssets(asts.items || []);
+          })
+          .catch(() => {});
+      }
+    };
+
+    const initTimer = window.setTimeout(() => void pollOnce(), 700);
+    const interval = window.setInterval(() => void pollOnce(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+    };
+  }, [open, backendOnline, hasActivePollingJobs, recentOutputs, projectId]);
 
   const imageAssets = projectAssets.filter((a) => String(a.mime || '').startsWith('image/'));
   const videoAssets = projectAssets.filter((a) => String(a.mime || '').startsWith('video/'));
   const audioAssets = projectAssets.filter((a) => String(a.mime || '').startsWith('audio/'));
+  const mediaAvAssets = projectAssets.filter((a) => {
+    const m = String(a.mime || '');
+    return m.startsWith('video/') || m.startsWith('audio/');
+  });
 
   const handleAuditionVoice = () => {
     const sample = prompt.trim() || '您好，这是叙光智能配音试听效果，可按情感和语种实时微调。';
@@ -304,18 +595,19 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         u.rate = audioEmotion === 'excited' ? 1.15 : audioEmotion === 'tense' ? 0.92 : 1.0;
         u.pitch = audioEmotion === 'tense' ? 0.85 : audioEmotion === 'excited' ? 1.12 : 1.0;
         window.speechSynthesis.speak(u);
-        setToast(`正在本地试听（${audioLang} · ${audioEmotion}）`);
+        setToast(`正在本地试听语气效果（${audioLang}）`, 'info');
         return;
       } catch {
         // fallback below
       }
     }
-    setToast('当前浏览器未开启本地语音朗读，请直接提交生成试听音频文件');
+    setToast('当前浏览器未开启本地朗读预览，请直接提交生成配音文件', 'info');
   };
 
   const handleRunAudioAction = async () => {
+    setInlineError(null);
     if (!backendOnline) {
-      setToast('启动主控端后即可提交配音、口型同步、配乐或语音转字幕任务');
+      reportValidation('主控端未连接，启动主控服务后即可提交配音、口型同步、配乐或字幕任务');
       return;
     }
     setBusy(true);
@@ -323,14 +615,19 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       if (audioOp === 'tts' || audioOp === 'clone') {
         const cloneAssetIds = audioOp === 'clone' && cloneVoiceAssetId ? [cloneVoiceAssetId] : [];
         if (audioOp === 'clone' && cloneAssetIds.length === 0) {
-          setToast('请先上传或选择一段 5–15 秒授权人物原声参考后再执行声音克隆');
+          reportValidation('请先上传或选择一段 5–15 秒授权人物原声参考后再执行声音克隆');
+          return;
+        }
+        const speakText = prompt.trim() || activeShot?.title || '';
+        if (!speakText) {
+          reportValidation('请先在上方输入角色配音台词，再开始生成配音');
           return;
         }
         const res = await narralumeApi.createJob(
           projectId,
           'audio.tts',
           {
-            text: prompt.trim() || activeShot?.title || '欢迎体验叙光电影级多角色配音',
+            text: speakText,
             language: audioLang,
             emotion: audioEmotion,
             voice_clone_ref_asset_id: audioOp === 'clone' ? cloneVoiceAssetId || undefined : undefined,
@@ -339,81 +636,169 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           },
           cloneAssetIds,
         );
-        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: `${audioOp === 'clone' ? '授权音色克隆配音' : '情绪配音'} (${audioLang})` }, ...prev.slice(0, 5)]);
-        setToast(audioOp === 'clone' ? '已提交授权声音克隆配音任务（神经音色由音频辅助卡执行）' : `已提交角色配音任务（${audioLang}）`);
+        const jid = String(res.id || '');
+        pushOutputs([
+          {
+            id: jid || `tts-${Date.now()}`,
+            jobId: jid || undefined,
+            kind: 'audio',
+            label: `${audioOp === 'clone' ? '授权音色克隆配音' : '角色情绪配音'} (${audioLang})`,
+            state: String(res.state || 'queued') as StudioOutputItem['state'],
+            waitReason: sanitizePlainText(res.wait_reason as string | undefined) || null,
+          },
+        ]);
+        setToast(
+          audioOp === 'clone'
+            ? '已提交授权声音克隆配音任务，正在追踪生成进度'
+            : `已提交角色情绪配音任务（${audioLang}），正在追踪生成进度`,
+          'success',
+        );
       } else if (audioOp === 'lipsync') {
         const lipAssetIds = [sourceVideoAssetId, lipAudioAssetId].filter((id): id is string => Boolean(id && id.trim()));
-        if (lipAssetIds.length === 0) {
-          setToast('请先选择人物出镜视频与驱动对白音频后再执行口型同步');
+        if (!sourceVideoAssetId) {
+          reportValidation('请先上传或选择一段人物出镜视频，再执行人物口型同步');
+          return;
+        }
+        if (!lipAudioAssetId && !prompt.trim()) {
+          reportValidation('请选择驱动对白音频，或在上方输入对白台词自动合成后再同步口型');
           return;
         }
         const res = await narralumeApi.createJob(
           projectId,
           'audio.lip',
           {
-            video_asset_id: sourceVideoAssetId || undefined,
-            source_asset_id: sourceVideoAssetId || undefined,
+            video_asset_id: sourceVideoAssetId,
+            source_asset_id: sourceVideoAssetId,
             audio_asset_id: lipAudioAssetId || undefined,
             text: prompt.trim() || undefined,
             shot_id: activeShot?.id,
           },
           lipAssetIds,
         );
-        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'video', label: '人物口型同步任务', assetId: sourceVideoAssetId || undefined }, ...prev.slice(0, 5)]);
-        setToast(
-          lipAssetIds.length < 2
-            ? '已提交人物口型同步任务（提示：同时选中人物视频与驱动音频可获得完整对口型效果）'
-            : '已提交人物口型同步任务至音频辅助算力队列',
-        );
+        const jid = String(res.id || '');
+        pushOutputs([
+          {
+            id: jid || `lip-${Date.now()}`,
+            jobId: jid || undefined,
+            kind: 'video',
+            label: '人物口型同步',
+            state: String(res.state || 'queued') as StudioOutputItem['state'],
+            waitReason: sanitizePlainText(res.wait_reason as string | undefined) || null,
+          },
+        ]);
+        setToast('已提交人物口型同步任务，完成后将自动展示成品预览', 'success');
       } else if (audioOp === 'music_sfx') {
-        const sfxAssetIds = sourceVideoAssetId ? [sourceVideoAssetId] : [];
+        const sfxAssetIds = musicRefVideoId ? [musicRefVideoId] : [];
+        const baseDesc = prompt.trim();
+        const combinedPrompt = baseDesc
+          ? `${musicStyleTag}风格：${baseDesc}`
+          : `${musicStyleTag}风格原创电影配乐与氛围音效`;
         const res = await narralumeApi.createJob(
           projectId,
-          sourceVideoAssetId ? 'audio.sfx' : 'audio.music',
+          musicRefVideoId ? 'audio.sfx' : 'audio.music',
           {
-            prompt: prompt.trim() || '电影氛围配乐与画面同步环境音效',
-            duration_seconds: durationS,
-            source_asset_id: sourceVideoAssetId || undefined,
+            prompt: combinedPrompt,
+            style: musicStyleTag,
+            duration_seconds: musicDurationS,
+            source_asset_id: musicRefVideoId || undefined,
             shot_id: activeShot?.id,
           },
           sfxAssetIds,
         );
-        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: sourceVideoAssetId ? '画面同步音效' : '原创场景配乐' }, ...prev.slice(0, 5)]);
-        setToast(sourceVideoAssetId ? '已提交视频画面同步音效任务' : '已提交原创背景配乐任务');
+        const jid = String(res.id || '');
+        pushOutputs([
+          {
+            id: jid || `mus-${Date.now()}`,
+            jobId: jid || undefined,
+            kind: 'audio',
+            label: musicRefVideoId
+              ? `画面拟音音效（${musicStyleTag} · ${musicDurationS}s）`
+              : `原创场景配乐（${musicStyleTag} · ${musicDurationS}s）`,
+            state: String(res.state || 'queued') as StudioOutputItem['state'],
+            waitReason: sanitizePlainText(res.wait_reason as string | undefined) || null,
+          },
+        ]);
+        setToast(
+          musicRefVideoId ? '已提交画面同步拟音音效任务，正在追踪进度' : `已提交 ${musicDurationS} 秒原创配乐任务，正在追踪进度`,
+          'success',
+        );
       } else {
-        const targetId = sourceVideoAssetId || lipAudioAssetId;
-        if (!targetId) {
-          setToast('请先选择一段视频或音频素材后再执行语音转字幕');
+        if (!cleanMediaAssetId) {
+          reportValidation(
+            audioCleanMode === 'denoise'
+              ? '请先上传或选择一段视频或音频素材，再执行人声降噪与分离'
+              : '请先上传或选择一段视频或音频素材，再执行语音自动转字幕',
+          );
           return;
         }
-        const res = await narralumeApi.createJob(
-          projectId,
-          'asr.transcribe',
-          {
-            language: audioLang.split('-')[0],
-            source_asset_id: targetId,
-            shot_id: activeShot?.id,
-          },
-          [targetId],
-        );
-        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: '本机离线语音转字幕' }, ...prev.slice(0, 5)]);
-        setToast('已提交本机语音自动转字幕任务（支持精准时间码回流至 T1 字幕轨）');
+        if (audioCleanMode === 'denoise') {
+          const res = await narralumeApi.createJob(
+            projectId,
+            'audio.mix',
+            {
+              mode: 'denoise_separate',
+              denoise: true,
+              vocal_separation: true,
+              notes: prompt.trim() || undefined,
+              source_asset_id: cleanMediaAssetId,
+              shot_id: activeShot?.id,
+            },
+            [cleanMediaAssetId],
+          );
+          const jid = String(res.id || '');
+          pushOutputs([
+            {
+              id: jid || `denoise-${Date.now()}`,
+              jobId: jid || undefined,
+              kind: 'audio',
+              label: '人声降噪与分离',
+              state: String(res.state || 'queued') as StudioOutputItem['state'],
+              waitReason: sanitizePlainText(res.wait_reason as string | undefined) || null,
+            },
+          ]);
+          setToast('已提交人声降噪与分离任务，正在追踪处理进度', 'success');
+        } else {
+          const res = await narralumeApi.createJob(
+            projectId,
+            'asr.transcribe',
+            {
+              language: audioLang.split('-')[0],
+              hint_terms: prompt.trim() || undefined,
+              source_asset_id: cleanMediaAssetId,
+              shot_id: activeShot?.id,
+            },
+            [cleanMediaAssetId],
+          );
+          const jid = String(res.id || '');
+          pushOutputs([
+            {
+              id: jid || `asr-${Date.now()}`,
+              jobId: jid || undefined,
+              kind: 'audio',
+              label: `自动提取字幕 (${audioLang})`,
+              state: String(res.state || 'queued') as StudioOutputItem['state'],
+              waitReason: sanitizePlainText(res.wait_reason as string | undefined) || null,
+            },
+          ]);
+          setToast('已提交语音自动转字幕任务，完成后将自动同步至主字幕轨', 'success');
+        }
       }
     } catch (err) {
-      setToast(`声音工坊提示：${formatApiError(err)}`);
+      reportError('声音工坊提交失败', err);
     } finally {
       setBusy(false);
     }
   };
 
   const handleQuickEnhanceVideo = async (explicitMode?: 'upscale' | 'interpolate' | 'both') => {
+    setInlineError(null);
     if (!backendOnline) {
-      setToast('启动主控端后即可提交 4K 超分与 60fps 补帧');
+      reportValidation('主控端未连接，启动主控服务后即可提交 4K 超分与 60fps 补帧任务');
       return;
     }
     const targetVideoId = sourceVideoAssetId || String(videoAssets[0]?.id || '');
     if (!targetVideoId) {
-      setToast('请先上传或选择一段视频素材后再执行画质增强');
+      reportValidation('请先上传或选择一段视频素材，再执行 4K 超分或 60fps 补帧');
       return;
     }
     const modeChoice = explicitMode || enhanceMode;
@@ -426,16 +811,24 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           {
             mode: 'upscale',
             scale_factor: enhanceScale,
+            notes: prompt.trim() || undefined,
             source_asset_id: targetVideoId,
             shot_id: activeShot?.id,
           },
           [targetVideoId],
         );
-        setRecentOutputs((prev) => [
-          { id: String(res.id || Date.now()), kind: 'video', label: `4K 超清画质放大 (${enhanceScale}×)`, assetId: targetVideoId },
-          ...prev.slice(0, 5),
+        const jid = String(res.id || '');
+        pushOutputs([
+          {
+            id: jid || `up-${Date.now()}`,
+            jobId: jid || undefined,
+            kind: 'video',
+            label: `4K 超清画质放大 (${enhanceScale}×)`,
+            state: String(res.state || 'queued') as StudioOutputItem['state'],
+            waitReason: sanitizePlainText(res.wait_reason as string | undefined) || null,
+          },
         ]);
-        setToast(`已提交 ${enhanceScale}× 超清画质放大任务至主力算力队列`);
+        setToast(`已提交 ${enhanceScale}× 超清画质放大任务，正在追踪进度`, 'success');
       } else if (modeChoice === 'interpolate') {
         const res = await narralumeApi.createJob(
           projectId,
@@ -444,16 +837,24 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             mode: 'interpolate',
             target_fps: enhanceFps,
             multiplier: 2,
+            notes: prompt.trim() || undefined,
             source_asset_id: targetVideoId,
             shot_id: activeShot?.id,
           },
           [targetVideoId],
         );
-        setRecentOutputs((prev) => [
-          { id: String(res.id || Date.now()), kind: 'video', label: `${enhanceFps}fps 丝滑运动补帧`, assetId: targetVideoId },
-          ...prev.slice(0, 5),
+        const jid = String(res.id || '');
+        pushOutputs([
+          {
+            id: jid || `fps-${Date.now()}`,
+            jobId: jid || undefined,
+            kind: 'video',
+            label: `${enhanceFps}fps 丝滑运动补帧`,
+            state: String(res.state || 'queued') as StudioOutputItem['state'],
+            waitReason: sanitizePlainText(res.wait_reason as string | undefined) || null,
+          },
         ]);
-        setToast(`已提交 ${enhanceFps}fps 丝滑补帧任务至算力队列`);
+        setToast(`已提交 ${enhanceFps}fps 丝滑补帧任务，正在追踪进度`, 'success');
       } else {
         const [upRes, interpRes] = await Promise.all([
           narralumeApi.createJob(
@@ -480,25 +881,41 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             [targetVideoId],
           ),
         ]);
-        setRecentOutputs((prev) => [
-          { id: String(interpRes.id || `${Date.now()}-fps`), kind: 'video', label: `${enhanceFps}fps 丝滑运动补帧`, assetId: targetVideoId },
-          { id: String(upRes.id || Date.now()), kind: 'video', label: `4K 超清画质放大 (${enhanceScale}×)`, assetId: targetVideoId },
-          ...prev.slice(0, 4),
+        const upId = String(upRes.id || '');
+        const fpsId = String(interpRes.id || '');
+        pushOutputs([
+          {
+            id: fpsId || `fps-${Date.now()}`,
+            jobId: fpsId || undefined,
+            kind: 'video',
+            label: `${enhanceFps}fps 丝滑运动补帧`,
+            state: String(interpRes.state || 'queued') as StudioOutputItem['state'],
+            waitReason: sanitizePlainText(interpRes.wait_reason as string | undefined) || null,
+          },
+          {
+            id: upId || `up-${Date.now()}`,
+            jobId: upId || undefined,
+            kind: 'video',
+            label: `4K 超清画质放大 (${enhanceScale}×)`,
+            state: String(upRes.state || 'queued') as StudioOutputItem['state'],
+            waitReason: sanitizePlainText(upRes.wait_reason as string | undefined) || null,
+          },
         ]);
-        setToast(`已分别提交 ${enhanceScale}× 超清放大与 ${enhanceFps}fps 丝滑补帧两项画质增强任务`);
+        setToast(`已提交 ${enhanceScale}× 超清放大与 ${enhanceFps}fps 丝滑补帧两项画质增强任务`, 'success');
       }
     } catch (err) {
-      setToast(`画质增强提示：${formatApiError(err)}`);
+      reportError('画质增强提交失败', err);
     } finally {
       setBusy(false);
     }
   };
 
   const handleUploadKonvaMask = async (dataUrl: string, bbox: CropBoxPayload) => {
+    setInlineError(null);
     setCropBox(bbox);
     if (!backendOnline) {
       setMaskAssetId(`local-mask-${Date.now()}`);
-      setToast('已生成局部编辑遮罩');
+      setToast('已保存局部涂抹选区，未涂抹区域将自动保持原貌', 'success');
       return;
     }
     try {
@@ -507,15 +924,20 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       const file = new File([blob], `mask_${Date.now()}.png`, { type: 'image/png' });
       const uploaded = await narralumeApi.uploadAssetFile(file, projectId);
       setMaskAssetId(String(uploaded.id));
-      setToast('已导出并入库真实 PNG 遮罩资产，未涂抹区域将受保护');
+      setToast('已保存局部涂抹选区，未涂抹区域将自动保持原貌', 'success');
     } catch (err) {
-      setToast(`遮罩上传失败：${String(err)}`);
+      reportError('保存局部涂抹选区失败', err);
     }
   };
 
   const handleRunImageAction = async () => {
+    setInlineError(null);
     if (!backendOnline) {
-      setToast('主控端未连接，启动主控服务后即可提交真实图像任务');
+      reportValidation('主控端未连接，启动主控服务后即可提交图像生成或精修任务');
+      return;
+    }
+    if (imageMode === 'generate' && !prompt.trim()) {
+      reportValidation('请先输入想生成的画面描述，或点击上方 AI 提示词精修师协助扩写');
       return;
     }
     setBusy(true);
@@ -532,11 +954,25 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           reference_pack_ids: selectedPackIds,
           shot_id: activeShot?.id,
         });
-        setRecentOutputs((prev) => [{ id: `img-${Date.now()}`, kind: 'image', label: `图像生成（${res.queued_count} 组已入队）` }, ...prev.slice(0, 5)]);
-        setToast(`已派发 ${res.queued_count} 组图像生成任务（已绑定 ${res.resolved_refs.length} 项参考素材）`);
+        const createdJobs = Array.isArray(res.jobs) ? res.jobs : [];
+        if (createdJobs.length > 0) {
+          pushOutputs(
+            createdJobs.slice(0, 4).map((j, idx) => {
+              const jid = String(j.job_id || j.id || `img-${Date.now()}-${idx}`);
+              return {
+                id: jid,
+                jobId: j.job_id || j.id ? jid : undefined,
+                kind: 'image' as const,
+                label: createdJobs.length > 1 ? `AI 图像生成 #${idx + 1}` : 'AI 图像生成',
+                state: String(j.state || 'queued') as StudioOutputItem['state'],
+              };
+            }),
+          );
+        }
+        setToast(`已提交 ${res.queued_count} 组图像生成任务（已绑定 ${res.resolved_refs.length} 项参考素材）`, 'success');
       } else {
         if (!sourceImageAssetId) {
-          setToast('请先在素材库上传或选择一张待编辑的源图片');
+          reportValidation('请先上传或选择一张待精修的原图片');
           return;
         }
         if (editTurnHistory.length > 0 && imageOp !== 'crop' && batchImageIds.length === 0) {
@@ -550,7 +986,22 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           });
           setEditSessionId(String(turnRes.session.id || ''));
           setEditTurnHistory((prev) => [...prev, { turn: prev.length + 1, instruction: prompt, operation: imageOp }]);
-          setToast(`已提交连续对话式改图第 ${editTurnHistory.length + 1} 轮`);
+          const dJobs = Array.isArray(turnRes.dispatch?.jobs)
+            ? (turnRes.dispatch.jobs as Array<Record<string, unknown>>)
+            : [];
+          if (dJobs[0]?.job_id) {
+            const jid = String(dJobs[0].job_id);
+            pushOutputs([
+              {
+                id: jid,
+                jobId: jid,
+                kind: 'image',
+                label: `连续改图第 ${editTurnHistory.length + 1} 轮`,
+                state: String(dJobs[0].state || 'queued') as StudioOutputItem['state'],
+              },
+            ]);
+          }
+          setToast(`已提交连续对话式改图第 ${editTurnHistory.length + 1} 轮`, 'success');
         } else {
           const res = await narralumeApi.studioEditImage(projectId, {
             operation: imageOp,
@@ -565,31 +1016,63 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             shot_id: activeShot?.id,
           });
           if (res.preview_url) {
+            const outAid = typeof res.output_asset_id === 'string' ? res.output_asset_id : undefined;
             setCompareAfterUrl(String(res.preview_url));
-            setToast('已完成非破坏裁剪，原图完好保留，可在下方滑块前后对比');
+            pushOutputs([
+              {
+                id: outAid || `crop-${Date.now()}`,
+                kind: 'image',
+                label: '非破坏精准裁剪结果',
+                state: 'succeeded',
+                assetId: outAid,
+                previewUrl: String(res.preview_url),
+              },
+            ]);
+            setToast('已完成非破坏裁剪，原图完好保留，可在下方滑块前后对比', 'success');
           } else {
+            const opLabel = IMAGE_EDIT_OPS.find((o) => o.id === imageOp)?.label || '图像精修';
+            const eJobs = Array.isArray(res.jobs) ? (res.jobs as Array<Record<string, unknown>>) : [];
+            if (eJobs.length > 0) {
+              pushOutputs(
+                eJobs.slice(0, 4).map((j, idx) => {
+                  const jid = String(j.job_id || j.id || `imgedit-${Date.now()}-${idx}`);
+                  return {
+                    id: jid,
+                    jobId: j.job_id || j.id ? jid : undefined,
+                    kind: 'image' as const,
+                    label: eJobs.length > 1 ? `${opLabel} #${idx + 1}` : opLabel,
+                    state: String(j.state || 'queued') as StudioOutputItem['state'],
+                  };
+                }),
+              );
+            }
             setEditTurnHistory((prev) => [...prev, { turn: prev.length + 1, instruction: prompt, operation: imageOp }]);
-            setToast(`已提交 ${String(res.queued_count ?? 1)} 项图像编辑任务（${IMAGE_EDIT_OPS.find((o) => o.id === imageOp)?.label}）`);
+            setToast(`已提交 ${String(res.queued_count ?? 1)} 项图像编辑任务（${opLabel}）`, 'success');
           }
         }
       }
     } catch (err) {
-      setToast(`图像任务提示：${String(err)}`);
+      reportError('图像任务提交失败', err);
     } finally {
       setBusy(false);
     }
   };
 
   const handleRunVideoAction = async () => {
+    setInlineError(null);
     if (!backendOnline) {
-      setToast('主控端未连接，启动主控服务后即可提交真实视频任务');
+      reportValidation('主控端未连接，启动主控服务后即可提交视频生成或局部编辑任务');
+      return;
+    }
+    if (videoMode === 'generate' && !prompt.trim() && !firstFrameId) {
+      reportValidation('请先输入镜头画面描述，或上传一张首帧参考图再开始生成视频');
       return;
     }
     setBusy(true);
     try {
       if (videoMode === 'generate') {
         const res = await narralumeApi.studioGenerateVideos(projectId, {
-          prompt,
+          prompt: prompt.trim() || '根据首帧参考图自然延展电影动态镜头',
           engine: videoEngine,
           sync_audio: syncAudio,
           aspect,
@@ -608,11 +1091,25 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           motion_track_coords: motionTrackPts,
           shot_id: activeShot?.id,
         });
-        setRecentOutputs((prev) => [{ id: `vid-${Date.now()}`, kind: 'video', label: `视频生成（${res.engine} · ${res.queued_count} 组已入队）` }, ...prev.slice(0, 5)]);
-        setToast(`已向 ${res.engine} 派发 ${res.queued_count} 组视频生成任务`);
+        const createdJobs = Array.isArray(res.jobs) ? res.jobs : [];
+        if (createdJobs.length > 0) {
+          pushOutputs(
+            createdJobs.slice(0, 4).map((j, idx) => {
+              const jid = String(j.job_id || j.id || `vid-${Date.now()}-${idx}`);
+              return {
+                id: jid,
+                jobId: j.job_id || j.id ? jid : undefined,
+                kind: 'video' as const,
+                label: createdJobs.length > 1 ? `AI 视频镜头 #${idx + 1}` : 'AI 视频镜头生成',
+                state: String(j.state || 'queued') as StudioOutputItem['state'],
+              };
+            }),
+          );
+        }
+        setToast(`已提交 ${res.queued_count} 组视频生成任务，正在实时追踪进度`, 'success');
       } else {
         if (!sourceVideoAssetId) {
-          setToast('请先选择待编辑的源视频素材');
+          reportValidation('请先上传或选择一段待精修的原视频素材');
           return;
         }
         const res = await narralumeApi.studioEditVideo(projectId, {
@@ -630,44 +1127,99 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           conversation_turn: editTurnHistory.length + 1,
           shot_id: activeShot?.id,
         });
+        const opLabel = VIDEO_EDIT_OPS.find((o) => o.id === videoEditOp)?.label || '视频局部精修';
+        const eJobs = Array.isArray(res.jobs) ? (res.jobs as Array<Record<string, unknown>>) : [];
+        if (eJobs.length > 0) {
+          pushOutputs(
+            eJobs.slice(0, 4).map((j, idx) => {
+              const jid = String(j.job_id || j.id || `videdit-${Date.now()}-${idx}`);
+              return {
+                id: jid,
+                jobId: j.job_id || j.id ? jid : undefined,
+                kind: 'video' as const,
+                label: eJobs.length > 1 ? `${opLabel} #${idx + 1}` : opLabel,
+                state: String(j.state || 'queued') as StudioOutputItem['state'],
+              };
+            }),
+          );
+        }
         setEditTurnHistory((prev) => [...prev, { turn: prev.length + 1, instruction: prompt || videoEditOp, operation: videoEditOp }]);
-        setToast(`已提交 ${String(res.queued_count ?? 1)} 项视频局部编辑任务（${String(res.edit_mode)}），未修改区间与原音轨受保护`);
+        setToast(`已提交 ${String(res.queued_count ?? 1)} 项视频局部编辑任务（${opLabel}），未修改区间与原音轨受保护`, 'success');
       }
     } catch (err) {
-      setToast(`视频任务提示：${String(err)}`);
+      reportError('视频任务提交失败', err);
     } finally {
       setBusy(false);
     }
   };
 
   const handleExtractFrame = async () => {
-    if (!backendOnline || !sourceVideoAssetId) {
-      setToast('请先选择一个视频素材再提取帧');
+    setInlineError(null);
+    if (!backendOnline) {
+      reportValidation('主控端未连接，启动主控服务后即可从视频提取高清关键帧');
+      return;
+    }
+    if (!sourceVideoAssetId) {
+      reportValidation('请先上传或选择一段视频素材，再提取静态关键帧');
       return;
     }
     try {
       const res = await narralumeApi.extractVideoFrame(projectId, sourceVideoAssetId, extractTimeS);
       setCompareAfterUrl(res.preview_url);
-      setRecentOutputs((prev) => [{ id: `frm-${Date.now()}`, kind: 'image', label: `视频提取关键帧 (${extractTimeS.toFixed(2)}s)`, previewUrl: res.preview_url, assetId: res.asset_id }, ...prev.slice(0, 5)]);
-      setToast(`已在 ${extractTimeS.toFixed(2)}s 处精准提取静止帧并入库，可直接用作下镜首帧或改图`);
+      pushOutputs([
+        {
+          id: res.asset_id || `frm-${Date.now()}`,
+          kind: 'image',
+          label: `视频提取关键帧 (${extractTimeS.toFixed(2)}s)`,
+          state: 'succeeded',
+          previewUrl: res.preview_url,
+          assetId: res.asset_id,
+        },
+      ]);
+      setToast(`已在 ${extractTimeS.toFixed(2)}s 处精准提取静止帧并入库，可直接用作下镜首帧或改图`, 'success');
     } catch (err) {
-      setToast(`提帧提示：${String(err)}`);
+      reportError('提取静态关键帧失败', err);
     }
   };
 
   const handleSavePreset = async () => {
-    if (!backendOnline || !presetName.trim()) return;
+    setInlineError(null);
+    if (!presetName.trim()) {
+      reportValidation('请先输入预设名称，再点击保存');
+      return;
+    }
+    if (!backendOnline) {
+      reportValidation('主控端未连接，启动主控服务后即可保存参数预设');
+      return;
+    }
     try {
+      const nameToSave = presetName.trim();
       const saved = await narralumeApi.saveCreationPreset(projectId, {
-        name: presetName.trim(),
+        name: nameToSave,
         kind: studioTab === 'image' ? 'image' : 'video',
         config: { aspect, resolution, qualityTier, videoEngine, syncAudio, durationS, negativePrompt },
       });
       setPresets((prev) => [saved as unknown as { id: string; name: string; kind: string; config: Record<string, unknown> }, ...prev]);
       setPresetName('');
-      setToast(`已保存参数预设「${presetName.trim()}」，后续创作一键复用`);
+      setToast(`已保存参数预设「${nameToSave}」，后续创作一键复用`, 'success');
     } catch (err) {
-      setToast(`保存预设失败：${String(err)}`);
+      reportError('保存参数预设失败', err);
+    }
+  };
+
+  const handleRetryOutputJob = async (item: StudioOutputItem) => {
+    if (!item.jobId || !backendOnline) return;
+    setInlineError(null);
+    try {
+      await narralumeApi.retryJob(item.jobId);
+      setRecentOutputs((prev) =>
+        prev.map((x) =>
+          x.id === item.id ? { ...x, state: 'queued', errorMessage: null, waitReason: null, progress: 0 } : x,
+        ),
+      );
+      setToast('已重新入队执行该任务', 'success');
+    } catch (err) {
+      reportError('重试任务失败', err);
     }
   };
 
@@ -675,6 +1227,74 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     imageAssets.find((a) => String(a.id) === sourceImageAssetId)
       ? `/api/v1/assets/${sourceImageAssetId}/content`
       : activeShot?.preview_url || '';
+
+  const selectedTrackRefImgUrl =
+    imageAssets.find((a) => String(a.id) === trackRefImageId)
+      ? `/api/v1/assets/${trackRefImageId}/content`
+      : selectedSourceImgUrl;
+
+  // Dynamic input heading & placeholder per tab / sub-mode
+  const inputGuide = (() => {
+    if (studioTab === 'audio') {
+      if (audioOp === 'music_sfx') {
+        return {
+          title: '配乐风格 / 画面音效情绪描述',
+          placeholder: '输入角色配音台词 / 配乐风格情绪描述（例如：雨夜悬疑钢琴与低沉大提琴、远处海浪与汽笛声）…',
+        };
+      }
+      if (audioOp === 'asr_clean') {
+        return {
+          title: audioCleanMode === 'denoise' ? '降噪处理备注（选填）' : '字幕识别补充词（选填，人名/专有名词）',
+          placeholder:
+            audioCleanMode === 'denoise'
+              ? '选填：记录处理说明，直接点击右下角按钮即可开始人声降噪与分离…'
+              : '选填：可输入角色姓名或专业术语帮助语音识别更准确，留空也可直接提取字幕…',
+        };
+      }
+      if (audioOp === 'lipsync') {
+        return {
+          title: '角色配音台词（若下方未选音频，将先据此合成配音再同步口型）',
+          placeholder: '输入角色配音台词 / 配乐风格情绪描述（若已上传驱动音频，此处可留空）…',
+        };
+      }
+      return {
+        title: '角色配音台词',
+        placeholder: '输入角色配音台词 / 配乐风格情绪描述，点击右下角麦克风可直接口述…',
+      };
+    }
+    if (studioTab === 'image') {
+      return imageMode === 'edit'
+        ? {
+            title: '局部改图 / 换装指令',
+            placeholder: '描述你想修改的内容（如：把外套换成米白色风衣、去除右下角路人），输入 @ 可引用参考素材…',
+          }
+        : {
+            title: '画面描述',
+            placeholder: '描述你想生成的画面主体、构图、光线与氛围，点击右下角麦克风可直接口述，输入 @ 引用素材或参考包…',
+          };
+    }
+    if (videoMode === 'enhance') {
+      return {
+        title: '画质增强偏好说明（选填）',
+        placeholder: '上传下方视频即可直接超分或补帧；也可补充需要重点保真的细节（如：保留自然肤质与电影质感）…',
+      };
+    }
+    if (videoMode === 'edit') {
+      return {
+        title: '视频局部精修指令',
+        placeholder: '描述选定时间段内需要修改的内容（如：移除画面中的广告牌、改为雨夜灯光氛围）…',
+      };
+    }
+    return {
+      title: '镜头画面与动作描述',
+      placeholder: '描述镜头动作变化、人物神态、运镜节奏与光线氛围，输入 @ 可引用角色/场景参考包…',
+    };
+  })();
+
+  const showRefPacksBar =
+    refPacks.length > 0 &&
+    studioTab !== 'audio' &&
+    !(studioTab === 'video' && videoMode === 'enhance');
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -685,7 +1305,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[88vh] w-[94vw] max-w-[1040px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
         >
           {/* Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
             <div className="flex items-center gap-2.5">
               <Sparkles className="h-4 w-4 text-[var(--accent)]" />
               <Dialog.Title className="text-[15.5px] font-semibold text-[var(--text)]">
@@ -705,7 +1325,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     key={t.id}
                     type="button"
                     data-testid={`studio-tab-${t.id}`}
-                    onClick={() => setStudioTab(t.id as 'image' | 'video' | 'audio' | 'camera')}
+                    onClick={() => {
+                      setStudioTab(t.id as 'image' | 'video' | 'audio' | 'camera');
+                      setInlineError(null);
+                    }}
                     className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-medium ${
                       studioTab === t.id ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
                     }`}
@@ -716,16 +1339,116 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                 );
               })}
             </div>
-            <button type="button" onClick={() => onOpenChange(false)} className="text-[var(--muted)] hover:text-[var(--text)]">
+            <button type="button" onClick={() => onOpenChange(false)} aria-label="关闭工坊弹窗" className="text-[var(--muted)] hover:text-[var(--text)]">
               <X className="h-4 w-4" />
             </button>
           </div>
 
+          {/* Prominent Inline Error Strip */}
+          {inlineError && (
+            <div
+              role="alert"
+              data-testid="studio-inline-error"
+              className="mx-5 mt-3 flex shrink-0 items-start justify-between gap-2.5 rounded-xl border border-rose-500/55 bg-rose-500/10 px-3.5 py-2.5 text-[12px] text-rose-700 dark:text-rose-200"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span className="leading-relaxed">{inlineError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInlineError(null)}
+                className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium hover:bg-rose-500/15"
+              >
+                关闭
+              </button>
+            </div>
+          )}
+
           {/* Scrollable Body */}
-          <div className="flex-1 space-y-4 overflow-y-auto p-5 text-[12.5px]">
-            {/* Shared ReferencePack binding bar (directly consumes Wave 1 ReferencePacks!) */}
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-[12.5px]">
+            {/* Shared Input Area (Adapts title & placeholder cleanly to each tab!) */}
             {studioTab !== 'camera' && (
               <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                  <span className="font-medium text-[var(--text)]">{inputGuide.title}</span>
+                  <div className="flex items-center gap-2">
+                    {studioTab !== 'audio' && !(studioTab === 'video' && videoMode === 'enhance') && (
+                      <span className="hidden text-[11px] text-[var(--muted)] sm:inline">输入 @ 可快捷引用项目素材或参考包</span>
+                    )}
+                    {!(studioTab === 'video' && videoMode === 'enhance') && (
+                      <button
+                        type="button"
+                        data-testid="studio-optimize-prompt-btn"
+                        disabled={optimizingPrompt}
+                        title="由「提示词精修师」按当前工坊模式一键润色提示词，并自动补充防崩坏反向约束"
+                        onClick={async () => {
+                          const raw = prompt.trim();
+                          if (!raw) {
+                            reportValidation('请先输入一段简单描述，再使用 AI 一键润色提示词');
+                            return;
+                          }
+                          if (!backendOnline) {
+                            reportValidation('主控端离线，暂无法调用 AI 提示词优化器');
+                            return;
+                          }
+                          setOptimizingPrompt(true);
+                          setInlineError(null);
+                          try {
+                            const role = studioTab === 'audio' ? (audioOp === 'music_sfx' ? 'music_sfx_supervisor' : 'voice_casting_director') : 'prompt_engineer';
+                            const res = await narralumeApi.workstationAssistAgent({
+                              role,
+                              station: `media_studio_${studioTab}`,
+                              project_id: projectId,
+                              prompt: `请把以下${studioTab === 'audio' ? '音频/配音/配乐' : studioTab === 'video' ? '视频镜头' : '画面'}描述润色成更适合专业 AI 生成的高品质提示词：\n${raw}`,
+                              context: { studio_tab: studioTab, aspect, quality_tier: qualityTier },
+                            });
+                            const sd = (res.structured_data || {}) as Record<string, unknown>;
+                            const nextPrompt =
+                              (typeof sd.optimized_prompt === 'string' && sd.optimized_prompt.trim()) ||
+                              (res.suggestions && res.suggestions[0]) ||
+                              res.summary ||
+                              '';
+                            if (nextPrompt) {
+                              setPromptUndoText(raw);
+                              setPrompt(nextPrompt);
+                              if (typeof sd.negative_prompt === 'string' && sd.negative_prompt.trim()) {
+                                setNegativePrompt(sd.negative_prompt.trim());
+                              }
+                              setToast(
+                                res.mode === 'live_llm'
+                                  ? `已由【${res.agent_title} · ${res.model}】完成提示词精修`
+                                  : `已生成基础润色提示词（未接在线 AI · 可到设置接入三方订阅解锁深度精修）`,
+                                res.mode === 'live_llm' ? 'success' : 'info',
+                              );
+                            }
+                          } catch (err) {
+                            reportValidation(`提示词润色失败：${formatApiError(err)}`);
+                          } finally {
+                            setOptimizingPrompt(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+                      >
+                        <Sparkles className={`h-3 w-3 ${optimizingPrompt ? 'animate-spin' : ''}`} />
+                        <span>{optimizingPrompt ? '精修中…' : 'AI 润色提示词'}</span>
+                      </button>
+                    )}
+                    {promptUndoText && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrompt(promptUndoText);
+                          setPromptUndoText(null);
+                          setToast('已撤回至优化前提示词', 'info');
+                        }}
+                        className="text-[11px] text-[var(--muted)] underline hover:text-[var(--text)]"
+                      >
+                        撤回原文
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <div className="relative">
                   <AssetMentionInput
                     projectId={projectId}
@@ -734,7 +1457,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     multiline
                     rows={2}
                     backendOnline={backendOnline}
-                    placeholder="输入画面描述或编辑指令，点击右下角麦克风可直接口述，输入 @ 引用素材或参考包..."
+                    placeholder={inputGuide.placeholder}
                     className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 pr-11 text-[13px] text-[var(--text)]"
                   />
                   <div className="absolute bottom-2 right-2">
@@ -747,9 +1470,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     />
                   </div>
                 </div>
-                {refPacks.length > 0 && (
+                {showRefPacksBar && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[var(--muted)]">绑定参考资产包（多参考/固定人物/商品/场景/风格）：</span>
+                    <span className="text-[11px] text-[var(--muted)]">绑定参考资产包（锁定人物/商品/场景/风格一致）：</span>
                     {refPacks.map((pk) => {
                       const id = String(pk.id);
                       const active = selectedPackIds.includes(id);
@@ -775,6 +1498,187 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               </div>
             )}
 
+            {/* Workstation Multi-Agent Specialist Strip (Tailored per Tab) */}
+            {studioTab === 'image' && (
+              <WorkstationAgentStrip
+                compact
+                station="media_studio_image"
+                projectId={projectId}
+                agents={[
+                  {
+                    role: 'prompt_engineer',
+                    label: '提示词精修师',
+                    actionLabel: 'AI 画面提示词精修',
+                    hint: '把简短构想扩写为更具光影、构图与电影质感的生图描述',
+                  },
+                  {
+                    role: 'vfx_inpaint_director',
+                    label: '改图修图指导',
+                    actionLabel: 'AI 改图/修图指导',
+                    hint: '为局部涂抹重绘、服装换装与背景融合提供修改指令建议',
+                  },
+                ]}
+                applyLabel="一键填入提示词"
+                buildPrompt={(role) =>
+                  prompt.trim() ||
+                  (role === 'vfx_inpaint_director'
+                    ? `当前处于图像精修模式（${IMAGE_EDIT_OPS.find((o) => o.id === imageOp)?.label || '局部改图'}），请给出清晰准确的局部修改指令模板。`
+                    : '')
+                }
+                buildContext={() => ({
+                  image_mode: imageMode,
+                  image_op: imageOp,
+                  aspect,
+                  resolution,
+                })}
+                onApplyResult={(_role, data) => {
+                  const text = extractAgentText(data, ['optimized_prompt', 'refined_prompt', 'prompt', 'instruction']);
+                  if (text) setPrompt(text);
+                }}
+              />
+            )}
+
+            {studioTab === 'video' && (
+              <WorkstationAgentStrip
+                compact
+                station="media_studio_video"
+                projectId={projectId}
+                agents={[
+                  {
+                    role: 'prompt_engineer',
+                    label: '提示词精修师',
+                    actionLabel: 'AI 视频提示词精修',
+                    hint: '强化动态动作描写、镜头运动节奏与光影层次',
+                  },
+                  {
+                    role: 'vfx_inpaint_director',
+                    label: '视频精修指导',
+                    actionLabel: 'AI 改图/修图指导',
+                    hint: '针对视频局部去物、换装重拍与画质增强提供专业建议',
+                  },
+                ]}
+                applyLabel="一键填入提示词"
+                buildPrompt={(role) =>
+                  prompt.trim() ||
+                  (videoMode === 'enhance'
+                    ? `准备对视频执行 ${enhanceMode === 'upscale' ? `${enhanceScale}× 超分` : enhanceMode === 'interpolate' ? `${enhanceFps}fps 补帧` : '超分+补帧'}，请给出画面细节保真建议。`
+                    : role === 'vfx_inpaint_director'
+                      ? `当前处于视频局部精修模式（${VIDEO_EDIT_OPS.find((o) => o.id === videoEditOp)?.label || '局部重拍'}），请给出精准修改指令。`
+                      : '')
+                }
+                buildContext={() => ({
+                  video_mode: videoMode,
+                  video_edit_op: videoEditOp,
+                  duration_seconds: durationS,
+                  aspect,
+                  enhance_mode: enhanceMode,
+                })}
+                onApplyResult={(_role, data) => {
+                  const text = extractAgentText(data, ['optimized_prompt', 'refined_prompt', 'prompt', 'instruction']);
+                  if (text) setPrompt(text);
+                }}
+              />
+            )}
+
+            {studioTab === 'camera' && (
+              <WorkstationAgentStrip
+                compact
+                station="media_studio_camera"
+                projectId={projectId}
+                agents={[
+                  {
+                    role: 'camera_3d_previs',
+                    label: '3D 运镜导演',
+                    actionLabel: 'AI 推荐运镜与景别',
+                    hint: '根据当前镜头剧情自动推荐景别、推拉摇移与焦段',
+                  },
+                ]}
+                applyLabel="一键应用推荐运镜"
+                buildPrompt={() =>
+                  prompt.trim() ||
+                  activeShot?.prompt ||
+                  activeShot?.title ||
+                  '请为当前电影镜头推荐最合适的景别（wide/medium/closeup/overhead/fpv）、运镜方式与焦距参数'
+                }
+                buildContext={() => ({
+                  camera_sub_view: cameraSubView,
+                  current_camera: cameraConfig,
+                  motion_track_points: motionTrackPts.length,
+                })}
+                onApplyResult={(_role, data) => {
+                  const sd = data.structured_data || {};
+                  const validSizes = new Set(['wide', 'medium', 'closeup', 'overhead', 'fpv']);
+                  const validDofs = new Set(['shallow', 'medium', 'deep']);
+                  const nextCam: Camera3DConfig = {
+                    ...cameraConfig,
+                    ...(typeof sd.shot_size === 'string' && validSizes.has(sd.shot_size) ? { shot_size: sd.shot_size } : {}),
+                    ...(typeof sd.movement === 'string' && sd.movement.trim() ? { movement: sd.movement.trim() } : {}),
+                    ...(typeof sd.lens_mm === 'number' && sd.lens_mm > 0 ? { lens_mm: sd.lens_mm } : {}),
+                    ...(typeof sd.dof === 'string' && validDofs.has(sd.dof) ? { dof: sd.dof as 'shallow' | 'medium' | 'deep' } : {}),
+                    ...(typeof sd.speed === 'number' && sd.speed >= 0.3 && sd.speed <= 2.0 ? { speed: sd.speed } : {}),
+                  };
+                  setCameraConfig(nextCam);
+                  onCameraApplied?.(nextCam);
+                }}
+              />
+            )}
+
+            {studioTab === 'audio' && (
+              <WorkstationAgentStrip
+                compact
+                station="media_studio_audio"
+                projectId={projectId}
+                agents={[
+                  {
+                    role: 'voice_casting_director',
+                    label: '配音导演',
+                    actionLabel: 'AI 配音情绪指导',
+                    hint: '分析台词情绪与停顿节奏，推荐最合适的声线语气',
+                  },
+                  {
+                    role: 'music_sfx_supervisor',
+                    label: '音乐音效总监',
+                    actionLabel: 'AI 配乐音效策划',
+                    hint: '策划贴合画面氛围的背景配乐风格、乐器编排与拟音点',
+                  },
+                ]}
+                applyLabel="一键填入建议"
+                buildPrompt={(role) => {
+                  if (prompt.trim()) return prompt.trim();
+                  if (role === 'music_sfx_supervisor') {
+                    return `请为一段 ${musicDurationS} 秒、${musicStyleTag}风格的影视片段策划背景配乐与关键环境拟音描述。`;
+                  }
+                  return activeShot?.prompt
+                    ? `请结合镜头内容「${activeShot.prompt}」设计角色配音台词与情绪语气建议。`
+                    : '';
+                }}
+                buildContext={() => ({
+                  audio_op: audioOp,
+                  language: audioLang,
+                  emotion: audioEmotion,
+                  music_style: musicStyleTag,
+                  music_duration_s: musicDurationS,
+                })}
+                onApplyResult={(role, data) => {
+                  const sd = data.structured_data || {};
+                  if (role === 'voice_casting_director') {
+                    const emo = typeof sd.emotion === 'string' ? sd.emotion : '';
+                    if (['neutral', 'warm', 'tense', 'excited', 'sad'].includes(emo)) {
+                      setAudioEmotion(emo);
+                    }
+                  }
+                  if (role === 'music_sfx_supervisor') {
+                    const st = typeof sd.music_style === 'string' ? sd.music_style : '';
+                    if ((MUSIC_STYLE_TAGS as readonly string[]).includes(st)) {
+                      setMusicStyleTag(st);
+                    }
+                  }
+                  const text = extractAgentText(data, ['optimized_prompt', 'script_line', 'music_prompt', 'prompt', 'dialogue']);
+                  if (text) setPrompt(text);
+                }}
+              />
+            )}
+
             {/* TAB 1: IMAGE GENERATION & EDITING (A04 & A05) */}
             {studioTab === 'image' && (
               <div className="space-y-4">
@@ -782,17 +1686,23 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                   <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[12px]">
                     <button
                       type="button"
-                      onClick={() => setImageMode('generate')}
+                      onClick={() => {
+                        setImageMode('generate');
+                        setInlineError(null);
+                      }}
                       className={`rounded-full px-3 py-1 ${imageMode === 'generate' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
                     >
                       新建出图（文生图 / 多参考）
                     </button>
                     <button
                       type="button"
-                      onClick={() => setImageMode('edit')}
+                      onClick={() => {
+                        setImageMode('edit');
+                        setInlineError(null);
+                      }}
                       className={`rounded-full px-3 py-1 ${imageMode === 'edit' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
                     >
-                      图像精修（遮罩 / 换装 / 扩图 / 裁剪）
+                      图像精修（局部涂抹 / 换装 / 扩图 / 裁剪）
                     </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -825,7 +1735,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                   <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[12px] font-medium text-[var(--text)]">1. 选择编辑方式与待精修原图</span>
+                        <span className="text-[12px] font-medium text-[var(--text)]">选择编辑方式与待精修原图</span>
                         <select
                           value={imageOp}
                           onChange={(e) => setImageOp(e.target.value)}
@@ -901,11 +1811,12 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                           pctW !== null && pctH !== null
                             ? `已锁定裁剪框（${pctW}%×${pctH}% · 将按原图分辨率等比裁剪），点击下方执行裁剪`
                             : `已锁定裁剪框 ${box.w}×${box.h}，点击下方执行裁剪`,
+                          'info',
                         );
                       }}
                     />
                     {maskAssetId && (
-                      <div className="text-[11px] text-[var(--success)]">已绑定局部涂抹遮罩（未涂抹区域自动保持原图不变）</div>
+                      <div className="text-[11px] text-[var(--success)]">已绑定局部涂抹选区（未涂抹区域自动保持原图不变）</div>
                     )}
                     {imageAssets.length > 1 && (
                       <div className="space-y-1.5 pt-1">
@@ -942,21 +1853,27 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               </div>
             )}
 
-            {/* TAB 2: VIDEO GENERATION & EDITING (A06 & A07) */}
+            {/* TAB 2: VIDEO GENERATION, EDITING & DIRECT ENHANCE (A06 & A07) */}
             {studioTab === 'video' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[12px]">
+                  <div className="flex flex-wrap items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[12px]">
                     <button
                       type="button"
-                      onClick={() => setVideoMode('generate')}
+                      onClick={() => {
+                        setVideoMode('generate');
+                        setInlineError(null);
+                      }}
                       className={`rounded-full px-3 py-1 ${videoMode === 'generate' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
                     >
                       视频生成（首尾帧 / 音画同步 / 轨迹）
                     </button>
                     <button
                       type="button"
-                      onClick={() => setVideoMode('edit')}
+                      onClick={() => {
+                        setVideoMode('edit');
+                        setInlineError(null);
+                      }}
                       className={`rounded-full px-3 py-1 ${videoMode === 'edit' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
                     >
                       视频局部编辑（去物 / 换字 / 动作迁移 / 提帧）
@@ -964,7 +1881,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     <button
                       type="button"
                       data-testid="video-tab-enhance"
-                      onClick={() => setVideoMode('enhance')}
+                      onClick={() => {
+                        setVideoMode('enhance');
+                        setInlineError(null);
+                      }}
                       className={`rounded-full px-3 py-1 ${videoMode === 'enhance' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
                     >
                       4K 超分 / 60fps 补帧（直传视频）
@@ -977,7 +1897,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     <div className="space-y-1">
                       <div className="text-[13px] font-semibold text-[var(--text)]">上传或选择已有视频，一键变高清 / 变流畅</div>
                       <p className="text-[11.5px] leading-relaxed text-[var(--muted)]">
-                        视频超分用于把低分辨率、偏糊或压缩噪点明显的视频 AI 放大重绘成高清成片；补帧用于把低帧率视频补成丝滑 48/60fps。直接上传原视频即可，不需要首尾帧图片。
+                        视频超分用于把偏糊或低分辨率视频 AI 重绘成 4K 超清成片；补帧用于把低帧率画面补成丝滑 48/60fps。直接上传原视频即可，不需要首尾帧图片。
                       </p>
                     </div>
                     <VisualAssetPicker
@@ -999,8 +1919,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     />
                     <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
                       {[
-                        { id: 'upscale' as const, title: 'AI 4K 高清超分', desc: '提高画面清晰度、修复发糊与压缩噪点（主力 GPU 执行）' },
-                        { id: 'interpolate' as const, title: 'AI 60fps 丝滑补帧', desc: '提高运动流畅度、消除低帧率卡顿（主力卡 / AMD 辅助卡）' },
+                        { id: 'upscale' as const, title: 'AI 4K 高清超分', desc: '提高画面清晰度、修复发糊与压缩噪点，输出超清质感' },
+                        { id: 'interpolate' as const, title: 'AI 60fps 丝滑补帧', desc: '智能补齐运动过渡帧，消除低帧率画面卡顿感' },
                         { id: 'both' as const, title: '超分 + 补帧一步到位', desc: '同时提交高清放大与高帧率补帧两项画质增强任务' },
                       ].map((opt) => (
                         <button
@@ -1061,17 +1981,14 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                   <div className="space-y-3.5">
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <label className="space-y-1">
-                        <span className="text-[11.5px] text-[var(--muted)]">视频生成引擎（自由切换）</span>
+                        <span className="text-[11.5px] text-[var(--muted)]">视频生成方案（按画面风格自由切换）</span>
                         <select value={videoEngine} onChange={(e) => setVideoEngine(e.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
-                          <option value="auto">跟随全局默认组合（可在设置中随时切换）</option>
+                          <option value="auto">智能推荐默认引擎（省心首选）</option>
                           {videoCapEngines
                             .filter((eng) => eng.enabled !== false)
                             .map((eng) => (
                               <option key={String(eng.id)} value={String(eng.id)}>
-                                {String(eng.name || eng.id)
-                                  .replace(/\s*\[[^\]]*受限[^\]]*\]/g, '')
-                                  .replace(/\s*\([^)]*ComfyUI[^)]*\)/gi, '')
-                                  .trim()}
+                                {formatPlainVideoEngineName(eng)}
                               </option>
                             ))}
                         </select>
@@ -1079,7 +1996,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       <label className="space-y-1">
                         <span className="text-[11.5px] text-[var(--muted)]">清晰度与出片速度</span>
                         <select value={videoResolution} onChange={(e) => setVideoResolution(e.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
-                          <option value="draft">极速草稿 + 后期高清放大（推荐）</option>
+                          <option value="draft">极速预览 + 后期高清放大（推荐）</option>
                           <option value="480p">标准清晰度预览</option>
                           <option value="direct_hd">直接高清输出（耗时较长）</option>
                         </select>
@@ -1172,6 +2089,21 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       </label>
                     </div>
 
+                    {motionTrackPts.length > 0 && (
+                      <div className="flex items-center justify-between rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)]/50 px-3.5 py-2 text-[11.5px]">
+                        <span className="text-[var(--text)]">
+                          已绑定 <strong>{motionTrackPts.length}</strong> 个 2D 主体动作轨迹点，生成视频时将沿路线运动
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMotionTrackPts([])}
+                          className="text-[11px] text-[var(--muted)] hover:text-[var(--text)] underline"
+                        >
+                          清除轨迹
+                        </button>
+                      </div>
+                    )}
+
                     {imageAssets.length > 0 && (
                       <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3.5 py-2.5 text-[11.5px]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1193,15 +2125,19 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                               <button
                                 type="button"
                                 onClick={async () => {
+                                  setInlineError(null);
                                   const srcId = firstFrameId || sourceImageAssetId || String(imageAssets[0]?.id || '');
-                                  if (!srcId) return;
+                                  if (!srcId) {
+                                    reportValidation('请先上传或选择一张参考图后再提取构图参考');
+                                    return;
+                                  }
                                   try {
                                     const cs = await narralumeApi.extractControlSignal(projectId, srcId, controlSignalType);
                                     setControlSignalAssetId(cs.asset_id);
                                     setCompareAfterUrl(cs.preview_url);
-                                    setToast('已提取构图参考图并绑定');
+                                    setToast('已提取构图参考图并绑定', 'success');
                                   } catch (err) {
-                                    setToast(`构图提取提示：${String(err)}`);
+                                    reportError('构图提取失败', err);
                                   }
                                 }}
                                 className="rounded-lg border border-[var(--accent)] px-2.5 py-1 text-[11.5px] text-[var(--accent)]"
@@ -1221,7 +2157,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                             compact
                             maxItems={8}
                             allowUpload={false}
-                            emptyHint="可多选 >2 张关键帧供 MiniMax H3 连续锚点生成"
+                            emptyHint="可多选关键帧作为连续画面过渡锚点"
                           />
                         )}
                       </div>
@@ -1268,7 +2204,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       <label className="space-y-1">
                         <span className="text-[11px] text-[var(--muted)]">截取静态帧（秒）</span>
                         <div className="flex gap-1">
-                          <input type="number" step={0.1} min={0} value={extractTimeS} onChange={(e) => setExtractTimeS(Number(e.target.value))} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1" />
+                          <input type="number" step={0.1} min={0} value={extractTimeS} onChange={(e) => setExtractTimeS(Number(e.target.value))} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1" />
                           <button type="button" onClick={handleExtractFrame} title="提取该时间点高清图片" className="shrink-0 rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] hover:border-[var(--accent)]">
                             <Scissors className="h-3.5 w-3.5" />
                           </button>
@@ -1287,21 +2223,29 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         onClick={() => {
                           const pt = { time_s: editStartS + maskKeyframes.length * 0.5, x: cropBox.x, y: cropBox.y, w: cropBox.w, h: cropBox.h };
                           setMaskKeyframes((prev) => [...prev, pt]);
-                          setToast(`已记录第 ${maskKeyframes.length + 1} 处区域跟踪点`);
+                          setToast(`已记录第 ${maskKeyframes.length + 1} 处区域跟踪点`, 'info');
                         }}
                         className="rounded-lg border border-[var(--border)] px-2.5 py-1 hover:border-[var(--accent)]"
                       >
                         + 添加追踪关键帧 ({maskKeyframes.length})
                       </button>
-                      {videoAssets.length > 0 && backendOnline && (
+                      {backendOnline && (
                         <button
                           type="button"
                           onClick={async () => {
+                            setInlineError(null);
                             const ids = Array.from(new Set([sourceVideoAssetId, ...batchVideoIds].filter(Boolean)));
-                            if (ids.length === 0) return;
-                            const res = await narralumeApi.compareVideosMotion(projectId, ids);
-                            setMotionRanking(res.candidates || []);
-                            setToast('已完成动作流畅度智能评分');
+                            if (ids.length < 2) {
+                              reportValidation('请先上传或选择至少 2 段视频，再智能选出最流畅版本');
+                              return;
+                            }
+                            try {
+                              const res = await narralumeApi.compareVideosMotion(projectId, ids);
+                              setMotionRanking(res.candidates || []);
+                              setToast('已完成动作流畅度智能评分', 'success');
+                            } catch (err) {
+                              reportError('动作流畅度对比失败', err);
+                            }
                           }}
                           className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[var(--accent)] hover:border-[var(--accent)]"
                         >
@@ -1311,7 +2255,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     </div>
                     {videoAssets.length > 1 && (
                       <div className="space-y-1.5 pt-1">
-                        <div className="text-[11.5px] text-[var(--muted)]">可选：多选其他视频批量执行本次编辑（已选 {batchVideoIds.length} 条）</div>
+                        <div className="text-[11.5px] text-[var(--muted)]">可选：多选其他视频批量执行本次编辑或参与流畅度对比（已选 {batchVideoIds.length} 条）</div>
                         <VisualAssetPicker
                           assets={videoAssets as unknown as VisualPickerAsset[]}
                           selectedIds={batchVideoIds}
@@ -1339,13 +2283,17 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               </div>
             )}
 
-            {/* TAB 3: 3D DIRECTOR CAMERA & MOTION TRACK PREVIS (A08 & A06-12) */}
+            {/* TAB 3: 3D DIRECTOR CAMERA & 2D MOTION TRAJECTORY PREVIS (A08 & A06-12) */}
             {studioTab === 'camera' && (
               <div className="space-y-3">
-                <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[12px] w-fit">
+                <div className="flex w-fit items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[12px]">
                   <button
                     type="button"
-                    onClick={() => setCameraSubView('3d')}
+                    data-testid="camera-subtab-3d"
+                    onClick={() => {
+                      setCameraSubView('3d');
+                      setInlineError(null);
+                    }}
                     className={`rounded-full px-3 py-1 transition ${
                       cameraSubView === '3d' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'
                     }`}
@@ -1354,7 +2302,11 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCameraSubView('track')}
+                    data-testid="camera-subtab-track"
+                    onClick={() => {
+                      setCameraSubView('track');
+                      setInlineError(null);
+                    }}
                     className={`rounded-full px-3 py-1 transition ${
                       cameraSubView === 'track' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'
                     }`}
@@ -1373,28 +2325,61 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     }}
                   />
                 ) : (
-                  <StudioPrevisTools
-                    activeTool="2d"
-                    sourceImageUrl={selectedSourceImgUrl}
-                    onMotionTrackChange={(pts) => {
-                      setMotionTrackPts(pts);
-                      setToast(`已绘制 ${pts.length} 个主体动作轨迹控制点`);
-                    }}
-                  />
+                  <div className="space-y-3">
+                    <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                        <span className="font-medium text-[var(--text)]">选择或上传一张参考图作为轨迹底图（选填）</span>
+                        <span className="text-[11px] text-[var(--muted)]">
+                          在下方画布依次点击，即可连线绘制主体运动路线
+                        </span>
+                      </div>
+                      <VisualAssetPicker
+                        assets={imageAssets as unknown as VisualPickerAsset[]}
+                        selectedIds={trackRefImageId ? [trackRefImageId] : []}
+                        onChange={(ids) => setTrackRefImageId(ids[0] || '')}
+                        mode="single"
+                        filterMime="image/"
+                        compact
+                        maxItems={6}
+                        projectId={projectId}
+                        allowUpload
+                        allowClear
+                        clearLabel="使用空白网格"
+                        uploadLabel="上传轨迹参考图"
+                        emptyHint="上传或选择一张首帧图，方便精准标出人物/物体的移动路线"
+                        onUploaded={(created) => {
+                          setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                          setTrackRefImageId(created.id);
+                          setFirstFrameId((prev) => prev || created.id);
+                        }}
+                      />
+                    </div>
+                    <div ref={trackCanvasWrapRef}>
+                      <StudioPrevisTools
+                        key="studio-2d-motion-track-canvas"
+                        activeTool="2d"
+                        sourceImageUrl={selectedTrackRefImgUrl}
+                        onMotionTrackChange={(pts) => {
+                          setMotionTrackPts(pts);
+                          setToast(`已记录 ${pts.length} 个主体动作轨迹控制点`, 'info');
+                        }}
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
             )}
 
-            {/* TAB 3: AUDIO · VOICE CLONE · LIP-SYNC · MUSIC · FOLEY · ASR (A12-01..20) */}
+            {/* TAB 4: AUDIO · VOICE CLONE · LIP-SYNC · MUSIC · FOLEY · SUBTITLE/DENOISE */}
             {studioTab === 'audio' && (
               <div data-testid="studio-audio-panel" className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3.5 py-2.5 text-[11.5px]">
                   <span className="text-[var(--text)]">
-                    <strong>本机状态：</strong>
-                    {liveAvailability.audio_studio?.label || '本机基础配音与离线语音转字幕就绪'}
+                    <strong>声音引擎状态：</strong>
+                    {sanitizePlainText(liveAvailability.audio_studio?.label) || '本机基础配音与离线语音转字幕已就绪'}
                   </span>
                   <span className="text-[var(--muted)]">
-                    {liveAvailability.audio_studio?.detail || '神经音色克隆、口型同步与配乐需部署辅助卡权重'}
+                    {sanitizePlainText(liveAvailability.audio_studio?.detail) || '声音克隆、口型同步与原创配乐需确保声音算力在线'}
                   </span>
                 </div>
 
@@ -1409,7 +2394,11 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => setAudioOp(m.id as 'tts' | 'clone' | 'lipsync' | 'music_sfx' | 'asr_clean')}
+                      data-testid={`audio-subtab-${m.id}`}
+                      onClick={() => {
+                        setAudioOp(m.id as 'tts' | 'clone' | 'lipsync' | 'music_sfx' | 'asr_clean');
+                        setInlineError(null);
+                      }}
                       className={`rounded-full border px-3 py-1 text-[12px] font-medium transition ${
                         audioOp === m.id
                           ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
@@ -1470,7 +2459,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       projectId={projectId}
                       allowUpload
                       uploadLabel="上传参考人声"
-                      emptyHint="上传清晰干声 WAV/MP3 以克隆声线"
+                      emptyHint="上传清晰干声 WAV / MP3 以克隆音色"
                       onUploaded={(created) => {
                         setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
                         setCloneVoiceAssetId(created.id);
@@ -1479,12 +2468,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                   </div>
                 )}
 
-                {(audioOp === 'lipsync' || audioOp === 'music_sfx' || audioOp === 'asr_clean') && (
+                {audioOp === 'lipsync' && (
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
-                      <div className="text-[12px] font-medium text-[var(--text)]">
-                        {audioOp === 'lipsync' ? '1. 选择人物出镜视频' : '选择参考视频（选填）'}
-                      </div>
+                      <div className="text-[12px] font-medium text-[var(--text)]">1. 选择人物出镜视频</div>
                       <VisualAssetPicker
                         assets={videoAssets as unknown as VisualPickerAsset[]}
                         selectedIds={sourceVideoAssetId ? [sourceVideoAssetId] : []}
@@ -1495,8 +2482,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         maxItems={6}
                         projectId={projectId}
                         allowUpload
-                        uploadLabel="上传视频"
-                        emptyHint="选择项目或本地视频"
+                        uploadLabel="上传人物视频"
+                        emptyHint="选择或上传包含人物正脸的视频片段"
                         onUploaded={(created) => {
                           setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
                           setSourceVideoAssetId(created.id);
@@ -1504,9 +2491,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       />
                     </div>
                     <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
-                      <div className="text-[12px] font-medium text-[var(--text)]">
-                        {audioOp === 'lipsync' ? '2. 选择驱动对白音频（留空则按上方文案先合成）' : '选择音频素材（选填）'}
-                      </div>
+                      <div className="text-[12px] font-medium text-[var(--text)]">2. 选择驱动对白音频（留空则按上方台词先合成）</div>
                       <VisualAssetPicker
                         assets={audioAssets as unknown as VisualPickerAsset[]}
                         selectedIds={lipAudioAssetId ? [lipAudioAssetId] : []}
@@ -1517,8 +2502,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         maxItems={6}
                         projectId={projectId}
                         allowUpload
-                        uploadLabel="上传音频"
-                        emptyHint="选择配音或人声素材"
+                        allowClear
+                        clearLabel="按上方台词自动合成"
+                        uploadLabel="上传对白音频"
+                        emptyHint="选择已有配音或人声 WAV / MP3"
                         onUploaded={(created) => {
                           setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
                           setLipAudioAssetId(created.id);
@@ -1527,39 +2514,194 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     </div>
                   </div>
                 )}
+
+                {audioOp === 'music_sfx' && (
+                  <div className="space-y-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text)]">
+                        <Music className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>选择音乐情绪风格标签</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {MUSIC_STYLE_TAGS.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => setMusicStyleTag(tag)}
+                            className={`rounded-full border px-3 py-1 text-[12px] transition ${
+                              musicStyleTag === tag
+                                ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                        <span className="font-medium text-[var(--text)]">配乐目标时长</span>
+                        <div className="flex items-center gap-1.5">
+                          {[10, 30, 60].map((sec) => (
+                            <button
+                              key={sec}
+                              type="button"
+                              onClick={() => setMusicDurationS(sec)}
+                              className={`timecode rounded-full px-2.5 py-0.5 text-[11.5px] transition ${
+                                musicDurationS === sec
+                                  ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                                  : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                              }`}
+                            >
+                              {sec}s
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="range"
+                          min={10}
+                          max={60}
+                          step={5}
+                          value={musicDurationS}
+                          onChange={(e) => setMusicDurationS(Number(e.target.value))}
+                          aria-label="配乐时长（秒）"
+                          className="h-1.5 flex-1 cursor-pointer accent-[var(--accent)]"
+                        />
+                        <span className="timecode w-10 text-right text-[12px] font-semibold text-[var(--text)]">
+                          {musicDurationS}s
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
+                      <div className="text-[12px] font-medium text-[var(--text)]">
+                        可选参考视频（绑定后自动根据画面动作配拟音音效，不选则生成纯原创配乐）
+                      </div>
+                      <VisualAssetPicker
+                        assets={videoAssets as unknown as VisualPickerAsset[]}
+                        selectedIds={musicRefVideoId ? [musicRefVideoId] : []}
+                        onChange={(ids) => setMusicRefVideoId(ids[0] || '')}
+                        mode="single"
+                        filterMime="video/"
+                        compact
+                        maxItems={6}
+                        projectId={projectId}
+                        allowUpload
+                        allowClear
+                        clearLabel="纯原创配乐"
+                        uploadLabel="上传参考视频"
+                        emptyHint="可选上传视频片段以自动生成贴合画面的环境拟音音效"
+                        onUploaded={(created) => {
+                          setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                          setMusicRefVideoId(created.id);
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {audioOp === 'asr_clean' && (
+                  <div className="space-y-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        data-testid="audio-clean-mode-asr"
+                        onClick={() => setAudioCleanMode('asr')}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          audioCleanMode === 'asr'
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border)]'
+                        }`}
+                      >
+                        <div className={`text-[12.5px] font-semibold ${audioCleanMode === 'asr' ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+                          提取视频 / 音频字幕
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                          自动识别对白语音并生成带精准时间码的字幕，直接回流时间线
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="audio-clean-mode-denoise"
+                        onClick={() => setAudioCleanMode('denoise')}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          audioCleanMode === 'denoise'
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border)]'
+                        }`}
+                      >
+                        <div className={`text-[12.5px] font-semibold ${audioCleanMode === 'denoise' ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+                          人声降噪与分离
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                          智能消除环境底噪、电流声，或将人声与背景伴奏纯净分离
+                        </div>
+                      </button>
+                    </div>
+
+                    {audioCleanMode === 'asr' && (
+                      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                        <span className="text-[var(--muted)]">识别语言：</span>
+                        <select
+                          value={audioLang}
+                          onChange={(e) => setAudioLang(e.target.value)}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px]"
+                        >
+                          <option value="zh-CN">中文普通话</option>
+                          <option value="en-US">英语 (English)</option>
+                          <option value="ja-JP">日语 (日本語)</option>
+                          <option value="ko-KR">韩语 (한국어)</option>
+                          <option value="es-ES">西班牙语 (Español)</option>
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <div className="text-[12px] font-medium text-[var(--text)]">
+                        选择或上传一段待处理的视频或音频文件
+                      </div>
+                      <VisualAssetPicker
+                        assets={mediaAvAssets as unknown as VisualPickerAsset[]}
+                        selectedIds={cleanMediaAssetId ? [cleanMediaAssetId] : []}
+                        onChange={(ids) => setCleanMediaAssetId(ids[0] || '')}
+                        mode="single"
+                        filterMime="all"
+                        compact
+                        maxItems={8}
+                        projectId={projectId}
+                        allowUpload
+                        uploadLabel="上传视频 / 音频"
+                        emptyHint="拖入或点击上传 MP4 / MOV / WAV / MP3 文件"
+                        onUploaded={(created) => {
+                          setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                          setCleanMediaAssetId(created.id);
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Inline Extracted Frame / Result Strip + Post-Generation Contextual Action Rail (Solves Black-Hole UX!) */}
+            {/* Honest Live Output & Job Progress Strip (Polls /api/v1/jobs/{id} — activates ContextualActionBar ONLY after real output asset_id!) */}
             {(compareAfterUrl || recentOutputs.length > 0) && studioTab !== 'camera' && (
               <div data-testid="studio-recent-outputs-rail" className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)]/65 p-3.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold text-[var(--text)]">
-                    本次产出与快捷延伸（可直接进入下一步，无需返回首页）
+                    本次任务进度与真实产出
                   </span>
-                  {studioTab === 'video' && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleQuickEnhanceVideo('upscale')}
-                        disabled={busy}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-                      >
-                        <Zap className="h-3 w-3" />
-                        <span>4K 超清放大</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleQuickEnhanceVideo('interpolate')}
-                        disabled={busy}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-                      >
-                        <Zap className="h-3 w-3" />
-                        <span>60fps 补帧</span>
-                      </button>
-                    </div>
+                  {hasActivePollingJobs && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[var(--muted)]">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>实时同步任务状态中…</span>
+                    </span>
                   )}
                 </div>
+
                 {compareAfterUrl && studioTab === 'video' && (
                   <div className="flex items-center gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2">
                     <img src={compareAfterUrl} alt="提取帧预览" className="h-14 w-24 rounded object-cover" />
@@ -1568,27 +2710,110 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     </div>
                   </div>
                 )}
-                {recentOutputs.slice(0, 2).map((out) => (
-                  <div key={out.id} className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5">
-                    <div className="flex items-center justify-between text-[11.5px]">
-                      <span className="font-medium text-[var(--text)]">{out.label}</span>
-                      <span className="text-[10.5px] text-[var(--muted)]">已接入工作流</span>
+
+                {recentOutputs.slice(0, 3).map((out) => {
+                  const isDone = out.state === 'succeeded';
+                  const isFailed = out.state === 'failed';
+                  const isRunning = out.state === 'running';
+                  const pct = typeof out.progress === 'number' ? Math.max(0, Math.min(100, Math.round(out.progress * 100))) : null;
+                  return (
+                    <div
+                      key={out.id}
+                      data-testid={`studio-output-item-${out.state}`}
+                      className={`space-y-2 rounded-lg border bg-[var(--surface)] p-3 ${
+                        isFailed
+                          ? 'border-rose-500/50'
+                          : isDone
+                            ? 'border-emerald-500/45'
+                            : 'border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                        <span className="font-medium text-[var(--text)]">{out.label}</span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                            isFailed
+                              ? 'bg-rose-500/12 text-rose-600 dark:text-rose-300'
+                              : isDone
+                                ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300'
+                                : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                          }`}
+                        >
+                          {isDone ? (
+                            <CheckCircle2 className="h-3 w-3" />
+                          ) : isFailed ? (
+                            <AlertCircle className="h-3 w-3" />
+                          ) : (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          )}
+                          <span>{jobStateLabel(out.state, out.progress)}</span>
+                        </span>
+                      </div>
+
+                      {isRunning && (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-raised)]">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
+                            style={{ width: `${pct !== null && pct > 0 ? pct : 18}%` }}
+                          />
+                        </div>
+                      )}
+
+                      {!isDone && !isFailed && out.waitReason && (
+                        <div className="text-[11px] text-[var(--muted)]">{out.waitReason}</div>
+                      )}
+
+                      {isFailed && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11.5px] text-rose-700 dark:text-rose-200">
+                          <span>{out.errorMessage || '任务执行失败，请检查算力或输入后重试'}</span>
+                          {out.jobId && backendOnline && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRetryOutputJob(out)}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-500/45 bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-200"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>重试</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {isDone && out.previewUrl && (
+                        <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2">
+                          {out.kind === 'audio' ? (
+                            <audio controls src={out.previewUrl} className="h-9 w-full" />
+                          ) : (
+                            <div className="h-32 w-full overflow-hidden rounded-md bg-black">
+                              <MediaPreview
+                                src={out.previewUrl}
+                                mime={out.kind === 'video' ? 'video/mp4' : 'image/png'}
+                                alt={out.label}
+                                className="h-full w-full object-contain"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {isDone && out.assetId && (
+                        <ContextualActionBar
+                          objectType={out.kind}
+                          projectId={projectId}
+                          assetId={out.assetId}
+                          previewUrl={out.previewUrl}
+                          shotId={activeShot?.id}
+                          label={out.label}
+                          compact
+                        />
+                      )}
                     </div>
-                    <ContextualActionBar
-                      objectType={out.kind}
-                      projectId={projectId}
-                      assetId={out.assetId}
-                      previewUrl={out.previewUrl}
-                      shotId={activeShot?.id}
-                      label={out.label}
-                      compact
-                    />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
-            {/* Progressive Disclosure Advanced Options & Presets (A04-11..13, A06-21, A21-08) */}
+            {/* Progressive Disclosure Professional Parameters & Presets */}
             {studioTab !== 'camera' && (
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/40 p-3">
                 <button
@@ -1597,7 +2822,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                   className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--muted)] hover:text-[var(--text)]"
                 >
                   {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                  <span>更多创作控制与预设管理（随机编号 / 排除元素 / 参数预设保存复用）</span>
+                  <span>专业技术参数与预设管理（随机编号 / 排除元素 / 参数预设保存复用）</span>
                 </button>
                 {showAdvanced && (
                   <div className="mt-3 space-y-3">
@@ -1639,7 +2864,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                             if (cfg.resolution) setResolution(String(cfg.resolution));
                             if (cfg.videoEngine) setVideoEngine(String(cfg.videoEngine));
                             if (typeof cfg.syncAudio === 'boolean') setSyncAudio(cfg.syncAudio);
-                            setToast(`已一键套用预设「${pr.name}」`);
+                            setToast(`已一键套用预设「${pr.name}」`, 'success');
                           }}
                           className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] text-[var(--accent)]"
                         >
@@ -1654,36 +2879,12 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           </div>
 
           {/* Footer CTA */}
-          <div className="flex items-center justify-between border-t border-[var(--border-subtle)] px-5 py-3">
-            <span className="text-[11.5px] text-[var(--muted)]">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-5 py-3">
+            <span className="truncate text-[11.5px] text-[var(--muted)]">
               结果安全保存至素材库，原件受保护，随时可继续精修或加入时间线
             </span>
-            <div className="flex items-center gap-2">
-              {studioTab === 'video' && videoMode !== 'enhance' && (
-                <div className="hidden items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] p-0.5 sm:flex">
-                  <select
-                    aria-label="画质增强模式"
-                    value={enhanceMode}
-                    onChange={(e) => setEnhanceMode(e.target.value as 'upscale' | 'interpolate' | 'both')}
-                    className="rounded-full bg-transparent px-2 py-1 text-[11.5px] text-[var(--muted)] focus:outline-none"
-                  >
-                    <option value="upscale">4K 超分 (2×)</option>
-                    <option value="interpolate">60fps 补帧</option>
-                    <option value="both">4K 超分 + 60fps</option>
-                  </select>
-                  <button
-                    type="button"
-                    data-testid="studio-enhance-video-btn"
-                    disabled={busy}
-                    onClick={() => void handleQuickEnhanceVideo()}
-                    className="flex items-center gap-1 rounded-full bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:opacity-50"
-                  >
-                    <Zap className="h-3.5 w-3.5" />
-                    <span>执行增强</span>
-                  </button>
-                </div>
-              )}
-              <button type="button" onClick={() => onOpenChange(false)} className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12.5px] text-[var(--muted)]">
+            <div className="flex shrink-0 items-center gap-2">
+              <button type="button" onClick={() => onOpenChange(false)} className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12.5px] text-[var(--muted)] hover:text-[var(--text)]">
                 关闭
               </button>
               {studioTab !== 'camera' ? (
@@ -1714,9 +2915,13 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                           ? audioOp === 'lipsync'
                             ? '开始口型同步'
                             : audioOp === 'asr_clean'
-                              ? '开始语音转字幕'
+                              ? audioCleanMode === 'denoise'
+                                ? '开始人声降噪与分离'
+                                : '开始提取字幕'
                               : audioOp === 'music_sfx'
-                                ? '生成配乐 / 音效'
+                                ? musicRefVideoId
+                                  ? '生成画面同步音效'
+                                  : '生成原创配乐'
                                 : '生成角色配音'
                           : videoMode === 'enhance'
                             ? enhanceMode === 'upscale'
@@ -1729,6 +2934,28 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                               : '执行视频局部编辑'}
                   </span>
                 </button>
+              ) : cameraSubView === 'track' ? (
+                <button
+                  type="button"
+                  data-testid="studio-apply-camera-btn"
+                  onClick={() => {
+                    setInlineError(null);
+                    if (motionTrackPts.length < 2) {
+                      reportValidation('请先在上方参考图上依次点击至少 2 个点，绘制动作轨迹后再去生成视频');
+                      return;
+                    }
+                    if (trackRefImageId && !firstFrameId) {
+                      setFirstFrameId(trackRefImageId);
+                    }
+                    setToast(`已保存 2D 主体动作轨迹（共 ${motionTrackPts.length} 个轨迹点），已切至「视频生成」`, 'success');
+                    setStudioTab('video');
+                    setVideoMode('generate');
+                  }}
+                  className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[12.5px] font-medium"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>保存 2D 动作轨迹并去生成视频</span>
+                </button>
               ) : (
                 <button
                   type="button"
@@ -1737,8 +2964,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     onCameraApplied?.(cameraConfig);
                     setToast(
                       `已锁定 3D 导演机位（${cameraConfig.shot_size} · ${cameraConfig.movement} · ${cameraConfig.lens_mm}mm${motionTrackPts.length ? ` · ${motionTrackPts.length} 个轨迹点` : ''}），可直接切至「视频生成」出片`,
+                      'success',
                     );
                     setStudioTab('video');
+                    setVideoMode('generate');
                   }}
                   className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[12.5px] font-medium"
                 >

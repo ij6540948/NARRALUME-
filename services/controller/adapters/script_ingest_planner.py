@@ -24,7 +24,7 @@ _EP_RE = re.compile(r"^(?:#+\s*)?(?:第\s*([0-9零一二两三四五六七八九
 _SC_RE = re.compile(r"^(?:#+\s*)?(?:\.[内外]|(?:第\s*[0-9零一二两三四五六七八九十百]+\s*场)|(?:INT\.|EXT\.|INT/EXT\.|INT\./EXT\.|I/E\b|场景|场次|内景|外景)\s*[:：\-—]?\s*)(.*)$", re.IGNORECASE)
 _DLG_RE = re.compile(r"^([^\s：:（）()，。！？,.]{1,20}(?:\s+[^\s：:（）()，。！？,.]{1,16})?)(?:\s*[（(]([^）)]{1,24})[）)])?\s*[：:]\s*(.+)$")
 _STAGE_ALIASES = {"story_bible": "series_bible", "sample_scripts": "episode_script"}
-_FALLBACK_STAGES: dict[str, dict[str, Any]] = {k: {"role": r, "required": [req], "schema": f'{{"{req}":[]}}'} for k, r, req in (("concepts", "creative_ideator", "concepts"), ("series_bible", "scriptwriter", "worldview"), ("series_outline", "scriptwriter", "episode_outlines"), ("episode_script", "scriptwriter", "episodes"), ("continuity_audit", "consistency_auditor", "issues"), ("format_adapt", "adaptation", "adapted_script"))}
+_FALLBACK_STAGES: dict[str, dict[str, Any]] = {k: {"role": r, "required": [req], "schema": f'{{"{req}":[]}}'} for k, r, req in (("concepts", "creative_ideator", "concepts"), ("series_bible", "story_bible_architect", "worldview"), ("series_outline", "scriptwriter", "episode_outlines"), ("episode_script", "scriptwriter", "episodes"), ("continuity_audit", "consistency_auditor", "issues"), ("format_adapt", "adaptation", "adapted_script"))}
 
 
 class _HTMLTextExtractor(HTMLParser):
@@ -300,22 +300,23 @@ def run_progressive_series_stage(db: Session, series: SeriesModel, stage: str, *
     sys_p = prefix_tpl.format(stage=norm, market=market) + "\n\n" + "\n\n".join(f"### [{p['name']}]\n{p['excerpt']}" for p in playbooks)
     usr_p = f"剧名：{series.title}｜题材：{series.genre or 'short_drama'}｜目标集数：{int(target_episodes or 10)}\n一句话设定：{series.logline or ''}\n已有剧集圣经：{json.dumps({k: bible.get(k) for k in ('worldview', 'core_theme', 'style_bible', 'story_arc', 'foreshadowing_hooks') if bible.get(k)}, ensure_ascii=False)}\n" + (f"原始素材：\n{source_text}\n" if source_text else "") + (f"创作者修改意见：{user_feedback}\n" if user_feedback else "") + f"严格按此 JSON Schema 输出：{contract['schema']}"
     handoff_prompt, active_provider = f"{sys_p}\n\n---\n\n{usr_p}", None
+    stage_role = "story_bible_architect" if norm == "series_bible" and contract.get("role") in (None, "", "scriptwriter") else str(contract.get("role") or "scriptwriter")
     if db is not None:
         try:
             from narralume_controller.helpers import resolve_active_cognition_provider
 
-            active_provider = resolve_active_cognition_provider(db, role=str(contract.get("role") or "scriptwriter"))
+            active_provider = resolve_active_cognition_provider(db, role=stage_role)
         except Exception:
             pass
     ai_res = invoke_cognition_json(sys_p, usr_p, active_provider=active_provider, task_role=norm, raise_on_scoped_rate_limit=True)
     data = ai_res.get("data") if (ai_res.get("ok") and isinstance(ai_res.get("data"), dict)) else None
     missing = [k for k in (contract.get("required") or []) if not data or data.get(k) is None]
     if not data or missing:
-        bible.setdefault("progressive_stages", {})[norm] = {**(bible.get("progressive_stages", {}).get(norm) or {}), "status": "WAITING_AI_BRAIN", "playbooks_used": playbooks_used, "updated_at": datetime.now(timezone.utc).isoformat()}
+        bible.setdefault("progressive_stages", {})[norm] = {**(bible.get("progressive_stages", {}).get(norm) or {}), "status": "WAITING_AI_BRAIN", "agent_role": stage_role, "playbooks_used": playbooks_used, "updated_at": datetime.now(timezone.utc).isoformat()}
         _save_bible(series, bible)
-        return {"status": "WAITING_AI_BRAIN", "handoff_required": True, "series_id": series.id, "stage": norm, "playbooks_used": playbooks_used, "handoff_prompt": handoff_prompt, "route_source": ai_res.get("route_source"), "errors": [*list(ai_res.get("errors") or []), *([f"missing keys: {missing}"] if data and missing else [])]}
+        return {"status": "WAITING_AI_BRAIN", "handoff_required": True, "series_id": series.id, "stage": norm, "agent_role": stage_role, "playbooks_used": playbooks_used, "handoff_prompt": handoff_prompt, "route_source": ai_res.get("route_source"), "errors": [*list(ai_res.get("errors") or []), *([f"missing keys: {missing}"] if data and missing else [])]}
     bible["total_episodes"], bible["market"] = int(target_episodes or bible.get("total_episodes") or 10), market
-    bible.setdefault("progressive_stages", {})[norm] = {"status": "COMPLETED_BY_AI", "route_source": ai_res.get("route_source"), "playbooks_used": playbooks_used, "context_handoff_occurred": bool(ai_res.get("context_handoff_occurred")), "updated_at": datetime.now(timezone.utc).isoformat(), "data": data}
+    bible.setdefault("progressive_stages", {})[norm] = {"status": "COMPLETED_BY_AI", "agent_role": stage_role, "route_source": ai_res.get("route_source"), "playbooks_used": playbooks_used, "context_handoff_occurred": bool(ai_res.get("context_handoff_occurred")), "updated_at": datetime.now(timezone.utc).isoformat(), "data": data}
     if norm == "series_bible":
         for fld in ("worldview", "style_bible", "foreshadowing_hooks"):
             if not _is_locked(locks, fld) and data.get(fld):
@@ -331,4 +332,4 @@ def run_progressive_series_stage(db: Session, series: SeriesModel, stage: str, *
     elif norm == "continuity_audit" and not _is_locked(locks, "continuity_audit"):
         bible["continuity_audit_report"] = data
     _save_bible(series, bible)
-    return {"status": "COMPLETED_BY_AI", "handoff_required": False, "series_id": series.id, "stage": norm, "playbooks_used": playbooks_used, "route_source": ai_res.get("route_source"), "account_id": ai_res.get("account_id"), "context_handoff_occurred": bool(ai_res.get("context_handoff_occurred")), "data": data}
+    return {"status": "COMPLETED_BY_AI", "handoff_required": False, "series_id": series.id, "stage": norm, "agent_role": stage_role, "playbooks_used": playbooks_used, "route_source": ai_res.get("route_source"), "account_id": ai_res.get("account_id"), "context_handoff_occurred": bool(ai_res.get("context_handoff_occurred")), "data": data}

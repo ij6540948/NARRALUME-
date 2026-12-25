@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 
 import { StudioSelect } from '@/components/StudioControls';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 interface AccountItem {
@@ -114,12 +114,15 @@ export const CloudAccountsPanel: React.FC = () => {
   ];
 
   const refresh = async () => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setAgentsLoading(false);
+      return;
+    }
     try {
       const [res, rr, ag] = await Promise.all([
         narralumeApi.listAccounts(),
-        narralumeApi.getCognitionRoleRouting().catch(() => ({ routing: {} as Record<string, string>, allowed_values: [] as string[] })),
-        narralumeApi.listSpecialistAgents().catch(() => ({ items: [] as Array<Record<string, unknown>>, total: 0, departments: {} as Record<string, string> })),
+        narralumeApi.getCognitionRoleRouting(),
+        narralumeApi.listSpecialistAgents(),
       ]);
       setItems((res.items as unknown as AccountItem[]) || []);
       setRoleRouting(rr.routing || {});
@@ -128,8 +131,8 @@ export const CloudAccountsPanel: React.FC = () => {
       if (res.execution_policy === 'local_first' || res.execution_policy === 'cloud_first' || res.execution_policy === 'hybrid') {
         setPolicy(res.execution_policy);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      setToast(`读取 AI 订阅账号与岗位列表失败：${formatApiError(err)}`, 'error');
     } finally {
       setAgentsLoading(false);
     }
@@ -137,7 +140,7 @@ export const CloudAccountsPanel: React.FC = () => {
 
   const handleCreateCustomAgent = async () => {
     if (!backendOnline || !newAgentRole.trim() || !newAgentTitle.trim()) {
-      setToast('请填写自定义岗位标识（英文下划线）与中文岗位名称');
+      setToast('请填写自定义岗位标识（英文下划线）与中文岗位名称', 'warning');
       return;
     }
     try {
@@ -152,21 +155,24 @@ export const CloudAccountsPanel: React.FC = () => {
       setNewAgentRole('');
       setNewAgentTitle('');
       setNewAgentPrompt('');
-      setToast(`已新增自定义岗位 Agent：${String(created.title)}`);
-    } catch {
-      setToast('新建自定义岗位失败，请检查英文标识是否重复');
+      setToast(`已新增自定义岗位 Agent：${String(created.title)}`, 'success');
+    } catch (err) {
+      setToast(`新建自定义岗位失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleDeleteCustomAgent = async (roleKey: string) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法移除自定义岗位', 'warning');
+      return;
+    }
     try {
       await narralumeApi.deleteSpecialistAgent(roleKey);
       setAgents((prev) => prev.filter((a) => String(a.role) !== roleKey));
       if (editingRole === roleKey) setEditingRole(null);
-      setToast(`已移除自定义岗位：${roleKey}`);
-    } catch {
-      setToast('移除自定义岗位失败');
+      setToast(`已移除自定义岗位：${roleKey}`, 'success');
+    } catch (err) {
+      setToast(`移除自定义岗位失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -185,22 +191,25 @@ export const CloudAccountsPanel: React.FC = () => {
   };
 
   const handleSaveAgentPrompt = async (roleKey: string) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法保存岗位配置', 'warning');
+      return;
+    }
     try {
       const updated = await narralumeApi.patchSpecialistAgent(roleKey, {
         system_prompt_override: promptDraft,
         custom_instructions: customInstrDraft,
       });
       setAgents((prev) => prev.map((a) => (String(a.role) === roleKey ? updated : a)));
-      setToast('已保存该岗位提示词与工作流规则');
-    } catch {
-      setToast('保存岗位提示词失败');
+      setToast('已保存该岗位提示词与工作流规则', 'success');
+    } catch (err) {
+      setToast(`保存岗位提示词失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleAddAgentSkill = async (roleKey: string) => {
     if (!backendOnline || !newSkillName.trim() || !newSkillContent.trim()) {
-      setToast('请填写自定义技能名称与规则内容');
+      setToast('请填写自定义技能名称与规则内容', 'warning');
       return;
     }
     try {
@@ -208,57 +217,70 @@ export const CloudAccountsPanel: React.FC = () => {
       setAgents((prev) => prev.map((a) => (String(a.role) === roleKey ? updated : a)));
       setNewSkillName('');
       setNewSkillContent('');
-      setToast('已挂载自定义岗位 Skill');
-    } catch {
-      setToast('添加岗位 Skill 失败');
+      setToast('已挂载自定义岗位 Skill', 'success');
+    } catch (err) {
+      setToast(`添加岗位 Skill 失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleRemoveAgentSkill = async (roleKey: string, skillName: string) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法移除 Skill', 'warning');
+      return;
+    }
     try {
       const updated = await narralumeApi.deleteSpecialistAgentSkill(roleKey, skillName);
       setAgents((prev) => prev.map((a) => (String(a.role) === roleKey ? updated : a)));
-      setToast(`已移除自定义 Skill：${skillName}`);
-    } catch {
-      setToast('移除 Skill 失败');
+      setToast(`已移除自定义 Skill：${skillName}`, 'success');
+    } catch (err) {
+      setToast(`移除 Skill 失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleResetAgent = async (roleKey: string) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法恢复出厂配置', 'warning');
+      return;
+    }
     try {
       const updated = await narralumeApi.resetSpecialistAgent(roleKey);
       setAgents((prev) => prev.map((a) => (String(a.role) === roleKey ? updated : a)));
       setPromptDraft(String(updated.factory_skill_md || ''));
       setCustomInstrDraft('');
-      setToast('已恢复出厂专业 Skill 与默认工作流');
-    } catch {
-      setToast('恢复默认失败');
+      setToast('已恢复出厂专业 Skill 与默认工作流', 'success');
+    } catch (err) {
+      setToast(`恢复默认失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleTestRunAgent = async (roleKey: string) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法试跑岗位工作流', 'warning');
+      return;
+    }
     try {
       const res = await narralumeApi.testRunSpecialistAgent(roleKey);
       const skills = Array.isArray(res.loaded_skills) ? res.loaded_skills.length : 0;
       const stages = Array.isArray(res.workflow_stages) ? res.workflow_stages.length : 0;
       setTestRunSummary(`试跑完成：已装载 ${skills} 套专业 Skill、${stages} 段工作流（执行通道：${String(res.route_source || 'ready')}，提示词 ${String(res.prompt_chars || 0)} 字符）`);
-    } catch {
-      setTestRunSummary('试跑失败，请检查后端连接');
+    } catch (err) {
+      const msg = `试跑失败：${formatApiError(err)}`;
+      setTestRunSummary(msg);
+      setToast(msg, 'error');
     }
   };
 
   const handleRoleRouteChange = async (roleKey: string, vendorVal: string) => {
+    const prevVal = roleRouting[roleKey];
     setRoleRouting((prev) => ({ ...prev, [roleKey]: vendorVal }));
     if (!backendOnline) return;
     try {
       const updated = await narralumeApi.patchCognitionRoleRouting({ [roleKey]: vendorVal });
       setRoleRouting(updated.routing || {});
-      setToast('已更新外接 AI 大脑岗位分工');
-    } catch {
-      setToast('更新外接 AI 岗位分工失败');
+      setToast('已更新外接 AI 大脑岗位分工', 'success');
+    } catch (err) {
+      setRoleRouting((prev) => ({ ...prev, [roleKey]: prevVal || 'auto' }));
+      setToast(`更新外接 AI 岗位分工失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -323,9 +345,9 @@ export const CloudAccountsPanel: React.FC = () => {
       setGcpProjectId('');
       setAdding(false);
       await refresh();
-      setToast('已保存并激活新账号（敏感密钥仅存本机数据库并脱敏展示）');
+      setToast('已保存并激活新账号（敏感密钥仅存本机数据库并脱敏展示）', 'success');
     } catch (err) {
-      setToast(`保存失败：${String(err)}`);
+      setToast(`保存账号失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -335,47 +357,73 @@ export const CloudAccountsPanel: React.FC = () => {
         const target = prev.find((x) => x.id === id);
         return prev.map((x) => (target && x.vendor === target.vendor ? { ...x, is_active: x.id === id } : x));
       });
-      setToast(`已切换至「${name}」`);
+      setToast(`已切换至「${name}」`, 'success');
       return;
     }
-    await narralumeApi.activateAccount(id);
-    await refresh();
-    setToast(`已秒切至「${name}」（零重启立即生效）`);
+    try {
+      await narralumeApi.activateAccount(id);
+      await refresh();
+      setToast(`已秒切至「${name}」（零重启立即生效）`, 'success');
+    } catch (err) {
+      setToast(`切换账号失败：${formatApiError(err)}`, 'error');
+    }
   };
 
   const handleExhausted = async (id: string) => {
     if (!backendOnline) {
-      setToast('离线模式：启动主控端后可标记冷却并自动切至下一备用账号');
+      setToast('离线模式：启动主控端后可标记冷却并自动切至下一备用账号', 'warning');
       return;
     }
-    const res = await narralumeApi.markAccountExhausted(id, 10, true);
-    await refresh();
-    setToast(res.message);
+    try {
+      const res = await narralumeApi.markAccountExhausted(id, 10, true);
+      await refresh();
+      setToast(res.message, 'success');
+    } catch (err) {
+      setToast(`标记额度满并切换失败：${formatApiError(err)}`, 'error');
+    }
   };
 
   const handleResetQuota = async (id: string) => {
-    if (!backendOnline) return;
-    await narralumeApi.resetAccountQuota(id);
-    await refresh();
-    setToast('已恢复该账号为可用状态');
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法重置账号配额状态', 'warning');
+      return;
+    }
+    try {
+      await narralumeApi.resetAccountQuota(id);
+      await refresh();
+      setToast('已恢复该账号为可用状态', 'success');
+    } catch (err) {
+      setToast(`重置账号状态失败：${formatApiError(err)}`, 'error');
+    }
   };
 
   const handleDelete = async (id: string) => {
     if (!backendOnline) {
       setItems((prev) => prev.filter((x) => x.id !== id));
+      setToast('已移除本地预览账号', 'success');
       return;
     }
-    await narralumeApi.deleteAccount(id);
-    await refresh();
-    setToast('已移除该账号配置');
+    try {
+      await narralumeApi.deleteAccount(id);
+      await refresh();
+      setToast('已移除该账号配置', 'success');
+    } catch (err) {
+      setToast(`移除账号失败：${formatApiError(err)}`, 'error');
+    }
   };
 
   const handlePolicyChange = async (next: 'local_first' | 'cloud_first' | 'hybrid') => {
+    const prevPolicy = policy;
     setPolicy(next);
-    if (backendOnline) {
-      await narralumeApi.setCloudGpuPolicy(next).catch(() => {});
+    try {
+      if (backendOnline) {
+        await narralumeApi.setCloudGpuPolicy(next);
+      }
+      setToast(`已切换算力优先策略：${POLICY_OPTIONS.find((p) => p.value === next)?.label}`, 'success');
+    } catch (err) {
+      setPolicy(prevPolicy);
+      setToast(`切换算力优先策略失败：${formatApiError(err)}`, 'error');
     }
-    setToast(`已切换算力优先策略：${POLICY_OPTIONS.find((p) => p.value === next)?.label}`);
   };
 
   const handleGenerateCloudGpuToken = async () => {
@@ -388,9 +436,13 @@ export const CloudAccountsPanel: React.FC = () => {
       });
       return;
     }
-    const bundle = await narralumeApi.issueCloudGpuToken(publicCtrlUrl.trim() || undefined);
-    setGpuBundle(bundle);
-    setToast('已签发 Google Colab / 云端 GPU 算力机一键接入指令');
+    try {
+      const bundle = await narralumeApi.issueCloudGpuToken(publicCtrlUrl.trim() || undefined);
+      setGpuBundle(bundle);
+      setToast('已签发 Google Colab / 云端 GPU 算力机一键接入指令', 'success');
+    } catch (err) {
+      setToast(`生成云端接入码失败：${formatApiError(err)}`, 'error');
+    }
   };
 
   const copyText = (txt: string, msg: string) => {

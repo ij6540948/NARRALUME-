@@ -33,7 +33,7 @@ const NODE_KIND_PALETTE: Array<{ kind: string; title: string; defaultCfg: Record
   { kind: 'loop', title: '批量并行循环', defaultCfg: { over: 'inputs.items', capability: '' } },
   { kind: 'approval', title: '人工审批门禁', defaultCfg: {} },
   { kind: 'video_gen', title: '视频批量生成', defaultCfg: {} },
-  { kind: 'ai_adapt', title: '跨文化改编', defaultCfg: { role: 'cross_cultural_adapter', target_market: 'US', target_language: 'en' } },
+  { kind: 'ai_adapt', title: '跨文化改编', defaultCfg: { role: 'adaptation', target_market: 'US', target_language: 'en' } },
   { kind: 'ai_review', title: 'AI 语义复审', defaultCfg: { role: 'originality_compliance_auditor' } },
   { kind: 'qc', title: '自动质量审核', defaultCfg: {} },
   { kind: 'export', title: '母版合成导出', defaultCfg: { preset: '1080p_h264' } },
@@ -55,10 +55,57 @@ const INITIAL_EDGES: Edge[] = [
   { id: 'e4', source: 'n_qc', target: 'n_export' },
 ];
 
+const LEGACY_ROLE_REMAP: Record<string, string> = {
+  storyboard_director: 'storyboard',
+  cross_cultural_adapter: 'adaptation',
+  viral_analyst: 'viral_breakdown',
+};
+
+const FALLBACK_AGENT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'scriptwriter', label: '首席编剧与台词架构' },
+  { value: 'storyboard', label: '分镜与电影运镜导演' },
+  { value: 'director', label: '总导演与意图调度' },
+  { value: 'adaptation', label: '跨文化原创改编与多语本土化' },
+  { value: 'originality_compliance_auditor', label: '原创度查重与平台合规风控' },
+  { value: 'viral_breakdown', label: '爆款视频多模态逆向拆解' },
+  { value: 'qc_inspector', label: '成片视觉质检与好坏片分流官' },
+  { value: 'workflow_architect', label: '工作流自然语言架构师' },
+];
+
+const CONDITION_PRESETS: Array<{ value: string; label: string }> = [
+  { value: "inputs.mode == 'pro'", label: '专业画质模式时走主分支' },
+  { value: "inputs.quality == 'high'", label: '高规格清晰度时走主分支' },
+  { value: 'True', label: '始终走主分支（无条件放行）' },
+];
+
+function normalizeAgentRoleId(raw: unknown): string {
+  const key = String(raw || 'scriptwriter').trim();
+  return LEGACY_ROLE_REMAP[key] || key || 'scriptwriter';
+}
+
+function humanizeDagTitle(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '流程步骤';
+  return s
+    .replace(/条件路由判断/g, '流程条件分支')
+    .replace(/React\s*Flow/gi, '可视化编排画布');
+}
+
+function humanizeEdgeLabel(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const s = String(raw).trim();
+  if (!s) return undefined;
+  if (/matched\s*==\s*True/i.test(s) || /条件\s*=\s*True/i.test(s)) return '命中主路';
+  if (/matched\s*==\s*False/i.test(s) || /条件\s*=\s*False/i.test(s)) return '备选分支';
+  if (/inputs\.mode\s*==\s*['"]?pro['"]?/i.test(s)) return '专业画质主路';
+  if (/inputs\.quality\s*==\s*['"]?high['"]?/i.test(s)) return '高规格画质主路';
+  return s.replace(/条件=False/g, '未命中条件分支').replace(/条件=True/g, '命中条件分支');
+}
+
 function stateBorder(st?: string): string {
   if (st === 'SUCCEEDED') return '#45A978';
   if (st === 'FAILED') return '#E0607E';
-  if (st === 'WAITING_APPROVAL' || st === 'WAITING_DEVICE') return '#D99B4E';
+  if (st === 'WAITING_APPROVAL' || st === 'WAITING_DEVICE') return '#5B7CFA';
   if (st === 'RUNNING') return '#6D85F7';
   return '#3B4252';
 }
@@ -110,23 +157,40 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
   const [autoApprove, setAutoApprove] = useState(true);
   const [presetTemplates, setPresetTemplates] = useState<Array<Record<string, unknown>>>([]);
   const [savedWorkflows, setSavedWorkflows] = useState<Array<Record<string, unknown>>>([]);
+  const [agentOptions, setAgentOptions] = useState<Array<{ value: string; label: string }>>(FALLBACK_AGENT_OPTIONS);
+  const [showRawConditionExpr, setShowRawConditionExpr] = useState(false);
 
   const refreshSavedWorkflows = useCallback(() => {
     if (!backendOnline) return;
     narralumeApi
       .listWorkflows()
       .then((res) => setSavedWorkflows((res.items || []).filter((w) => String(w.id || '') !== 'auto-film-v1')))
-      .catch(() => {});
-  }, [backendOnline]);
+      .catch((err) => setToast(`加载已保存编排失败：${formatApiError(err)}`, 'warning'));
+  }, [backendOnline, setToast]);
 
   useEffect(() => {
     if (!backendOnline) return;
     narralumeApi
       .listDagPresetTemplates()
       .then((res) => setPresetTemplates(res.items || []))
-      .catch(() => {});
+      .catch((err) => setToast(`加载预置编排模板失败：${formatApiError(err)}`, 'warning'));
+    narralumeApi
+      .listSpecialistAgents()
+      .then((res) => {
+        const mapped = (res.items || [])
+          .map((item) => {
+            const role = String(item.role || '').trim();
+            if (!role) return null;
+            const title = String(item.title || role).replace(/\s*Agent$/i, '').trim();
+            const dept = String(item.department_label || '').trim();
+            return { value: role, label: dept ? `${title}（${dept}）` : title };
+          })
+          .filter((x): x is { value: string; label: string } => Boolean(x));
+        if (mapped.length > 0) setAgentOptions(mapped);
+      })
+      .catch((err) => setToast(`加载 AI 岗位列表失败（已使用内置岗位）：${formatApiError(err)}`, 'warning'));
     refreshSavedWorkflows();
-  }, [backendOnline, refreshSavedWorkflows]);
+  }, [backendOnline, refreshSavedWorkflows, setToast]);
 
   // Real Cron / File-Watch Triggers
   const [triggerType, setTriggerType] = useState<'cron' | 'file_watch'>('cron');
@@ -180,15 +244,18 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
           x: 40 + (idx % 4) * 235,
           y: 70 + Math.floor(idx / 4) * 140,
         };
+        const rawCfg = ((n.config as Record<string, unknown>) || {});
+        const normalizedCfg =
+          typeof rawCfg.role === 'string' ? { ...rawCfg, role: normalizeAgentRoleId(rawCfg.role) } : rawCfg;
         return {
           id: String(n.id),
           position: pos,
           style: nodeStyle,
           data: {
-            label: String(n.title || n.id),
+            label: humanizeDagTitle(String(n.title || n.id)),
             kind: String(n.kind || 'transform'),
             state: 'QUEUED',
-            config: (n.config as Record<string, unknown>) || {},
+            config: normalizedCfg,
           },
         };
       }),
@@ -200,7 +267,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
         id: `e-nl-${idx}`,
         source: String(e.from || e.source),
         target: String(e.to || e.target),
-        label: e.when ? String(e.when) : undefined,
+        label: e.when ? humanizeEdgeLabel(String(e.when)) : undefined,
         data: e.when ? { when: String(e.when) } : undefined,
       }));
 
@@ -231,8 +298,8 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
     narralumeApi
       .listWorkflowTriggers(workflowId)
       .then((res) => setTriggers(res.items || []))
-      .catch(() => {});
-  }, [workflowId, backendOnline]);
+      .catch((err) => setToast(`加载自动触发器失败：${formatApiError(err)}`, 'warning'));
+  }, [workflowId, backendOnline, setToast]);
 
   useEffect(() => {
     if (!activeDagRun || !backendOnline) return;
@@ -266,7 +333,10 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
   }, [activeDagRun?.id, activeDagRun?.state, backendOnline, setNodes, theme]);
 
   const handleCompileNl = async () => {
-    if (!nlPrompt.trim()) return;
+    if (!nlPrompt.trim()) {
+      setToast('请先输入一句话流程描述，再点击自然语言生成编排', 'warning');
+      return;
+    }
     setBusy(true);
     try {
       if (backendOnline) {
@@ -275,12 +345,12 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
         if (typeof compiledId === 'string' && compiledId) setWorkflowId(compiledId);
         setWorkflowName(res.name || workflowName);
         applySchemaToCanvas(res.schema);
-        setToast(`已由自然语言编译可视化工作流（${res.route_source || 'DAG'}）`);
+        setToast(`已由自然语言编译可视化工作流`, 'success');
       } else {
-        setToast('已载入自然语言模板结构，连接主控端后可实时编译保存');
+        setToast('当前未连接主控服务，连接后即可实时编译保存自定义工作流', 'warning');
       }
     } catch (err) {
-      setToast(`自然语言编译失败：${formatApiError(err)}`);
+      setToast(`自然语言编译失败：${formatApiError(err)}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -289,24 +359,24 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
   const handleSaveWorkflow = async (): Promise<string | null> => {
     const schema = serializeDagSchema();
     if (!backendOnline) {
-      setToast('当前离线预览模式：连接主控端后可持久化保存自定义工作流');
+      setToast('当前离线预览模式：连接主控端后可持久化保存自定义工作流', 'warning');
       return null;
     }
     setBusy(true);
     try {
       if (workflowId) {
         await narralumeApi.updateWorkflow(workflowId, { name: workflowName, schema });
-        setToast(`已更新工作流「${workflowName}」拓扑（${nodes.length} 个步骤 / ${edges.length} 条连线）`);
+        setToast(`已更新工作流「${workflowName}」（${nodes.length} 个步骤 / ${edges.length} 条连线）`, 'success');
         return workflowId;
       }
       const created = await narralumeApi.createWorkflow({ name: workflowName, description: nlPrompt, schema });
       const wid = String(created.id);
       setWorkflowId(wid);
       refreshSavedWorkflows();
-      setToast(`已保存新工作流「${workflowName}」（校验无环通过）`);
+      setToast(`已保存新工作流「${workflowName}」（无环校验通过）`, 'success');
       return wid;
     } catch (err) {
-      setToast(`保存拓扑失败：${formatApiError(err)}`);
+      setToast(`保存编排失败：${formatApiError(err)}`, 'error');
       return null;
     } finally {
       setBusy(false);
@@ -314,8 +384,12 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
   };
 
   const handleRunDag = async () => {
+    if (!backendOnline) {
+      setToast('请先连接主控服务后再按连线启动工作流', 'warning');
+      return;
+    }
     const wid = workflowId || (await handleSaveWorkflow());
-    if (!wid || !backendOnline) return;
+    if (!wid) return;
     setBusy(true);
     try {
       const run = await narralumeApi.startCustomWorkflowRun(wid, projectId, {
@@ -333,35 +407,50 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
           data: { ...n.data, state: ns[n.id] || n.data.state },
         })),
       );
-      setToast(`自定义工作流已启动（当前状态：${run.state}）`);
+      setToast(`自定义工作流已启动（当前状态：${formatNodeStateLabel(run.state)}）`, 'success');
     } catch (err) {
-      setToast(`运行自定义工作流失败：${formatApiError(err)}`);
+      setToast(`运行自定义工作流失败：${formatApiError(err)}`, 'error');
     } finally {
       setBusy(false);
     }
   };
 
   const handleInvalidateSelected = async () => {
-    if (!activeDagRun || !selectedNodeId || !backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法触发局部重算', 'warning');
+      return;
+    }
+    if (!activeDagRun || !selectedNodeId) {
+      setToast('请先启动一次编排运行并在左侧选中目标步骤', 'warning');
+      return;
+    }
     try {
       const res = await narralumeApi.invalidateRun(activeDagRun.id, [selectedNodeId]);
-      setToast(`已触发局部重算：仅失效受影响的 ${res.affected_nodes.length} 个下游步骤`);
+      setToast(`已触发局部重算：仅重跑受影响的 ${res.affected_nodes.length} 个下游步骤`, 'success');
     } catch (err) {
-      setToast(`局部重算失败：${formatApiError(err)}`);
+      setToast(`局部重算失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleAddTrigger = async () => {
+    if (!backendOnline) {
+      setToast('请先连接主控服务后再注册自动触发器', 'warning');
+      return;
+    }
+    if (!triggerValue.trim()) {
+      setToast(triggerType === 'cron' ? '请填写定时计划（如 0 9 * * *）' : '请填写需要监听的本地目录路径', 'warning');
+      return;
+    }
     const wid = workflowId || (await handleSaveWorkflow());
-    if (!wid || !backendOnline) return;
+    if (!wid) return;
     try {
-      const cfg = triggerType === 'cron' ? { cron: triggerValue } : { watch_dir: triggerValue };
+      const cfg = triggerType === 'cron' ? { cron: triggerValue.trim() } : { watch_dir: triggerValue.trim() };
       await narralumeApi.createWorkflowTrigger(wid, { project_id: projectId, trigger_type: triggerType, config: cfg, enabled: true });
       const list = await narralumeApi.listWorkflowTriggers(wid);
       setTriggers(list.items || []);
-      setToast(`已注册${triggerType === 'cron' ? '定时计划' : '目录监听'}触发器（后台守护自动巡检）`);
+      setToast(`已注册${triggerType === 'cron' ? '定时计划' : '目录监听'}触发器（后台自动巡检）`, 'success');
     } catch (err) {
-      setToast(`创建触发器失败：${formatApiError(err)}`);
+      setToast(`创建触发器失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -402,15 +491,20 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                 type="button"
                 data-testid="dag-nl-modify-btn"
                 disabled={busy}
+                title={busy ? '当前操作执行中，请稍候' : '根据下方指令在现有连线基础上增改步骤'}
                 onClick={async () => {
+                  if (!nlPrompt.trim()) {
+                    setToast('请先在下方输入框填写要修改的流程指令', 'warning');
+                    return;
+                  }
                   const wid = workflowId || (await handleSaveWorkflow());
-                  if (!wid || !nlPrompt.trim()) return;
+                  if (!wid) return;
                   try {
                     const res = await narralumeApi.modifyWorkflowNl(wid, nlPrompt.trim());
                     applySchemaToCanvas(res.schema);
-                    setToast(`已用自然语言增量修改当前编排：${(res.changes || []).join('、')}`);
+                    setToast(`已用自然语言增量修改当前编排：${(res.changes || []).join('、')}`, 'success');
                   } catch (err) {
-                    setToast(`增量修改失败：${formatApiError(err)}`);
+                    setToast(`增量修改失败：${formatApiError(err)}`, 'error');
                   }
                 }}
                 className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -629,7 +723,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
         })()}
       </section>
 
-      {/* Interactive React Flow Canvas + Right Inspector & Triggers */}
+      {/* Interactive Visual Workflow Canvas + Right Inspector & Triggers */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
         <div className="surface-card h-[460px] overflow-hidden rounded-2xl">
           <ReactFlow
@@ -686,48 +780,86 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                   }}
                   className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[var(--text)]"
                 />
-                {selectedNode.data.kind === 'condition' && (
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-[var(--muted)]">分支判断表达式</span>
-                    <input
-                      type="text"
-                      value={String((selectedNode.data.config || {}).expression || '')}
-                      onChange={(e) => {
-                        const expr = e.target.value;
-                        setNodes((prev) =>
-                          prev.map((n) =>
-                            n.id === selectedNode.id ? { ...n, data: { ...n.data, config: { ...(n.data.config || {}), expression: expr } } } : n,
-                          ),
-                        );
-                      }}
-                      className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
-                    />
-                  </label>
-                )}
-                {['cognition', 'ai_review', 'ai_adapt'].includes(selectedNode.data.kind) && (
-                  <div className="space-y-1.5">
-                    <span className="text-[11px] text-[var(--muted)]">执行 AI 岗位角色</span>
-                    <StudioSelect
-                      value={String((selectedNode.data.config || {}).role || 'scriptwriter')}
-                      onValueChange={(role) =>
-                        setNodes((prev) =>
-                          prev.map((n) =>
-                            n.id === selectedNode.id ? { ...n, data: { ...n.data, config: { ...(n.data.config || {}), role } } } : n,
-                          ),
-                        )
-                      }
-                      className="w-full"
-                      options={[
-                        { value: 'scriptwriter', label: '专业编剧 (scriptwriter)' },
-                        { value: 'storyboard_director', label: '分镜导演 (storyboard_director)' },
-                        { value: 'director', label: '总导演 (director)' },
-                        { value: 'cross_cultural_adapter', label: '跨文化改编专家 (cross_cultural_adapter)' },
-                        { value: 'originality_compliance_auditor', label: '原创合规审核官 (originality_compliance_auditor)' },
-                        { value: 'viral_analyst', label: '爆款结构分析师 (viral_analyst)' },
-                      ]}
-                    />
-                  </div>
-                )}
+                {selectedNode.data.kind === 'condition' && (() => {
+                  const curExpr = String((selectedNode.data.config || {}).expression || '');
+                  const matchedPreset = CONDITION_PRESETS.find((p) => p.value === curExpr);
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] text-[var(--muted)]">分支执行条件</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowRawConditionExpr((v) => !v)}
+                          className="text-[10.5px] text-[var(--accent)] hover:underline"
+                        >
+                          {showRawConditionExpr ? '收起高级规则' : '高级表达式'}
+                        </button>
+                      </div>
+                      <StudioSelect
+                        value={matchedPreset ? matchedPreset.value : '__custom__'}
+                        onValueChange={(val) => {
+                          if (val === '__custom__') {
+                            setShowRawConditionExpr(true);
+                            return;
+                          }
+                          setNodes((prev) =>
+                            prev.map((n) =>
+                              n.id === selectedNode.id
+                                ? { ...n, data: { ...n.data, config: { ...(n.data.config || {}), expression: val } } }
+                                : n,
+                            ),
+                          );
+                        }}
+                        className="w-full"
+                        options={[
+                          ...CONDITION_PRESETS,
+                          ...(matchedPreset ? [] : [{ value: '__custom__', label: '自定义规则表达式' }]),
+                        ]}
+                      />
+                      {showRawConditionExpr && (
+                        <input
+                          type="text"
+                          value={curExpr}
+                          onChange={(e) => {
+                            const expr = e.target.value;
+                            setNodes((prev) =>
+                              prev.map((n) =>
+                                n.id === selectedNode.id
+                                  ? { ...n, data: { ...n.data, config: { ...(n.data.config || {}), expression: expr } } }
+                                  : n,
+                              ),
+                            );
+                          }}
+                          placeholder="输入条件判断规则"
+                          className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
+                {['cognition', 'ai_review', 'ai_adapt'].includes(selectedNode.data.kind) && (() => {
+                  const currentRole = normalizeAgentRoleId((selectedNode.data.config || {}).role);
+                  const mergedOptions = agentOptions.some((o) => o.value === currentRole)
+                    ? agentOptions
+                    : [{ value: currentRole, label: currentRole }, ...agentOptions];
+                  return (
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] text-[var(--muted)]">执行 AI 岗位角色（共 {mergedOptions.length} 岗）</span>
+                      <StudioSelect
+                        value={currentRole}
+                        onValueChange={(role) =>
+                          setNodes((prev) =>
+                            prev.map((n) =>
+                              n.id === selectedNode.id ? { ...n, data: { ...n.data, config: { ...(n.data.config || {}), role } } } : n,
+                            ),
+                          )
+                        }
+                        className="w-full"
+                        options={mergedOptions}
+                      />
+                    </div>
+                  );
+                })()}
               </div>
             ) : (
               <div className="text-[var(--muted)]">点击左侧画布中任意步骤即可编辑条件或触发局部重算。</div>

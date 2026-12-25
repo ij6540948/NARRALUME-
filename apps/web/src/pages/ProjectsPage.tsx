@@ -24,6 +24,12 @@ export const ProjectsPage: React.FC = () => {
   const [instrProject, setInstrProject] = useState<ProjectRecord | null>(null);
   const [instrText, setInstrText] = useState('');
   const [styleNotesText, setStyleNotesText] = useState('');
+  const [sbVisualTone, setSbVisualTone] = useState('');
+  const [sbLightingRules, setSbLightingRules] = useState('');
+  const [sbLensLanguage, setSbLensLanguage] = useState('');
+  const [sbColorPaletteText, setSbColorPaletteText] = useState('');
+  const [sbForbiddenText, setSbForbiddenText] = useState('');
+  const [loadingStyleBible, setLoadingStyleBible] = useState(false);
   const [savingInstr, setSavingInstr] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -34,7 +40,10 @@ export const ProjectsPage: React.FC = () => {
       setCharacters([]);
       return;
     }
-    narralumeApi.listSeries().then((r) => setSeriesList(r.items || [])).catch(() => {});
+    narralumeApi
+      .listSeries()
+      .then((r) => setSeriesList(r.items || []))
+      .catch((err) => setToast(`加载短剧系列失败：${formatApiError(err)}`, 'warning'));
     narralumeApi
       .listCharacters()
       .then((r) => {
@@ -48,8 +57,8 @@ export const ProjectsPage: React.FC = () => {
         }
         setCharacters(deduped);
       })
-      .catch(() => {});
-  }, [backendOnline]);
+      .catch((err) => setToast(`加载角色圣经失败：${formatApiError(err)}`, 'warning'));
+  }, [backendOnline, setToast]);
 
   const handleConfirmRename = async (p: ProjectRecord) => {
     const next = renameDraft.trim();
@@ -81,9 +90,12 @@ export const ProjectsPage: React.FC = () => {
   });
 
   const handleAddSeries = async () => {
-    if (!newSeriesTitle.trim()) return;
+    if (!newSeriesTitle.trim()) {
+      setToast('请先输入新短剧系列名称', 'warning');
+      return;
+    }
     if (!backendOnline) {
-      setToast('主控端未连接，启动主控服务后即可创建短剧系列');
+      setToast('主控端未连接，启动主控服务后即可创建短剧系列', 'warning');
       return;
     }
     const item = { title: newSeriesTitle.trim(), logline: '多集短剧系列（共享角色圣经与跨集伏笔）', genre: 'short_drama' };
@@ -91,16 +103,19 @@ export const ProjectsPage: React.FC = () => {
       const res = await narralumeApi.createSeries(item);
       setSeriesList((prev) => [res, ...prev]);
       setNewSeriesTitle('');
-      setToast(`已创建短剧系列《${item.title}》`);
+      setToast(`已创建短剧系列《${item.title}》`, 'success');
     } catch (err) {
-      setToast(`创建短剧系列失败：${formatApiError(err)}`);
+      setToast(`创建短剧系列失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleAddChar = async () => {
-    if (!newCharName.trim()) return;
+    if (!newCharName.trim()) {
+      setToast('请先输入角色姓名', 'warning');
+      return;
+    }
     if (!backendOnline) {
-      setToast('主控端未连接，启动主控服务后即可登记角色圣经');
+      setToast('主控端未连接，启动主控服务后即可登记角色圣经', 'warning');
       return;
     }
     const item = {
@@ -115,9 +130,9 @@ export const ProjectsPage: React.FC = () => {
       setCharacters((prev) => [res, ...prev]);
       setNewCharName('');
       setNewCharCostume('');
-      setToast(`已登记角色圣经：${item.name}`);
+      setToast(`已登记角色圣经：${item.name}`, 'success');
     } catch (err) {
-      setToast(`登记角色圣经失败：${formatApiError(err)}`);
+      setToast(`登记角色圣经失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -125,6 +140,35 @@ export const ProjectsPage: React.FC = () => {
     setInstrProject(p);
     setInstrText(String(p.settings?.creative_instructions || ''));
     setStyleNotesText(String(p.settings?.style_bible_notes || ''));
+    const cachedSb = (p.settings?.shooting_style_bible as Record<string, unknown> | undefined) || {};
+    setSbVisualTone(String(cachedSb.visual_tone || ''));
+    setSbLightingRules(String(cachedSb.lighting_rules || ''));
+    setSbLensLanguage(String(cachedSb.lens_language || ''));
+    setSbColorPaletteText(
+      Array.isArray(cachedSb.color_palette) ? (cachedSb.color_palette as string[]).join('，') : '',
+    );
+    setSbForbiddenText(
+      Array.isArray(cachedSb.forbidden_elements) ? (cachedSb.forbidden_elements as string[]).join('，') : '',
+    );
+    if (backendOnline) {
+      setLoadingStyleBible(true);
+      narralumeApi
+        .getStyleBible(p.id)
+        .then((res) => {
+          const sb = (res.style_bible || {}) as Record<string, unknown>;
+          setSbVisualTone(String(sb.visual_tone || ''));
+          setSbLightingRules(String(sb.lighting_rules || ''));
+          setSbLensLanguage(String(sb.lens_language || ''));
+          setSbColorPaletteText(
+            Array.isArray(sb.color_palette) ? (sb.color_palette as string[]).join('，') : '',
+          );
+          setSbForbiddenText(
+            Array.isArray(sb.forbidden_elements) ? (sb.forbidden_elements as string[]).join('，') : '',
+          );
+        })
+        .catch((err) => setToast(`读取拍摄风格圣经失败：${formatApiError(err)}`, 'warning'))
+        .finally(() => setLoadingStyleBible(false));
+    }
   };
 
   const handleSaveInstructions = async () => {
@@ -132,18 +176,30 @@ export const ProjectsPage: React.FC = () => {
     setSavingInstr(true);
     try {
       if (backendOnline) {
+        const parseTags = (raw: string) =>
+          raw
+            .split(/[,，、;；]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
         await narralumeApi.updateProjectInstructions(
           instrProject.id,
           instrText,
           instrProject.current_revision,
           styleNotesText,
         );
+        await narralumeApi.updateStyleBible(instrProject.id, {
+          visual_tone: sbVisualTone.trim(),
+          lighting_rules: sbLightingRules.trim(),
+          lens_language: sbLensLanguage.trim(),
+          color_palette: parseTags(sbColorPaletteText),
+          forbidden_elements: parseTags(sbForbiddenText),
+        });
         await bootstrap();
       }
-      setToast(`已保存《${instrProject.title}》项目长期创作指令，所有 AI 导演与剧本生成将自动遵守`);
+      setToast(`已保存《${instrProject.title}》长期创作指令与拍摄风格圣经，所有 AI 导演与分镜将自动遵守`, 'success');
       setInstrProject(null);
     } catch (err) {
-      setToast(`保存创作指令失败：${formatApiError(err)}`);
+      setToast(`保存项目设定失败：${formatApiError(err)}`, 'error');
     } finally {
       setSavingInstr(false);
     }
@@ -188,8 +244,12 @@ export const ProjectsPage: React.FC = () => {
             <button
               type="button"
               onClick={async () => {
-                const p = await createProjectFromPrompt('新分集创作项目', 'guided');
-                navigate(`/projects/${p.id}/guided`);
+                try {
+                  const p = await createProjectFromPrompt('新分集创作项目', 'guided');
+                  navigate(`/projects/${p.id}/guided`);
+                } catch (err) {
+                  setToast(`新建分集项目失败：${formatApiError(err)}`, 'error');
+                }
               }}
               className="btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium"
             >
@@ -294,7 +354,7 @@ export const ProjectsPage: React.FC = () => {
                     ['all', '全部'],
                     ['guided', '引导'],
                     ['assisted', 'AI 辅助'],
-                    ['manual', '专业剪辑'],
+                    ['manual', '专业手动'],
                     ['auto', '自动成片'],
                   ] as const
                 ).map(([k, lbl]) => (
@@ -420,7 +480,7 @@ export const ProjectsPage: React.FC = () => {
                         }}
                         className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
                       >
-                        {m === 'guided' ? '引导' : m === 'assisted' ? 'AI 辅助' : m === 'manual' ? '专业剪辑' : '自动成片'}
+                        {m === 'guided' ? '引导' : m === 'assisted' ? 'AI 辅助' : m === 'manual' ? '专业手动' : '自动成片'}
                       </button>
                     ))}
                   </div>
@@ -432,16 +492,20 @@ export const ProjectsPage: React.FC = () => {
                       className="flex items-center gap-1 text-[var(--accent)] hover:underline"
                     >
                       <FileText className="h-3 w-3" />
-                      <span>长期创作指令</span>
+                      <span>长期指令与风格圣经</span>
                     </button>
                     {backendOnline && (
                       <div className="flex items-center gap-2.5">
                         <button
                           type="button"
                           onClick={async () => {
-                            const dup = await narralumeApi.duplicateProject(p.id);
-                            await bootstrap();
-                            setToast(`已复制工程《${dup.title}》`);
+                            try {
+                              const dup = await narralumeApi.duplicateProject(p.id);
+                              await bootstrap();
+                              setToast(`已复制工程《${dup.title}》`, 'success');
+                            } catch (err) {
+                              setToast(`复制工程失败：${formatApiError(err)}`, 'error');
+                            }
                           }}
                           className="flex items-center gap-1 hover:text-[var(--text)]"
                         >
@@ -509,24 +573,24 @@ export const ProjectsPage: React.FC = () => {
             <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs" />
             <Dialog.Content
               data-testid="project-instructions-modal"
-              className="fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-[580px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl"
+              className="fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-[92vw] max-w-[640px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl"
             >
               <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
                 <Dialog.Title className="text-[16px] font-semibold text-[var(--text)]">
-                  项目长期创作指令 · {instrProject?.title}
+                  项目设定与拍摄风格圣经 · {instrProject?.title}
                 </Dialog.Title>
                 <button type="button" onClick={() => setInstrProject(null)} className="text-[var(--muted)] hover:text-[var(--text)]">
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="space-y-3 text-[13px]">
+              <div className="space-y-3.5 text-[13px]">
                 <p className="text-[12px] text-[var(--muted)]">
-                  在此设定本项目长期生效的导演风格、节奏禁忌、画风与台词要求；所有 AI 导演多轮对话与剧本分镜都会自动继承。
+                  在此设定本项目长期生效的导演规则与结构化拍摄风格圣经（Style Bible）；所有 AI 导演对话、剧本、分镜与出图都会自动继承。
                 </p>
                 <div className="space-y-1">
                   <label className="text-[12px] font-medium text-[var(--text)]">长期导演与剧情规则</label>
                   <textarea
-                    rows={4}
+                    rows={3}
                     value={instrText}
                     onChange={(e) => setInstrText(e.target.value)}
                     placeholder="例如：全程冷调电影感，前3秒必须有强悬念，对白克制不油腻，主角服装全程保持深锈棕连帽大衣..."
@@ -534,15 +598,84 @@ export const ProjectsPage: React.FC = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[12px] font-medium text-[var(--text)]">拍摄风格圣经备注（景别 / 灯光 / 色调）</label>
+                  <label className="text-[12px] font-medium text-[var(--text)]">补充拍摄备注</label>
                   <textarea
-                    rows={3}
+                    rows={2}
                     value={styleNotesText}
                     onChange={(e) => setStyleNotesText(e.target.value)}
-                    placeholder="例如：主光源采用海岸蓝调暮光，镜头多用低机位中景跟拍与 50mm 情绪特写..."
+                    placeholder="例如：雨夜场景保持地面潮湿反光，转场尽量使用硬切或声画先行..."
                     className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-[12.5px]"
                   />
                 </div>
+
+                {/* Structured Shooting Style Bible (getStyleBible / updateStyleBible) */}
+                <div
+                  data-testid="project-style-bible-section"
+                  className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12.5px] font-semibold text-[var(--text)]">拍摄风格圣经（结构化视觉锁定）</span>
+                    {loadingStyleBible && <span className="text-[11px] text-[var(--muted)]">读取中…</span>}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <label className="space-y-1 text-[12px]">
+                      <span className="text-[var(--muted)]">整体视觉影调</span>
+                      <input
+                        type="text"
+                        data-testid="style-bible-visual-tone"
+                        value={sbVisualTone}
+                        onChange={(e) => setSbVisualTone(e.target.value)}
+                        placeholder="如：35mm 悬疑冷调胶片、低饱和高对比"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+                      />
+                    </label>
+                    <label className="space-y-1 text-[12px]">
+                      <span className="text-[var(--muted)]">布光与光影规则</span>
+                      <input
+                        type="text"
+                        data-testid="style-bible-lighting"
+                        value={sbLightingRules}
+                        onChange={(e) => setSbLightingRules(e.target.value)}
+                        placeholder="如：海岸蓝调暮光、侧逆轮廓光、避免平光"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+                      />
+                    </label>
+                    <label className="space-y-1 text-[12px] sm:col-span-2">
+                      <span className="text-[var(--muted)]">镜头语言与机位偏好</span>
+                      <input
+                        type="text"
+                        data-testid="style-bible-lens"
+                        value={sbLensLanguage}
+                        onChange={(e) => setSbLensLanguage(e.target.value)}
+                        placeholder="如：低机位中景跟拍、35mm 叙事中景与 85mm 情绪特写交替"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+                      />
+                    </label>
+                    <label className="space-y-1 text-[12px]">
+                      <span className="text-[var(--muted)]">主色板（逗号分隔）</span>
+                      <input
+                        type="text"
+                        data-testid="style-bible-palette"
+                        value={sbColorPaletteText}
+                        onChange={(e) => setSbColorPaletteText(e.target.value)}
+                        placeholder="如：冷青灰，深铁锈棕，海雾白"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+                      />
+                    </label>
+                    <label className="space-y-1 text-[12px]">
+                      <span className="text-[var(--muted)]">画面禁忌项（逗号分隔）</span>
+                      <input
+                        type="text"
+                        data-testid="style-bible-forbidden"
+                        value={sbForbiddenText}
+                        onChange={(e) => setSbForbiddenText(e.target.value)}
+                        placeholder="如：高饱和网红滤镜，塑料感磨皮，现代字幕水印"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+                      />
+                    </label>
+                  </div>
+                </div>
+
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
@@ -553,11 +686,12 @@ export const ProjectsPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    data-testid="project-instructions-save-btn"
                     disabled={savingInstr}
                     onClick={handleSaveInstructions}
                     className="btn-iris rounded-xl px-5 py-2 text-[12.5px] font-medium disabled:opacity-50"
                   >
-                    {savingInstr ? '保存中…' : '保存长期指令'}
+                    {savingInstr ? '保存中…' : '保存指令与风格圣经'}
                   </button>
                 </div>
               </div>

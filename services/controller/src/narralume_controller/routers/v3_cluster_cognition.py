@@ -1,6 +1,7 @@
 """V3 X01 Cluster Pools/Qualifications/Policies (4) & X02 Single-Subscription Cognition (7)."""
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -17,10 +18,14 @@ from adapters.route_admission import allowed_amd_aux_tasks, allowed_pools_for_ta
 from ..db import get_db
 from ..helpers import check_idempotency, emit_event, save_idempotency, validate_domain_def
 from ..models import (
+    CharacterBibleModel,
     ClusterPolicyModel,
     CognitionTaskModel,
+    ProjectModel,
     ProviderConnectionModel,
     QualificationModel,
+    SeriesModel,
+    ShotModel,
     WorkerModel,
 )
 
@@ -485,6 +490,212 @@ class AgentSkillAddReq(BaseModel):
 class AgentTestRunReq(BaseModel):
     sample_prompt: str = "请简述本岗位的审核标准与执行步骤"
     market: str = "CN"
+
+
+class WorkstationAssistReq(BaseModel):
+    role: str
+    station: str
+    prompt: str
+    project_id: str | None = None
+    series_id: str | None = None
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+_ASSIST_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_ASSIST_LOCK_RE = re.compile(r"\[锁定[：:][^\]]*\]\s*")
+
+
+def _scrub_assist_text(text: Any, fallback_label: str = "当前作品") -> str:
+    raw = _ASSIST_LOCK_RE.sub("", str(text or ""))
+    raw = re.sub(r"```(?:json)?[\s\S]*?```", "", raw)
+    lbl = f"《{fallback_label}》" if (fallback_label and fallback_label != "当前作品" and not fallback_label.startswith("《")) else (fallback_label or "当前作品")
+    raw = _ASSIST_UUID_RE.sub(lbl, raw)
+    return re.sub(r"[ \t]{2,}", " ", raw).strip()
+
+
+def _scrub_nested(val: Any, fallback_label: str) -> Any:
+    if isinstance(val, str):
+        return _scrub_assist_text(val, fallback_label)
+    if isinstance(val, list):
+        return [_scrub_nested(x, fallback_label) for x in val]
+    if isinstance(val, dict):
+        return {k: _scrub_nested(v, fallback_label) for k, v in val.items() if str(k).lower() not in {"project_id", "series_id"}}
+    return val
+
+
+def _extract_skill_sop_bullets(skill_md: str) -> tuple[str, list[str]]:
+    role_desc = ""
+    bullets: list[str] = []
+    section = ""
+    for ln in (skill_md or "").splitlines():
+        s = ln.strip()
+        if s.startswith("## "):
+            section = s[3:].strip()
+            continue
+        if not s or s.startswith(("```", "---")):
+            continue
+        clean = re.sub(r"[*`]+", "", s).strip()
+        if "角色定位" in section and not role_desc and not clean.startswith("#"):
+            role_desc = clean
+        elif ("工作流" in section or "SOP" in section.upper()) and re.match(r"^(?:\d+\.|[-*])\s+", clean):
+            item = re.sub(r"^(?:\d+\.|[-*])\s+", "", clean).strip()
+            if item:
+                bullets.append(item[:110])
+    return role_desc[:140], bullets[:4]
+
+
+def _sanitize_context_dict(ctx: dict[str, Any], fallback_label: str) -> dict[str, Any]:
+    clean: dict[str, Any] = {}
+    for k, v in (ctx or {}).items():
+        ks = str(k).strip()
+        if not ks or ks.lower() in {"project_id", "series_id", "shot_id", "asset_id", "id", "uuid"} or ks.lower().endswith("_id"):
+            continue
+        if isinstance(v, (str, int, float, bool)):
+            clean[ks] = _scrub_assist_text(v, fallback_label)[:160] if isinstance(v, str) else v
+        elif isinstance(v, list):
+            clean[ks] = [_scrub_assist_text(x, fallback_label)[:80] for x in v[:8] if not isinstance(x, dict)]
+    return clean
+
+
+@router.post("/agents/workstation-assist")
+def workstation_specialist_assist(req: WorkstationAssistReq, db: Session = Depends(get_db)):
+    from adapters.agent_registry import get_agent_profile, run_specialist_agent
+
+    try:
+        profile = get_agent_profile(req.role)
+    except KeyError:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "agent_role_not_found", "message": f"未找到专家岗位「{req.role}」，请先在团队岗位列表中确认该角色已注册"},
+        )
+
+    proj = db.get(ProjectModel, req.project_id) if req.project_id else None
+    eff_series_id = req.series_id or (proj.series_id if proj else None)
+    series = db.get(SeriesModel, eff_series_id) if eff_series_id else None
+
+    display_title = (proj.title if proj else (series.title if series else "")) or "当前作品"
+    ctx_lines: list[str] = [f"当前工位：{req.station.strip() or '通用创作工位'}"]
+    db_meta: dict[str, Any] = {"station": req.station.strip() or "通用创作工位"}
+
+    if proj is not None:
+        ps = proj.settings or {}
+        aspect = str(ps.get("aspect") or "16:9")
+        dur_s = int(ps.get("duration_seconds") or 60)
+        mood = str(ps.get("style_mood") or ps.get("genre") or "电影叙事")
+        shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
+        chars = db.scalars(
+            select(CharacterBibleModel).where(
+                (CharacterBibleModel.project_id == proj.id) | (CharacterBibleModel.series_id == proj.series_id)
+                if proj.series_id
+                else (CharacterBibleModel.project_id == proj.id)
+            )
+        ).all()
+        shot_briefs = [
+            f"第{s.order_index or idx}镜《{_scrub_assist_text(s.title or f'镜头{idx}', proj.title)}》（{round(float(s.duration_frames or 144) / 24.0, 1)}秒）"
+            for idx, s in enumerate(shots[:10], start=1)
+        ]
+        char_names = list(dict.fromkeys(c.name for c in chars if c.name))[:8]
+        logline = _scrub_assist_text((proj.script_data or {}).get("logline") or proj.prompt or "", proj.title)[:160]
+        ctx_lines.append(f"当前工程：《{proj.title}》｜画幅：{aspect}｜目标片长：{dur_s}秒｜风格基调：{mood}")
+        if logline:
+            ctx_lines.append(f"故事核心：{logline}")
+        if char_names:
+            ctx_lines.append(f"已建档角色：{'、'.join(char_names)}")
+        if shot_briefs:
+            ctx_lines.append(f"现有分镜（共 {len(shots)} 镜）：{'；'.join(shot_briefs)}")
+        db_meta.update({
+            "project_title": proj.title,
+            "aspect": aspect,
+            "duration_seconds": dur_s,
+            "shot_count": len(shots),
+            "character_count": len(char_names),
+        })
+
+    if series is not None:
+        sb = series.story_bible or {}
+        outlines = list(sb.get("episode_outlines") or [])
+        ep_briefs = [f"第{ep.get('episode_number', i)}集《{ep.get('title') or f'第{i}集'}》" for i, ep in enumerate(outlines[:8], start=1) if isinstance(ep, dict)]
+        ctx_lines.append(f"所属系列剧：《{series.title}》｜题材：{series.genre or '短剧'}｜简介：{_scrub_assist_text(series.logline or '', series.title)[:140]}")
+        if ep_briefs:
+            ctx_lines.append(f"分集大纲（共 {len(outlines)} 集）：{'；'.join(ep_briefs)}")
+        db_meta.update({"series_title": series.title, "series_genre": series.genre, "episode_outline_count": len(outlines)})
+
+    safe_ctx = _sanitize_context_dict(req.context, display_title)
+    if safe_ctx:
+        ctx_lines.append("附加参数：" + "；".join(f"{k}={v}" for k, v in safe_ctx.items()))
+
+    clean_user_prompt = _scrub_assist_text(req.prompt, display_title) or f"请从「{profile['title']}」视角给出针对当前工位的专业诊断与可执行建议"
+    enriched_prompt = "\n".join(ctx_lines) + f"\n\n创作者需求：{clean_user_prompt}"
+    market = str(safe_ctx.get("market") or "CN")
+    extra_rules = (
+        "请在满足本岗位结构字段的基础上，附带 `summary`（通俗自然中文结论，绝不含裸 UUID 或 JSON 代码块）"
+        "与 `suggestions`（3-5 条可直接执行的中文建议列表）。"
+    )
+    res = run_specialist_agent(req.role, enriched_prompt, db=db, market=market, extra_rules=extra_rules)
+    route_source = str(res.get("route_source") or "")
+    is_live_llm = bool(res.get("ok") and isinstance(res.get("data"), dict) and route_source.startswith(("official_cli:", "litellm:", "local_llm:")))
+    mode = "live_llm" if is_live_llm else "local_template_fallback"
+    role_desc, sop_bullets = _extract_skill_sop_bullets(str(profile.get("factory_skill_md") or ""))
+
+    if is_live_llm:
+        raw_data = dict(res.get("data") or {})
+        raw_summary = str(raw_data.get("summary") or raw_data.get("reply") or raw_data.get("rationale") or raw_data.get("style_summary") or raw_data.get("logline") or "").strip()
+        summary = _scrub_assist_text(raw_summary, display_title)
+        if not summary or (summary.startswith("{") and summary.endswith("}")):
+            summary = f"{profile['title']}已完成针对「{display_title}」在「{db_meta['station']}」工位的专项分析并输出结构化建议。"
+        raw_sugs = raw_data.get("suggestions") or raw_data.get("next_iteration_actions") or raw_data.get("highlights") or raw_data.get("integration_tips") or []
+        suggestions = [_scrub_assist_text(x, display_title) for x in raw_sugs if str(x).strip()][:5] if isinstance(raw_sugs, list) else []
+        if not suggestions:
+            suggestions = [_scrub_assist_text(b, display_title) for b in sop_bullets[:3]] or [f"按{profile['title']}标准核对「{display_title}」当前产出"]
+        structured_data = _scrub_nested(raw_data, display_title)
+        provider_id = str(res.get("vendor") or route_source.split(":", 1)[0])
+        model_name = str(res.get("model") or route_source)
+        handoff_hint = ""
+    else:
+        ctx_hint = (
+            f"当前工程《{proj.title}》（{db_meta.get('aspect')}，目标 {db_meta.get('duration_seconds')} 秒，已有 {db_meta.get('shot_count')} 镜）"
+            if proj is not None
+            else (f"当前系列剧《{series.title}》" if series is not None else f"当前「{db_meta['station']}」工位")
+        )
+        summary = _scrub_assist_text(
+            f"{profile['title']}（{profile['department_label']}）已结合{ctx_hint}与岗位手册完成本地规则梳理：{role_desc or '按影视制作标准拆解关键控制点'}；针对「{clean_user_prompt[:60]}」整理出以下可直接落地的调整建议。",
+            display_title,
+        )
+        suggestions = [_scrub_assist_text(b, display_title) for b in sop_bullets]
+        if proj is not None and db_meta.get("character_count", 0) == 0:
+            suggestions.append(f"建议先为《{proj.title}》补全核心角色人设与参考图锁定，降低跨镜头外观漂移。")
+        if proj is not None and db_meta.get("shot_count", 0) > 0:
+            suggestions.append(f"可按 {db_meta.get('aspect')} 画幅逐镜复核现有 {db_meta.get('shot_count')} 镜的节奏衔接与对白时长。")
+        if not suggestions:
+            suggestions = [
+                f"围绕「{clean_user_prompt[:36]}」明确本工位核心验收标准并分步推进。",
+                f"保留已定稿内容锁定，仅对需调整环节做局部迭代对比。",
+            ]
+        suggestions = list(dict.fromkeys(s for s in suggestions if s))[:5]
+        structured_data = {
+            **db_meta,
+            "workflow_stages": list(profile.get("workflow_stages") or []),
+            "loaded_skills": list(res.get("loaded_skills") or []),
+            "route_source": route_source or "offline_playbook_synthesis",
+            "context_applied": safe_ctx,
+        }
+        provider_id = "local_template"
+        model_name = "local_playbook_fallback"
+        handoff_hint = "当前为本地岗位规则托底建议；如需启用实时深度 AI 协作，请前往「设置 → AI 大脑与账号」连接您的外部 AI 订阅或配置本地 Ollama 托底模型。"
+
+    return {
+        "ok": True,
+        "agent_role": req.role,
+        "agent_title": profile["title"],
+        "department": profile["department_label"],
+        "provider_id": provider_id,
+        "model": model_name,
+        "mode": mode,
+        "summary": _scrub_assist_text(summary, display_title),
+        "suggestions": [_scrub_assist_text(s, display_title) for s in suggestions],
+        "structured_data": structured_data,
+        "handoff_hint": handoff_hint,
+    }
 
 
 @router.get("/agents")

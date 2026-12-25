@@ -836,6 +836,32 @@ def create_series(req: SeriesCreateReq, db: Session = Depends(get_db)):
     return {"id": s.id, "title": s.title, "logline": s.logline, "genre": s.genre, "story_bible": s.story_bible}
 
 
+@router.delete("/series/{series_id}")
+def delete_series(series_id: str, db: Session = Depends(get_db)):
+    from ..models import SeriesContinuityEntryModel
+
+    ser = db.get(SeriesModel, series_id)
+    if not ser:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "系列剧集不存在"})
+    linked_projects = db.scalars(select(ProjectModel).where(ProjectModel.series_id == series_id)).all()
+    for p in linked_projects:
+        p.series_id = None
+    linked_chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.series_id == series_id)).all()
+    for ch in linked_chars:
+        if ch.project_id:
+            ch.series_id = None
+        else:
+            db.delete(ch)
+    ledger_rows = db.scalars(select(SeriesContinuityEntryModel).where(SeriesContinuityEntryModel.series_id == series_id)).all()
+    for row in ledger_rows:
+        db.delete(row)
+    db.flush()
+    db.delete(ser)
+    emit_event(db, "series.deleted", {"series_id": series_id, "unbound_projects": len(linked_projects), "cleared_continuity": len(ledger_rows)})
+    db.commit()
+    return {"deleted": True, "series_id": series_id, "unbound_projects": len(linked_projects), "cleared_continuity": len(ledger_rows)}
+
+
 class CharacterCreateReq(BaseModel):
     series_id: str | None = None
     project_id: str | None = None
@@ -1040,11 +1066,23 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
             proj.active_mode = str(p["active_mode"])
         if "guided_step" in p:
             proj.guided_step = int(p["guided_step"])
-        if "settings" in p and isinstance(p["settings"], dict):
-            proj.settings = {**proj.settings, **p["settings"]}
+        settings_upd: dict[str, Any] = dict(p["settings"]) if isinstance(p.get("settings"), dict) else {}
+        for sk in ("duration_seconds", "aspect", "genre", "style_mood", "width", "height"):
+            if sk in p and sk not in settings_upd:
+                settings_upd[sk] = p[sk]
+        if settings_upd:
+            if "aspect" in settings_upd and "width" not in settings_upd and "height" not in settings_upd:
+                asp_dims = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:3": (1440, 1080), "21:9": (2520, 1080)}.get(str(settings_upd["aspect"]), (1920, 1080))
+                settings_upd["width"], settings_upd["height"] = asp_dims
+            proj.settings = {**(proj.settings or {}), **settings_upd}
+            flag_modified(proj, "settings")
     elif cmd == "update_settings":
-        settings_patch = p.get("settings") if isinstance(p.get("settings"), dict) else p
-        proj.settings = {**proj.settings, **settings_patch}
+        settings_patch = dict(p["settings"]) if isinstance(p.get("settings"), dict) else dict(p)
+        if "aspect" in settings_patch and "width" not in settings_patch and "height" not in settings_patch:
+            asp_dims = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:3": (1440, 1080), "21:9": (2520, 1080)}.get(str(settings_patch["aspect"]), (1920, 1080))
+            settings_patch["width"], settings_patch["height"] = asp_dims
+        proj.settings = {**(proj.settings or {}), **settings_patch}
+        flag_modified(proj, "settings")
     elif cmd == "update_script":
         patch = p.get("script_data") if isinstance(p.get("script_data"), dict) else p
         merged = {**(proj.script_data or {}), **patch}
@@ -2942,6 +2980,8 @@ def send_agent_message(session_id: str, req: AgentMessageReq, db: Session = Depe
     user_msg = {"role": "user", "text": req.text, "asset_ids": req.asset_ids, "planning_depth": req.planning_depth, "ts": datetime.now(timezone.utc).isoformat()}
     ai_msg = {
         "role": "director",
+        "agent_role": turn.get("agent_role", "director"),
+        "agent_title": turn.get("agent_title"),
         "text": turn["reply"],
         "plan_id": plan.id,
         "intent": turn.get("intent"),
@@ -2954,7 +2994,7 @@ def send_agent_message(session_id: str, req: AgentMessageReq, db: Session = Depe
     sess.messages = [*(sess.messages or []), user_msg, ai_msg]
     emit_event(db, "agent.plan.proposed", {"session_id": sess.id, "plan_id": plan.id, "intent": turn.get("intent"), "route_source": turn["route_source"]}, project_id=sess.project_id)
     db.commit()
-    return {"message": ai_msg, "plan_id": plan.id, "plan_proposals": turn["proposals"], "critic_warnings": turn.get("critic_warnings", []), "engines": turn["engines"]}
+    return {"agent_role": turn.get("agent_role", "director"), "message": ai_msg, "plan_id": plan.id, "plan_proposals": turn["proposals"], "critic_warnings": turn.get("critic_warnings", []), "engines": turn["engines"]}
 
 
 # 39. POST /api/v1/agent/plans/{plan_id}/preview

@@ -35,6 +35,7 @@ import { CloudAccountsPanel } from '@/components/CloudAccountsPanel';
 import { ModelsQueueOpsPanel } from '@/components/ModelsQueueOpsPanel';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioSettingsTemplatesPanel } from '@/components/StudioSettingsTemplatesPanel';
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import {
   formatApiError,
   narralumeApi,
@@ -89,8 +90,9 @@ const TEMPORAL_ACTION_LABELS: Record<string, string> = {
 
 const WORKER_POOL_LABELS: Record<string, string> = {
   video: '主力视频卡',
-  aux_cuda: '辅助音频卡',
-  aux_amd: 'AMD 辅助卡 · AMF/Vulkan',
+  aux_cuda: '3050 音频/识别辅助卡',
+  aux_amd: 'AMD 渲染/补帧辅助卡',
+  external: '外部云端/扩展算力组',
   cpu: '主控CPU',
 };
 
@@ -135,6 +137,8 @@ export const SettingsComputePage: React.FC = () => {
   };
   const [pools, setPools] = useState<Array<Record<string, unknown>>>([]);
   const [liveWorkers, setLiveWorkers] = useState<Array<Record<string, unknown>>>([]);
+  const [gpuQualifications, setGpuQualifications] = useState<Array<Record<string, unknown>>>([]);
+  const [qualTogglingId, setQualTogglingId] = useState<string | null>(null);
   const [loadFailures, setLoadFailures] = useState<string[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
   const [lanUrls, setLanUrls] = useState<string[]>([]);
@@ -413,8 +417,8 @@ export const SettingsComputePage: React.FC = () => {
     try {
       const providers = enabled ? [provider === 'oss_only' ? 'tikhub' : provider] : [];
       await narralumeApi.updateTrendBudget({ enabled, providers, monthly_budget_usd: enabled ? capUsd : 0 });
-    } catch {
-      // keep local cache if offline
+    } catch (err) {
+      setToast(`同步热点预算设置失败（已保留本地偏好）：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -425,6 +429,10 @@ export const SettingsComputePage: React.FC = () => {
       setLoadFailures((prev) => (prev.includes(label) ? prev : [...prev, label]));
     narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(fail('算力池'));
     narralumeApi.getCluster().then((r) => setLiveWorkers((r.workers as Array<Record<string, unknown>>) || [])).catch(fail('在线算力节点'));
+    narralumeApi
+      .listGpuQualifications()
+      .then((r) => setGpuQualifications(r.items || []))
+      .catch(fail('显卡准入认证'));
     narralumeApi.getHealth().then((h) => {
       const lanObj = h?.lan_access as {
         urls?: string[];
@@ -532,28 +540,36 @@ export const SettingsComputePage: React.FC = () => {
   };
 
   const handleDisconnectProvider = async () => {
-    if (backendOnline && activeProvider?.connection_id && activeProvider.connection_id !== 'local-single-sub') {
-      await narralumeApi.disconnectProvider(String(activeProvider.connection_id));
+    try {
+      if (backendOnline && activeProvider?.connection_id && activeProvider.connection_id !== 'local-single-sub') {
+        await narralumeApi.disconnectProvider(String(activeProvider.connection_id));
+      }
+      setActiveProvider(null);
+      setToast('已断开当前 AI 订阅连接', 'success');
+    } catch (err) {
+      setToast(`断开 AI 订阅连接失败：${formatApiError(err)}`, 'error');
     }
-    setActiveProvider(null);
-    setToast('已断开当前 AI 订阅连接');
   };
 
   const handleCreateHandoff = async () => {
     const pid = projects[0]?.id || 'default';
     if (!backendOnline) {
-      setToast('请先启动主控端服务后再导出人工交接包');
+      setToast('请先启动主控端服务后再导出人工交接包', 'warning');
       return;
     }
-    const task = (await narralumeApi.createCognitionTask(pid, 'script.adapt', 'Script', '生成跨文化短剧剧本大纲')) as {
-      task_id: string;
-      handoff_id: string;
-    };
-    setActiveTaskId(task.task_id);
-    setActiveHandoffId(task.handoff_id);
-    const exp = await narralumeApi.cognitionHandoff(task.task_id, 'export');
-    setHandoffEnvelope(JSON.stringify(exp, null, 2));
-    setToast('已导出人工交接任务包，可复制给外部 AI 处理后再粘贴回来');
+    try {
+      const task = (await narralumeApi.createCognitionTask(pid, 'script.adapt', 'Script', '生成跨文化短剧剧本大纲')) as {
+        task_id: string;
+        handoff_id: string;
+      };
+      setActiveTaskId(task.task_id);
+      setActiveHandoffId(task.handoff_id);
+      const exp = await narralumeApi.cognitionHandoff(task.task_id, 'export');
+      setHandoffEnvelope(JSON.stringify(exp, null, 2));
+      setToast('已导出人工交接任务包，可复制给外部 AI 处理后再粘贴回来', 'success');
+    } catch (err) {
+      setToast(`导出人工交接包失败：${formatApiError(err)}`, 'error');
+    }
   };
 
   const handleImportHandoff = async () => {
@@ -581,8 +597,45 @@ export const SettingsComputePage: React.FC = () => {
       setPolicyCheckMsg('算力隔离保护正常：主力显卡专职生图与视频生成，辅助电脑专职配音与字幕处理，互不抢占显存。');
       return;
     }
-    const res = await narralumeApi.previewClusterPolicy({ allow_video_on_3050: true, allow_asr_on_50xx: true });
-    setPolicyCheckMsg(`算力安全隔离生效中：已自动拦截 ${(res.violations || []).length} 项越池分配风险，保障主力显卡满速出片。`);
+    try {
+      const res = await narralumeApi.previewClusterPolicy({ allow_video_on_3050: true, allow_asr_on_50xx: true });
+      setPolicyCheckMsg(`算力安全隔离生效中：已自动拦截 ${(res.violations || []).length} 项越池分配风险，保障主力显卡满速出片。`);
+    } catch (err) {
+      const msg = `检查显存隔离保护失败：${formatApiError(err)}`;
+      setPolicyCheckMsg(msg);
+      setToast(msg, 'error');
+    }
+  };
+
+  const handleToggleGpuQualification = async (q: Record<string, unknown>) => {
+    const wid = String(q.worker_id || q.device_uuid || '');
+    if (!backendOnline || !wid) {
+      setToast('请先启动主控服务后再变更显卡准入状态', 'warning');
+      return;
+    }
+    const nextApproved = !Boolean(q.approved);
+    setQualTogglingId(wid);
+    try {
+      await narralumeApi.approveGpuQualification({
+        worker_id: wid,
+        gpu_name: String(q.gpu_name || wid),
+        pool: String(q.pool || 'video'),
+        approved: nextApproved,
+        note: nextApproved ? '已由工作室管理员核准入池' : '管理员手动暂停接单',
+      });
+      const updated = await narralumeApi.listGpuQualifications();
+      setGpuQualifications(updated.items || []);
+      setToast(
+        nextApproved
+          ? `已核准「${String(q.gpu_name || wid)}」恢复准入接单`
+          : `已暂停「${String(q.gpu_name || wid)}」的算力准入接单`,
+        'success',
+      );
+    } catch (err) {
+      setToast(`更新显卡准入状态失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setQualTogglingId(null);
+    }
   };
 
   const handleApplyClusterPolicy = async (overridePausedPools?: string[]) => {
@@ -997,6 +1050,31 @@ export const SettingsComputePage: React.FC = () => {
         {/* TAB 4: LOCAL GPU & MULTI-PC CLUSTER */}
         {activeTab === 'cluster' && (
           <section className="surface-card space-y-5 p-6">
+            <WorkstationAgentStrip
+              compact
+              station="settings-cluster"
+              agents={[
+                {
+                  role: 'hardware_budget_scheduler',
+                  label: '多卡算力调度顾问',
+                  actionLabel: '机群分工与温控诊断',
+                  hint: '结合当前在线 50 系/3050/AMD 显卡、温控阈值与模型策略给出最优多卡并行排产建议',
+                },
+              ]}
+              buildPrompt={() => {
+                const workerDesc = liveWorkers
+                  .map((w) => `${String(w.gpu_name || w.id)}(${WORKER_POOL_LABELS[String(w.pool || '').toLowerCase()] || String(w.pool || '通用')})`)
+                  .join('、');
+                return `当前机群在线节点：${workerDesc || '暂无在线节点'}，已认证显卡准入记录 ${gpuQualifications.length} 条，温控上限 ${clusterMaxTempC}°C，已暂停池：${pausedPools.join('、') || '无'}。请结合 5080/5070Ti/5060Ti、RTX 3050 与 AMD RX 6700/6600 的显存与硬件隔离规则给出最优调度与散热建议。`;
+              }}
+              buildContext={() => ({
+                online_workers_count: liveWorkers.length,
+                qualifications_count: gpuQualifications.length,
+                max_gpu_temp_c: clusterMaxTempC,
+                paused_pools: pausedPools,
+              })}
+            />
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 text-[16px] font-semibold">
@@ -1099,12 +1177,14 @@ export const SettingsComputePage: React.FC = () => {
                       {String(pool.pool_id) === 'video'
                         ? '主力视频与画面算力组'
                         : String(pool.pool_id) === 'aux_cuda'
-                          ? '音频与字幕辅助组'
+                          ? '3050 音频与字幕辅助组'
                           : String(pool.pool_id) === 'aux_amd'
-                            ? 'AMD 辅助卡 · AMF/Vulkan'
-                            : String(pool.pool_id) === 'cpu'
-                              ? 'CPU 编解码与整理辅助组'
-                              : `辅助算力组：${String(pool.pool_id)}`}
+                            ? 'AMD 渲染/补帧辅助组'
+                            : String(pool.pool_id) === 'external'
+                              ? '外部云端/扩展算力组'
+                              : String(pool.pool_id) === 'cpu'
+                                ? 'CPU 编解码与整理辅助组'
+                                : `辅助算力组：${String(pool.pool_id)}`}
                     </span>
                     <span className={`text-[11.5px] ${pool.hold_reason ? 'text-[var(--muted)]' : 'text-[var(--success)]'}`}>{pool.hold_reason ? '待接入' : '已就绪'}</span>
                   </div>
@@ -1115,13 +1195,138 @@ export const SettingsComputePage: React.FC = () => {
                     <div className="mt-1.5 text-[12px] text-[var(--muted-dim)]">
                       {String(pool.hold_reason)
                         .replace(/^WAITING_DEVICE:\s*/i, '')
-                        .replace(/\baux_cuda\b/g, '音频辅助')
-                        .replace(/\baux_amd\b/g, 'AMD 辅助卡 · AMF/Vulkan')
+                        .replace(/\baux_cuda\b/g, '3050 音频辅助')
+                        .replace(/\baux_amd\b/g, 'AMD 渲染/补帧辅助')
+                        .replace(/\bexternal\b/g, '外部云端/扩展算力组')
                         .replace(/\bcpu\b/g, 'CPU 辅助')}
                     </div>
                   )}
                 </div>
               ))}
+            </div>
+
+            {/* Certified GPU Qualifications & Hardware Isolation Ledger (listGpuQualifications) */}
+            <div
+              data-testid="settings-gpu-qualifications-panel"
+              className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12px]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
+                    <ShieldCheck className="h-4 w-4 text-[var(--success)]" />
+                    <span>显卡准入认证与硬件隔离状态（50系 / 3050 / AMD RX 6700·6600）</span>
+                  </div>
+                  <div className="mt-0.5 text-[11.5px] text-[var(--muted)]">
+                    基于 SQLite 准入台账强制校验每张显卡的已认证任务范围：50 系专职视频/生图，3050 专职音频/字幕，AMD 卡专职 AMF 渲染/Vulkan 补帧，严禁越池抢占显存。
+                  </div>
+                </div>
+                <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                  已登记 {gpuQualifications.length} 张显卡
+                </span>
+              </div>
+
+              {gpuQualifications.length === 0 ? (
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                  {[
+                    {
+                      name: 'RTX 5080 / 5070 Ti / 5060 Ti (16GB)',
+                      pool: '50系主力视频池',
+                      caps: ['视频生成', '关键帧生图', '高清超分补帧'],
+                      isolation: '严格隔离：不承接配音、ASR/OCR 与低优转码杂活',
+                    },
+                    {
+                      name: 'RTX 3050 (8GB)',
+                      pool: '3050 音频/识别辅助池',
+                      caps: ['角色配音', '口型同步', '语音转字幕', '画面字幕识别'],
+                      isolation: '严格隔离：严禁承接 16GB 级视频生成重活',
+                    },
+                    {
+                      name: 'AMD Radeon RX 6700 / 6600',
+                      pool: 'AMD 渲染/补帧辅助池',
+                      caps: ['成片母版渲染', '代理转码', 'Vulkan 补帧'],
+                      isolation: '严格隔离：严禁承接 CUDA/SeedVR2 重型超分',
+                    },
+                  ].map((item) => (
+                    <div key={item.name} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
+                      <div className="font-semibold text-[var(--text)]">{item.name}</div>
+                      <div className="mt-0.5 text-[11px] text-[var(--accent)]">{item.pool}</div>
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {item.caps.map((c) => (
+                          <span key={c} className="rounded-full bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">
+                            {c}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="mt-2 text-[11px] text-[var(--muted)]">{item.isolation}</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                  {gpuQualifications.map((q) => {
+                    const wid = String(q.worker_id || q.device_uuid || '');
+                    const poolKey = String(q.pool || '').toLowerCase();
+                    const approved = Boolean(q.approved);
+                    const tasks = Array.isArray(q.enabled_tasks) ? (q.enabled_tasks as string[]) : [];
+                    const isolationRule =
+                      poolKey === 'video'
+                        ? '隔离红线：仅承接视频/图像/超分主力任务，禁止杂活抢卡'
+                        : poolKey === 'aux_cuda'
+                          ? '隔离红线：专职配音/口型/ASR/OCR，禁止视频生成重活'
+                          : poolKey === 'aux_amd'
+                            ? '隔离红线：专职 AMF 压片/代理转码/Vulkan 补帧，禁止 CUDA 重型超分'
+                            : poolKey === 'external'
+                              ? '隔离红线：外部云端/扩展算力组按配额与策略路由'
+                              : '隔离红线：按所属算力池准入边界派发';
+                    return (
+                      <div key={wid} className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-[var(--text)]">{String(q.gpu_name || wid)}</div>
+                            <div className="text-[11px] text-[var(--muted)]">
+                              {WORKER_POOL_LABELS[poolKey] || poolKey} · {String(q.note || '硬件隔离保护生效')}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                                approved
+                                  ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                                  : 'bg-[var(--error)]/15 text-[var(--error)]'
+                              }`}
+                            >
+                              {approved ? '已认证准入' : '已暂停准入'}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={qualTogglingId === wid}
+                              onClick={() => void handleToggleGpuQualification(q)}
+                              className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                            >
+                              {qualTogglingId === wid ? '更新中…' : approved ? '暂停准入' : '恢复准入'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {tasks.length > 0 ? (
+                            tasks.map((tk) => (
+                              <span
+                                key={tk}
+                                className="rounded-full bg-[var(--accent-soft)]/50 px-2 py-0.5 text-[10.5px] text-[var(--text)]"
+                              >
+                                {CAPABILITY_LABELS[tk] || tk}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-[11px] text-[var(--muted-dim)]">按所属算力池默认能力准入</span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[var(--muted)]">{isolationRule}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Active Thermal Throttle & Pool Pause Policy Enforcement (preview -> apply) */}

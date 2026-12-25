@@ -12,7 +12,6 @@ import {
   Eye,
   EyeOff,
   Film,
-  Flame,
   FolderPlus,
   Globe2,
   Import,
@@ -21,16 +20,19 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   ShieldOff,
   Sparkles,
   SplitSquareHorizontal,
+  TrendingUp,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { AssetLibraryPanel, type LibraryAsset } from '@/components/AssetLibraryPanel';
 import { MediaPreview } from '@/components/MediaPreview';
 import { ReferencePackPanel } from '@/components/ReferencePackPanel';
-import { type VisualPickerAsset } from '@/components/VisualAssetPicker';
+import { formatFriendlyAssetName, type VisualPickerAsset } from '@/components/VisualAssetPicker';
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { ViralBreakdownLogsheet } from '@/components/viral/ViralBreakdownLogsheet';
 import { PublishMonitorPanel } from '@/components/viral/PublishMonitorPanel';
 import {
@@ -54,21 +56,30 @@ export interface MediaViralPageProps {
 const LEGACY_VIRAL_TABS = new Set(['radar', 'breakdown', 'adapt', 'monitor']);
 const GOAL_PROFILE_META: Record<ReferenceBreakdownProfileKey, { shortLabel: string; label: string; desc: string }> = {
   structure_study: {
-    shortLabel: 'L1+L2 结构研究',
-    label: '爆款结构研究 (L1 + rea-video L2)',
-    desc: '全量本地切镜与音画 + rea-video 视觉预扫描 + 钩子/转折关键镜语义',
+    shortLabel: '结构节奏研究',
+    label: '爆款结构研究（切镜 + 视觉预检 + 钩子精析）',
+    desc: '全量本地切镜与音画提取 + 智能视觉预检 + 钩子/转折关键镜语义分析',
   },
   pure_dubbing_localize: {
-    shortLabel: 'L1/L2 纯译制',
-    label: '纯译制与海外本土化 (跳过视觉重制)',
-    desc: '聚焦对白 ASR、画面字幕 OCR 与口型节拍，跳过重型视觉翻拍分析',
+    shortLabel: '纯译制本地化',
+    label: '纯译制与海外本土化（跳过视觉重制）',
+    desc: '聚焦对白语音转写、画面字幕识别与口型节拍，跳过重型视觉翻拍分析',
   },
   authorized_full_remake: {
-    shortLabel: 'L1-L3 精准翻拍',
-    label: '授权精准翻拍 (L1 + L2 + 弹性 L3)',
-    desc: '全量视觉预扫描 + 逐镜 L3 深度语义与弹性深化，绝不静默降级抽样',
+    shortLabel: '全镜精准翻拍',
+    label: '授权精准翻拍（全量预检 + 逐镜深度解析）',
+    desc: '全量智能视觉预检 + 逐镜深度语义与按需深化，绝不静默降级抽样',
   },
 };
+
+function formatCleanRefAssetTitle(a: { original_name?: string; mime?: string; id?: string }): string {
+  const friendly = formatFriendlyAssetName(a);
+  if (/^(?:wfd|wf|prun|run|job|plan|art|ref)\s+[0-9a-f]{4,}/i.test(friendly)) {
+    const tag = friendly.replace(/^[a-z]+\s+/i, '').slice(0, 4).toUpperCase();
+    return `视频参考素材 #${tag}`;
+  }
+  return friendly;
+}
 
 export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'assets' }) => {
   const navigate = useNavigate();
@@ -213,6 +224,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   const [seriesIngestAllowPlaylist, setSeriesIngestAllowPlaylist] = useState(true);
   const [seriesIngestMaxEps, setSeriesIngestMaxEps] = useState(24);
   const [seriesAggregateResult, setSeriesAggregateResult] = useState<Record<string, unknown> | null>(null);
+  const [complianceBusy, setComplianceBusy] = useState(false);
+  const [complianceResult, setComplianceResult] = useState<{
+    role: string;
+    subject: string;
+    verdict: string;
+    findings: Array<Record<string, string>>;
+  } | null>(null);
 
   const pid = selectedSourceProjectId || projects[0]?.id || 'coast-light';
   const sourceProject = projects.find((p) => p.id === pid) || projects[0];
@@ -259,7 +277,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         setUploadedAssets(items);
         setLibraryAssets(items as unknown as LibraryAsset[]);
       })
-      .catch(() => {});
+      .catch((err) => setToast(`加载素材清单失败：${formatApiError(err)}`, 'warning'));
     narralumeApi
       .listReferencePacks(pid)
       .then((res) => {
@@ -271,8 +289,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         }));
         setReferencePacks(packs);
       })
-      .catch(() => {});
-  }, [isLegacyViralRedirect, backendOnline, pid]);
+      .catch((err) => setToast(`加载参考资产包失败：${formatApiError(err)}`, 'warning'));
+  }, [isLegacyViralRedirect, backendOnline, pid, setToast]);
 
   // P1-9: Hydrate full reference analysis (shots / media_observed / video_md / revision) from backend
   const hydrateReferenceAnalysis = useCallback(
@@ -307,20 +325,33 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   // Auto-load existing real trend candidates, cohorts, collector presets & deep cross-platform analytics
   useEffect(() => {
     if (isLegacyViralRedirect || !backendOnline || tab !== 'radar') return;
-    Promise.all([
-      narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }).catch(() => ({ items: [] })),
-      narralumeApi.getTrendCohorts(targetMarket).catch(() => null),
-      narralumeApi.getTrendAnalytics('views').catch(() => null),
-      narralumeApi.getTrendCollectorOptions().catch(() => null),
-    ]).then(([list, cohorts, analytics, opts]) => {
-      setCandidates(((list as Record<string, unknown>)?.items as Array<Record<string, unknown>>) || []);
-      if (cohorts) setCohortSummary(cohorts);
-      if (analytics) setTrendAnalytics(analytics);
-      if (opts && Array.isArray(opts.niches) && opts.niches.length > 0) {
-        setCollectorNiches(opts.niches);
+    let cancelled = false;
+    void Promise.allSettled([
+      narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }),
+      narralumeApi.getTrendCohorts(targetMarket),
+      narralumeApi.getTrendAnalytics('views'),
+      narralumeApi.getTrendCollectorOptions(),
+    ]).then(([listRes, cohortsRes, analyticsRes, optsRes]) => {
+      if (cancelled) return;
+      if (listRes.status === 'fulfilled') {
+        setCandidates(((listRes.value as Record<string, unknown>)?.items as Array<Record<string, unknown>>) || []);
+      }
+      if (cohortsRes.status === 'fulfilled' && cohortsRes.value) setCohortSummary(cohortsRes.value);
+      if (analyticsRes.status === 'fulfilled' && analyticsRes.value) setTrendAnalytics(analyticsRes.value);
+      if (optsRes.status === 'fulfilled' && optsRes.value && Array.isArray(optsRes.value.niches) && optsRes.value.niches.length > 0) {
+        setCollectorNiches(optsRes.value.niches);
+      }
+      const failed = [listRes, cohortsRes, analyticsRes, optsRes].filter(
+        (r): r is PromiseRejectedResult => r.status === 'rejected',
+      );
+      if (failed.length > 0) {
+        setToast(`热点雷达部分数据加载失败：${formatApiError(failed[0].reason)}`, 'warning');
       }
     });
-  }, [backendOnline, tab, targetMarket, trendSort, trendRange]);
+    return () => {
+      cancelled = true;
+    };
+  }, [backendOnline, isLegacyViralRedirect, tab, targetMarket, trendSort, trendRange, setToast]);
 
   const buildCollectOptions = (previewOnly: boolean) => {
     const durMap: Record<'any' | 'short' | 'drama' | 'mid', { min: number; max: number }> = {
@@ -383,14 +414,17 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
 
       setPreviewRows([]);
       setPreviewSelectedIdx([]);
-      const [list, cohorts, analytics] = await Promise.all([
+      const [list, cohorts, analyticsRes] = await Promise.all([
         narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }),
         narralumeApi.getTrendCohorts(targetMarket),
-        narralumeApi.getTrendAnalytics('views').catch(() => null),
+        narralumeApi.getTrendAnalytics('views').catch((aErr) => {
+          setToast(`热点列表已更新，但多平台趋势摘要刷新失败：${formatApiError(aErr)}`, 'warning');
+          return null;
+        }),
       ]);
       setCandidates((list.items as Array<Record<string, unknown>>) || []);
       setCohortSummary(cohorts);
-      if (analytics) setTrendAnalytics(analytics);
+      if (analyticsRes) setTrendAnalytics(analyticsRes);
       setToast(
         `精准采集完成：已收录 ${res.collected_count} 条影视/短剧爆款` +
           (droppedTotal > 0 ? `（已自动屏蔽 ${droppedTotal} 条无关新闻与不达标项）` : ''),
@@ -413,14 +447,17 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         rows: picked,
       })) as { import_id: string };
       await narralumeApi.commitTrendImport(imp.import_id);
-      const [list, cohorts, analytics] = await Promise.all([
+      const [list, cohorts, analyticsRes] = await Promise.all([
         narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }),
         narralumeApi.getTrendCohorts(targetMarket),
-        narralumeApi.getTrendAnalytics('views').catch(() => null),
+        narralumeApi.getTrendAnalytics('views').catch((aErr) => {
+          setToast(`热点列表已更新，但多平台趋势摘要刷新失败：${formatApiError(aErr)}`, 'warning');
+          return null;
+        }),
       ]);
       setCandidates((list.items as Array<Record<string, unknown>>) || []);
       setCohortSummary(cohorts);
-      if (analytics) setTrendAnalytics(analytics);
+      if (analyticsRes) setTrendAnalytics(analyticsRes);
       setPreviewRows([]);
       setPreviewSelectedIdx([]);
       setToast(`已精准收录你勾选的 ${picked.length} 条爆款样本到雷达库`);
@@ -469,9 +506,48 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     const prompt = summary
       ? `基于热点主题《${title}》进行原创影视短片创作。参考背景：${summary}`
       : `基于热点主题《${title}》打造高完播率原创短片，突出前 3 秒视觉悬念与人物冲突`;
-    const created = await createProjectFromPrompt(prompt, 'guided');
-    setToast(`已用热点《${title.slice(0, 18)}》立项，正在进入引导制片`);
-    navigate(`/projects/${created.id}/guided`);
+    try {
+      const created = await createProjectFromPrompt(prompt, 'guided');
+      setToast(`已用热点《${title.slice(0, 18)}》立项，正在进入引导制片`, 'success');
+      navigate(`/projects/${created.id}/guided`);
+    } catch (err) {
+      setToast(`热点立项失败：${formatApiError(err)}`, 'error');
+    }
+  };
+
+  const handleRunAiComplianceVerify = async () => {
+    if (!backendOnline) {
+      setToast('请先启动主控服务后再执行 AI 合规深度复审', 'warning');
+      return;
+    }
+    setComplianceBusy(true);
+    try {
+      const res = await narralumeApi.verifyCognition(pid, 'adaptation', {
+        project_title: sourceProject?.title || '',
+        target_market: targetMarket,
+        target_language: targetLang,
+        adapt_mode: adaptMode,
+        logline: editLogline || String((adaptedScript as Record<string, unknown> | null)?.logline || ''),
+        scenes: adaptScenesDraft,
+        originality_similarity: similarityReport || {},
+      });
+      setComplianceResult(res);
+      const vUpper = String(res.verdict || '').toUpperCase();
+      setToast(
+        vUpper === 'PASS'
+          ? 'AI 合规深度复审通过：叙事原创度与平台合规未见红线风险'
+          : vUpper === 'BLOCK'
+            ? 'AI 合规深度复审拦截：存在高风险项，请先修改再投产'
+            : vUpper === 'DEFERRED_NO_LIVE_AI'
+              ? '基础规则合规检查已通过；接入在线 AI 大脑后可解锁深度语义复审'
+              : 'AI 合规深度复审完成，请查看下方风险提示项',
+        vUpper === 'BLOCK' ? 'error' : vUpper === 'PASS' ? 'success' : 'warning',
+      );
+    } catch (err) {
+      setToast(`AI 合规深度复审失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setComplianceBusy(false);
+    }
   };
 
   const handleSendTrendToBreakdown = (cand: Record<string, unknown>) => {
@@ -566,14 +642,17 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       }
       const imp = (await narralumeApi.importTrends({ source_id: `file_import:${file.name}`, market: targetMarket, rows })) as { import_id: string };
       await narralumeApi.commitTrendImport(imp.import_id);
-      const [list, cohorts, analytics] = await Promise.all([
+      const [list, cohorts, analyticsRes] = await Promise.all([
         narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }),
         narralumeApi.getTrendCohorts(targetMarket),
-        narralumeApi.getTrendAnalytics('views').catch(() => null),
+        narralumeApi.getTrendAnalytics('views').catch((aErr) => {
+          setToast(`热点列表已更新，但多平台趋势摘要刷新失败：${formatApiError(aErr)}`, 'warning');
+          return null;
+        }),
       ]);
       setCandidates((list.items as Array<Record<string, unknown>>) || []);
       setCohortSummary(cohorts);
-      if (analytics) setTrendAnalytics(analytics);
+      if (analyticsRes) setTrendAnalytics(analyticsRes);
       setToast(`已批量导入 ${rows.length} 条平台数据并完成同题材组校准`);
     } catch (err) {
       setToast(`批量导入解析失败：${formatApiError(err)}`);
@@ -713,7 +792,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         label: '尚未拆解',
         reaExecuted: false,
         vlmSummary: '',
-        detail: '选择目标配置并执行拆解后显示真实 L1 / L2 / L3 覆盖度',
+        detail: '选择拆解目标并执行拆解后显示真实镜头解析覆盖度',
       };
     }
     const rawCov = analysisData.analysis_coverage as AnalysisCoverageReport | string | undefined;
@@ -728,7 +807,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     const totalCovShots = covObj?.total_shots ?? analyzedShotsList.length;
     const vlmSummary =
       covObj && totalCovShots > 0
-        ? `VLM ${vlmAnalyzedCount}/${totalCovShots} 镜`
+        ? `已深析 ${vlmAnalyzedCount}/${totalCovShots} 镜`
         : '';
     if (!mediaObs) {
       return {
@@ -742,7 +821,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     if (covStr === 'L3_full_shot_deep' || covStr.toUpperCase().startsWith('L3') || semStatus === 'COMPLETE') {
       return {
         tier: 'L3',
-        label: `L3 全镜深度语义${vlmSummary ? ` · ${vlmSummary}` : ''}`,
+        label: `全镜深度语义${vlmSummary ? ` · ${vlmSummary}` : ''}`,
         reaExecuted: reaExec,
         vlmSummary,
         detail: `全镜深度语义分析已完成 · 已实测 ${totalCovShots} 镜`,
@@ -751,24 +830,24 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     if (covStr === 'L2_dubbing_audio_only') {
       return {
         tier: 'L2',
-        label: 'L2 纯译制音画/字幕模式',
+        label: '纯译制音画与字幕模式',
         reaExecuted: reaExec,
         vlmSummary,
-        detail: '聚焦对白 ASR、OCR 与口型节拍，已按配置跳过视觉重制语义',
+        detail: '聚焦对白转写、画面字幕识别与口型节拍，已按配置跳过视觉重制语义',
       };
     }
     if (covStr.toUpperCase().startsWith('L2') || reaExec || semStatus === 'PARTIAL') {
       return {
         tier: 'L2',
-        label: `L2 目标级拆解${vlmSummary ? ` · ${vlmSummary}` : ''}`,
+        label: `关键镜节奏拆解${vlmSummary ? ` · ${vlmSummary}` : ''}`,
         reaExecuted: reaExec,
         vlmSummary,
-        detail: `已实测 ${totalCovShots} 镜${reaExec ? ' · rea-video 视觉预扫描已完成' : ''}，可随时对当前镜头执行 L3 增量深化`,
+        detail: `已实测 ${totalCovShots} 镜${reaExec ? ' · 智能视觉预检已完成' : ''}，可随时对当前镜头执行深度语义深化`,
       };
     }
     return {
       tier: 'L1',
-      label: `L1 本地切镜与音画 (${totalCovShots} 镜)`,
+      label: `基础切镜与音画 (${totalCovShots} 镜)`,
       reaExecuted: reaExec,
       vlmSummary,
       detail: `已完成本地结构切镜与音画基础分析（共 ${totalCovShots} 镜）`,
@@ -777,7 +856,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
 
   const handleDeepenCurrentShotL3 = async () => {
     if (!refId || !backendOnline) {
-      setToast('请先完成至少一次参考视频拆解后再执行 L3 增量深化');
+      setToast('请先完成至少一次参考视频拆解后再执行当前镜头深度深化', 'warning');
       return;
     }
     setViralOpsBusy('deepen');
@@ -811,16 +890,16 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       const failedB = Array.isArray(res.failed_batches) ? res.failed_batches.length : 0;
       const msg =
         newly.length > 0
-          ? `L3 增量深化完成：新增深析镜头 ${newly.join(', ')}（未重跑 L1 本地切镜）`
+          ? `镜头深度语义深化完成：新增深析镜头 ${newly.join(', ')}（保留原有切镜结果）`
           : failedB > 0
-            ? `L3 增量深化未获得在线 VLM 响应（失败批次 ${failedB}），请先在「设置 → AI 大脑」连接视觉模型`
-            : `已刷新目标镜头 ${targetShotIds.join(', ') || '当前片段'} 的 L3 覆盖状态`;
+            ? `镜头深度语义分析未获得在线视觉 AI 响应（失败批次 ${failedB}），请先在「设置 → AI 大脑」连接视觉模型`
+            : `已刷新目标镜头 ${targetShotIds.join(', ') || '当前片段'} 的深度语义覆盖状态`;
       setViralOpsNotice({ kind: failedB > 0 && newly.length === 0 ? 'warn' : 'ok', text: msg });
-      setToast(msg);
+      setToast(msg, failedB > 0 && newly.length === 0 ? 'warning' : 'success');
     } catch (err) {
       const m = formatApiError(err);
-      setViralOpsNotice({ kind: 'err', text: `L3 增量深化失败：${m}` });
-      setToast(`L3 增量深化失败：${m}`);
+      setViralOpsNotice({ kind: 'err', text: `镜头深度深化失败：${m}` });
+      setToast(`镜头深度深化失败：${m}`, 'error');
     } finally {
       setViralOpsBusy(null);
     }
@@ -949,7 +1028,10 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       const res = await narralumeApi.syncRecipeAuxResults(recipeId);
       const added = Number(res.synced_traits_added || 0);
       const dlgs = Number(res.aux_dialogue_count || 0);
-      const updatedRec = await narralumeApi.getRecipe(recipeId).catch(() => null);
+      const updatedRec = await narralumeApi.getRecipe(recipeId).catch((rErr) => {
+        setToast(`辅助结果已同步，但重新读取配方特征失败：${formatApiError(rErr)}`, 'warning');
+        return null;
+      });
       if (updatedRec && Array.isArray(updatedRec.traits)) {
         setRecipeTraits(updatedRec.traits as Array<Record<string, unknown>>);
       }
@@ -1304,7 +1386,10 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         setFeedbackReceipt(`已回流绑定至变体 ${feedbackVariantId} · ${receiptParts.join(' · ')}`);
         const recLookup = String(res.updated_recipe_id || recipeId || '');
         if (recLookup) {
-          const recObj = await narralumeApi.getRecipe(recLookup).catch(() => null);
+          const recObj = await narralumeApi.getRecipe(recLookup).catch((rErr) => {
+            setToast(`回流已写入，但刷新胜率因子排行失败：${formatApiError(rErr)}`, 'warning');
+            return null;
+          });
           const fl = ((recObj?.provenance as Record<string, unknown> | undefined)?.feedback_learning as Record<string, unknown> | undefined);
           if (Array.isArray(fl?.top_performing_factors)) {
             setTopWinningFactors(fl.top_performing_factors as Array<{ factor: string; avg_views: number; count: number }>);
@@ -1468,12 +1553,38 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
 
           return (
             <div className="space-y-5">
+              <WorkstationAgentStrip
+                compact
+                station="viral-radar"
+                projectId={pid}
+                agents={[
+                  {
+                    role: 'trend_analyst',
+                    label: '全球热点商业分析师',
+                    actionLabel: 'AI 爆款归因与选题策划',
+                    hint: '基于当前地区榜单与播放高低分位对照，提炼高完播爆款规律与原创选题立项建议',
+                  },
+                ]}
+                buildPrompt={() => {
+                  const topTitles = candidates
+                    .slice(0, 8)
+                    .map((c) => `《${String(c.title || '')}》(${String(c.platform || '')})`)
+                    .join('、');
+                  return `目标市场：${marketDisplayName[targetMarket] || targetMarket}（${targetMarket}），当前赛道：${collectNiche}，已收录 ${candidates.length} 条样本（代表条目：${topTitles || '暂未抓取'}）。请提炼当前爆款共同胜出模式，并给出 3 个可直接开拍的原创短剧/短片选题。`;
+                }}
+                buildContext={() => ({
+                  market: targetMarket,
+                  niche: collectNiche,
+                  candidates_count: candidates.length,
+                })}
+              />
+
               {/* Top Commercial Radar Control Bar — Targeted Niche/Keyword/Platform/Threshold Scouting */}
               <div className="surface-card space-y-4 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
-                      <Flame className="h-4 w-4 text-[var(--cinema-mark)]" />
+                      <TrendingUp className="h-4 w-4 text-[var(--accent)]" />
                       <span>定向爆款视频采集雷达</span>
                     </div>
                     <p className="mt-0.5 text-[12px] text-[var(--muted)]">
@@ -1569,7 +1680,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                         data-testid="radar-keywords-input"
                         value={collectKeywords}
                         onChange={(e) => setCollectKeywords(e.target.value)}
-                        placeholder="留空按赛道默认检索，或输入如：末日短剧、cyberpunk short film、悬疑反转"
+                        placeholder="输入关键词（如：悬疑短剧、科幻短片），留空按赛道抓取"
                         className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
                       />
                     </div>
@@ -1718,6 +1829,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                           type="button"
                           data-testid="radar-commit-preview-btn"
                           disabled={radarBusy || previewSelectedIdx.length === 0}
+                          title={
+                            previewSelectedIdx.length === 0
+                              ? '请先在下方至少勾选 1 条待收录视频'
+                              : radarBusy
+                                ? '正在入库处理中，请稍候'
+                                : '将已勾选的爆款视频收录到热点雷达库'
+                          }
                           onClick={handleCommitSelectedPreview}
                           className="btn-iris rounded-full px-4 py-1.5 font-medium disabled:opacity-50"
                         >
@@ -1898,10 +2016,21 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                       type="button"
                       data-testid="radar-topic-suggest-btn"
                       onClick={async () => {
-                        const s = await narralumeApi.getTopicSuggestions(targetMarket).catch(() => null);
-                        if (s) {
+                        if (!backendOnline) {
+                          setToast('主控服务未连接，无法提炼选题建议', 'warning');
+                          return;
+                        }
+                        try {
+                          const s = await narralumeApi.getTopicSuggestions(targetMarket);
                           setTopicSuggestions(s.suggestions || []);
-                          setToast(s.suggestions.length ? `已基于 ${s.evidence_count} 条实测样本提炼选题建议` : s.notice || '暂无足够样本');
+                          setToast(
+                            s.suggestions.length
+                              ? `已基于 ${s.evidence_count} 条实测样本提炼选题建议`
+                              : s.notice || '当前样本不足，请先采集更多爆款视频',
+                            s.suggestions.length ? 'success' : 'warning',
+                          );
+                        } catch (err) {
+                          setToast(`提炼高潜选题失败：${formatApiError(err)}`, 'error');
                         }
                       }}
                       className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
@@ -1920,27 +2049,128 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                       ? `爆款均值 ${Number(contrast.hits_mean || 0).toLocaleString()} vs 尾部 ${Number(contrast.flops_mean || 0).toLocaleString()}（${contrast.hit_to_flop_ratio}×）`
                       : String(contrast.reason || contrast.summary || '至少需 4 条含真实指标样本生成高低分位对照');
                   const btCount = Number(backtest.observations_used ?? backtest.total_feedback_records ?? backtest.sample_count ?? 0);
+                  const aiBrief =
+                    trendAnalytics.ai_strategic_brief && typeof trendAnalytics.ai_strategic_brief === 'object'
+                      ? (trendAnalytics.ai_strategic_brief as Record<string, unknown>)
+                      : null;
+                  const aiWinningPatterns = Array.isArray(aiBrief?.winning_patterns) ? aiBrief.winning_patterns : [];
+                  const aiDramaPitches = Array.isArray(aiBrief?.next_drama_pitches) ? aiBrief.next_drama_pitches : [];
+                  const aiSummaryText = typeof aiBrief?.summary === 'string' ? aiBrief.summary.trim() : '';
+                  const aiRouteSource = String(trendAnalytics.ai_route_source || '');
                   return (
-                    <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[11.5px] sm:grid-cols-3">
-                      <div>
-                        <div className="text-[var(--muted)]">跨平台爆款扩散</div>
-                        <div className="mt-0.5 font-semibold text-[var(--text)]">
-                          {Array.isArray(spreadList) && spreadList.length > 0
-                            ? `监测到 ${spreadList.length} 个跨端扩散题材`
-                            : '正在积累跨平台样本'}
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[11.5px] sm:grid-cols-3">
+                        <div>
+                          <div className="text-[var(--muted)]">跨平台爆款扩散</div>
+                          <div className="mt-0.5 font-semibold text-[var(--text)]">
+                            {Array.isArray(spreadList) && spreadList.length > 0
+                              ? `监测到 ${spreadList.length} 个跨端扩散题材`
+                              : '正在积累跨平台样本'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[var(--muted)]">爆款 vs 平庸对照组</div>
+                          <div className="mt-0.5 font-semibold text-[var(--text)]">{contrastText}</div>
+                        </div>
+                        <div>
+                          <div className="text-[var(--muted)]">历史回流校验样本</div>
+                          <div className="mt-0.5 font-semibold text-[var(--text)]">
+                            {btCount} 条真实发布回流
+                            {backtest.pearson_correlation != null ? ` · 相关性 r=${backtest.pearson_correlation}` : ''}
+                          </div>
                         </div>
                       </div>
-                      <div>
-                        <div className="text-[var(--muted)]">爆款 vs 平庸对照组</div>
-                        <div className="mt-0.5 font-semibold text-[var(--text)]">{contrastText}</div>
-                      </div>
-                      <div>
-                        <div className="text-[var(--muted)]">历史回流校验样本</div>
-                        <div className="mt-0.5 font-semibold text-[var(--text)]">
-                          {btCount} 条真实发布回流
-                          {backtest.pearson_correlation != null ? ` · r=${backtest.pearson_correlation}` : ''}
+
+                      {aiBrief && (
+                        <div
+                          data-testid="radar-ai-strategic-brief"
+                          className="space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/25 p-3.5 text-[12px]"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
+                              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                              <span>AI 热点商业分析师战略简报</span>
+                            </div>
+                            {aiRouteSource && (
+                              <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[10.5px] text-[var(--muted)]">
+                                {aiRouteSource === 'local_statistical_only' ? '本地统计分析' : `在线 AI 驱动 · ${aiRouteSource}`}
+                              </span>
+                            )}
+                          </div>
+                          {aiSummaryText && <p className="leading-relaxed text-[var(--text)]">{aiSummaryText}</p>}
+                          {aiWinningPatterns.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[11px] font-medium text-[var(--muted)]">高胜率爆款规律</div>
+                              <ul className="list-disc space-y-1 pl-4 text-[11.5px] text-[var(--text)]">
+                                {aiWinningPatterns.slice(0, 5).map((pat, pIdx) => {
+                                  const txt =
+                                    typeof pat === 'string'
+                                      ? pat
+                                      : typeof pat === 'object' && pat
+                                        ? String(
+                                            (pat as Record<string, unknown>).pattern ||
+                                              (pat as Record<string, unknown>).title ||
+                                              (pat as Record<string, unknown>).summary ||
+                                              (pat as Record<string, unknown>).description ||
+                                              JSON.stringify(pat),
+                                          )
+                                        : String(pat);
+                                  return <li key={pIdx}>{txt}</li>;
+                                })}
+                              </ul>
+                            </div>
+                          )}
+                          {aiDramaPitches.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-medium text-[var(--muted)]">推荐立即开拍的原创选题</div>
+                              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                                {aiDramaPitches.slice(0, 4).map((pitch, pIdx) => {
+                                  const pObj = typeof pitch === 'object' && pitch ? (pitch as Record<string, unknown>) : null;
+                                  const pTitle = pObj
+                                    ? String(pObj.title || pObj.name || pObj.pitch || `爆款选题 #${pIdx + 1}`)
+                                    : String(pitch).slice(0, 36);
+                                  const pDesc = pObj
+                                    ? String(pObj.logline || pObj.hook || pObj.reason || pObj.summary || '')
+                                    : String(pitch);
+                                  return (
+                                    <div
+                                      key={pIdx}
+                                      className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5"
+                                    >
+                                      <div>
+                                        <div className="font-semibold text-[var(--text)]">{pTitle}</div>
+                                        {pDesc && pDesc !== pTitle && (
+                                          <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{pDesc}</p>
+                                        )}
+                                      </div>
+                                      <div className="flex justify-end">
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            try {
+                                              const created = await createProjectFromPrompt(
+                                                `基于 AI 热点战略选题《${pTitle}》（${targetMarket}市场）创作高完播原创短剧：${pDesc}`,
+                                                'guided',
+                                              );
+                                              setToast(`已用战略选题《${pTitle.slice(0, 16)}》立项`, 'success');
+                                              navigate(`/projects/${created.id}/guided`);
+                                            } catch (err) {
+                                              setToast(`战略选题立项失败：${formatApiError(err)}`, 'error');
+                                            }
+                                          }}
+                                          className="btn-iris rounded-full px-3 py-0.5 text-[11px] font-medium"
+                                        >
+                                          一键立项
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      </div>
+                      )}
                     </div>
                   );
                 })()}
@@ -1961,9 +2191,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                             onClick={async () => {
                               const catLbl = categoryLabel(String(ts.category));
                               const prompt = `围绕高潜选题「${catLbl}」（${targetMarket}市场）创作一部高完播原创短片：${String(ts.attribution_reason || '')}`;
-                              const created = await createProjectFromPrompt(prompt, 'guided');
-                              setToast(`已用选题「${catLbl}」快速立项，正在进入引导制片`);
-                              navigate(`/projects/${created.id}/guided`);
+                              try {
+                                const created = await createProjectFromPrompt(prompt, 'guided');
+                                setToast(`已用选题「${catLbl}」快速立项，正在进入引导制片`, 'success');
+                                navigate(`/projects/${created.id}/guided`);
+                              } catch (err) {
+                                setToast(`选题立项失败：${formatApiError(err)}`, 'error');
+                              }
                             }}
                             className="btn-iris flex items-center gap-1 rounded-full px-3 py-1 text-[11.5px] font-medium"
                           >
@@ -2137,9 +2371,16 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                                 type="button"
                                 title="记录一条当前指标增长快照"
                                 onClick={async () => {
-                                  if (!backendOnline) return;
-                                  await narralumeApi.createTrendSnapshot(cid, metrics, 'creator_radar_snapshot').catch(() => {});
-                                  setToast('已为该爆款追加最新指标快照用于增速对比');
+                                  if (!backendOnline) {
+                                    setToast('请先启动主控服务后再记录热点增长快照', 'warning');
+                                    return;
+                                  }
+                                  try {
+                                    await narralumeApi.createTrendSnapshot(cid, metrics, 'creator_radar_snapshot');
+                                    setToast('已为该爆款追加最新指标快照用于增速对比', 'success');
+                                  } catch (err) {
+                                    setToast(`记录增长快照失败：${formatApiError(err)}`, 'error');
+                                  }
                                 }}
                                 className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[10.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                               >
@@ -2148,10 +2389,16 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                               <button
                                 type="button"
                                 title={isSaved ? '已收藏' : '收藏到灵感池'}
-                                onClick={() => {
-                                  if (backendOnline) narralumeApi.setCandidateDisposition(cid, 'save').catch(() => {});
-                                  setCandidates((prev) => prev.map((x) => (String(x.id) === cid ? { ...x, disposition: 'saved' } : x)));
-                                  setToast('已收藏该热点用于后续原创改编');
+                                onClick={async () => {
+                                  try {
+                                    if (backendOnline) {
+                                      await narralumeApi.setCandidateDisposition(cid, 'save');
+                                    }
+                                    setCandidates((prev) => prev.map((x) => (String(x.id) === cid ? { ...x, disposition: 'saved' } : x)));
+                                    setToast('已收藏该热点用于后续原创改编', 'success');
+                                  } catch (err) {
+                                    setToast(`收藏热点失败：${formatApiError(err)}`, 'error');
+                                  }
                                 }}
                                 className={`flex h-7 w-7 items-center justify-center rounded-full transition ${
                                   isSaved
@@ -2164,10 +2411,16 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                               <button
                                 type="button"
                                 title="屏蔽此无关热点"
-                                onClick={() => {
-                                  if (backendOnline) narralumeApi.setCandidateDisposition(cid, 'exclude').catch(() => {});
-                                  setCandidates((prev) => prev.filter((x) => String(x.id) !== cid));
-                                  setToast('已屏蔽该条热点');
+                                onClick={async () => {
+                                  try {
+                                    if (backendOnline) {
+                                      await narralumeApi.setCandidateDisposition(cid, 'exclude');
+                                    }
+                                    setCandidates((prev) => prev.filter((x) => String(x.id) !== cid));
+                                    setToast('已屏蔽该条热点', 'success');
+                                  } catch (err) {
+                                    setToast(`屏蔽热点失败：${formatApiError(err)}`, 'error');
+                                  }
                                 }}
                                 className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--error)]/10 hover:text-[var(--error)]"
                               >
@@ -2187,7 +2440,39 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
 
         {tab === 'breakdown' && (
           <div className="space-y-4">
-            {/* Compact L1-L3 Analysis Coverage, Goal Profile & Authorized Series Governance Strip */}
+            <WorkstationAgentStrip
+              compact
+              station="viral-breakdown"
+              projectId={pid}
+              agents={[
+                {
+                  role: 'viral_breakdown',
+                  label: '爆款拆解分析师',
+                  actionLabel: 'AI 镜头钩子归因',
+                  hint: '逆向剖析当前参考视频的黄金 3 秒钩子、情绪反转点与景别节奏规律',
+                },
+                {
+                  role: 'recipe_synthesizer',
+                  label: '配方合成仲裁官',
+                  actionLabel: '多参考配方融合建议',
+                  hint: '从多部参考拆解中抽取共性胜率骨架，化解节奏冲突并给出可迁移创作规则',
+                },
+              ]}
+              buildPrompt={(role) => {
+                if (role === 'recipe_synthesizer') {
+                  return `当前已拆解 ${analyzedRefIds.length} 条参考视频（当前拆解模式：${GOAL_PROFILE_META[breakdownProfile].shortLabel}，已提取特征 ${recipeTraits.length} 项，冲突 ${recipeConflicts.length} 项）。请帮助汇总可迁移的原创结构配方，并解决风格/节奏冲突。`;
+                }
+                return `请对当前参考视频拆解结果（已实测 ${analyzedShotsList.length} 镜，覆盖度：${coverageInfo.label}，链接/来源：${refUrl || selectedRefAssetId || '本地参考视频'}）进行黄金 3 秒钩子、节奏卡点与景别情绪归因。`;
+              }}
+              buildContext={() => ({
+                ref_id: refId,
+                analyzed_count: analyzedRefIds.length,
+                shots_count: analyzedShotsList.length,
+                goal_profile: breakdownProfile,
+              })}
+            />
+
+            {/* Compact Analysis Coverage, Goal Profile & Authorized Series Governance Strip */}
             <section
               data-testid="viral-breakdown-governance-bar"
               className="surface-card space-y-3 p-4 text-[12px]"
@@ -2218,7 +2503,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                   </span>
                   {coverageInfo.reaExecuted && (
                     <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                      rea-video 视觉预扫描已执行
+                      智能视觉预检已完成
                     </span>
                   )}
                   <label className="flex items-center gap-1.5">
@@ -2244,16 +2529,31 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     data-testid="viral-deepen-shot-btn"
                     disabled={!refId || viralOpsBusy !== null}
                     onClick={() => void handleDeepenCurrentShotL3()}
-                    title={activePlayheadShot?.shot_id ? `当前镜头：${activePlayheadShot.shot_id}` : '深化当前镜头至 L3 视觉语义'}
+                    title={
+                      !refId
+                        ? '请先在下方导入并完成至少一次参考视频拆解后再深化单镜语义'
+                        : viralOpsBusy !== null
+                          ? '当前拆解任务进行中，请稍候'
+                          : activePlayheadShot?.shot_id
+                            ? `对当前镜头（${activePlayheadShot.shot_id}）补充深度视觉语义解析`
+                            : '深化当前镜头深度视觉语义'
+                    }
                     className="btn-iris flex items-center gap-1 rounded-full px-3 py-1 text-[11.5px] font-medium disabled:opacity-45"
                   >
                     {viralOpsBusy === 'deepen' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-                    <span>增量深化当前镜头 (L3)</span>
+                    <span>增量深化当前镜头语义</span>
                   </button>
                   <button
                     type="button"
                     data-testid="viral-backfill-foreshadow-btn"
                     disabled={(analyzedRefIds.length === 0 && !refId) || viralOpsBusy !== null}
+                    title={
+                      analyzedRefIds.length === 0 && !refId
+                        ? '请先拆解或导入参考视频后再执行跨集视觉伏笔回查'
+                        : viralOpsBusy !== null
+                          ? '当前有拆解操作进行中，请稍候'
+                          : '按关键词在前序已拆解镜头中检索道具与视觉伏笔'
+                    }
                     onClick={() => setShowForeshadowPanel((v) => !v)}
                     className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                   >
@@ -2264,6 +2564,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     type="button"
                     data-testid="viral-sync-aux-btn"
                     disabled={!recipeId || viralOpsBusy !== null}
+                    title={
+                      !recipeId
+                        ? '完成视频拆解并生成配方后，可一键同步异步语音/字幕识别结果'
+                        : viralOpsBusy !== null
+                          ? '当前操作执行中，请稍候'
+                          : '将辅助算力机完成的对白转写与字幕提取结果同步写入配方'
+                    }
                     onClick={() => void handleSyncRecipeAuxResults()}
                     className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                   >
@@ -2274,6 +2581,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     type="button"
                     data-testid="viral-revoke-auth-btn"
                     disabled={!refId || viralOpsBusy !== null}
+                    title={
+                      !refId
+                        ? '当前尚无已导入的活动参考视频可撤回授权'
+                        : viralOpsBusy !== null
+                          ? '当前操作执行中，请稍候'
+                          : '撤回该参考素材授权并阻断后续拆解与翻拍派发'
+                    }
                     onClick={() => void handleRevokeReferenceAuthorization()}
                     className="flex items-center gap-1 rounded-full border border-[var(--error)]/55 bg-[var(--error)]/12 px-3 py-1 text-[11.5px] font-medium text-[var(--error)] hover:bg-[var(--error)]/20 disabled:border-[var(--border)] disabled:bg-[var(--surface-raised)] disabled:text-[var(--muted)] disabled:opacity-75"
                   >
@@ -2373,6 +2687,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                       type="button"
                       data-testid="viral-series-aggregate-btn"
                       disabled={(analyzedRefIds.length === 0 && !refId) || viralOpsBusy !== null}
+                      title={
+                        analyzedRefIds.length === 0 && !refId
+                          ? '请先批量导入或拆解至少一集参考视频后再执行整剧聚合'
+                          : viralOpsBusy !== null
+                            ? '当前操作进行中，请稍候'
+                            : '汇总多集参考视频的跨集节奏与叙事骨架'
+                      }
                       onClick={() => void handleAggregateSeriesReferences()}
                       className="rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-3.5 py-1 text-[11.5px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-45"
                     >
@@ -2454,7 +2775,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                               }`}
                             >
                               {picked ? '✓ ' : '+ '}
-                              {a.original_name || a.id.slice(0, 8)}
+                              {formatCleanRefAssetTitle(a)}
                             </button>
                           );
                         })}
@@ -2572,6 +2893,66 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           const isSimilarityBlocked = adpQaState === 'SIMILARITY_WARNING_REQUIRES_REWRITE' || adpQaState === 'BLOCKED_SIMILARITY';
 
           return (
+            <div className="space-y-5">
+              <WorkstationAgentStrip
+                compact
+                station="viral-adapt"
+                projectId={pid}
+                agents={[
+                  {
+                    role: 'adaptation',
+                    label: '跨文化改编编剧',
+                    actionLabel: '跨文化改写建议',
+                    hint: '针对目标发行市场给出本土化人名地名、文化梗与对白重塑方案',
+                  },
+                  {
+                    role: 'ab_variant_strategist',
+                    label: 'A/B 变体策划师',
+                    actionLabel: '设计高复用变体矩阵',
+                    hint: '在算力预算内推荐最具区分度的前 3 秒钩子与结尾组合',
+                  },
+                  {
+                    role: 'originality_compliance_auditor',
+                    label: '原创合规审核官',
+                    actionLabel: '原创边界排查',
+                    hint: '评估当前改编与参考原片的差异化程度与海外平台审核红线',
+                  },
+                  {
+                    role: 'performance_growth_analyst',
+                    label: '回流增长分析师',
+                    actionLabel: '投放回流复盘',
+                    hint: '分析已回流的播放/留存数据，指明下一批变体权重调整方向',
+                  },
+                ]}
+                buildPrompt={(role) => {
+                  const baseTitle = sourceProject?.title || '原创短片';
+                  const loglineText = editLogline || sourceProject?.prompt || baseTitle;
+                  if (role === 'ab_variant_strategist') {
+                    return `请为《${baseTitle}》（目标市场 ${targetMarket}/${targetLang}，画幅 ${adaptAspect}，时长 ${adaptSeconds}s，算力上限 ${adaptBudgetMin} 分钟）设计高复用率的 A/B 变体实验矩阵（当前钩子：${selectedHooks.join('、')}；结尾：${selectedEndings.join('、')}）。`;
+                  }
+                  if (role === 'originality_compliance_auditor') {
+                    return `请审查《${baseTitle}》面向 ${targetMarket} 的改编主线「${loglineText}」（共 ${adaptScenesDraft.length} 场）的原创差异化边界与目标市场内容合规风险。`;
+                  }
+                  if (role === 'performance_growth_analyst') {
+                    return `请结合当前投放平台 ${feedbackPlatform}、变体 ${feedbackVariantId}（播放 ${feedbackViews || '待补录'}，3秒留存 ${feedbackRetention3s || '待补录'}%，完播 ${feedbackCompletion || '待补录'}%）给出回流归因与下一轮钩子迭代方向。`;
+                  }
+                  return `请以「${adaptMode}」模式，将《${baseTitle}》（主线：${loglineText}）面向 ${targetMarket}（${targetLang}，受众：${adaptAudience}）做深度文化本土化改写，突出前 3 秒钩子与情绪张力。`;
+                }}
+                buildContext={() => ({
+                  project_id: pid,
+                  target_market: targetMarket,
+                  target_lang: targetLang,
+                  adapt_mode: adaptMode,
+                  combo_count: comboCount,
+                })}
+                onApplyResult={(role, data) => {
+                  if (role === 'adaptation' && data.summary) {
+                    setEditLogline(data.summary);
+                  }
+                }}
+                applyLabel="填入改编主线"
+              />
+
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.65fr_1fr]">
               {/* Left 65%: Commercial 3-Step Visual Localization & Batch Matrix Studio */}
               <div className="space-y-5">
@@ -3015,6 +3396,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     <button
                       type="button"
                       disabled={batchBusy || isSimilarityBlocked}
+                      title={
+                        isSimilarityBlocked
+                          ? '当前原创查重未通过，请先在上方改写分场台词并保存复检后再投产'
+                          : batchBusy
+                            ? '正在编译多版本拍摄计划并派发，请稍候'
+                            : '批准已审剧本并按共享中段镜头方案展开批量生产'
+                      }
                       onClick={handleRunAdaptAndBatch}
                       className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2 text-[12.5px] font-semibold disabled:opacity-50"
                     >
@@ -3043,9 +3431,86 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                 </section>
               </div>
 
-              {/* Right 35%: Real 4D Originality Hard Gate + Variant-by-Variant Performance Loop */}
+              {/* Right 35%: Real 4D Originality Hard Gate + AI Compliance Deep Verification + Variant Performance Loop */}
               <div className="space-y-5">
                 <ViralOriginalityAuditCard similarityReport={similarityReport} qaState={adpQaState} />
+
+                <section
+                  data-testid="viral-ai-compliance-verify-card"
+                  className="surface-card space-y-3 p-4 text-[12px]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
+                      <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
+                      <span>AI 合规深度复审</span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="viral-ai-compliance-verify-btn"
+                      disabled={complianceBusy}
+                      title={
+                        complianceBusy
+                          ? '正在调用原创合规审核官执行复审…'
+                          : '调用独立原创合规审核官对当前改编剧本做因果、原创边界与平台规范深度复审'
+                      }
+                      onClick={() => void handleRunAiComplianceVerify()}
+                      className="btn-iris flex items-center gap-1 rounded-full px-3.5 py-1 text-[11.5px] font-medium disabled:opacity-50"
+                    >
+                      {complianceBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                      <span>{complianceBusy ? '合规复审中…' : 'AI 合规深度复审'}</span>
+                    </button>
+                  </div>
+                  <p className="text-[11.5px] text-[var(--muted)]">
+                    由独立「原创合规审核官」排查版权水印词、剧情结构相似度与目标海外市场投放规范。
+                  </p>
+                  {complianceResult && (() => {
+                    const vUp = String(complianceResult.verdict || '').toUpperCase();
+                    const verdictLabel =
+                      vUp === 'PASS'
+                        ? '复审通过'
+                        : vUp === 'BLOCK'
+                          ? '合规拦截'
+                          : vUp === 'DEFERRED_NO_LIVE_AI'
+                            ? '基础规则通过（待连在线 AI 深审）'
+                            : '建议人工复核';
+                    return (
+                      <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[var(--text)]">审核结论</span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                              vUp === 'PASS'
+                                ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                                : vUp === 'BLOCK'
+                                  ? 'bg-[var(--error)]/15 text-[var(--error)]'
+                                  : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                            }`}
+                          >
+                            {verdictLabel}
+                          </span>
+                        </div>
+                        {(complianceResult.findings || []).length > 0 && (
+                          <ul className="space-y-1 text-[11.5px] text-[var(--muted)]">
+                            {complianceResult.findings.map((f, idx) => (
+                              <li key={idx} className="flex items-start gap-1.5">
+                                <span
+                                  className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                                    f.severity === 'block'
+                                      ? 'bg-[var(--error)]'
+                                      : f.severity === 'warning'
+                                        ? 'bg-[var(--warning)]'
+                                        : 'bg-[var(--success)]'
+                                  }`}
+                                />
+                                <span className="text-[var(--text)]">{f.detail || f.check}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </section>
 
                 <section className="surface-card space-y-4 p-5">
                   <div className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--text)]">
@@ -3164,6 +3629,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                   )}
                 </section>
               </div>
+            </div>
             </div>
           );
         })()}

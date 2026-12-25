@@ -110,7 +110,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
               isRunning && !isPaused
                 ? 'bg-[var(--cinema-mark)]'
                 : isPaused
-                  ? 'bg-amber-400'
+                  ? 'bg-sky-400'
                   : 'bg-emerald-400'
             }`}
           />
@@ -140,7 +140,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
               hasFailed
                 ? 'bg-red-500'
                 : isPaused
-                  ? 'bg-amber-400'
+                  ? 'bg-sky-400'
                   : isRunning
                     ? 'cinema-sweep bg-white'
                     : pct >= 100
@@ -165,7 +165,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
                         : st.state === 'active'
                           ? 'bg-white/16 text-white ring-1 ring-white/35'
                           : st.state === 'paused'
-                            ? 'bg-amber-500/18 text-amber-300'
+                            ? 'bg-sky-500/18 text-sky-300'
                             : st.state === 'failed'
                               ? 'bg-red-500/20 text-red-300'
                               : 'bg-white/[0.06] text-white/55'
@@ -243,7 +243,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
                   isWaitingApproval
                     ? 'bg-white text-[#111110]'
                     : isPaused
-                      ? 'bg-amber-400/20 text-amber-200'
+                      ? 'bg-sky-400/20 text-sky-200'
                       : hasFailed
                         ? 'bg-red-500/25 text-red-200'
                         : isRunning
@@ -275,7 +275,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
                           : st.state === 'active'
                             ? 'w-5 bg-white'
                             : st.state === 'paused'
-                              ? 'w-3 bg-amber-400'
+                              ? 'w-3 bg-sky-400'
                               : st.state === 'failed'
                                 ? 'w-3 bg-red-400'
                                 : 'w-1.5 bg-white/25'
@@ -310,7 +310,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
               className="flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#111110] shadow-md transition hover:bg-[#EFECE5]"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
-              <span>{isPaused ? '继续运行' : '开始执行'}</span>
+              <span>{isPaused ? '继续执行' : '开始执行'}</span>
             </button>
           )}
 
@@ -319,7 +319,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
               type="button"
               data-testid="dock-pause-btn"
               onClick={onPause}
-              className="flex items-center gap-1.5 rounded-full border border-amber-400/55 bg-amber-400/18 px-3.5 py-1.5 text-[12px] font-semibold text-amber-200 transition hover:bg-amber-400/28"
+              className="flex items-center gap-1.5 rounded-full border border-sky-400/55 bg-sky-400/18 px-3.5 py-1.5 text-[12px] font-semibold text-sky-200 transition hover:bg-sky-400/28"
             >
               <Pause className="h-3.5 w-3.5" />
               <span>暂停</span>

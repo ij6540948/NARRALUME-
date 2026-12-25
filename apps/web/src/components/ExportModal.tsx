@@ -1,100 +1,136 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { CheckCircle2, Download, FileCode2, FileText, Film, Smartphone, X } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileCode2,
+  FileText,
+  Film,
+  Globe2,
+  Info,
+  Layers,
+  Music,
+  SlidersHorizontal,
+  Smartphone,
+  X,
+} from 'lucide-react';
 
 import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
-import { narralumeApi } from '@/lib/api';
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
-type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'mov_1080p' | 'webm_alpha' | 'audio_wav' | 'otio' | 'mlt' | 'srt' | 'vtt' | 'batch_all';
+type ExportFormatId =
+  | 'mp4_1080p'
+  | 'mp4_4k'
+  | 'mp4_9x16'
+  | 'mov_1080p'
+  | 'webm_alpha'
+  | 'audio_wav'
+  | 'otio'
+  | 'mlt'
+  | 'srt'
+  | 'vtt'
+  | 'batch_all';
 
-const EXPORT_FORMATS: Array<{
+interface ExportFormatOption {
   id: ExportFormatId;
   title: string;
   desc: string;
   badge: string;
   icon: React.ReactNode;
-}> = [
+}
+
+const PRIMARY_EXPORT_FORMATS: ExportFormatOption[] = [
   {
     id: 'mp4_1080p',
-    title: 'MP4 1080p 商业母版',
-    desc: '横屏 16:9 · 按工程帧率输出标准成片，服务端自动合流多轨与音画同步',
-    badge: '常用',
+    title: '横屏 1080p 高清成片',
+    desc: '标准横屏高清视频，自动合流多轨画面、配音与背景音乐，适合主流视频平台与大屏播放',
+    badge: '常用推荐',
     icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
     id: 'mp4_4k',
-    title: 'MP4 4K 超清影院母版',
-    desc: '3840×2160 高码率母版，支持主力算力机时序超分后输出',
-    badge: '4K',
+    title: '横屏 4K 超清影院版',
+    desc: '超清高画质成片，保留细腻画面纹理与层次，适合影院展映、商业宣传片与大屏演示',
+    badge: '4K 超清',
     icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
     id: 'mp4_9x16',
-    title: '9:16 竖屏短剧专版',
-    desc: '1080×1920 适配海外短剧与短视频平台，自动保留人物安全构图',
-    badge: '短剧',
+    title: '抖音/快手/Reels 9:16 竖屏成片',
+    desc: '竖屏短剧与短视频专版，自动保留人物居中安全构图，导出即可直发移动端平台',
+    badge: '竖屏短剧',
     icon: <Smartphone className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
-    id: 'mov_1080p',
-    title: 'MOV 后期母版 (.mov)',
-    desc: '高码率 QuickTime 容器 + 48kHz 音频，适合达芬奇/Premiere 二次调色',
-    badge: '母版',
-    icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
+    id: 'webm_alpha',
+    title: '网页轻享版',
+    desc: '文件体积更轻巧、加载更快，适合网页嵌入、社群快速分享与客户在线审片',
+    badge: '轻量快传',
+    icon: <Globe2 className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
-    id: 'webm_alpha',
-    title: 'WebM 透明通道与轻量发行 (.webm)',
-    desc: '支持 Alpha 透明通道与 VP9+Opus 网页轻量直出',
-    badge: '透明',
-    icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
+    id: 'otio',
+    title: '专业剪辑工程打包',
+    desc: '无损保留全部轨道、切点与转场结构，方便导入主流专业剪辑软件继续二次精修',
+    badge: '后期二剪',
+    icon: <FileCode2 className="h-4 w-4 text-[var(--success)]" />,
+  },
+  {
+    id: 'batch_all',
+    title: '全规格一键打包交付',
+    desc: '按规范命名一次输出横屏成片、竖屏成片、外挂字幕与专业剪辑工程',
+    badge: '一次全出',
+    icon: <Layers className="h-4 w-4 text-[var(--accent)]" />,
+  },
+];
+
+const PRO_EXPORT_FORMATS: ExportFormatOption[] = [
+  {
+    id: 'mov_1080p',
+    title: 'MOV 后期母版 (.mov)',
+    desc: '高码率 QuickTime 容器 + 48kHz 音频，适合达芬奇 / Premiere 二次调色',
+    badge: '调色母版',
+    icon: <Film className="h-3.5 w-3.5 text-[var(--accent)]" />,
   },
   {
     id: 'audio_wav',
     title: '48kHz 纯音频母版 (.wav)',
     desc: '独立导出混音后广播级立体声音频母版，适合播客与二次混音',
-    badge: '音频',
-    icon: <Download className="h-4 w-4 text-[var(--accent)]" />,
-  },
-  {
-    id: 'batch_all',
-    title: '批量多规格交付套件（一键全出）',
-    desc: '按规范版本命名一次输出 1080p 横屏 + 9:16 竖屏 + SRT + OTIO',
-    badge: '批导',
-    icon: <Download className="h-4 w-4 text-[var(--accent)]" />,
-  },
-  {
-    id: 'otio',
-    title: 'Premiere / 达芬奇标准工程包 (.otio)',
-    desc: 'OpenTimelineIO 无损交换格式，保留全部轨道、切点与转场结构',
-    badge: '即刻下载',
-    icon: <FileCode2 className="h-4 w-4 text-[var(--success)]" />,
+    badge: '纯音频',
+    icon: <Music className="h-3.5 w-3.5 text-[var(--accent)]" />,
   },
   {
     id: 'mlt',
-    title: 'Shotcut 专业多轨工程 (.mlt)',
-    desc: '完整保留多视频/多音轨、转场与淡入淡出的标准专业工程文件',
+    title: 'Shotcut 多轨工程 (.mlt)',
+    desc: '保留多视频 / 多音轨、转场与淡入淡出的标准专业工程文件',
     badge: '即刻下载',
-    icon: <FileCode2 className="h-4 w-4 text-[var(--success)]" />,
+    icon: <FileCode2 className="h-3.5 w-3.5 text-[var(--success)]" />,
   },
   {
     id: 'srt',
-    title: '双语字幕文件 (.srt)',
-    desc: '按当前时间线 T1 / T2 字幕轨精确时间码生成标准外挂字幕文件',
+    title: '双语外挂字幕 (.srt)',
+    desc: '按当前时间线主副字幕轨（T1 / T2）精确时间码导出标准外挂字幕',
     badge: '即刻下载',
-    icon: <FileText className="h-4 w-4 text-[var(--success)]" />,
+    icon: <FileText className="h-3.5 w-3.5 text-[var(--success)]" />,
   },
   {
     id: 'vtt',
     title: 'WebVTT 网页字幕 (.vtt)',
     desc: '适配网页播放器与海外流媒体平台的标准字幕轨文件',
     badge: '即刻下载',
-    icon: <FileText className="h-4 w-4 text-[var(--success)]" />,
+    icon: <FileText className="h-3.5 w-3.5 text-[var(--success)]" />,
   },
 ];
+
+const ALL_EXPORT_FORMATS: ExportFormatOption[] = [...PRIMARY_EXPORT_FORMATS, ...PRO_EXPORT_FORMATS];
+const PRO_FORMAT_ID_SET = new Set<ExportFormatId>(PRO_EXPORT_FORMATS.map((f) => f.id));
 
 function triggerBrowserDownload(filename: string, content: string, mime = 'text/plain;charset=utf-8') {
   const blob = new Blob([content], { type: mime });
@@ -190,14 +226,16 @@ export const ExportModal: React.FC<{
   onOpenChange: (open: boolean) => void;
   project: ProjectRecord;
   defaultFormat?: ExportFormatId;
-}> = ({ open, onOpenChange, project, defaultFormat = 'otio' }) => {
+}> = ({ open, onOpenChange, project, defaultFormat = 'mp4_1080p' }) => {
   const { backendOnline, setToast } = useStudioStore();
   const [format, setFormat] = useState<ExportFormatId>(defaultFormat);
   const [colorSpace, setColorSpace] = useState('Rec.709');
   const [loudness, setLoudness] = useState(String(project.timeline_data?.audio_config?.loudness_lufs ?? '-14'));
   const [burnSubtitles, setBurnSubtitles] = useState(false);
   const [executionMode, setExecutionMode] = useState<'auto' | 'local' | 'worker'>('auto');
+  const [showProParams, setShowProParams] = useState(PRO_FORMAT_ID_SET.has(defaultFormat));
   const [busy, setBusy] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<{
     filename?: string;
     content?: string;
@@ -210,13 +248,31 @@ export const ExportModal: React.FC<{
   useEffect(() => {
     if (open) {
       setFormat(defaultFormat);
+      setShowProParams(PRO_FORMAT_ID_SET.has(defaultFormat));
       setLastResult(null);
+      setInlineError(null);
     }
   }, [open, defaultFormat]);
+
+  const totalShots = project.shots?.length ?? 0;
+  const generatedVideoShots = useMemo(
+    () => (project.shots ?? []).filter((s) => Boolean(s.preview_url)).length,
+    [project.shots],
+  );
+  const timelineVideoClips = useMemo(
+    () =>
+      (project.timeline_data?.tracks ?? [])
+        .filter((t) => t.kind === 'video' || t.id === 'V1')
+        .reduce((sum, t) => sum + (t.clips?.length ?? 0), 0),
+    [project.timeline_data],
+  );
+  const hasAnyVideoVisual = generatedVideoShots > 0 || timelineVideoClips > 0;
+  const activeFormatMeta = ALL_EXPORT_FORMATS.find((f) => f.id === format) || PRIMARY_EXPORT_FORMATS[0];
 
   const handleExport = async () => {
     setBusy(true);
     setLastResult(null);
+    setInlineError(null);
     const presetMap: Record<ExportFormatId, string> = {
       mp4_1080p: `1080p_${colorSpace.toLowerCase().replace('.', '')}`,
       mp4_4k: `4k_${colorSpace.toLowerCase().replace('.', '')}`,
@@ -246,9 +302,9 @@ export const ExportModal: React.FC<{
           '';
         const res = await narralumeApi.exportAudioOnly(project.id, firstAsset, 'wav');
         const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
-        const msg = String(res.message || `已生成 48kHz 纯音频母版（${loudness} LUFS）`);
+        const msg = String(res.message || '已生成高保真纯音频母版');
         setLastResult({ filename: `${project.id}_audio.wav`, dlUrl, summary: msg });
-        setToast(msg);
+        setToast(msg, 'success');
         return;
       }
       if (backendOnline && format === 'batch_all') {
@@ -263,7 +319,7 @@ export const ExportModal: React.FC<{
         const okCount = deliverables.filter((d) => d.status === 'succeeded' || Boolean(d.download_url)).length;
         const msg = `批量交付已完成：共处理 ${deliverables.length} 项规格（${okCount} 项已生成可下载文件）`;
         setLastResult({ summary: msg, deliverables });
-        setToast(msg);
+        setToast(msg, 'success');
         return;
       }
       if (backendOnline) {
@@ -305,33 +361,38 @@ export const ExportModal: React.FC<{
             filename: dlName,
             dlUrl,
             mime: dlMime,
-            summary: `服务端已真实合成并开始下载 ${dlName}（${colorSpace} · ${loudness} LUFS）`,
+            summary: `已合成并开始下载「${activeFormatMeta.title}」：${dlName}`,
           });
-          setToast(`真实视频导出完成：已开始下载 ${dlName}`);
+          setToast(`成片导出完成：已开始下载 ${dlName}`, 'success');
         } else if (dlName && dlContent) {
           triggerBrowserDownload(dlName, dlContent, dlMime);
-          setLastResult({ filename: dlName, content: dlContent, mime: dlMime, summary: `已生成并下载 ${dlName}（${colorSpace} · ${loudness} LUFS）` });
-          setToast(`导出完成：已自动下载 ${dlName}`);
+          setLastResult({
+            filename: dlName,
+            content: dlContent,
+            mime: dlMime,
+            summary: `已生成并开始下载「${activeFormatMeta.title}」：${dlName}`,
+          });
+          setToast(`导出完成：已自动下载 ${dlName}`, 'success');
         } else {
           const st = String(res.state || 'WAITING_DEVICE');
           const msg =
             st === 'succeeded'
-              ? `服务端导出完成（${presetMap[format]} · ${colorSpace} · ${loudness} LUFS）`
-              : `已创建真实导出任务（状态：${st}，等待本地渲染节点完成视频编码）`;
+              ? `导出已完成（${activeFormatMeta.title}）`
+              : '已创建导出任务，正在等待本机或渲染节点完成视频合成';
           setLastResult({ summary: msg });
-          setToast(msg);
+          setToast(msg, st === 'succeeded' ? 'success' : 'info');
         }
         return;
       }
 
-      // Offline / static preview graceful real file generation for .otio and .srt
+      // Offline / static preview graceful real file generation for project package and subtitles
       const safeTitleOff = (project.title || project.id).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 48);
       if (format === 'srt' || format === 'vtt') {
         const content = format === 'vtt' ? buildFallbackSubtitles(project, 'vtt') : buildFallbackSrt(project);
         const filename = `${safeTitleOff}.${format}`;
         triggerBrowserDownload(filename, content, 'text/plain;charset=utf-8');
-        setLastResult({ filename, content, mime: 'text/plain;charset=utf-8', summary: `已生成并下载双语字幕 ${filename}` });
-        setToast(`已导出字幕文件 ${filename}`);
+        setLastResult({ filename, content, mime: 'text/plain;charset=utf-8', summary: `已生成并下载字幕文件 ${filename}` });
+        setToast(`已导出字幕文件 ${filename}`, 'success');
       } else if (format === 'otio') {
         const content = JSON.stringify(
           {
@@ -345,15 +406,17 @@ export const ExportModal: React.FC<{
         );
         const filename = `${safeTitleOff}.otio`;
         triggerBrowserDownload(filename, content, 'application/json');
-        setLastResult({ filename, content, mime: 'application/json', summary: `已生成并下载专业工程包 ${filename}` });
-        setToast(`已导出工程包 ${filename}`);
+        setLastResult({ filename, content, mime: 'application/json', summary: `已生成并下载剪辑工程包 ${filename}` });
+        setToast(`已导出剪辑工程包 ${filename}`, 'success');
       } else {
-        const msg = `已锁定 ${presetMap[format]} 导出参数（${colorSpace} · ${loudness} LUFS），连接主控端后执行服务端无头渲染`;
+        const msg = `已保存「${activeFormatMeta.title}」导出偏好，连接主控端后即可执行视频合成渲染`;
         setLastResult({ summary: msg });
-        setToast(msg);
+        setToast(msg, 'warning');
       }
     } catch (err) {
-      setToast(`导出提示：${String(err)}`);
+      const friendly = formatApiError(err);
+      setInlineError(`导出失败：${friendly}`);
+      setToast(`导出失败：${friendly}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -365,107 +428,253 @@ export const ExportModal: React.FC<{
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
         <Dialog.Content
           data-testid="commercial-export-modal"
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[94vw] max-w-[680px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl"
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[94vw] max-w-[700px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-2xl"
         >
-          <div className="shrink-0 border-b border-[var(--border-subtle)] px-5 pb-3.5 pt-4">
+          {/* Fixed Header */}
+          <div className="shrink-0 border-b border-[var(--border-subtle)] px-5 pb-3 pt-4">
             <div className="flex items-center justify-between">
-              <Dialog.Title className="flex items-center gap-2 text-[17px] font-semibold">
+              <Dialog.Title className="flex items-center gap-2 text-[16.5px] font-semibold">
                 <Download className="h-4.5 w-4.5 text-[var(--accent)]" />
-                <span>导出成片与专业工程</span>
+                <span>导出成片与交付打包</span>
               </Dialog.Title>
               <Dialog.Close className="rounded-full p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
                 <X className="h-4 w-4" />
               </Dialog.Close>
             </div>
             <Dialog.Description className="mt-1 text-[12px] text-[var(--muted)]">
-              当前作品《{project.title}》· 所有画面、调色与字幕轨共用同一工程真源，保障导出所见即所得。
+              当前作品《{project.title}》· 所有画面、调色、配音与字幕共用同一份工程进度，确保导出所见即所得。
             </Dialog.Description>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {EXPORT_FORMATS.map((opt) => {
-                const selected = format === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-testid={`export-opt-${opt.id}`}
-                    onClick={() => setFormat(opt.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all ${
-                      selected
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--border)]'
-                    }`}
-                  >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-raised)]">
-                      {opt.icon}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="truncate text-[13px] font-semibold text-[var(--text)]">{opt.title}</span>
-                        <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
-                          {opt.badge}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{opt.desc}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5">
-            <div className="space-y-1.5">
-              <div className="text-[11.5px] font-medium text-[var(--muted)]">色彩空间标准</div>
-              <StudioSelect
-                value={colorSpace}
-                onValueChange={setColorSpace}
-                ariaLabel="色彩空间标准"
-                className="w-full"
-                options={[
-                  { value: 'Rec.709', label: 'Rec.709 商业发行标准' },
-                  { value: 'ACEScg', label: 'ACEScg 电影级广色域' },
-                ]}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <div className="text-[11.5px] font-medium text-[var(--muted)]">音频目标响度</div>
-              <StudioSelect
-                value={loudness}
-                onValueChange={setLoudness}
-                ariaLabel="音频目标响度"
-                className="w-full"
-                options={[
-                  { value: '-14', label: '-14 LUFS 流媒体标准' },
-                  { value: '-16', label: '-16 LUFS 竖屏短剧' },
-                  { value: '-23', label: '-23 LUFS 广电母版' },
-                ]}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <div className="text-[11.5px] font-medium text-[var(--muted)]">渲染执行位置</div>
-              <StudioSelect
-                value={executionMode}
-                onValueChange={(v) => setExecutionMode(v as 'auto' | 'local' | 'worker')}
-                ariaLabel="渲染执行位置"
-                className="w-full"
-                options={[
-                  { value: 'auto', label: '智能优先硬件加速渲染' },
-                  { value: 'worker', label: '派发至辅助机后台队列渲染' },
-                  { value: 'local', label: '本机立即合成成片' },
-                ]}
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2">
-              <div>
-                <div className="text-[12px] font-medium text-[var(--text)]">烧录硬字幕</div>
-                <div className="text-[10.5px] text-[var(--muted)]">将 T1 字幕轨直接压入成片画面</div>
+          {/* Inline Error Strip (Pinned above scroll area when present) */}
+          {inlineError && (
+            <div
+              role="alert"
+              data-testid="export-inline-error"
+              className="mx-5 mt-3 flex shrink-0 items-start justify-between gap-2.5 rounded-xl border border-rose-500/55 bg-rose-500/10 px-3.5 py-2.5 text-[12px] text-rose-700 dark:text-rose-200"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span className="leading-relaxed">{inlineError}</span>
               </div>
-              <StudioSwitch checked={burnSubtitles} onCheckedChange={setBurnSubtitles} ariaLabel="烧录硬字幕" />
+              <button
+                type="button"
+                onClick={() => setInlineError(null)}
+                className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium hover:bg-rose-500/15"
+              >
+                关闭
+              </button>
             </div>
-          </div>
+          )}
 
+          {/* Scrollable Middle Pane */}
+          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+            {/* Pre-Delivery Self-Check Notice */}
+            {!hasAnyVideoVisual ? (
+              <div
+                data-testid="export-precheck-notice"
+                className="flex items-start gap-2.5 rounded-xl border border-[var(--cinema-mark)]/40 bg-[var(--cinema-mark)]/8 px-3.5 py-2.5 text-[12px] leading-relaxed text-[var(--text)]"
+              >
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--cinema-mark)]" />
+                <div>
+                  <span className="font-semibold">交付前自检提醒：</span>
+                  当前作品共有 {totalShots} 个分镜，但尚未生成任何视频画面（0 个已出片镜头）。建议先在工作台生成镜头画面后再导出视频成片；您也可以现在先导出「专业剪辑工程打包」或字幕文件用于前期协作。
+                </div>
+              </div>
+            ) : generatedVideoShots < totalShots && totalShots > 0 ? (
+              <div
+                data-testid="export-precheck-notice"
+                className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 px-3.5 py-2 text-[11.5px] leading-relaxed text-[var(--muted)]"
+              >
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                <span>
+                  交付前自检：已完成 <strong className="text-[var(--text)]">{generatedVideoShots}/{totalShots}</strong> 个镜头画面，尚未生成的镜头在导出成片时将自动跳过。
+                </span>
+              </div>
+            ) : null}
+
+            {/* Primary Plain-Language Delivery Goals */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="font-semibold text-[var(--text)]">选择交付目标</span>
+                <span className="text-[11px] text-[var(--muted)]">已选：{activeFormatMeta.title}</span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {PRIMARY_EXPORT_FORMATS.map((opt) => {
+                  const selected = format === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`export-opt-${opt.id}`}
+                      onClick={() => setFormat(opt.id)}
+                      className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                        selected
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg)]/60 hover:border-[var(--border)]'
+                      }`}
+                    >
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-raised)]">
+                        {opt.icon}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="truncate text-[13px] font-semibold text-[var(--text)]">{opt.title}</span>
+                          <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+                            {opt.badge}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--muted)]">{opt.desc}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Quick Burn-in Subtitles Toggle (Plain Language) */}
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-3.5 py-2.5">
+              <div>
+                <div className="text-[12.5px] font-medium text-[var(--text)]">将字幕直接压入成片画面</div>
+                <div className="text-[11px] text-[var(--muted)]">开启后观众无需加载外挂字幕文件，播放即可看到字幕</div>
+              </div>
+              <StudioSwitch checked={burnSubtitles} onCheckedChange={setBurnSubtitles} ariaLabel="将字幕直接压入成片画面" />
+            </div>
+
+            {/* Collapsible Professional Post-Production Parameters */}
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45">
+              <button
+                type="button"
+                data-testid="export-pro-params-toggle"
+                onClick={() => setShowProParams((v) => !v)}
+                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[12px] font-medium text-[var(--muted)] transition hover:text-[var(--text)]"
+              >
+                <span className="flex items-center gap-1.5">
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>专业后期参数（色彩空间 / 响度标准 / 渲染位置 / 更多专业格式）</span>
+                </span>
+                {showProParams ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              </button>
+
+              {showProParams && (
+                <div className="space-y-3 border-t border-[var(--border-subtle)] px-3.5 pb-3.5 pt-3">
+                  <div className="space-y-1.5">
+                    <div className="text-[11.5px] font-medium text-[var(--muted)]">更多专业后期与字幕格式</div>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {PRO_EXPORT_FORMATS.map((opt) => {
+                        const selected = format === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`export-opt-${opt.id}`}
+                            onClick={() => setFormat(opt.id)}
+                            className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${
+                              selected
+                                ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--surface)]/80 hover:border-[var(--border)]'
+                            }`}
+                          >
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--surface-raised)]">
+                              {opt.icon}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="truncate text-[12px] font-medium text-[var(--text)]">{opt.title}</span>
+                                <span className="shrink-0 rounded-full bg-[var(--bg)] px-1.5 py-0.5 text-[9.5px] text-[var(--muted)]">
+                                  {opt.badge}
+                                </span>
+                              </div>
+                              <div className="truncate text-[10.5px] text-[var(--muted)]">{opt.desc}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <div className="text-[11.5px] font-medium text-[var(--muted)]">色彩空间标准</div>
+                      <StudioSelect
+                        value={colorSpace}
+                        onValueChange={setColorSpace}
+                        ariaLabel="色彩空间标准"
+                        className="w-full"
+                        options={[
+                          { value: 'Rec.709', label: 'Rec.709 商业发行标准' },
+                          { value: 'ACEScg', label: 'ACEScg 电影级广色域' },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="text-[11.5px] font-medium text-[var(--muted)]">音频目标响度</div>
+                      <StudioSelect
+                        value={loudness}
+                        onValueChange={setLoudness}
+                        ariaLabel="音频目标响度"
+                        className="w-full"
+                        options={[
+                          { value: '-14', label: '-14 LUFS 流媒体标准' },
+                          { value: '-16', label: '-16 LUFS 竖屏短剧' },
+                          { value: '-23', label: '-23 LUFS 广电母版' },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="text-[11.5px] font-medium text-[var(--muted)]">渲染执行位置</div>
+                      <StudioSelect
+                        value={executionMode}
+                        onValueChange={(v) => setExecutionMode(v as 'auto' | 'local' | 'worker')}
+                        ariaLabel="渲染执行位置"
+                        className="w-full"
+                        options={[
+                          { value: 'auto', label: '智能优先硬件加速渲染' },
+                          { value: 'worker', label: '派发至辅助机后台队列' },
+                          { value: 'local', label: '本机立即合成成片' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Embedded Multi-Agent Delivery Specialist Strip */}
+            <WorkstationAgentStrip
+              compact
+              station="export_delivery"
+              projectId={project.id}
+              agents={[
+                {
+                  role: 'thumbnail_title_packager',
+                  label: '封面与标题包装师',
+                  actionLabel: 'AI 封面建议与吸睛标题',
+                  hint: '生成适合不同平台的高点击率标题与封面构图建议',
+                },
+                {
+                  role: 'qc_inspector',
+                  label: '成片质检官',
+                  actionLabel: '交付前质检建议',
+                  hint: '核查镜头完整度、音画同步与发布前注意事项',
+                },
+              ]}
+              buildPrompt={(role) =>
+                role === 'thumbnail_title_packager'
+                  ? `请为作品《${project.title}》策划 3 个吸睛发布标题和 2 套高点击率封面画面构图建议。作品简介：${project.prompt || '暂无详细简介'}，交付规格：${activeFormatMeta.title}。`
+                  : `请对作品《${project.title}》进行交付前质检：共 ${totalShots} 个分镜，已生成画面 ${generatedVideoShots} 个，时间线视频片段 ${timelineVideoClips} 段，交付规格：${activeFormatMeta.title}。请指出导出前最需要确认的检查项。`
+              }
+              buildContext={() => ({
+                project_title: project.title,
+                total_shots: totalShots,
+                generated_shots: generatedVideoShots,
+                timeline_video_clips: timelineVideoClips,
+                selected_format: format,
+                burn_subtitles: burnSubtitles,
+              })}
+            />
+
+            {/* Export Result Banner */}
             {lastResult && (
               <div className="space-y-2 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/10 px-3.5 py-2.5 text-[12px] text-[var(--text)]">
                 <div className="flex items-center justify-between gap-2">
@@ -529,20 +738,26 @@ export const ExportModal: React.FC<{
             )}
           </div>
 
-          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-5 py-3.5">
-            <Dialog.Close className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[13px] text-[var(--muted)] hover:text-[var(--text)]">
-              关闭
-            </Dialog.Close>
-            <button
-              type="button"
-              data-testid="export-confirm-btn"
-              disabled={busy}
-              onClick={handleExport}
-              className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[13px] font-medium"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>{busy ? '正在生成…' : '确认导出'}</span>
-            </button>
+          {/* Fixed Bottom Action Bar */}
+          <div className="flex shrink-0 items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-5 py-3">
+            <span className="truncate text-[11.5px] text-[var(--muted)]">
+              当前规格：{activeFormatMeta.title}
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <Dialog.Close className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[13px] text-[var(--muted)] hover:text-[var(--text)]">
+                关闭
+              </Dialog.Close>
+              <button
+                type="button"
+                data-testid="export-confirm-btn"
+                disabled={busy}
+                onClick={handleExport}
+                className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[13px] font-medium disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{busy ? '正在生成…' : '确认导出'}</span>
+              </button>
+            </div>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

@@ -242,6 +242,10 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
     max_single = int(inputs.get("max_single_pass_frames", gpu_pacing.get("max_single_pass_frames", studio_td.get("max_single_pass_frames", 81))))
     cap = str(inputs.get("generation_capability") or capability)
     vid_resolved = resolve_capability_engine(cap, project_settings=settings_map, run_inputs=inputs)
+    from adapters.script_storyboard import optimize_shot_prompt
+    from narralume_controller.helpers import resolve_active_cognition_provider
+    prompt_prov = resolve_active_cognition_provider(db, role="prompt_engineer") if bool(inputs.get("auto_optimize_prompts", True)) else None
+    char_dicts_opt = [{"name": c.name, "appearance": c.appearance, "costume": c.costume} for c in chars]
 
     job_ids, shot_latest_job, shot_positions, reused_count, cursor_frame = [], {}, {}, 0, 0
     for sh in shots:
@@ -265,6 +269,12 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
             prompt_text = f"{prompt_text} | 风格圣经：{sb_tags}"
         if pack_notes and pack_notes not in prompt_text:
             prompt_text = f"{prompt_text} | 资产参考：{pack_notes}"
+        if prompt_prov is not None:
+            opt_res = optimize_shot_prompt(prompt_text, camera=sh.camera or {}, characters=char_dicts_opt, mood=str(settings_map.get("style_mood") or "电影质感"), style_bible=sb_doc, active_provider=prompt_prov, target_engine=f"{cap} / {vid_resolved['model_id']}")
+            if opt_res.get("mode") == "live_llm" and str(opt_res.get("optimized_prompt") or "").strip():
+                prompt_text = str(opt_res["optimized_prompt"]).strip()
+                if opt_neg := str(opt_res.get("negative_prompt") or "").strip():
+                    sb_neg = f"{sb_neg}, {opt_neg}" if sb_neg else opt_neg
         merged_refs = list(dict.fromkeys([*(sh.ref_asset_ids or []), *char_ref_ids, *pack_ref_ids]))
         base_params = {**(vid_resolved["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "prompt": prompt_text, **({"negative_prompt": sb_neg} if sb_neg else {}), "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": post_upscale_enabled, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": dur_f, "timeline_start_frame": shot_positions[sh.id][0], "camera": sh.camera or {}, "character_ref": bool(char_ref_ids or pack_ref_ids), "character_ref_asset_ids": char_ref_ids, "reference_pack_ids": [pk.id for pk in packs], "engine_spec": vid_resolved["engine_spec"], **({"lora_name": lora_lock} if lora_lock else {})}
         base_digest_payload = {"cap": cap, "model": vid_resolved["model_id"], "prompt": prompt_text, "assets": merged_refs, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": gen_fps}

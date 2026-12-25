@@ -1197,7 +1197,7 @@ export const StudioPrevisTools: React.FC<{
             {/* Camera blocking keyframe marker */}
             <mesh position={[active.pos[0] * 0.45, 0.12, active.pos[2] * 0.45]}>
               <coneGeometry args={[0.14, 0.3, 4]} />
-              <meshStandardMaterial color="#F59E0B" wireframe />
+              <meshStandardMaterial color="#38BDF8" wireframe />
             </mesh>
           </Canvas>
         </div>

@@ -14,6 +14,7 @@ import {
 
 import { MediaPreview } from './MediaPreview';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
+import { WorkstationAgentStrip } from './WorkstationAgentStrip';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { LibraryAsset } from './AssetLibraryPanel';
@@ -165,8 +166,8 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
         const items = (res.items || []) as unknown as LibraryAsset[];
         setLocalAssets(items);
       })
-      .catch(() => {});
-  }, [backendOnline, availableAssets.length]);
+      .catch((err) => setToast(`加载参考备选素材失败：${formatApiError(err)}`, 'warning'));
+  }, [backendOnline, availableAssets.length, setToast]);
 
   useEffect(() => {
     if (pendingAsset) {
@@ -240,22 +241,25 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
 
   const handleAppendShotState = async (pack: ReferencePackRecord) => {
     const draft = stateDrafts[pack.id] || { shot: '镜 01', wardrobe: '' };
-    if (!draft.wardrobe.trim()) return;
+    if (!draft.wardrobe.trim()) {
+      setToast('请先填写该镜头的服装、发饰或道具变化说明再记录', 'warning');
+      return;
+    }
     const nextStates = [
       ...(pack.shot_states || []),
       { shot_label: draft.shot || '镜 01', wardrobe: draft.wardrobe.trim(), expression: '延续主状态', note: '跨镜头一致性锁定' },
     ];
-    setPacks((prev) => prev.map((p) => (p.id === pack.id ? { ...p, shot_states: nextStates } : p)));
-    setStateDrafts((prev) => ({ ...prev, [pack.id]: { shot: draft.shot, wardrobe: '' } }));
     if (backendOnline) {
       try {
         await narralumeApi.updateReferencePack(pack.id, { shot_states: nextStates });
       } catch (err) {
-        setToast(`保存镜头造型备注失败：${formatApiError(err)}`);
+        setToast(`保存镜头造型备注失败：${formatApiError(err)}`, 'error');
         return;
       }
     }
-    setToast(`已记录「${pack.name}」的镜头造型备注`);
+    setPacks((prev) => prev.map((p) => (p.id === pack.id ? { ...p, shot_states: nextStates } : p)));
+    setStateDrafts((prev) => ({ ...prev, [pack.id]: { shot: draft.shot, wardrobe: '' } }));
+    setToast(`已记录「${pack.name}」的镜头造型备注`, 'success');
   };
 
   const visiblePacks = packs.filter((p) => p.pack_type === packType);
@@ -264,6 +268,43 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
   return (
     <div className="space-y-5">
       {/* 4-Category Visual Mode Bar */}
+      <WorkstationAgentStrip
+        compact
+        station="reference-packs"
+        projectId={projectId}
+        agents={[
+          {
+            role: 'character_designer',
+            label: '角色造型设计师',
+            actionLabel: '生成角色/外观锚点描述',
+            hint: '输出可直接锁脸锁穿搭的清晰视觉锚点描述与跨镜头连贯提示词',
+          },
+          {
+            role: 'asset_librarian',
+            label: '素材归档管理官',
+            actionLabel: '参考图配比建议',
+            hint: '建议正脸、侧脸、全景与道具细节参考图的最佳搭配与锁脸权重',
+          },
+        ]}
+        buildPrompt={(role) => {
+          const subject = name.trim() || `${activeMeta.shortName}主设定`;
+          if (role === 'character_designer') {
+            return `请为「${activeMeta.label}」中的「${subject}」（当前描述：${description.trim() || '待补充'}，已选参考图 ${selectedAssetIds.length} 张）撰写一份清晰稳定的视觉外观锁定描述，便于全剧跨镜头保持一致。`;
+          }
+          return `当前「${activeMeta.label}」已有 ${visiblePacks.length} 个参考包，正在新建「${subject}」（已选 ${selectedAssetIds.length} 张参考图）。请给出参考图角度覆盖、权重分配与跨镜头防穿帮归档建议。`;
+        }}
+        buildContext={() => ({
+          pack_type: packType,
+          pack_name: name.trim(),
+          selected_assets_count: selectedAssetIds.length,
+          existing_packs_count: visiblePacks.length,
+        })}
+        onApplyResult={(_role, data) => {
+          setDescription((prev) => (prev.trim() ? `${prev.trim()}；${data.summary}` : data.summary));
+        }}
+        applyLabel="填入视觉特征描述"
+      />
+
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {PACK_META.map((t) => {
           const Icon = t.icon;
@@ -458,9 +499,15 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
                       type="button"
                       title="删除参考包"
                       onClick={async () => {
-                        if (backendOnline) await narralumeApi.deleteReferencePack(pack.id).catch(() => {});
-                        setPacks((prev) => prev.filter((x) => x.id !== pack.id));
-                        setToast(`已删除参考包「${pack.name}」`);
+                        try {
+                          if (backendOnline) {
+                            await narralumeApi.deleteReferencePack(pack.id);
+                          }
+                          setPacks((prev) => prev.filter((x) => x.id !== pack.id));
+                          setToast(`已删除参考包「${pack.name}」`, 'success');
+                        } catch (err) {
+                          setToast(`删除参考包失败：${formatApiError(err)}`, 'error');
+                        }
                       }}
                       className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--error)]/10 hover:text-[var(--error)]"
                     >

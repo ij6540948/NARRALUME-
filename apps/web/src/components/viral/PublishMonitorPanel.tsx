@@ -5,16 +5,17 @@ import {
   AlertTriangle,
   ExternalLink,
   Eye,
-  Flame,
   Import,
   Loader2,
   Monitor,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
 
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -124,6 +125,10 @@ export const PublishMonitorPanel: React.FC = () => {
   const [snapLikes, setSnapLikes] = useState('');
   const [snapRet3, setSnapRet3] = useState('');
   const [snapComp, setSnapComp] = useState('');
+  const [growthBusyId, setGrowthBusyId] = useState<string | null>(null);
+  const [growthReviews, setGrowthReviews] = useState<
+    Record<string, { summary: string; suggestions: string[]; mode: string; title: string }>
+  >({});
 
   const loadList = async () => {
     if (!backendOnline) return;
@@ -132,8 +137,8 @@ export const PublishMonitorPanel: React.FC = () => {
       setItems((res.items || []) as unknown as PublishMonitorRecord[]);
       if (res.summary) setSummary(res.summary);
       setYtDlpOk(Boolean(res.yt_dlp_available));
-    } catch {
-      // ignore offline
+    } catch (err) {
+      setToast(`加载发布监控清单失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -180,36 +185,50 @@ export const PublishMonitorPanel: React.FC = () => {
   };
 
   const handlePollSingle = async (id: string) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法巡检公开播放数据', 'warning');
+      return;
+    }
     setPollingId(id);
     try {
       await narralumeApi.pollPublishMonitor(id);
       await loadList();
-      setToast('已刷新该作品最新公开播放与互动数据');
+      setToast('已刷新该作品最新公开播放与互动数据', 'success');
     } catch (err) {
-      setToast(`巡检提示：${formatApiError(err)}`);
+      setToast(`巡检失败：${formatApiError(err)}`, 'error');
     } finally {
       setPollingId(null);
     }
   };
 
   const handlePollAll = async () => {
-    if (!backendOnline || busyPollAll) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法执行全量巡检', 'warning');
+      return;
+    }
+    if (busyPollAll) return;
     setBusyPollAll(true);
     try {
       const res = await narralumeApi.pollAllPublishMonitors();
       setItems((res.items || []) as unknown as PublishMonitorRecord[]);
       if (res.summary) setSummary(res.summary);
-      setToast(`已完成全量巡检（更新 ${res.polled_count} 条在监视频）`);
+      setToast(`已完成全量巡检（更新 ${res.polled_count} 条在监视频）`, 'success');
     } catch (err) {
-      setToast(`全量巡检提示：${formatApiError(err)}`);
+      setToast(`全量巡检失败：${formatApiError(err)}`, 'error');
     } finally {
       setBusyPollAll(false);
     }
   };
 
   const handleSaveSnapshot = async (id: string) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法保存创作者后台快照', 'warning');
+      return;
+    }
+    if (!snapViews.trim() && !snapLikes.trim() && !snapRet3.trim() && !snapComp.trim()) {
+      setToast('请至少填写一项播放量、点赞、3 秒留存或完播率数据后再保存', 'warning');
+      return;
+    }
     try {
       await narralumeApi.recordPublishMonitorSnapshot(id, {
         views: snapViews.trim() ? Number(snapViews) : undefined,
@@ -223,14 +242,17 @@ export const PublishMonitorPanel: React.FC = () => {
       setSnapRet3('');
       setSnapComp('');
       await loadList();
-      setToast('已写入创作者后台播放/留存/完播快照并更新趋势曲线');
+      setToast('已写入创作者后台播放/留存/完播快照并更新趋势曲线', 'success');
     } catch (err) {
-      setToast(`保存快照失败：${formatApiError(err)}`);
+      setToast(`保存快照失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleCsvImport = async (file: File) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，启动主控后可导入创作者后台报表', 'warning');
+      return;
+    }
     try {
       const text = await file.text();
       const rows: Array<Record<string, unknown>> = [];
@@ -286,8 +308,81 @@ export const PublishMonitorPanel: React.FC = () => {
     return { text: '首轮追踪中', cls: 'bg-[var(--accent-soft)] text-[var(--text)] border-[var(--border)]' };
   };
 
+  const handleLearnFromPublishItem = async (item: PublishMonitorRecord) => {
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法呼叫发布增长复盘官', 'warning');
+      return;
+    }
+    const an = item.analytics;
+    setGrowthBusyId(item.id);
+    try {
+      const res = await narralumeApi.workstationAssistAgent({
+        role: 'performance_growth_analyst',
+        station: 'publish-monitor',
+        project_id: item.project_id || projects[0]?.id,
+        prompt: `请基于以下已发布视频的真实数据给出配方复盘结论、胜率因子归因与下一轮开场钩子/节奏优化动作：作品《${item.title}》，平台 ${item.platform}（${item.market}），开场钩子：${item.hook_label || '未标注'}，当前播放 ${an?.latest_views ?? '未公开'}，小时增速 ${an?.views_per_hour ?? '暂无'}/h，3秒留存 ${an?.retention_3s_pct ?? '暂无'}%，完播率 ${an?.completion_rate_pct ?? '暂无'}%，状态：${an?.alert_level || 'tracking'}。`,
+        context: {
+          monitor_id: item.id,
+          title: item.title,
+          platform: item.platform,
+          market: item.market,
+          hook_label: item.hook_label,
+          analytics: an || {},
+        },
+      });
+      setGrowthReviews((prev) => ({
+        ...prev,
+        [item.id]: {
+          summary: res.summary || '已完成本作品数据复盘与下一轮配方建议',
+          suggestions: Array.isArray(res.suggestions) ? res.suggestions : [],
+          mode: res.mode,
+          title: res.agent_title || '发布回流与配方迭代复盘专家',
+        },
+      }));
+      setViralCampaign({
+        projectId: item.project_id || projects[0]?.id || '',
+        targetMarket: item.market || 'US',
+      });
+      setToast(
+        res.mode === 'live_llm'
+          ? `已由【${res.agent_title || '增长复盘官'}】生成回流复盘与下一轮配方建议`
+          : '已生成基础复盘结构指引（连接外接 AI 大脑后可解锁深度数据归因）',
+        res.mode === 'live_llm' ? 'success' : 'warning',
+      );
+    } catch (err) {
+      setToast(`回流复盘分析失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setGrowthBusyId(null);
+    }
+  };
+
   return (
     <div data-testid="publish-monitor-panel" className="space-y-5">
+      <WorkstationAgentStrip
+        compact
+        station="publish-monitor"
+        projectId={projectId || projects[0]?.id}
+        agents={[
+          {
+            role: 'performance_growth_analyst',
+            label: '发布复盘分析师',
+            actionLabel: '全盘数据复盘与迭代建议',
+            hint: '综合分析全部在监视频的播放增速、3 秒留存与完播率，提炼下一轮爆款配方权重',
+          },
+        ]}
+        buildPrompt={() => {
+          const briefRows = items
+            .slice(0, 6)
+            .map(
+              (it) =>
+                `《${it.title}》(${it.platform}/${it.market}, 播放:${it.analytics?.latest_views ?? '待补录'}, 3s留存:${it.analytics?.retention_3s_pct ?? '-'}%, 完播:${it.analytics?.completion_rate_pct ?? '-'}%)`,
+            )
+            .join('；');
+          return `当前在监发布作品共 ${summary.total_monitored || items.length} 条，总播放 ${summary.total_views || 0}，起量爆款 ${summary.breakout_count || 0} 条，停滞预警 ${summary.stalled_count || 0} 条。明细：${briefRows || '尚未录入具体作品'}。请给出跨平台胜率因子总结与下一批 A/B 开场钩子实验建议。`;
+        }}
+        buildContext={() => ({ summary, monitored_count: items.length })}
+      />
+
       {/* Top 4-Card Commercial KPI Strip */}
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         <div className="surface-card p-4">
@@ -321,7 +416,7 @@ export const PublishMonitorPanel: React.FC = () => {
         <div className="surface-card p-4">
           <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
             <span>爆款起量 / 停滞预警</span>
-            <Flame className="h-3.5 w-3.5 text-[var(--cinema-mark)]" />
+            <TrendingUp className="h-3.5 w-3.5 text-[var(--accent)]" />
           </div>
           <div className="timecode mt-1.5 flex items-baseline gap-2 text-[24px] font-semibold">
             <span className="text-[var(--cinema-mark)]">{summary.breakout_count || 0}</span>
@@ -369,6 +464,13 @@ export const PublishMonitorPanel: React.FC = () => {
               type="button"
               data-testid="monitor-poll-all-btn"
               disabled={busyPollAll || items.length === 0}
+              title={
+                items.length === 0
+                  ? '请先在下方添加至少一条已发布视频链接后再执行全量巡检'
+                  : busyPollAll
+                    ? '正在全量巡检，请稍候'
+                    : '立即巡检全部在监视频的最新播放与互动指标'
+              }
               onClick={handlePollAll}
               className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
             >
@@ -673,17 +775,53 @@ export const PublishMonitorPanel: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setToast('请在跨市场量产右侧回流面板确认变体胜率因子，系统已同步关联工程');
-                        setViralCampaign({ projectId: item.project_id || projects[0]?.id || '' });
-                        navigate('/viral?view=adapt');
-                      }}
-                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                      data-testid={`monitor-growth-learn-btn-${item.id}`}
+                      disabled={growthBusyId === item.id}
+                      title={
+                        growthBusyId === item.id
+                          ? '正在调用发布增长复盘专家生成迭代建议…'
+                          : '调用发布增长复盘专家分析该作品数据并生成下一轮配方迭代建议'
+                      }
+                      onClick={() => void handleLearnFromPublishItem(item)}
+                      className="flex items-center gap-1 rounded-full border border-[var(--accent)]/45 bg-[var(--accent-soft)]/50 px-2.5 py-0.5 font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
                     >
-                      回流配方学习
+                      {growthBusyId === item.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3 text-[var(--accent)]" />
+                      )}
+                      <span>{growthBusyId === item.id ? 'AI 复盘分析中…' : '回流配方学习'}</span>
                     </button>
                   </div>
                 </div>
+
+                {growthReviews[item.id] && (
+                  <div
+                    data-testid={`monitor-growth-review-${item.id}`}
+                    className="space-y-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/25 p-3 text-[12px]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--text)]">
+                        【{growthReviews[item.id].title}】回流迭代复盘
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/viral?view=adapt')}
+                        className="rounded-full border border-[var(--accent)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                      >
+                        带着结论去改编复投 →
+                      </button>
+                    </div>
+                    <p className="leading-relaxed text-[var(--text)]">{growthReviews[item.id].summary}</p>
+                    {growthReviews[item.id].suggestions.length > 0 && (
+                      <ul className="list-disc space-y-0.5 pl-4 text-[11.5px] text-[var(--muted)]">
+                        {growthReviews[item.id].suggestions.slice(0, 4).map((sg, idx) => (
+                          <li key={idx}>{sg}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
 
                 {an?.alert_level === 'needs_manual_stats' && (
                   <div className="flex items-center gap-2 rounded-xl bg-[var(--surface-raised)]/80 px-3 py-2 text-[11.5px] text-[var(--muted)]">

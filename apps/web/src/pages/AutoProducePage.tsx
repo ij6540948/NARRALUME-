@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   BarChart3,
   CheckCircle2,
   ChevronRight,
@@ -40,6 +41,7 @@ import { MediaPreview } from '@/components/MediaPreview';
 import { SeriesAutomationCockpit } from '@/components/SeriesAutomationCockpit';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
@@ -66,6 +68,16 @@ const BATCH_RUN_STATE_LABELS: Record<string, string> = {
   CANCELLED: '已取消',
   CANCELED: '已取消',
 };
+
+function humanizePipelineText(raw: string): string {
+  return String(raw || '')
+    .replace(/条件路由判断/g, '流程条件分支')
+    .replace(/条件\s*=\s*False/gi, '按备选分支跳过')
+    .replace(/条件\s*=\s*True/gi, '满足条件进入主路')
+    .replace(/inputs\.mode\s*==\s*['"]?pro['"]?/gi, '专业画质模式')
+    .replace(/React\s*Flow/gi, '可视化编排画布')
+    .replace(/Hypit\s*SVML/gi, '结构化多变体引擎');
+}
 
 export const AutoProducePage: React.FC = () => {
   const navigate = useNavigate();
@@ -119,6 +131,8 @@ export const AutoProducePage: React.FC = () => {
   const [exportOpen, setExportOpen] = useState(false);
   const [showClusterTelemetry, setShowClusterTelemetry] = useState(false);
   const [clusterWorkers, setClusterWorkers] = useState<Array<Record<string, unknown>>>([]);
+  const [temporalConnected, setTemporalConnected] = useState<boolean | null>(null);
+  const [temporalHint, setTemporalHint] = useState<string>('');
   const [manualPausedFallback, setManualPausedFallback] = useState(false);
 
   // Real interactive shot-by-shot preview player (replaces static w-1/4 bar)
@@ -195,26 +209,50 @@ export const AutoProducePage: React.FC = () => {
     narralumeApi
       .listJobs(project.id)
       .then((res) => setProjectJobs(res.items || []))
-      .catch(() => {});
-  }, [backendOnline, project?.id, showLogDrawer, inspectedStageId]);
+      .catch((err) => {
+        if (showLogDrawer) setToast(`加载项目任务队列失败：${formatApiError(err)}`, 'warning');
+      });
+  }, [backendOnline, project?.id, showLogDrawer, inspectedStageId, setToast]);
 
   const activeRun = project ? workflowRuns[project.id] : undefined;
+  const activeRunStateUpper = String(activeRun?.state || '').toUpperCase();
+  const isRunCompleted = activeRunStateUpper === 'SUCCEEDED' || activeRunStateUpper === 'COMPLETED';
+  const isRunFailed = activeRunStateUpper === 'FAILED' || activeRunStateUpper === 'PARTIAL_FAILED';
+  const isRunCancelled = activeRunStateUpper === 'CANCELLED' || activeRunStateUpper === 'CANCELED';
+  const isRunTerminal =
+    isRunCompleted ||
+    isRunFailed ||
+    isRunCancelled ||
+    ['DEGRADED_PREVIEW', 'NEEDS_REVIEW', 'PARTIAL_COMPLETED', 'WAITING_LOCALIZATION', 'WAITING_AI_HANDOFF'].includes(activeRunStateUpper);
   const hasActiveAutoJobs = Boolean(
-    (activeRun && ['RUNNING', 'WAITING_DEVICE'].includes(activeRun.state)) ||
-      projectJobs.some((j) => ['running', 'leased', 'queued'].includes(String(j.state || '').toLowerCase())),
+    !isRunTerminal &&
+      ((activeRun && ['RUNNING', 'WAITING_DEVICE'].includes(activeRunStateUpper)) ||
+        projectJobs.some((j) => ['running', 'leased', 'queued'].includes(String(j.state || '').toLowerCase()))),
   );
   const livePreview = useLiveJobPreview(project?.id, backendOnline, hasActiveAutoJobs);
 
   useEffect(() => {
     if (!backendOnline) return;
     narralumeApi
+      .getHealth()
+      .then((h) => {
+        const orch = (h?.orchestrator || {}) as Record<string, unknown>;
+        if (typeof orch.connected === 'boolean') {
+          setTemporalConnected(orch.connected);
+          setTemporalHint(String(orch.endpoint || orch.address || '127.0.0.1:7233'));
+        }
+      })
+      .catch(() => {});
+    narralumeApi
       .getCluster()
       .then((res) => {
         const list = (res.workers || res.items || []) as Array<Record<string, unknown>>;
         if (Array.isArray(list)) setClusterWorkers(list);
       })
-      .catch(() => {});
-  }, [showClusterTelemetry, backendOnline]);
+      .catch((err) => {
+        if (showClusterTelemetry) setToast(`读取机群节点状态失败：${formatApiError(err)}`, 'warning');
+      });
+  }, [showClusterTelemetry, backendOnline, setToast]);
 
   useEffect(() => {
     if (activeRun && activeRun.state !== 'WAITING_MANUAL') {
@@ -326,11 +364,22 @@ export const AutoProducePage: React.FC = () => {
     accF += dur;
   }
 
-  // Honest progress derived strictly from completed pipeline steps (never fabricated by timers)
+  // Honest progress derived strictly from completed pipeline steps (single source of truth for buttons, preview & dock)
   const completedSteps = steps.filter((s) => s.state === 'SUCCEEDED').length;
-  const realProgressPct = Math.round((completedSteps / Math.max(1, steps.length)) * 100);
-  const isPaused = run?.state === 'WAITING_MANUAL' || manualPausedFallback;
-  const isWaitingApproval = run?.state === 'WAITING_APPROVAL';
+  const realProgressPct = isRunCompleted ? 100 : Math.round((completedSteps / Math.max(1, steps.length)) * 100);
+  const isPaused = !isRunTerminal && (activeRunStateUpper === 'WAITING_MANUAL' || activeRunStateUpper === 'PAUSED' || manualPausedFallback);
+  const isWaitingApproval = activeRunStateUpper === 'WAITING_APPROVAL';
+  const isActivelyRunning = Boolean(run) && !isPaused && !isWaitingApproval && !isRunTerminal;
+  const effectiveLivePreview = isActivelyRunning
+    ? livePreview
+    : { ...livePreview, hasLivePreview: false, activeJobId: null, shotId: null, activePreviews: [] };
+
+  const openGlobalTasksDrawer = () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('narralume:open-tasks'));
+    }
+    setShowLogDrawer((v) => !v);
+  };
 
   const aspect = String(project?.settings?.aspect || '16:9');
   const resolution = project?.settings?.height === 2160 ? '4K' : project?.settings?.height === 720 ? '720p' : '1080p';
@@ -487,12 +536,16 @@ export const AutoProducePage: React.FC = () => {
         const res = await narralumeApi.startProductionRun(targetPlan.plan_id);
         setActiveProdRunId(res.run_id);
         setBatchRunState(String(res.state || 'RUNNING'));
-        const q = await narralumeApi.getProductionQuality(res.run_id).catch(() => null);
-        if (q?.unreadable_reason) {
-          setQualityChecks((prev) => [
-            { check: '生产批次工件完整性', status: 'BLOCKED', detail: q.unreadable_reason || '等待算力机执行完成', reviewer: 'technical' },
-            ...prev.slice(0, 2),
-          ]);
+        try {
+          const q = await narralumeApi.getProductionQuality(res.run_id);
+          if (q?.unreadable_reason) {
+            setQualityChecks((prev) => [
+              { check: '生产批次工件完整性', status: 'BLOCKED', detail: q.unreadable_reason || '等待算力机执行完成', reviewer: 'technical' },
+              ...prev.slice(0, 2),
+            ]);
+          }
+        } catch (qErr) {
+          setToast(`批量生产已启动，但质检状态同步失败：${formatApiError(qErr)}`, 'warning');
         }
         const stLbl = BATCH_RUN_STATE_LABELS[String(res.state || '').toUpperCase()] || String(res.state || '已提交');
         setToast(`已创建批量变体生产批次 ${res.run_id.slice(0, 8)}（状态：${stLbl} · 共 ${res.job_ids.length} 个队列任务）`);
@@ -516,7 +569,7 @@ export const AutoProducePage: React.FC = () => {
     setQualityChecks((prev) => [newItem, ...prev]);
     if (backendOnline && activeProdRunId) {
       try {
-        const arts = await narralumeApi.getProductionQuality(activeProdRunId).catch(() => null);
+        const arts = await narralumeApi.getProductionQuality(activeProdRunId);
         const realSha =
           String(((arts?.artifacts || []) as Array<Record<string, unknown>>).find((a) => typeof a.sha256 === 'string' && String(a.sha256).length === 64)?.sha256 || '') ||
           String((run?.outputs as Record<string, unknown> | undefined)?.master_sha256 || '');
@@ -684,6 +737,33 @@ export const AutoProducePage: React.FC = () => {
           </div>
         </div>
 
+        {/* Formal Temporal Orchestrator Offline Guidance Banner (Prevents mystery 503 when launching auto runs) */}
+        {backendOnline && temporalConnected === false && (
+          <div
+            data-testid="auto-temporal-offline-banner"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-rose-500/[0.08] px-4 py-3 text-[12.5px]"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-[var(--text)]">
+                  正式耐久自动编排服务（Temporal）当前未连接（{temporalHint || '127.0.0.1:7233'}）
+                </div>
+                <div className="text-[11.5px] text-[var(--muted)]">
+                  单集/整剧自动流水线依赖正式耐久编排底座执行断点续跑与审批保护；单镜生图、视频生成、超分补帧及引导/手动剪辑不受影响，可直接使用。
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/settings?tab=system')}
+              className="shrink-0 rounded-full border border-rose-500/40 bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
+            >
+              前往设置一键部署 / 启动
+            </button>
+          </div>
+        )}
+
         {/* On-Demand Collapsible GPU Cluster Telemetry Strip (Hidden by default to keep film canvas clean) */}
         {showClusterTelemetry && (
           <div
@@ -745,8 +825,52 @@ export const AutoProducePage: React.FC = () => {
         )}
 
         {/* SUB-TAB 1: PIPELINE PANORAMA */}
+        {prodScope === 'single' && project && (
+          <WorkstationAgentStrip
+            compact
+            station="auto-produce"
+            projectId={project.id}
+            agents={[
+              { role: 'qc_inspector', label: '成片质检官', actionLabel: 'AI 质检评估', hint: '对当前流水线成片画质、节奏与瑕疵做快速复核建议' },
+              { role: 'consistency_auditor', label: '角色一致性复审', actionLabel: '一致性复审', hint: '核查跨镜头人物脸部、服装与光影风格连贯性' },
+              { role: 'take_critic', label: '多候选审片选优', actionLabel: '审片选优', hint: '评估多候选镜头表演张力、构图与提示词贴合度' },
+              { role: 'workflow_architect', label: '编排架构师', actionLabel: '优化流程编排', hint: '基于当前项目目标推荐更高效的自动化流水线拓扑' },
+            ]}
+            buildPrompt={(role) => {
+              const title = project.title || '当前短片工程';
+              const brief = inlineBrief || project.prompt || title;
+              if (role === 'workflow_architect') {
+                return `请为项目《${title}》（${shots.length} 镜，${aspect}，${resolution}，主题：${brief}）给出最优自动化流水线编排与卡点优化建议。`;
+              }
+              if (role === 'consistency_auditor') {
+                return `请复审项目《${title}》（共 ${shots.length} 个分镜，已锁定 ${lockedCount} 镜）的角色外观、服装与全片色调一致性风险及修正建议。`;
+              }
+              if (role === 'take_critic') {
+                return `请围绕项目《${title}》当前 ${shots.length} 个分镜（主题：${brief}），给出多候选镜头筛选标准与重点抽检维度。`;
+              }
+              return `请对项目《${title}》（流水线进度 ${realProgressPct}%，状态 ${activeRunStateUpper || '待命'}）给出成片视觉与音画质检复核要点。`;
+            }}
+            buildContext={() => ({
+              project_title: project.title,
+              shots_count: shots.length,
+              locked_count: lockedCount,
+              run_state: activeRunStateUpper || 'IDLE',
+              aspect,
+              resolution,
+            })}
+            onApplyResult={(role, data) => {
+              if (role === 'workflow_architect') {
+                setSubTab('dag');
+              } else {
+                setReviewNote((prev) => (prev.trim() ? `${prev.trim()}\n${data.summary}` : data.summary));
+              }
+            }}
+            applyLabel="写入复核意见 / 应用建议"
+          />
+        )}
+
         {prodScope === 'single' && project && subTab === 'pipeline' && (
-          <>
+          <div className="space-y-4 pb-24">
             {/* Top Row: Hero Pipeline Status + Production Settings */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
               <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.28fr_1fr]">
@@ -759,10 +883,10 @@ export const AutoProducePage: React.FC = () => {
                     muted={previewMuted}
                     className="aspect-[16/9] h-full w-full object-cover"
                   />
-                  <LiveSamplingOverlay preview={livePreview} />
+                  <LiveSamplingOverlay preview={effectiveLivePreview} />
                   <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/68 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
-                      {run && !isPaused && (
+                      {isActivelyRunning && (
                         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--cinema-mark)]" />
                       )}
                       <span>镜头 {activePreviewIdx + 1}/{shots.length} · {activePreviewShot?.title}</span>
@@ -818,12 +942,12 @@ export const AutoProducePage: React.FC = () => {
                       <Maximize2 className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   </div>
-                  {livePreview.activePreviews.length > 1 && (
+                  {effectiveLivePreview.activePreviews.length > 1 && (
                     <div
                       data-testid="multi-gpu-live-strip"
                       className="grid grid-cols-2 gap-1.5 border-t border-white/10 bg-black/80 p-2 sm:grid-cols-3"
                     >
-                      {livePreview.activePreviews.slice(0, 6).map((ap) => (
+                      {effectiveLivePreview.activePreviews.slice(0, 6).map((ap) => (
                         <div
                           key={ap.active_job_id}
                           className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[10.5px] text-white/85"
@@ -853,20 +977,24 @@ export const AutoProducePage: React.FC = () => {
                         ? '已暂停 · 人工接管中'
                         : isWaitingApproval
                           ? '待人工审批分镜'
-                          : run
-                            ? run.state === 'SUCCEEDED'
-                              ? '全自动成片已完成'
-                              : `正在推进流水线 · 共 ${shots.length} 镜`
-                            : videoWorkersOnline > 0
-                              ? '全自动生产已就绪 · 可一键启动'
-                              : '全自动生产待命 · 等待算力机上线'}
+                          : isRunCompleted
+                            ? '全自动成片已完成'
+                            : isRunFailed
+                              ? '流水线存在异常 · 可检查后重试'
+                              : isRunCancelled
+                                ? '流水线已停止 · 可重新启动'
+                                : isActivelyRunning
+                                  ? `正在推进流水线 · 共 ${shots.length} 镜`
+                                  : videoWorkersOnline > 0
+                                    ? '全自动生产已就绪 · 可一键启动'
+                                    : '全自动生产待命 · 等待算力机上线'}
                     </h1>
 
                     <div className="mt-3 flex items-center gap-3">
                       <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
                         <div
-                          style={{ width: `${Math.max(run && !isPaused ? 8 : 0, realProgressPct)}%` }}
-                          className={`h-full rounded-full bg-[var(--accent)] transition-all duration-500 ${run && !isPaused ? 'cinema-sweep' : ''}`}
+                          style={{ width: `${Math.max(isActivelyRunning ? 8 : 0, realProgressPct)}%` }}
+                          className={`h-full rounded-full bg-[var(--accent)] transition-all duration-500 ${isActivelyRunning ? 'cinema-sweep' : ''}`}
                         />
                       </div>
                       <span className="timecode text-[15px] font-semibold text-[var(--text)]">
@@ -877,13 +1005,15 @@ export const AutoProducePage: React.FC = () => {
                     <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
                       {isPaused
                         ? '流水线已安全暂停在当前检查点，可锁定满意镜头、在当前页直接修改任意阶段或单镜后继续。'
-                        : run
-                          ? videoWorkersOnline > 0
-                            ? `已连接 ${videoWorkersOnline} 台本地主力算力节点 · 系统将按步骤依次产出分镜、实片并质检合成。`
-                            : '当前处于任务排队状态，待主力算力节点在线后立即接管渲染。'
-                          : shots.length > 0
-                            ? `当前已有 ${shots.length} 个分镜（锁定 ${lockedCount} 镜）；${videoWorkersOnline > 0 ? `本地 ${videoWorkersOnline} 台主力显卡在线，点击「启动自动成片」立即执行。` : '可先审批或修改分镜，待主力算力机上线后自动渲染。'}`
-                            : '当前尚未拆解分镜：点击「启动自动成片」后，AI 团队将依次完成创意解析、剧本、分镜设计、视频渲染与质检成片。'}
+                        : isRunCompleted
+                          ? '全流程已完成并产出成片，可直接预览、下载母版、锁定满意镜头或对任意单镜局部微调后重新出片。'
+                          : isActivelyRunning
+                            ? videoWorkersOnline > 0
+                              ? `已连接 ${videoWorkersOnline} 台本地主力算力节点 · 系统将按步骤依次产出分镜、实片并质检合成。`
+                              : '当前处于任务排队状态，待主力算力节点在线后立即接管渲染。'
+                            : shots.length > 0
+                              ? `当前已有 ${shots.length} 个分镜（锁定 ${lockedCount} 镜）；${videoWorkersOnline > 0 ? `本地 ${videoWorkersOnline} 台主力显卡在线，点击「启动自动成片」立即执行。` : '可先审批或修改分镜，待主力算力机上线后自动渲染。'}`
+                              : '当前尚未拆解分镜：点击「启动自动成片」后，AI 团队将依次完成创意解析、剧本、分镜设计、视频渲染与质检成片。'}
                     </p>
                   </div>
 
@@ -902,11 +1032,23 @@ export const AutoProducePage: React.FC = () => {
                       <button
                         type="button"
                         data-testid="auto-start-pause-btn"
-                        onClick={() => (run ? togglePauseAutoRun(project.id) : startAutoRun(project.id))}
+                        onClick={() =>
+                          isActivelyRunning || isPaused
+                            ? togglePauseAutoRun(project.id)
+                            : startAutoRun(project.id)
+                        }
                         className="btn-iris flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium"
                       >
-                        {run && !isPaused ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                        <span>{!run ? '启动自动成片' : isPaused ? '继续执行' : '暂停'}</span>
+                        {isActivelyRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                        <span>
+                          {isActivelyRunning
+                            ? '暂停'
+                            : isPaused
+                              ? '继续执行'
+                              : isRunCompleted
+                                ? '重新自动成片'
+                                : '启动自动成片'}
+                        </span>
                       </button>
                     )}
 
@@ -922,7 +1064,8 @@ export const AutoProducePage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => setShowLogDrawer(!showLogDrawer)}
+                      data-testid="auto-view-tasks-btn"
+                      onClick={openGlobalTasksDrawer}
                       className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                     >
                       <ListChecks className="h-4 w-4" />
@@ -1150,7 +1293,7 @@ export const AutoProducePage: React.FC = () => {
                         >
                           {done ? '✓' : idx + 1}
                         </span>
-                        <span>{st.title}</span>
+                        <span>{humanizePipelineText(st.title)}</span>
                       </div>
                       <span className="timecode text-[10px] font-medium text-[var(--muted-dim)]">0{idx + 1}</span>
                     </div>
@@ -1205,7 +1348,7 @@ export const AutoProducePage: React.FC = () => {
                     >
                       <span className="flex items-center gap-1.5">
                         <Pencil className="h-3 w-3" />
-                        <span>{st.subtitle}</span>
+                        <span>{humanizePipelineText(st.subtitle)}</span>
                       </span>
                       <ChevronRight className="h-3.5 w-3.5" />
                     </button>
@@ -1317,9 +1460,16 @@ export const AutoProducePage: React.FC = () => {
                     </span>
                     <div className="flex items-center gap-2">
                       <button type="button" onClick={() => togglePauseAutoRun(project.id)} className="rounded-full border border-[var(--border)] px-3.5 py-1 text-[12px]">
-                        {isPaused ? '恢复执行' : '暂停本阶段'}
+                        {isPaused ? '继续执行' : '暂停本阶段'}
                       </button>
-                      <button type="button" onClick={() => setShowLogDrawer(true)} className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 py-1 text-[12px] text-[var(--accent)]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('narralume:open-tasks'));
+                          setShowLogDrawer(true);
+                        }}
+                        className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 py-1 text-[12px] text-[var(--accent)]"
+                      >
                         打开任务队列（取消/重试）
                       </button>
                     </div>
@@ -1369,7 +1519,10 @@ export const AutoProducePage: React.FC = () => {
                       )}
                       <button
                         type="button"
-                        onClick={() => setShowLogDrawer(true)}
+                        onClick={() => {
+                          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('narralume:open-tasks'));
+                          setShowLogDrawer(true);
+                        }}
                         className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3.5 py-1 text-[12px] text-[var(--accent)]"
                       >
                         查看阶段任务日志
@@ -1438,7 +1591,7 @@ export const AutoProducePage: React.FC = () => {
                     (lg, i) => (
                       <li key={i} className="flex items-center gap-2">
                         <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-                        <span>{lg.message}</span>
+                        <span>{humanizePipelineText(lg.message)}</span>
                       </li>
                     ),
                   )}
@@ -1453,7 +1606,12 @@ export const AutoProducePage: React.FC = () => {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => narralumeApi.retryJob(String(j.id)).then(() => setToast('已提交重试'))}
+                            onClick={() =>
+                              narralumeApi
+                                .retryJob(String(j.id))
+                                .then(() => setToast('已提交重试', 'success'))
+                                .catch((err) => setToast(`重试任务失败：${formatApiError(err)}`, 'error'))
+                            }
                             className="flex items-center gap-1 text-[11.5px] text-[var(--accent)]"
                           >
                             <RotateCcw className="h-3 w-3" />
@@ -1461,7 +1619,12 @@ export const AutoProducePage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => narralumeApi.cancelJob(String(j.id)).then(() => setToast('已取消任务'))}
+                            onClick={() =>
+                              narralumeApi
+                                .cancelJob(String(j.id))
+                                .then(() => setToast('已取消任务', 'success'))
+                                .catch((err) => setToast(`取消任务失败：${formatApiError(err)}`, 'error'))
+                            }
                             className="flex items-center gap-1 text-[11.5px] text-[var(--error)]"
                           >
                             <XCircle className="h-3 w-3" />
@@ -1541,6 +1704,7 @@ export const AutoProducePage: React.FC = () => {
                       <button
                         type="button"
                         disabled={shot.locked}
+                        title={shot.locked ? '该镜头已锁定受保护，请先解锁后再重新生成' : '单独重新生成本镜头'}
                         onClick={() => submitShotGenerate(project.id, shot.id)}
                         className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:text-[var(--text)] disabled:opacity-40"
                       >
@@ -1561,7 +1725,7 @@ export const AutoProducePage: React.FC = () => {
                 </button>
               </div>
             </section>
-          </>
+          </div>
         )}
 
         {/* SUB-TAB 2: BATCH VARIANTS EXPERIMENT (Hypit SVML + Budget Cap + Reuse Rate) */}
@@ -1777,9 +1941,9 @@ export const AutoProducePage: React.FC = () => {
                       try {
                         const res = await narralumeApi.checkProjectConsistency(project.id, 0.55, consistencyAutoFix);
                         setConsistencyResult(res);
-                        setToast(`跨镜人物一致性核验完成：状态 ${String(res.status)}（引擎 ${String(res.engine || 'YuNet+SFace')}）`);
+                        setToast(`跨镜人物一致性核验完成：状态 ${String(res.status)}`);
                       } catch (err) {
-                        setToast(`一致性核验失败：${formatApiError(err)}`);
+                        setToast(`一致性核验失败：${formatApiError(err)}`, 'error');
                       }
                     }}
                     className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 font-medium text-[var(--accent)]"
@@ -1870,11 +2034,12 @@ export const AutoProducePage: React.FC = () => {
                           await refreshWorkflowRun(project.id);
                           setToast(
                             decision === 'approve'
-                              ? '成片终审已放行通过（A30-14）'
+                              ? '成片终审已放行通过'
                               : `成片终审已打回定向返工（保护已锁镜，重修镜头数：${String((res.requeued_jobs as unknown[] | undefined)?.length ?? 1)}）`,
+                            'success',
                           );
                         } catch (err) {
-                          setToast(`终审提交提示：${formatApiError(err)}`);
+                          setToast(`终审提交失败：${formatApiError(err)}`, 'error');
                         }
                       }}
                       className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12px] font-medium text-[var(--accent)]"
@@ -1887,14 +2052,16 @@ export const AutoProducePage: React.FC = () => {
                     data-testid="auto-remediate-btn"
                     onClick={async () => {
                       if (!backendOnline) {
-                        setToast('启动主控端后可执行一致性质检自动调参重拍');
+                        setToast('启动主控端后可执行一致性质检自动调参重拍', 'warning');
                         return;
                       }
-                      const res = await narralumeApi.autoRemediateProject(project.id).catch(() => null);
-                      if (res) {
+                      try {
+                        const res = await narralumeApi.autoRemediateProject(project.id);
                         const jobs = Array.isArray(res.retuned_jobs) ? res.retuned_jobs.length : 0;
                         const locked = Array.isArray(res.skipped_human_locked) ? res.skipped_human_locked.length : 0;
-                        setToast(`自动质控闭环完成：自动调参重拍 ${jobs} 镜（跳过人工锁定 ${locked} 镜）`);
+                        setToast(`自动质控闭环完成：自动调参重拍 ${jobs} 镜（跳过人工锁定 ${locked} 镜）`, 'success');
+                      } catch (err) {
+                        setToast(`一致性质控自动调参失败：${formatApiError(err)}`, 'error');
                       }
                     }}
                     className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--accent)] hover:border-[var(--accent)]"
@@ -1905,9 +2072,16 @@ export const AutoProducePage: React.FC = () => {
                     type="button"
                     data-testid="auto-chapter-plan-btn"
                     onClick={async () => {
-                      if (!backendOnline) return;
-                      const ch = await narralumeApi.planChapters(project.id, 60).catch(() => null);
-                      if (ch) setToast(`已按 60 秒分段规划 ${ch.total_chapters} 个长片章节（总计 ${ch.total_seconds}s）`);
+                      if (!backendOnline) {
+                        setToast('请先启动主控服务后再规划长片章节', 'warning');
+                        return;
+                      }
+                      try {
+                        const ch = await narralumeApi.planChapters(project.id, 60);
+                        setToast(`已按 60 秒分段规划 ${ch.total_chapters} 个长片章节（总计 ${ch.total_seconds}s）`, 'success');
+                      } catch (err) {
+                        setToast(`长片章节规划失败：${formatApiError(err)}`, 'error');
+                      }
                     }}
                     className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                   >
@@ -1917,12 +2091,15 @@ export const AutoProducePage: React.FC = () => {
                     type="button"
                     data-testid="auto-chapter-merge-btn"
                     onClick={async () => {
-                      if (!backendOnline) return;
+                      if (!backendOnline) {
+                        setToast('请先启动主控服务后再执行章节合流渲染', 'warning');
+                        return;
+                      }
                       try {
                         const merged = await narralumeApi.renderMergeChapters(project.id);
-                        setToast(`已完成多章节分段渲染并合流母版（章节数 ${String(merged.chapters_rendered ?? merged.total_chapters ?? 1)}）`);
+                        setToast(`已完成多章节分段渲染并合流母版（章节数 ${String(merged.chapters_rendered ?? merged.total_chapters ?? 1)}）`, 'success');
                       } catch (err) {
-                        setToast(`章节合流提示：${formatApiError(err)}`);
+                        setToast(`章节合流渲染失败：${formatApiError(err)}`, 'error');
                       }
                     }}
                     className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -1941,9 +2118,20 @@ export const AutoProducePage: React.FC = () => {
                         data-testid="auto-select-take-btn"
                         onClick={async () => {
                           const tid = selectedTakeShotId || shots[0]?.id;
-                          if (!backendOnline || !tid) return;
-                          const sel = await narralumeApi.autoSelectBestTake(project.id, tid).catch(() => null);
-                          if (sel) setToast(`自动去重评分选片完成（去重 ${sel.duplicates_removed}）：${sel.rationale}`);
+                          if (!backendOnline) {
+                            setToast('请先启动主控服务后再执行候选去重选片', 'warning');
+                            return;
+                          }
+                          if (!tid) {
+                            setToast('请先选择需要评估候选镜头的目标分镜', 'warning');
+                            return;
+                          }
+                          try {
+                            const sel = await narralumeApi.autoSelectBestTake(project.id, tid);
+                            setToast(`自动去重评分选片完成（去重 ${sel.duplicates_removed}）：${sel.rationale}`, 'success');
+                          } catch (err) {
+                            setToast(`候选去重选片失败：${formatApiError(err)}`, 'error');
+                          }
                         }}
                         className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                       >
@@ -2078,23 +2266,16 @@ export const AutoProducePage: React.FC = () => {
                 : '运行期间支持随时暂停、随时人工接管单镜修改、失败重试或安全停止'
           }
           previewUrl={
-            livePreview.hasLivePreview && livePreview.previewUrl
-              ? livePreview.previewUrl
+            effectiveLivePreview.hasLivePreview && effectiveLivePreview.previewUrl
+              ? effectiveLivePreview.previewUrl
               : run?.outputs?.download_url || activePreviewShot?.preview_url
           }
           progressPct={run ? realProgressPct : null}
-          isRunning={
-            Boolean(run) &&
-            !isPaused &&
-            !isWaitingApproval &&
-            !['SUCCEEDED', 'FAILED', 'CANCELLED', 'CANCELED', 'PARTIAL_FAILED', 'PARTIAL_COMPLETED', 'WAITING_LOCALIZATION', 'NEEDS_REVIEW', 'DEGRADED_PREVIEW', 'WAITING_AI_HANDOFF'].includes(
-              String(run?.state || ''),
-            )
-          }
+          isRunning={isActivelyRunning}
           isPaused={isPaused}
           isWaitingApproval={isWaitingApproval}
           hasFailed={
-            ['FAILED', 'PARTIAL_FAILED'].includes(String(run?.state || '')) ||
+            isRunFailed ||
             projectJobs.some((j) => String(j.state || '').toLowerCase() === 'failed')
           }
           stages={steps.map((st) => ({
@@ -2138,7 +2319,7 @@ export const AutoProducePage: React.FC = () => {
               stateRaw: stLow,
             };
           })}
-          onStartOrResume={() => (run ? togglePauseAutoRun(project.id) : startAutoRun(project.id))}
+          onStartOrResume={() => (isPaused ? togglePauseAutoRun(project.id) : startAutoRun(project.id))}
           onPause={() => togglePauseAutoRun(project.id)}
           onApprove={() => approveAutoRunStoryboard(project.id)}
           onTakeover={handleManualTakeover}

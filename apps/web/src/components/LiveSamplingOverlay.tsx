@@ -50,7 +50,7 @@ export const LiveSamplingOverlay: React.FC<LiveSamplingOverlayProps> = ({
         {showImg ? (
           <Radio className="h-3 w-3 animate-pulse text-emerald-400" />
         ) : (
-          <Loader2 className="h-3 w-3 animate-spin text-amber-300" />
+          <Loader2 className="h-3 w-3 animate-spin text-sky-300" />
         )}
         <span className="timecode font-medium">{stepText}</span>
         {!showImg && !compact && (

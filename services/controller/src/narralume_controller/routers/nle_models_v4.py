@@ -420,7 +420,14 @@ def director_understand_media(project_id: str, req: UnderstandMediaReq, db: Sess
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目或素材不存在"})
     vault = _vault()
     p = vault.object_path(asset.sha256)
-    cls_res = auto_tag_asset_media(p if p.is_file() else None, asset.mime, asset.original_name, asset.media_info or {})
+    librarian_prov = resolve_active_cognition_provider(db, role="asset_librarian")
+    cls_res = auto_tag_asset_media(
+        p,
+        asset.mime,
+        asset.original_name,
+        asset.media_info or {},
+        active_provider=librarian_prov,
+    )
     forensics = cls_res.get("forensics") or {}
 
     vlm_summary: str | None = None
@@ -433,24 +440,45 @@ def director_understand_media(project_id: str, req: UnderstandMediaReq, db: Sess
 
         frame_path: Path | None = None
         cleanup_frame = False
+        raw_media_paths: list[Path] | None = None
+        cleanup_media: Path | None = None
         try:
+            def _stage_typed_media(src: Path, mime_str: str, orig_name: str) -> Path:
+                ext = Path(orig_name or "").suffix.lower()
+                if not ext:
+                    ext = {"audio/wav": ".wav", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/ogg": ".ogg", "audio/flac": ".flac", "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm"}.get(mime_str.lower(), ".bin")
+                if src.suffix.lower() == ext and ext != ".bin":
+                    return src
+                with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as mf:
+                    mf.write(src.read_bytes())
+                    return Path(mf.name)
+
             if asset.mime.startswith("image/"):
                 frame_path = p
             elif asset.mime.startswith("video/"):
+                if p.stat().st_size <= 16 * 1024 * 1024:
+                    staged = _stage_typed_media(p, asset.mime, asset.original_name)
+                    raw_media_paths = [staged]
+                    cleanup_media = staged if staged != p else None
                 ff = find_ffmpeg_binary("ffmpeg")
                 if ff:
                     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
                         frame_path = Path(tf.name)
                     extract_frame_png(ff, p, 0.5, frame_path)
                     cleanup_frame = True
-            if frame_path and frame_path.is_file():
+            elif asset.mime.startswith("audio/") and p.stat().st_size <= 12 * 1024 * 1024:
+                staged = _stage_typed_media(p, asset.mime, asset.original_name)
+                raw_media_paths = [staged]
+                cleanup_media = staged if staged != p else None
+            if (frame_path and frame_path.is_file()) or raw_media_paths:
                 vlm_res = run_specialist_agent(
                     "director",
-                    f"请基于附带素材画面回答创作者问题。\n项目：《{proj.title}》\n素材：《{asset.original_name}》\n问题：{req.question}\n基础图像取证：{json.dumps(forensics, ensure_ascii=False)}",
+                    f"请基于附带素材的画面与声音回答创作者问题。\n项目：《{proj.title}》\n素材：《{asset.original_name}》（{asset.mime}）\n问题：{req.question}\n基础媒体取证：{json.dumps(forensics, ensure_ascii=False)}",
                     db=db,
                     active_provider=ai_prov,
-                    image_paths=[frame_path],
-                    extra_rules='严格输出 JSON：{"summary":"详细视觉与导演分析","composition":"构图与景别","lighting":"光影与色温","integration_tips":["建议1"]}',
+                    image_paths=[frame_path] if (frame_path and frame_path.is_file()) else None,
+                    media_paths=raw_media_paths,
+                    extra_rules='严格输出 JSON：{"summary":"详细视听与导演分析","composition":"构图与景别","lighting":"光影与色温","audio_mood":"声音情绪与节奏","integration_tips":["建议1"]}',
                     required_keys=["summary"],
                     timeout_s=25.0,
                 )
@@ -462,6 +490,8 @@ def director_understand_media(project_id: str, req: UnderstandMediaReq, db: Sess
         finally:
             if cleanup_frame and frame_path:
                 frame_path.unlink(missing_ok=True)
+            if cleanup_media:
+                cleanup_media.unlink(missing_ok=True)
 
     summary = vlm_summary or (
         f"已完成对《{asset.original_name}》的本地 OpenCV 画面特征取证（当前未连接外接多模态 VLM）："

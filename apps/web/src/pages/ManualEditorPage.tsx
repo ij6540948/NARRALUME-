@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {
   Box,
+  Check,
   ChevronsLeft,
   Download,
   Eye,
@@ -16,6 +17,7 @@ import {
   Minimize2,
   MousePointer2,
   Music,
+  Palette,
   Pause,
   Play,
   Plus,
@@ -44,6 +46,7 @@ import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioPrevisTools } from '@/components/StudioPrevisTools';
 import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
 import { WaveformTrack } from '@/components/WaveformTrack';
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import {
   computeTimelineZoom,
@@ -337,6 +340,14 @@ export const ManualEditorPage: React.FC = () => {
   const [audioMusicPrompt, setAudioMusicPrompt] = useState('电影感暖色调弦乐与钢琴氛围配乐');
   const [audioSfxPrompt, setAudioSfxPrompt] = useState('自然环境风声与轻缓脚步同步音效');
 
+  // Shooting StyleBible state wired to GET/PATCH /api/v1/projects/{id}/style-bible (UX-P1-1)
+  const [styleVisualTone, setStyleVisualTone] = useState('');
+  const [styleLightingRules, setStyleLightingRules] = useState('');
+  const [styleLensLanguage, setStyleLensLanguage] = useState('');
+  const [styleColorPalette, setStyleColorPalette] = useState('');
+  const [styleForbiddenElements, setStyleForbiddenElements] = useState('');
+  const [styleBibleSaving, setStyleBibleSaving] = useState(false);
+
   // Real Subtitle Inspector controls (persisted in timeline_data + localStorage per project!)
   const [subtitleFontSize, setSubtitleFontSize] = useState<number>(() => {
     try {
@@ -402,9 +413,73 @@ export const ManualEditorPage: React.FC = () => {
     return () => el.removeEventListener('wheel', onWheel);
   }, [previsOpen]);
 
+  // Direct wheel & Ctrl+wheel zoom on Timeline viewport (non-passive listener, zero warnings, real-time slider sync)
+  useEffect(() => {
+    const el = timelineScrollRef.current;
+    if (!el || nativeOpenReelMode) return;
+    const onTimelineWheel = (e: WheelEvent) => {
+      if (e.shiftKey) {
+        if (Math.abs(e.deltaY) > 0) {
+          e.preventDefault();
+          el.scrollLeft += e.deltaY;
+        }
+        return;
+      }
+      const zoomIntent = e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX);
+      if (!zoomIntent || e.deltaY === 0) return;
+      e.preventDefault();
+      const zoomIn = e.deltaY < 0;
+      const factor = zoomIn ? 1.14 : 0.88;
+      setZoomPps((z) => {
+        const computed = computeTimelineZoom(z, factor);
+        const nudged = computed === z ? (zoomIn ? z + 2 : z - 2) : computed;
+        return Math.max(14, Math.min(120, Math.round(nudged)));
+      });
+    };
+    el.addEventListener('wheel', onTimelineWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onTimelineWheel);
+  }, [nativeOpenReelMode]);
+
   useEffect(() => {
     if (projectId) selectProject(projectId);
   }, [projectId, backendOnline, selectProject]);
+
+  // Hydrate Shooting StyleBible from backend GET /api/v1/projects/{id}/style-bible
+  useEffect(() => {
+    const localSb = (project?.settings?.shooting_style_bible as Record<string, unknown> | undefined) || {};
+    const applySb = (sb: Record<string, unknown>) => {
+      setStyleVisualTone(String(sb.visual_tone || ''));
+      setStyleLightingRules(String(sb.lighting_rules || ''));
+      setStyleLensLanguage(String(sb.lens_language || ''));
+      setStyleColorPalette(
+        Array.isArray(sb.color_palette)
+          ? (sb.color_palette as unknown[]).map((x) => String(x || '').trim()).filter(Boolean).join(', ')
+          : String(sb.color_palette || ''),
+      );
+      setStyleForbiddenElements(
+        Array.isArray(sb.forbidden_elements)
+          ? (sb.forbidden_elements as unknown[]).map((x) => String(x || '').trim()).filter(Boolean).join(', ')
+          : String(sb.forbidden_elements || ''),
+      );
+    };
+    applySb(localSb);
+    if (!backendOnline || !project?.id || !isBackendProjectId(project.id)) return;
+    let alive = true;
+    narralumeApi
+      .getStyleBible(project.id)
+      .then((res) => {
+        if (alive && res?.style_bible && typeof res.style_bible === 'object') {
+          applySb(res.style_bible);
+        }
+      })
+      .catch((err) => {
+        if (alive) setToast(`读取项目风格圣经失败：${formatApiError(err)}`, 'warning');
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendOnline, project?.id]);
 
   useEffect(() => {
     if (!backendOnline) return;
@@ -534,7 +609,24 @@ export const ManualEditorPage: React.FC = () => {
         redoTimeline(project.id);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (lower === 'c' || lower === 's')) {
         e.preventDefault();
-        splitClip(project.id, selectedClipId, playheadFrame);
+        const clipsOnTracks = safeTracks.flatMap((t) => (t.locked ? [] : t.clips ?? []));
+        if (clipsOnTracks.length === 0) {
+          setToast('当前时间线暂无可分割的片段，请先从左侧导入或载入分镜', 'warning');
+          return;
+        }
+        const selObj = clipsOnTracks.find((c) => c.id === selectedClipId);
+        const target =
+          selObj && playheadFrame > selObj.timeline_start_frame && playheadFrame < selObj.timeline_start_frame + selObj.timeline_duration_frames
+            ? selObj
+            : clipsOnTracks.find(
+                (c) => playheadFrame > c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
+              );
+        if (!target) {
+          setToast('请先将时间线播放头拖到片段中间，再点击分割', 'warning');
+          return;
+        }
+        setSelectedClipId(target.id);
+        splitClip(project.id, target.id, playheadFrame);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && lower === 'j') {
         e.preventDefault();
         setPlaying(false);
@@ -1073,9 +1165,10 @@ export const ManualEditorPage: React.FC = () => {
   };
 
   const applyLayoutPreset = (preset: 'standard' | 'review' | 'timeline' | 'color') => {
+    setNativeOpenReelMode(false);
     setLayoutPreset(preset);
-    if (preset === 'color' && (inspectorTab === 'subtitle' || inspectorTab === 'brand')) {
-      setInspectorTab('video');
+    if (preset === 'color') {
+      if (inspectorTab !== 'audio') setInspectorTab('video');
     }
     const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
     const maxSafeTl = Math.max(200, Math.min(280, Math.floor(vh * 0.31)));
@@ -1085,7 +1178,7 @@ export const ManualEditorPage: React.FC = () => {
         : preset === 'review'
           ? 168
           : preset === 'color'
-            ? Math.min(200, Math.floor(vh * 0.24))
+            ? Math.min(188, Math.floor(vh * 0.22))
             : Math.min(215, Math.floor(vh * 0.26));
     setTimelineHeightPx(nextH);
     try {
@@ -1094,6 +1187,71 @@ export const ManualEditorPage: React.FC = () => {
     } catch {
       // ignore
     }
+  };
+
+  const handleSaveStyleBible = async () => {
+    const paletteArr = styleColorPalette
+      .split(/[,，、]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const forbiddenArr = styleForbiddenElements
+      .split(/[,，、]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const payload = {
+      visual_tone: styleVisualTone.trim(),
+      lighting_rules: styleLightingRules.trim(),
+      lens_language: styleLensLanguage.trim(),
+      color_palette: paletteArr,
+      forbidden_elements: forbiddenArr,
+    };
+    if (!backendOnline || !isBackendProjectId(project.id)) {
+      setToast('主控服务未连接，已保留当前本地风格圣经草稿', 'warning');
+      return;
+    }
+    setStyleBibleSaving(true);
+    try {
+      await narralumeApi.updateStyleBible(project.id, payload);
+      await selectProject(project.id);
+      setToast('已保存项目视觉风格圣经（StyleBible），AI 生成与调色将自动遵循', 'success');
+    } catch (err) {
+      setToast(`保存风格圣经失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setStyleBibleSaving(false);
+    }
+  };
+
+  const handleSplitAtPlayhead = () => {
+    if (allClips.length === 0) {
+      setToast('当前时间线暂无可分割的片段，请先从左侧导入或载入分镜', 'warning');
+      return;
+    }
+    const unlockedClips = safeTracks.flatMap((t) => (t.locked ? [] : t.clips ?? []));
+    const targetClip =
+      selectedClip &&
+      playheadFrame > selectedClip.timeline_start_frame &&
+      playheadFrame < selectedClip.timeline_start_frame + selectedClip.timeline_duration_frames
+        ? selectedClip
+        : v1Track?.clips.find(
+            (c) => playheadFrame > c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
+          ) ||
+          unlockedClips.find(
+            (c) => playheadFrame > c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
+          );
+    if (!targetClip) {
+      setToast('请先将时间线播放头拖到片段中间，再点击分割', 'warning');
+      return;
+    }
+    setSelectedClipId(targetClip.id);
+    splitClip(project.id, targetClip.id, playheadFrame);
+  };
+
+  const requireSelectedClip = (actionLabel: string) => {
+    if (!selectedClip) {
+      setToast(`请先在下方时间线中点击选中一个片段，再执行「${actionLabel}」`, 'warning');
+      return null;
+    }
+    return selectedClip;
   };
 
   const startTimelineSplitterDrag = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1122,11 +1280,79 @@ export const ManualEditorPage: React.FC = () => {
     layoutPreset === 'review'
       ? 'lg:grid-cols-[216px_1fr_268px]'
       : layoutPreset === 'color'
-        ? 'lg:grid-cols-[216px_1fr_360px]'
+        ? 'lg:grid-cols-[176px_1fr_420px]'
         : 'lg:grid-cols-[248px_1fr_304px]';
 
   return (
     <AppShell inWorkspace>
+      <style>{`
+        .nle-previs-stage [data-testid="three-camera-previs"] {
+          padding: 6px 8px !important;
+          gap: 4px !important;
+        }
+        .nle-previs-stage [data-testid="three-camera-previs"] > div:nth-child(1),
+        .nle-previs-stage [data-testid="three-camera-previs"] > div:nth-child(2) {
+          flex-wrap: nowrap !important;
+          overflow-x: auto !important;
+          scrollbar-width: none !important;
+          gap: 4px !important;
+          font-size: 10.5px !important;
+          padding-bottom: 1px !important;
+        }
+        .nle-previs-stage [data-testid="three-camera-previs"] > div:nth-child(1)::-webkit-scrollbar,
+        .nle-previs-stage [data-testid="three-camera-previs"] > div:nth-child(2)::-webkit-scrollbar {
+          display: none !important;
+        }
+        .nle-previs-stage [data-testid="three-camera-previs"] > div:nth-child(1) > div {
+          flex-wrap: nowrap !important;
+          flex-shrink: 0 !important;
+        }
+        .nle-previs-stage [data-testid="three-camera-previs"] > div:nth-child(2) select,
+        .nle-previs-stage [data-testid="three-camera-previs"] > div:nth-child(2) label {
+          flex-shrink: 0 !important;
+          white-space: nowrap !important;
+          padding-top: 2px !important;
+          padding-bottom: 2px !important;
+          font-size: 10.5px !important;
+        }
+        .nle-previs-stage [data-testid="three-camera-previs"] > div:nth-child(3) {
+          min-height: 260px !important;
+        }
+        .nle-previs-stage [data-testid="maplibre-location-scout"] {
+          padding: 6px 8px !important;
+          gap: 4px !important;
+        }
+        .nle-previs-stage [data-testid="maplibre-location-scout"] > div:nth-child(2) {
+          flex-wrap: nowrap !important;
+          overflow-x: auto !important;
+          scrollbar-width: none !important;
+        }
+        .nle-previs-stage [data-testid="maplibre-location-scout"] > div:nth-child(2) button {
+          flex-shrink: 0 !important;
+          white-space: nowrap !important;
+        }
+        .nle-previs-stage .maplibregl-ctrl-group {
+          background: rgba(20, 22, 26, 0.84) !important;
+          border: 1px solid rgba(255, 255, 255, 0.16) !important;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+          backdrop-filter: blur(8px) !important;
+          border-radius: 8px !important;
+          overflow: hidden !important;
+        }
+        .nle-previs-stage .maplibregl-ctrl-group button {
+          background: transparent !important;
+          color: rgba(244, 243, 239, 0.9) !important;
+          border-color: rgba(255, 255, 255, 0.12) !important;
+          width: 28px !important;
+          height: 28px !important;
+        }
+        .nle-previs-stage .maplibregl-ctrl-group button:hover {
+          background: rgba(255, 255, 255, 0.14) !important;
+        }
+        .nle-previs-stage .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+          filter: invert(1) brightness(1.65) !important;
+        }
+      `}</style>
       <div className="flex min-h-[calc(100vh-98px)] flex-col gap-1.5 px-3 py-1.5 lg:h-[calc(100vh-98px)] lg:overflow-hidden lg:px-3.5">
         {/* Commercial NLE Workspace Layout Presets Bar (Audit §3.4: DaVinci / Premiere adaptable workspace) */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11.5px]">
@@ -1146,7 +1372,7 @@ export const ManualEditorPage: React.FC = () => {
                 data-testid={`manual-layout-${id}`}
                 onClick={() => applyLayoutPreset(id)}
                 className={`rounded-full px-2.5 py-0.5 font-medium transition ${
-                  layoutPreset === id
+                  !nativeOpenReelMode && layoutPreset === id
                     ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
                 }`}
@@ -1172,17 +1398,44 @@ export const ManualEditorPage: React.FC = () => {
           <span className="hidden text-[11px] text-[var(--muted-dim)] sm:inline">
             {nativeOpenReelMode
               ? '当前运行上游原版 OpenReel Video 引擎（WebGPU · OCIO/LUT · 关键帧曲线 · 示波器 · 多轨剪辑）'
-              : `可拖动下方分隔条自由拉伸时间线高度（当前 ${timelineHeightPx}px）`}
+              : layoutPreset === 'color'
+                ? '调色 · 音画专属工作区已展开（右侧聚焦色彩 LUT、风格圣经与多轨混音）'
+                : `可拖动下方分隔条自由拉伸时间线高度（当前 ${timelineHeightPx}px · 时间线区域支持滚轮缩放）`}
           </span>
         </div>
 
+        <input
+          ref={otioInputRef}
+          type="file"
+          accept=".otio,.json"
+          className="hidden"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            if (!backendOnline) {
+              setToast('主控服务未连接，请先启动主控服务后再导入 .otio 工程', 'warning');
+              return;
+            }
+            try {
+              const text = await file.text();
+              await narralumeApi.importTimelineOtio(project.id, text);
+              await selectProject(project.id);
+              setNativeOpenReelMode(false);
+              setToast(`已导入 .otio 专业时间线工程：${file.name}`, 'success');
+            } catch (err) {
+              setToast(`OTIO 导入失败：${formatApiError(err)}`, 'error');
+            }
+          }}
+        />
         {nativeOpenReelMode ? (
           <div data-testid="native-openreel-studio-container" className="flex min-h-0 flex-1 flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[11.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[11.5px]">
               <span className="text-[var(--muted)]">
-                原版 OpenReel 已与本项目（<strong className="text-[var(--text)]">{project.title}</strong>）同源部署；可导出本项目 OTIO 工程或直接拖入本地视频精剪。
+                <strong className="text-[var(--text)]">工程互通指引（《{project.title}》）：</strong>
+                ① 点右侧「导出 .otio 工程」保存当前时间线 → ② 在下方 OpenReel 导入或拖入本地素材精剪 → ③ 剪完导出后再点「导入回叙光」同步时间线。
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -1191,7 +1444,14 @@ export const ManualEditorPage: React.FC = () => {
                   }}
                   className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-0.5 text-[var(--text)] hover:border-[var(--accent)]"
                 >
-                  导出本项目 .otio 工程
+                  导出 .otio 工程
+                </button>
+                <button
+                  type="button"
+                  onClick={() => otioInputRef.current?.click()}
+                  className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-0.5 text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  导入回叙光
                 </button>
                 <a
                   href="/openreel-studio/"
@@ -1262,8 +1522,8 @@ export const ManualEditorPage: React.FC = () => {
                   data-testid="manual-upload-btn"
                   disabled={uploading}
                   onClick={() => uploadInputRef.current?.click()}
-                  title="上传本地视频/音频/图片素材"
-                  className="flex h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                  title={uploading ? '正在上传本地素材至内容库，请稍候…' : '上传本地视频/音频/图片素材'}
+                  className="flex h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                 >
                   <Upload className="h-3.5 w-3.5" />
                   <span>{uploading ? '上传中' : '导入'}</span>
@@ -1348,18 +1608,18 @@ export const ManualEditorPage: React.FC = () => {
                 isMonitorFullscreen ? 'h-screen w-screen rounded-none bg-[#090A0D]' : 'rounded-[12px]'
               }`}
             >
-              {/* Clean Dedicated Monitor Top Header Bar (NEVER overlaps video, 2D, 3D, or Map!) */}
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0B0C0F]/95 px-2.5 py-1 text-[11px] text-[#E5E7EB]">
-                <div className="flex min-w-0 items-center gap-1.5">
+              {/* Clean Dedicated Monitor Top Header Bar (Strict fixed h-9 across all 4 views: 0px shift!) */}
+              <div className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-white/10 bg-[#0B0C0F]/95 px-2.5 text-[11px] text-[#E5E7EB]">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                   {previsOpen === 'none' ? (
                     <>
-                      <span className="max-w-[180px] truncate rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/90">
+                      <span className="min-w-0 max-w-[136px] truncate rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/90">
                         {activeVideoClip
                           ? formatFriendlyAssetName({ original_name: activeVideoClip.label || 'V1 主画面' })
                           : '主画面监看'}
                         {activeLut !== 'none' ? ' · LUT' : ''}
                       </span>
-                      <div className="flex items-center gap-0.5 rounded-full border border-white/15 bg-black/40 px-1.5 py-0.5 text-[10.5px]">
+                      <div className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-white/15 bg-black/40 px-1.5 py-0.5 text-[10.5px]">
                         <button
                           type="button"
                           onClick={() => {
@@ -1369,7 +1629,7 @@ export const ManualEditorPage: React.FC = () => {
                               return next;
                             });
                           }}
-                          className="px-1 text-white/75 hover:text-white"
+                          className="shrink-0 whitespace-nowrap px-1 text-white/75 hover:text-white"
                           title="缩小监看画面"
                         >
                           −
@@ -1381,7 +1641,7 @@ export const ManualEditorPage: React.FC = () => {
                             setMonitorZoom(1);
                             setMonitorPan({ x: 0, y: 0 });
                           }}
-                          className="timecode px-1 text-white hover:text-[var(--accent)]"
+                          className="timecode shrink-0 whitespace-nowrap px-1 text-white hover:text-[var(--accent)]"
                           title="复位至适应窗口（双击画面也可复位）"
                         >
                           {monitorZoom === 1 ? '适应' : `${Math.round(monitorZoom * 100)}%`}
@@ -1389,7 +1649,7 @@ export const ManualEditorPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setMonitorZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
-                          className="px-1 text-white/75 hover:text-white"
+                          className="shrink-0 whitespace-nowrap px-1 text-white/75 hover:text-white"
                           title="放大监看画面（放大后可拖拽平移）"
                         >
                           +
@@ -1399,7 +1659,7 @@ export const ManualEditorPage: React.FC = () => {
                         type="button"
                         onClick={() => setShowSubtitleOverlay((v) => !v)}
                         title={showSubtitleOverlay ? '隐藏监看字幕叠层' : '显示监看字幕叠层'}
-                        className={`rounded-full border px-2 py-0.5 text-[10.5px] transition ${
+                        className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] transition ${
                           showSubtitleOverlay
                             ? 'border-white/20 bg-white/10 text-white/90 hover:border-white/40'
                             : 'border-white/10 bg-transparent text-white/45 hover:text-white/80'
@@ -1409,7 +1669,7 @@ export const ManualEditorPage: React.FC = () => {
                       </button>
                     </>
                   ) : (
-                    <span className="truncate text-[11px] text-white/75">
+                    <span className="truncate whitespace-nowrap text-[11px] text-white/75">
                       {previsOpen === '2d'
                         ? '2D 遮罩画布（滚轮缩放 · Alt+拖拽平移）'
                         : previsOpen === '3d'
@@ -1420,7 +1680,7 @@ export const ManualEditorPage: React.FC = () => {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <div className="flex items-center gap-0.5 rounded-full bg-white/10 p-0.5 text-[11px] text-[#F2F4F8]">
+                  <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/10 p-0.5 text-[11px] text-[#F2F4F8]">
                     {[
                       { id: 'none', label: '画面' },
                       { id: '2d', label: '2D 蒙版' },
@@ -1431,7 +1691,7 @@ export const ManualEditorPage: React.FC = () => {
                         key={m.id}
                         type="button"
                         onClick={() => setPrevisOpen(m.id as 'none' | '2d' | '3d' | 'map')}
-                        className={`whitespace-nowrap rounded-full px-2.5 py-0.5 transition-colors ${
+                        className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 transition-colors ${
                           previsOpen === m.id ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[#B7BDC8] hover:text-white'
                         }`}
                       >
@@ -1444,7 +1704,7 @@ export const ManualEditorPage: React.FC = () => {
                     onClick={toggleMonitorFullscreen}
                     title={isMonitorFullscreen ? '退出全屏 (Esc)' : '全屏监看预览'}
                     aria-label={isMonitorFullscreen ? '退出全屏' : '全屏监看预览'}
-                    className="flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-2 py-0.5 text-[10.5px] text-white/85 hover:border-white/35 hover:text-white"
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/15 bg-white/8 px-2 py-0.5 text-[10.5px] text-white/85 hover:border-white/35 hover:text-white"
                   >
                     {isMonitorFullscreen ? (
                       <>
@@ -1647,7 +1907,7 @@ export const ManualEditorPage: React.FC = () => {
                   </div>
                 )
               ) : (
-                <div className="h-full min-h-0 w-full">
+                <div className="nle-previs-stage h-full min-h-[300px] w-full">
                   <StudioPrevisTools
                     activeTool={previsOpen}
                     fillHeight
@@ -1717,8 +1977,8 @@ export const ManualEditorPage: React.FC = () => {
                 aria-label="播放头帧位置"
                 className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
               />
-              <div className="flex items-center justify-between text-[12px] text-[var(--muted)]">
-                <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
+              <div className="flex items-center justify-between gap-2 pr-2 text-[12px] text-[var(--muted)]">
+                <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                   <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[11px]">
                     {String(project.settings.aspect || '16:9')}
                   </span>
@@ -1727,8 +1987,8 @@ export const ManualEditorPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <button type="button" onClick={() => setPlayheadFrame((f) => Math.max(0, f - 24))} className="hover:text-[var(--text)]">
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <button type="button" onClick={() => setPlayheadFrame((f) => Math.max(0, f - 24))} title="后退 1 秒" className="hover:text-[var(--text)]">
                     <SkipBack className="h-4 w-4" />
                   </button>
                   <button
@@ -1740,35 +2000,16 @@ export const ManualEditorPage: React.FC = () => {
                   >
                     {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                   </button>
-                  <button type="button" onClick={() => setPlayheadFrame((f) => Math.min(totalFrames, f + 24))} className="hover:text-[var(--text)]">
+                  <button type="button" onClick={() => setPlayheadFrame((f) => Math.min(totalFrames, f + 24))} title="前进 1 秒" className="hover:text-[var(--text)]">
                     <SkipForward className="h-4 w-4" />
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2.5">
-                  <input
-                    ref={otioInputRef}
-                    type="file"
-                    accept=".otio,.json"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!file || !backendOnline) return;
-                      try {
-                        const text = await file.text();
-                        await narralumeApi.importTimelineOtio(project.id, text);
-                        await selectProject(project.id);
-                        setToast(`已导入 .otio 专业时间线工程：${file.name}`);
-                      } catch (err) {
-                        setToast(`OTIO 导入失败：${formatApiError(err)}`);
-                      }
-                    }}
-                  />
+                <div className="flex shrink-0 items-center gap-1.5 pr-1">
                   <button
                     type="button"
                     onClick={() => otioInputRef.current?.click()}
-                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
                   >
                     <Upload className="h-3 w-3" />
                     <span>导入工程</span>
@@ -1779,7 +2020,7 @@ export const ManualEditorPage: React.FC = () => {
                       setExportDefaultFormat('otio');
                       setExportOpen(true);
                     }}
-                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
                   >
                     <Download className="h-3 w-3" />
                     <span>渲染导出</span>
@@ -1789,7 +2030,7 @@ export const ManualEditorPage: React.FC = () => {
                     onClick={() => setPreviewMuted((m) => !m)}
                     title={previewMuted ? '取消静音' : '静音预览'}
                     aria-label={previewMuted ? '取消静音' : '静音预览'}
-                    className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                    className="shrink-0 rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
                   >
                     {previewMuted ? <VolumeX className="h-4 w-4 text-[var(--accent)]" /> : <Volume2 className="h-4 w-4" />}
                   </button>
@@ -1798,7 +2039,7 @@ export const ManualEditorPage: React.FC = () => {
                     onClick={toggleMonitorFullscreen}
                     title="全屏监看预览"
                     aria-label="全屏监看预览"
-                    className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                    className="shrink-0 rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
                   >
                     <Maximize2 className="h-4 w-4" />
                   </button>
@@ -1807,8 +2048,44 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </section>
 
-          {/* Right Inspector Panel (画面 / 声音 / 字幕 — all 3 real and live!) */}
-          <aside className="surface-card flex min-h-0 flex-col overflow-y-auto p-3">
+          {/* Right Inspector Panel (画面 / 声音 / 字幕 / 品牌 — all 4 real, live & agent-assisted!) */}
+          <aside
+            data-testid="manual-inspector-aside"
+            className={`surface-card flex min-h-0 flex-col overflow-y-auto p-3 ${
+              layoutPreset === 'color' ? 'ring-1 ring-[var(--accent)]/35' : ''
+            }`}
+          >
+            {layoutPreset === 'color' && (
+              <div
+                data-testid="manual-color-layout-banner"
+                className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px]"
+              >
+                <span className="inline-flex items-center gap-1 font-semibold text-[var(--accent)]">
+                  <Palette className="h-3.5 w-3.5" />
+                  <span>调色 · 音画精调视图</span>
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setInspectorTab('video')}
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] ${
+                      inspectorTab === 'video' ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    色彩/圣经
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectorTab('audio')}
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] ${
+                      inspectorTab === 'audio' ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    声音/响度
+                  </button>
+                </div>
+              </div>
+            )}
             <div role="tablist" aria-label="属性面板分类" className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'video', label: '画面' },
@@ -1846,18 +2123,61 @@ export const ManualEditorPage: React.FC = () => {
             )}
 
             {inspectorTab === 'video' ? (
-              <div className="space-y-4 text-[12px]">
+              <div className="flex flex-col gap-4 text-[12px]">
+                <WorkstationAgentStrip
+                  compact
+                  station="manual_video"
+                  projectId={project.id}
+                  agents={[
+                    { role: 'nle_editing_director', label: '剪辑节奏导演', actionLabel: '剪辑节奏建议', hint: '分析当前时间线剪辑点、转场与倍速节奏' },
+                    { role: 'art_director', label: '美术与影调指导', actionLabel: '影调/风格圣经', hint: '结合当前作品提炼影调色彩圣经与布光建议，支持一键填入风格圣经' },
+                  ]}
+                  buildPrompt={(role) =>
+                    `工程：《${project.title}》（${String(project.settings.aspect || '16:9')} · 当前选中片段：${selectedClip?.label || '未选'}）\n现有调色：曝光 ${color.exposure}、对比 ${color.contrast}、饱和 ${color.saturation}、LUT ${activeLut}、色彩空间 ${activeColorSpace}\n现有风格圣经：影调「${styleVisualTone || '未设'}」，布光「${styleLightingRules || '未设'}」，镜头语言「${styleLensLanguage || '未设'}」\n请以【${role}】身份给出可立即执行的精剪转场或色彩影调建议。`
+                  }
+                  buildContext={() => ({
+                    layout_preset: layoutPreset,
+                    active_lut: activeLut,
+                    color_space: activeColorSpace,
+                    selected_clip_id: selectedClip?.id,
+                  })}
+                  onApplyResult={(role, data) => {
+                    const sd = data.structured_data || {};
+                    if (role === 'art_director') {
+                      const tone = String(sd.style_summary || sd.visual_tone || data.summary || '').trim();
+                      const lighting = String(sd.lighting_rules || data.suggestions[0] || '').trim();
+                      const lens = String(sd.lens_language || data.suggestions[1] || '').trim();
+                      const pal = Array.isArray(sd.color_palette)
+                        ? (sd.color_palette as unknown[]).map((x) => String(x || '').trim()).filter(Boolean).join(', ')
+                        : '';
+                      if (tone) setStyleVisualTone(tone.slice(0, 120));
+                      if (lighting) setStyleLightingRules(lighting.slice(0, 120));
+                      if (lens) setStyleLensLanguage(lens.slice(0, 120));
+                      if (pal) setStyleColorPalette(pal);
+                    } else if (role === 'nle_editing_director') {
+                      const note = (data.suggestions[0] || data.summary || '剪辑节奏建议').slice(0, 36);
+                      addTimelineMarker(project.id, playheadFrame, `AI剪辑:${note}`);
+                      if (selectedClip && /溶解|dissolve/i.test(`${data.summary} ${data.suggestions.join(' ')}`)) {
+                        updateClip(project.id, selectedClip.id, { transitions: ['dissolve'] });
+                      }
+                    }
+                  }}
+                  applyLabel="一键采纳到面板"
+                />
+
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 font-medium text-[var(--text)]">
                     <span className="min-w-0 truncate">变换 · {selectedClip?.label || '未选片段'}</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        selectedClip &&
-                        updateClip(project.id, selectedClip.id, {
+                      onClick={() => {
+                        const clip = requireSelectedClip('重置变换');
+                        if (!clip) return;
+                        updateClip(project.id, clip.id, {
                           transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
-                        })
-                      }
+                        });
+                        setToast('已重置当前片段位置、缩放与旋转参数', 'success');
+                      }}
                       className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)] hover:text-[var(--accent)]"
                     >
                       重置
@@ -1869,12 +2189,13 @@ export const ManualEditorPage: React.FC = () => {
                       <input
                         type="number"
                         value={posX}
-                        onChange={(e) =>
-                          selectedClip &&
-                          updateClip(project.id, selectedClip.id, {
+                        onChange={(e) => {
+                          const clip = requireSelectedClip('调整 X 坐标');
+                          if (!clip) return;
+                          updateClip(project.id, clip.id, {
                             transform: { ...clipTransform, x: Number(e.target.value) },
-                          })
-                        }
+                          });
+                        }}
                         className="timecode w-14 bg-transparent text-right text-[var(--text)] focus:outline-none"
                       />
                     </label>
@@ -1883,12 +2204,13 @@ export const ManualEditorPage: React.FC = () => {
                       <input
                         type="number"
                         value={posY}
-                        onChange={(e) =>
-                          selectedClip &&
-                          updateClip(project.id, selectedClip.id, {
+                        onChange={(e) => {
+                          const clip = requireSelectedClip('调整 Y 坐标');
+                          if (!clip) return;
+                          updateClip(project.id, clip.id, {
                             transform: { ...clipTransform, y: Number(e.target.value) },
-                          })
-                        }
+                          });
+                        }}
                         className="timecode w-14 bg-transparent text-right text-[var(--text)] focus:outline-none"
                       />
                     </label>
@@ -1900,12 +2222,13 @@ export const ManualEditorPage: React.FC = () => {
                       min={10}
                       max={300}
                       value={scalePct}
-                      onChange={(e) =>
-                        selectedClip &&
-                        updateClip(project.id, selectedClip.id, {
+                      onChange={(e) => {
+                        const clip = requireSelectedClip('缩放画面');
+                        if (!clip) return;
+                        updateClip(project.id, clip.id, {
                           transform: { ...clipTransform, scale: Number(e.target.value) / 100 },
-                        })
-                      }
+                        });
+                      }}
                       className="flex-1 accent-[var(--accent)]"
                     />
                     <span className="timecode w-12 text-right">{scalePct}%</span>
@@ -1917,12 +2240,13 @@ export const ManualEditorPage: React.FC = () => {
                       min={-45}
                       max={45}
                       value={rotation}
-                      onChange={(e) =>
-                        selectedClip &&
-                        updateClip(project.id, selectedClip.id, {
+                      onChange={(e) => {
+                        const clip = requireSelectedClip('旋转画面');
+                        if (!clip) return;
+                        updateClip(project.id, clip.id, {
                           transform: { ...clipTransform, rotation: Number(e.target.value) },
-                        })
-                      }
+                        });
+                      }}
                       className="flex-1 accent-[var(--accent)]"
                     />
                     <span className="timecode w-12 text-right">{rotation}°</span>
@@ -1934,12 +2258,13 @@ export const ManualEditorPage: React.FC = () => {
                       min={10}
                       max={100}
                       value={clipOpacity}
-                      onChange={(e) =>
-                        selectedClip &&
-                        updateClip(project.id, selectedClip.id, {
+                      onChange={(e) => {
+                        const clip = requireSelectedClip('调整透明度');
+                        if (!clip) return;
+                        updateClip(project.id, clip.id, {
                           transform: { ...clipTransform, opacity: Number(e.target.value) / 100 },
-                        })
-                      }
+                        });
+                      }}
                       className="flex-1 accent-[var(--accent)]"
                     />
                     <span className="timecode w-12 text-right">{clipOpacity}%</span>
@@ -1962,10 +2287,11 @@ export const ManualEditorPage: React.FC = () => {
                         <button
                           key={tr.value}
                           type="button"
-                          onClick={() =>
-                            selectedClip &&
-                            updateClip(project.id, selectedClip.id, { transitions: tr.value === 'none' ? [] : [tr.value] })
-                          }
+                          onClick={() => {
+                            const clip = requireSelectedClip(`设置转场「${tr.label}」`);
+                            if (!clip) return;
+                            updateClip(project.id, clip.id, { transitions: tr.value === 'none' ? [] : [tr.value] });
+                          }}
                           className={`rounded-lg border p-1.5 text-left transition-all ${
                             clipTransition === tr.value
                               ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -1983,7 +2309,8 @@ export const ManualEditorPage: React.FC = () => {
                     <StudioSelect
                       value={String(clipSpeedVal)}
                       onValueChange={(v) => {
-                        if (!selectedClip) return;
+                        const clip = requireSelectedClip('切换播放倍速');
+                        if (!clip) return;
                         const map: Record<string, { num: number; den: number }> = {
                           '0.5': { num: 1, den: 2 },
                           '0.75': { num: 3, den: 4 },
@@ -1992,7 +2319,7 @@ export const ManualEditorPage: React.FC = () => {
                           '2': { num: 2, den: 1 },
                         };
                         const sp = map[v] || { num: 1, den: 1 };
-                        updateClip(project.id, selectedClip.id, { speed: { ...sp, reverse: clipReverse } });
+                        updateClip(project.id, clip.id, { speed: { ...sp, reverse: clipReverse } });
                       }}
                       className="min-w-[138px]"
                       options={[
@@ -2009,12 +2336,13 @@ export const ManualEditorPage: React.FC = () => {
                     <StudioSwitch
                       testId="manual-clip-reverse"
                       checked={clipReverse}
-                      onCheckedChange={(checked) =>
-                        selectedClip &&
-                        updateClip(project.id, selectedClip.id, {
-                          speed: { num: selectedClip.speed?.num ?? 1, den: selectedClip.speed?.den ?? 1, reverse: checked },
-                        })
-                      }
+                      onCheckedChange={(checked) => {
+                        const clip = requireSelectedClip('切换画面倒放');
+                        if (!clip) return;
+                        updateClip(project.id, clip.id, {
+                          speed: { num: clip.speed?.num ?? 1, den: clip.speed?.den ?? 1, reverse: checked },
+                        });
+                      }}
                       ariaLabel="画面倒放"
                     />
                   </div>
@@ -2052,14 +2380,15 @@ export const ManualEditorPage: React.FC = () => {
                       type="button"
                       data-testid="manual-add-keyframe-btn"
                       onClick={() => {
-                        if (!selectedClip) return;
-                        const relFrame = Math.max(0, playheadFrame - selectedClip.timeline_start_frame);
+                        const clip = requireSelectedClip('当前帧打点');
+                        if (!clip) return;
+                        const relFrame = Math.max(0, playheadFrame - clip.timeline_start_frame);
                         const nextKf = [
                           ...clipKeyframes.filter((k) => Number(k.frame) !== relFrame),
                           { frame: relFrame, scale: scalePct / 100, x: posX, y: posY },
                         ].sort((a, b) => Number(a.frame) - Number(b.frame));
-                        updateClip(project.id, selectedClip.id, { keyframes: nextKf });
-                        setToast(`已在第 ${relFrame} 帧写入关键帧（缩放 ${scalePct}%）`);
+                        updateClip(project.id, clip.id, { keyframes: nextKf });
+                        setToast(`已在第 ${relFrame} 帧写入关键帧（缩放 ${scalePct}%）`, 'success');
                       }}
                       className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
                     >
@@ -2084,9 +2413,10 @@ export const ManualEditorPage: React.FC = () => {
                           key={fx}
                           type="button"
                           onClick={() => {
-                            if (!selectedClip) return;
+                            const clip = requireSelectedClip(`切换特效「${label}」`);
+                            if (!clip) return;
                             const next = active ? clipEffects.filter((x) => x !== fx) : [...clipEffects, fx];
-                            updateClip(project.id, selectedClip.id, { effects: next });
+                            updateClip(project.id, clip.id, { effects: next });
                           }}
                           className={`rounded-md border px-2 py-0.5 text-[11px] ${
                             active
@@ -2101,8 +2431,18 @@ export const ManualEditorPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
-                  <div className="font-medium text-[var(--text)]">色彩</div>
+                {/* Color Grading + 3D LUT + Project StyleBible (Promoted to top in 'color' layout!) */}
+                <div
+                  className={`space-y-2.5 ${
+                    layoutPreset === 'color'
+                      ? 'order-first rounded-xl border border-[var(--accent)]/35 bg-[var(--bg)]/55 p-3'
+                      : 'border-t border-[var(--border-subtle)] pt-3'
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-medium text-[var(--text)]">
+                    <span>色彩调色与影调控制</span>
+                    <span className="timecode text-[10.5px] text-[var(--muted)]">{activeColorSpace}</span>
+                  </div>
                   {(
                     [
                       ['exposure', '曝光', -1, 1],
@@ -2138,7 +2478,7 @@ export const ManualEditorPage: React.FC = () => {
                           onClick={() => {
                             setActiveLut('none');
                             updateColorConfig(project.id, { lut_id: null, lut_name: null, lut_path: null });
-                            setToast('已还原原色并清除当前 3D LUT');
+                            setToast('已还原原色并清除当前 3D LUT', 'success');
                           }}
                           className="text-[10.5px] text-[var(--muted)] hover:text-[var(--accent)]"
                         >
@@ -2160,15 +2500,15 @@ export const ManualEditorPage: React.FC = () => {
                           onClick={async () => {
                             setActiveLut(pidLut);
                             if (!backendOnline) {
-                              setToast(`已实时预览 ${lbl} 胶片色调`);
+                              setToast(`已实时预览 ${lbl} 胶片色调`, 'info');
                               return;
                             }
                             try {
                               await narralumeApi.createProjectLut(project.id, lbl, pidLut);
                               await selectProject(project.id);
-                              setToast(`已实时预览并挂载 ${lbl} 3D LUT（渲染成片时同步生效）`);
+                              setToast(`已实时预览并挂载 ${lbl} 3D LUT（渲染成片时同步生效）`, 'success');
                             } catch (err) {
-                              setToast(`挂载 3D LUT 失败：${formatApiError(err)}`);
+                              setToast(`挂载 3D LUT 失败：${formatApiError(err)}`, 'error');
                             }
                           }}
                           className={`rounded-lg border p-1.5 text-left transition-all ${
@@ -2195,11 +2535,11 @@ export const ManualEditorPage: React.FC = () => {
                                 await narralumeApi.updateColorSpace(project.id, cs);
                                 await selectProject(project.id);
                               } catch (err) {
-                                setToast(`切换色彩空间失败：${formatApiError(err)}`);
+                                setToast(`切换色彩空间失败：${formatApiError(err)}`, 'error');
                                 return;
                               }
                             }
-                            setToast(`已切换色彩空间输出：${cs}`);
+                            setToast(`已切换色彩空间输出：${cs}`, 'success');
                           }}
                           className={`rounded-md border px-2 py-0.5 text-[10.5px] ${
                             activeColorSpace === cs
@@ -2211,27 +2551,113 @@ export const ManualEditorPage: React.FC = () => {
                         </button>
                       ))}
                     </div>
+
+                    {/* UX-P1-1: Shooting StyleBible (GET/PATCH /api/v1/projects/{id}/style-bible) */}
+                    <div
+                      data-testid="manual-style-bible-card"
+                      className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/80 p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--text)]">
+                          <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          <span>项目视觉风格圣经</span>
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="manual-save-style-bible-btn"
+                          disabled={styleBibleSaving}
+                          title={styleBibleSaving ? '正在保存项目风格圣经，请稍候…' : '保存影调、布光与镜头语言规范到当前工程'}
+                          onClick={() => void handleSaveStyleBible()}
+                          className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-45"
+                        >
+                          <Check className="h-3 w-3" />
+                          <span>{styleBibleSaving ? '保存中…' : '保存圣经'}</span>
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        data-testid="style-bible-tone-input"
+                        value={styleVisualTone}
+                        onChange={(e) => setStyleVisualTone(e.target.value)}
+                        placeholder="视觉影调（如：低饱和冷青电影胶片感）"
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
+                      />
+                      <input
+                        type="text"
+                        data-testid="style-bible-lighting-input"
+                        value={styleLightingRules}
+                        onChange={(e) => setStyleLightingRules(e.target.value)}
+                        placeholder="布光规则（如：自然逆光轮廓 + 柔和漫反射补光）"
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
+                      />
+                      <input
+                        type="text"
+                        data-testid="style-bible-lens-input"
+                        value={styleLensLanguage}
+                        onChange={(e) => setStyleLensLanguage(e.target.value)}
+                        placeholder="镜头语言（如：35mm 手持跟拍 + 85mm 浅景深特写）"
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={styleColorPalette}
+                          onChange={(e) => setStyleColorPalette(e.target.value)}
+                          placeholder="主色调色板（逗号分隔）"
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)]"
+                        />
+                        <input
+                          type="text"
+                          value={styleForbiddenElements}
+                          onChange={(e) => setStyleForbiddenElements(e.target.value)}
+                          placeholder="禁用画面元素（逗号分隔）"
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)]"
+                        />
+                      </div>
+                      {styleColorPalette.trim() && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          {styleColorPalette
+                            .split(/[,，、]/)
+                            .map((s) => s.trim())
+                            .filter(Boolean)
+                            .slice(0, 6)
+                            .map((tok, idx) => {
+                              const isHex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(tok);
+                              return (
+                                <span
+                                  key={`${tok}-${idx}`}
+                                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10px] text-[var(--muted)]"
+                                >
+                                  {isHex && <span className="h-2.5 w-2.5 rounded-full border border-white/20" style={{ backgroundColor: tok }} />}
+                                  <span>{tok}</span>
+                                </span>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       <button
                         type="button"
                         data-testid="manual-compound-clip-btn"
                         onClick={async () => {
                           if (!backendOnline) {
-                            setToast('启动主控端后可将选中镜头合并为嵌套复合序列');
+                            setToast('启动主控端后可将选中镜头合并为嵌套复合序列', 'warning');
                             return;
                           }
                           const v1 = safeTracks.find((t) => t.id === 'V1');
                           const ids = (v1?.clips || []).slice(0, 2).map((c) => c.id);
                           if (ids.length === 0) {
-                            setToast('当前 V1 轨道暂无片段可合并为复合序列');
+                            setToast('当前 V1 轨道暂无片段可合并为复合序列', 'warning');
                             return;
                           }
                           try {
                             await narralumeApi.createCompoundClip(project.id, '主线复合序列', ids);
                             await selectProject(project.id);
-                            setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染');
+                            setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染', 'success');
                           } catch (err) {
-                            setToast(`创建复合序列失败：${formatApiError(err)}`);
+                            setToast(`创建复合序列失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                         className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
@@ -2241,7 +2667,10 @@ export const ManualEditorPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!backendOnline) return;
+                          if (!backendOnline) {
+                            setToast('主控服务未连接，请先启动主控服务后再打包字体排版包', 'warning');
+                            return;
+                          }
                           try {
                             const fb = await narralumeApi.exportFontBundle(project.id);
                             if (fb.download_url) {
@@ -2252,9 +2681,9 @@ export const ManualEditorPage: React.FC = () => {
                               a.click();
                               a.remove();
                             }
-                            setToast(`已打包并开始下载字体与字幕排版包 (${Math.max(1, Math.round(fb.bytes / 1024))} KB)`);
+                            setToast(`已打包并开始下载字体与字幕排版包 (${Math.max(1, Math.round(fb.bytes / 1024))} KB)`, 'success');
                           } catch (err) {
-                            setToast(`打包字体排版包失败：${String(err)}`);
+                            setToast(`打包字体排版包失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                         className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
@@ -2267,6 +2696,54 @@ export const ManualEditorPage: React.FC = () => {
               </div>
             ) : inspectorTab === 'audio' ? (
               <div className="space-y-3 text-[12px]">
+                <WorkstationAgentStrip
+                  compact
+                  station="manual_audio"
+                  projectId={project.id}
+                  agents={[
+                    { role: 'voice_casting_director', label: '配音选角导演', actionLabel: '配音情感建议', hint: '匹配角色声线、语速与情绪台词提示，支持一键填入配音台词' },
+                    { role: 'music_sfx_supervisor', label: '配乐音效指导', actionLabel: '配乐/音效提示词', hint: '设计场景配乐乐器与画面同步音效，支持一键填入配乐/SFX 描述' },
+                  ]}
+                  buildPrompt={(role) =>
+                    `工程：《${project.title}》，当前镜头：${activeVideoClip?.label || '主序列'}，当前字幕：${activeSubtitle?.text || '暂无'}\n语种：${audioLang}，情绪：${audioEmotion}，目标响度：${loudnessTarget} LUFS\n现有配乐描述：${audioMusicPrompt}\n现有音效描述：${audioSfxPrompt}\n请以【${role}】身份给出可直接填入生成的配音/配乐/音效方案。`
+                  }
+                  buildContext={() => ({
+                    language: audioLang,
+                    emotion: audioEmotion,
+                    loudness_lufs: Number(loudnessTarget),
+                    active_subtitle: activeSubtitle?.text || '',
+                  })}
+                  onApplyResult={(role, data) => {
+                    const sd = data.structured_data || {};
+                    if (role === 'voice_casting_director') {
+                      const assigns = Array.isArray(sd.voice_assignments) ? (sd.voice_assignments as Array<Record<string, unknown>>) : [];
+                      const firstLine =
+                        (typeof assigns[0]?.line === 'string' && assigns[0].line.trim()) ||
+                        (typeof assigns[0]?.sample_line === 'string' && assigns[0].sample_line.trim()) ||
+                        data.suggestions[0] ||
+                        data.summary;
+                      if (firstLine) setAudioDialogueText(String(firstLine).slice(0, 140));
+                    } else if (role === 'music_sfx_supervisor') {
+                      const bgms = Array.isArray(sd.bgm_cues) ? (sd.bgm_cues as Array<Record<string, unknown> | string>) : [];
+                      const sfxs = Array.isArray(sd.sfx_cues) ? (sd.sfx_cues as Array<Record<string, unknown> | string>) : [];
+                      const bgmTxt =
+                        bgms[0]
+                          ? typeof bgms[0] === 'string'
+                            ? bgms[0]
+                            : String(bgms[0].prompt || bgms[0].description || bgms[0].style || '')
+                          : data.suggestions[0] || '';
+                      const sfxTxt =
+                        sfxs[0]
+                          ? typeof sfxs[0] === 'string'
+                            ? sfxs[0]
+                            : String(sfxs[0].prompt || sfxs[0].description || sfxs[0].sound || '')
+                          : data.suggestions[1] || '';
+                      if (bgmTxt) setAudioMusicPrompt(bgmTxt.slice(0, 120));
+                      if (sfxTxt) setAudioSfxPrompt(sfxTxt.slice(0, 120));
+                    }
+                  }}
+                  applyLabel="一键填入音画参数"
+                />
                 <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-[11px] text-[var(--muted)]">
                   {activeAudioClip ? (
                     <span className="truncate">当前音轨片段：<strong className="text-[var(--text)]">{activeAudioClip.label}</strong></span>
@@ -2274,13 +2751,17 @@ export const ManualEditorPage: React.FC = () => {
                     <span>尚未选中音频片段（单段音量与淡入淡出已禁用，请先导入或在下方生成配音/配乐；下方全局混音策略仍可直接配置）</span>
                   )}
                 </div>
-                <label className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}>
+                <label
+                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐后调节单段音量' : '调整当前音频片段增益'}
+                  className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}
+                >
                   <span className="w-12 text-[var(--muted)]">音量</span>
                   <input
                     type="range"
                     min={0}
                     max={150}
                     disabled={!activeAudioClip}
+                    title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐' : undefined}
                     value={audioGain}
                     onChange={(e) =>
                       activeAudioClip &&
@@ -2290,7 +2771,10 @@ export const ManualEditorPage: React.FC = () => {
                   />
                   <span className="timecode w-10 text-right">{audioGain}%</span>
                 </label>
-                <label className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}>
+                <label
+                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐后调节淡入时长' : '调整音频淡入时长'}
+                  className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}
+                >
                   <span className="w-12 text-[var(--muted)]">淡入</span>
                   <input
                     type="range"
@@ -2298,6 +2782,7 @@ export const ManualEditorPage: React.FC = () => {
                     max={3}
                     step={0.1}
                     disabled={!activeAudioClip}
+                    title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐' : undefined}
                     value={fadeInSec}
                     onChange={(e) =>
                       activeAudioClip &&
@@ -2307,7 +2792,10 @@ export const ManualEditorPage: React.FC = () => {
                   />
                   <span className="timecode w-10 text-right">{fadeInSec.toFixed(1)}s</span>
                 </label>
-                <label className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}>
+                <label
+                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐后调节淡出时长' : '调整音频淡出时长'}
+                  className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}
+                >
                   <span className="w-12 text-[var(--muted)]">淡出</span>
                   <input
                     type="range"
@@ -2315,6 +2803,7 @@ export const ManualEditorPage: React.FC = () => {
                     max={3}
                     step={0.1}
                     disabled={!activeAudioClip}
+                    title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐' : undefined}
                     value={fadeOutSec}
                     onChange={(e) =>
                       activeAudioClip &&
@@ -2492,6 +2981,56 @@ export const ManualEditorPage: React.FC = () => {
               </div>
             ) : inspectorTab === 'subtitle' ? (
               <div className="space-y-3 text-[12px]">
+                <WorkstationAgentStrip
+                  compact
+                  station="manual_subtitle"
+                  projectId={project.id}
+                  agents={[
+                    {
+                      role: 'subtitle_localization_editor',
+                      label: '字幕断行与双语校对',
+                      actionLabel: 'AI 字幕断行/校对',
+                      hint: '按阅读语速优化字幕断行、错别字与双语地道表达，支持一键写回 T1 字幕轨',
+                    },
+                  ]}
+                  buildPrompt={() => {
+                    const subLines = (subtitleTrack?.clips ?? [])
+                      .map((c, idx) => `${idx + 1}. [${formatTimecode(c.timeline_start_frame)}] ${c.text ?? c.label}`)
+                      .join('\n');
+                    return `工程：《${project.title}》，画幅 ${String(project.settings.aspect || '16:9')}，当前字幕字号 ${subtitleFontSize}px。\n当前 T1 字幕轨内容：\n${subLines || '当前暂无字幕条目，请根据项目创意生成 2 条精炼开场字幕'}\n请优化断行节奏与精炼字幕文案。`;
+                  }}
+                  buildContext={() => ({
+                    subtitle_count: (subtitleTrack?.clips ?? []).length,
+                    font_size: subtitleFontSize,
+                    aspect: project.settings.aspect || '16:9',
+                  })}
+                  onApplyResult={(_role, data) => {
+                    const sd = data.structured_data || {};
+                    const cues = Array.isArray(sd.cues) ? (sd.cues as Array<Record<string, unknown> | string>) : [];
+                    const existingClips = subtitleTrack?.clips ?? [];
+                    const cueTexts = cues
+                      .map((item) => (typeof item === 'string' ? item.trim() : String(item.text || item.line || item.subtitle || '').trim()))
+                      .filter(Boolean);
+                    const linesToApply =
+                      cueTexts.length > 0
+                        ? cueTexts
+                        : (data.suggestions || []).map((s) => s.replace(/^[\d.\-、\s]+/, '').trim()).filter(Boolean);
+                    if (linesToApply.length === 0) return;
+                    if (existingClips.length > 0) {
+                      linesToApply.slice(0, existingClips.length).forEach((txt, idx) => {
+                        updateSubtitleClip(project.id, existingClips[idx].id, txt);
+                      });
+                    } else {
+                      appendClipToTrack(project.id, 'T1', {
+                        asset_id: `sub-${Date.now()}`,
+                        label: linesToApply[0],
+                        text: linesToApply[0],
+                        duration_frames: 120,
+                      });
+                    }
+                  }}
+                  applyLabel="一键更新字幕轨"
+                />
                 <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
                   <label className="flex items-center justify-between gap-2">
                     <span className="text-[var(--muted)]">字号</span>
@@ -2668,33 +3207,35 @@ export const ManualEditorPage: React.FC = () => {
               <span className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
               <button
                 type="button"
-                title="在播放头位置分割片段 (C)"
-                onClick={() => {
-                  const targetClip =
-                    selectedClip &&
-                    playheadFrame > selectedClip.timeline_start_frame &&
-                    playheadFrame < selectedClip.timeline_start_frame + selectedClip.timeline_duration_frames
-                      ? selectedClip
-                      : v1Track?.clips.find(
-                          (c) => playheadFrame > c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
-                        );
-                  if (!targetClip) {
-                    setToast('请先将播放头移动到要分割的片段内部');
-                    return;
-                  }
-                  setSelectedClipId(targetClip.id);
-                  splitClip(project.id, targetClip.id, playheadFrame);
-                }}
+                data-testid="manual-split-btn"
+                title="在播放头位置分割片段 (C) — 需先将播放头拖至片段内部"
+                onClick={handleSplitAtPlayhead}
                 className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
               >
                 <Scissors className="h-3.5 w-3.5" />
                 <span>分割</span>
               </button>
-              <button type="button" onClick={() => deleteClip(project.id, selectedClipId, false)} className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
+              <button
+                type="button"
+                onClick={() => {
+                  const clip = requireSelectedClip('删除片段');
+                  if (!clip) return;
+                  deleteClip(project.id, clip.id, false);
+                }}
+                className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+              >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>删除</span>
               </button>
-              <button type="button" onClick={() => deleteClip(project.id, selectedClipId, true)} className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
+              <button
+                type="button"
+                onClick={() => {
+                  const clip = requireSelectedClip('波纹删除');
+                  if (!clip) return;
+                  deleteClip(project.id, clip.id, true);
+                }}
+                className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+              >
                 <Sliders className="h-3.5 w-3.5" />
                 <span>波纹删除</span>
               </button>
@@ -2747,13 +3288,14 @@ export const ManualEditorPage: React.FC = () => {
                   if (next && backendOnline && activeVideoClip?.asset_id && uploadedAssets.some((a) => a.id === activeVideoClip.asset_id)) {
                     try {
                       await narralumeApi.createAssetProxy(activeVideoClip.asset_id);
-                      setToast('已生成 720p 流畅编辑代理（导出时自动重链接高清母版）');
+                      setToast('已生成 720p 流畅编辑代理（导出时自动重链接高清母版）', 'success');
                       return;
-                    } catch {
-                      // non-blocking
+                    } catch (err) {
+                      setToast(`生成 720p 编辑代理失败（已回退原画预览）：${formatApiError(err)}`, 'warning');
+                      return;
                     }
                   }
-                  setToast(next ? '已切换至代理流畅预览（导出自动重链接高清母版）' : '已切换至高清母版直出预览');
+                  setToast(next ? '已切换至代理流畅预览（导出自动重链接高清母版）' : '已切换至高清母版直出预览', 'info');
                 }}
                 className={`rounded-lg px-2 py-1 text-[11.5px] ${
                   useProxyMode ? 'bg-[var(--surface-raised)] text-[var(--text)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'

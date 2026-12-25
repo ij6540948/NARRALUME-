@@ -1188,6 +1188,34 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ sample_prompt: samplePrompt }),
     }),
+  workstationAssistAgent: (payload: {
+    role: string;
+    station: string;
+    prompt: string;
+    project_id?: string;
+    series_id?: string;
+    context?: Record<string, unknown>;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      agent_role: string;
+      agent_title: string;
+      department?: string;
+      provider_id?: string | null;
+      model?: string | null;
+      mode: 'live_llm' | 'local_template_fallback';
+      summary: string;
+      suggestions: string[];
+      structured_data: Record<string, unknown>;
+      handoff_hint?: string | null;
+    }>('/api/v3/agents/workstation-assist', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteSeries: (seriesId: string) =>
+    apiFetch<{ deleted: boolean; series_id: string }>(`/api/v1/series/${encodeURIComponent(seriesId)}`, {
+      method: 'DELETE',
+    }),
   listTrendCandidates: (market?: string, opts?: { sort?: string; date_range?: string; platform?: string }) => {
     const sp = new URLSearchParams();
     if (market) sp.set('market', market);

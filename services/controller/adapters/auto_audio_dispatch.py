@@ -7,9 +7,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.agent_registry import run_specialist_agent
 from adapters.capability_registry import resolve_capability_engine
 from adapters.series_continuity import authorized_asset_ids_for_project
-from narralume_controller.helpers import canonical_sha256
+from adapters.studio_config import load_studio_settings
+from narralume_controller.helpers import canonical_sha256, resolve_active_cognition_provider
 from narralume_controller.models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
 
 _AUDIO_EXTS = (".wav", ".mp3", ".flac", ".ogg", ".m4a")
@@ -92,6 +94,35 @@ def _character_voice_ref_assets(
     return out
 
 
+def _consult_voice_casting_director(db: Session, proj: ProjectModel, eff_chars: list[CharacterBibleModel], shots: list[ShotModel], lang: str) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    cast_lines = [f"{c.name}（{c.role or '角色'}，音色设定：{c.voice_profile or '待定'}）" for c in eff_chars[:12]]
+    sample_dlgs = [f"{parse_speaker_and_text(c)[0] or '旁白'}：{parse_speaker_and_text(c)[1][:36]}" for sh in shots[:8] for c in (sh.sound_cues or []) if isinstance(c, dict) and c.get("text") and str(c.get("type") or "dialogue").lower() != "sfx"][:12]
+    prov = resolve_active_cognition_provider(db, role="voice_casting_director")
+    res = run_specialist_agent("voice_casting_director", f"作品：《{proj.title}》｜语种：{lang}\n角色表：{'；'.join(cast_lines) or '待定'}\n代表台词：{'；'.join(sample_dlgs)}", db=db, active_provider=prov, required_keys=["voice_assignments"], timeout_s=20.0)
+    cast_map: dict[str, dict[str, Any]] = {}
+    if res.get("ok") and isinstance(res.get("data"), dict):
+        for item in res["data"].get("voice_assignments") or []:
+            if isinstance(item, dict) and (nm := str(item.get("character_name") or item.get("speaker") or "").strip()):
+                cast_map[nm.lower()] = {"voice_hint": str(item.get("voice_hint") or "").strip(), "emotion_style": str(item.get("emotion_style") or "").strip(), "speaking_rate": item.get("speaking_rate")}
+    rs = str(res.get("route_source") or "local_template_fallback")
+    return cast_map, {"agent_role": "voice_casting_director", "route_source": rs, "mode": "live_llm" if (res.get("ok") and rs.startswith(("official_cli:", "litellm:", "local_llm:"))) else "local_template_fallback", "assigned_count": len(cast_map)}
+
+
+def _consult_music_sfx_supervisor(db: Session, proj: ProjectModel, shots: list[ShotModel], mood: str, total_s: float) -> tuple[str, dict[str, Any]]:
+    audio_cfg = dict(load_studio_settings().get("audio_defaults") or {})
+    mood_zh = str(mood or audio_cfg.get("default_mood") or "电影叙事").strip()
+    shot_brief = "；".join(f"第{i}镜《{sh.title or f'镜头{i}'}》" for i, sh in enumerate(shots[:10], start=1))
+    prov = resolve_active_cognition_provider(db, role="music_sfx_supervisor")
+    res = run_specialist_agent("music_sfx_supervisor", f"作品：《{proj.title}》｜影调氛围：{mood_zh}｜总时长：{total_s}秒\n分镜节奏：{shot_brief or '常规短剧三幕节奏'}", db=db, active_provider=prov, required_keys=["bgm_cues", "sfx_cues"], timeout_s=20.0)
+    rs = str(res.get("route_source") or "local_template_fallback")
+    if res.get("ok") and isinstance(res.get("data"), dict):
+        cues = [c for c in (res["data"].get("bgm_cues") or []) if isinstance(c, dict) and str(c.get("music_prompt") or "").strip()]
+        if cues:
+            return str(cues[0]["music_prompt"]).strip(), {"agent_role": "music_sfx_supervisor", "route_source": rs, "mode": "live_llm" if rs.startswith(("official_cli:", "litellm:", "local_llm:")) else "local_template_fallback", "mix_policy": res["data"].get("mix_policy") or {}}
+    tpl = str(audio_cfg.get("bgm_prompt_template") or "为作品《{title}》定制的{mood}氛围原声配乐，贴合叙事节奏起伏并预留清晰人声对白空间")
+    return tpl.format(title=proj.title or "当前作品", mood=mood_zh, duration_seconds=total_s), {"agent_role": "music_sfx_supervisor", "route_source": rs, "mode": "local_template_fallback", "mix_policy": {"target_lufs": float((load_studio_settings().get("timeline_defaults") or {}).get("default_loudness_lufs") or -14.0), "enable_dialogue_ducking": True}}
+
+
 def dispatch_auto_audio_jobs(
     db: Session,
     proj: ProjectModel,
@@ -122,11 +153,15 @@ def dispatch_auto_audio_jobs(
     pending_sfx_cues: list[dict[str, Any]] = []
     audio_jobs = 0
     audio_status = "DISABLED"
+    audio_agents: dict[str, Any] = {}
 
     if include_audio and (aux_workers or require_aux):
         tts_res = resolve_capability_engine("audio.tts", project_settings=settings_map, run_inputs=inputs)
         sfx_res = resolve_capability_engine("audio.sfx", project_settings=settings_map, run_inputs=inputs)
         bgm_res = resolve_capability_engine("audio.music", project_settings=settings_map, run_inputs=inputs)
+        cast_map: dict[str, dict[str, Any]] = {}
+        if dialogue_cnt > 0:
+            cast_map, audio_agents["voice_casting_director"] = _consult_voice_casting_director(db, proj, eff_chars, shots, lang)
         a_state = "queued" if aux_workers else "WAITING_DEVICE"
         eager_sfx = bool(inputs.get("eager_sfx_without_video", False))
         for sh in shots:
@@ -159,6 +194,11 @@ def dispatch_auto_audio_jobs(
                 else:
                     spk_name, clean_line = parse_speaker_and_text(cue)
                     char_id, voice_hint, voice_prof = resolve_character_voice(spk_name, eff_chars)
+                    ai_cast = cast_map.get(spk_name.strip().lower()) if spk_name else None
+                    if ai_cast:
+                        if ai_cast.get("voice_hint") and (voice_prof.get("auto_assigned") or voice_hint.startswith(("speaker_auto:", "character:", "narrator_"))):
+                            voice_hint = str(ai_cast["voice_hint"])
+                        voice_prof = {**voice_prof, "casting_agent": "voice_casting_director", **({"emotion_style": ai_cast["emotion_style"]} if ai_cast.get("emotion_style") else {})}
                     voice_ref_assets = _character_voice_ref_assets(db, char_by_id.get(char_id) if char_id else None, voice_prof, auth_ids)
                     est_s = float(cue.get("est_seconds") or max(1.2, min(dur_s, len(clean_line) / 4.5)))
                     est_f = max(12, min(dur_f, int(round(est_s * proj_fps))))
@@ -168,12 +208,13 @@ def dispatch_auto_audio_jobs(
                     needs_lip = bool(include_lipsync and cue.get("lipsync", shot_size in {"closeup", "medium"}))
                     if needs_lip and sh.id not in lipsync_shot_ids:
                         lipsync_shot_ids.append(sh.id)
+                    cue_emotion = str(cue.get("emotion") or (ai_cast.get("emotion_style") if ai_cast else "") or "")
                     tjob = JobModel(
                         project_id=proj.id, kind="audio.tts",
                         input_digest=canonical_sha256({"tts": clean_line, "speaker": spk_name, "voice": voice_hint, "voice_refs": voice_ref_assets, "shot_id": sh.id, "idx": c_idx, "lang": lang, "model": tts_res["model_id"]}),
                         input_assets=voice_ref_assets,
                         model_ids=tts_res["model_ids"],
-                        params={**(tts_res["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "cue_index": c_idx, "speaker": spk_name or "narrator", "character_id": char_id, "voice_hint": voice_hint, "voice_profile": voice_prof, **({"voice_ref_asset_id": voice_ref_assets[0]} if voice_ref_assets else {}), "emotion": str(cue.get("emotion") or ""), "text": clean_line, "language": lang, "lipsync_required": needs_lip, "timeline_start_frame": cue_start_f, "target_duration_frames": slot_dur_f, "track_id": "A1", "engine_spec": tts_res["engine_spec"]},
+                        params={**(tts_res["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "cue_index": c_idx, "speaker": spk_name or "narrator", "character_id": char_id, "voice_hint": voice_hint, "voice_profile": voice_prof, **({"voice_ref_asset_id": voice_ref_assets[0]} if voice_ref_assets else {}), "emotion": cue_emotion, "text": clean_line, "language": lang, "lipsync_required": needs_lip, "timeline_start_frame": cue_start_f, "target_duration_frames": slot_dur_f, "track_id": "A1", "engine_spec": tts_res["engine_spec"]},
                         budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线",
                         idempotency_key=f"auto-tts-{run.id}-{sh.id}-{c_idx}-{uuid.uuid4().hex[:5]}",
                     )
@@ -184,7 +225,9 @@ def dispatch_auto_audio_jobs(
                     speaker_voice_assignments.append({"shot_id": sh.id, "cue_index": c_idx, "speaker": spk_name or "narrator", "character_id": char_id, "voice_hint": voice_hint, "voice_ref_asset_ids": voice_ref_assets, "timeline_start_frame": cue_start_f, "target_duration_frames": slot_dur_f, "lipsync_required": needs_lip, "job_id": tjob.id})
         if bool(inputs.get("include_bgm", True)) and cursor_frame > 0:
             total_s = round(cursor_frame / proj_fps, 2)
-            mjob = JobModel(project_id=proj.id, kind="audio.music", input_digest=canonical_sha256({"bgm": proj.title, "mood": mood, "total_s": total_s, "model": bgm_res["model_id"]}), model_ids=bgm_res["model_ids"], params={**(bgm_res["engine_spec"].get("default_params") or {}), "workflow_run_id": run.id, "prompt": f"{mood} cinematic underscore for {proj.title}", "duration_seconds": min(total_s, 90.0), "timeline_start_frame": 0, "target_duration_frames": cursor_frame, "track_id": "A2", "loop": True, "engine_spec": bgm_res["engine_spec"]}, budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线", idempotency_key=f"auto-bgm-{run.id}-{uuid.uuid4().hex[:6]}")
+            bgm_prompt, bgm_meta = _consult_music_sfx_supervisor(db, proj, shots, mood, total_s)
+            audio_agents["music_sfx_supervisor"] = bgm_meta
+            mjob = JobModel(project_id=proj.id, kind="audio.music", input_digest=canonical_sha256({"bgm": bgm_prompt, "mood": mood, "total_s": total_s, "model": bgm_res["model_id"]}), model_ids=bgm_res["model_ids"], params={**(bgm_res["engine_spec"].get("default_params") or {}), "workflow_run_id": run.id, "prompt": bgm_prompt, "agent_role": "music_sfx_supervisor", "duration_seconds": min(total_s, 90.0), "timeline_start_frame": 0, "target_duration_frames": cursor_frame, "track_id": "A2", "loop": True, "engine_spec": bgm_res["engine_spec"]}, budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线", idempotency_key=f"auto-bgm-{run.id}-{uuid.uuid4().hex[:6]}")
             db.add(mjob)
             db.flush()
             job_ids.append(mjob.id)
@@ -193,7 +236,7 @@ def dispatch_auto_audio_jobs(
     elif include_audio:
         audio_status = "USING_EXISTING_A1" if existing_a1 else ("MISSING_AUX_WORKER_DIALOGUE_UNSYNTHESIZED" if dialogue_cnt > 0 else "SKIPPED_NO_AUX_WORKER")
 
-    return {"job_ids": job_ids, "audio_jobs": audio_jobs, "audio_status": audio_status, "speaker_voice_assignments": speaker_voice_assignments, "lipsync_shot_ids": lipsync_shot_ids, "pending_sfx_cues": pending_sfx_cues}
+    return {"job_ids": job_ids, "audio_jobs": audio_jobs, "audio_status": audio_status, "speaker_voice_assignments": speaker_voice_assignments, "lipsync_shot_ids": lipsync_shot_ids, "pending_sfx_cues": pending_sfx_cues, "audio_agents": audio_agents}
 
 
 def dispatch_deferred_sfx_for_shot(db: Session, run: WorkflowRunModel, video_job: JobModel) -> list[JobModel]:

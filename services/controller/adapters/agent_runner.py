@@ -18,6 +18,7 @@ class SpecialistAgentState(TypedDict, total=False):
     active_provider: dict[str, Any] | None
     history: list[dict[str, str]] | None
     image_paths: list[Path] | None
+    media_paths: list[Path] | None
     required_keys: list[str]
     custom_validator: Any
     profile: dict[str, Any]
@@ -84,12 +85,13 @@ def _st_invoke_brain(state: SpecialistAgentState) -> SpecialistAgentState:
         active_provider=state.get("active_provider"),
         history=state.get("history"),
         image_paths=state.get("image_paths"),
+        **({"media_paths": state["media_paths"]} if state.get("media_paths") else {}),
         timeout_s=float(state.get("timeout_s") or 30.0),
         task_role=state["role"],
     )
     trace = [
         *(state.get("stage_trace") or []),
-        {"stage": "invoke_external_ai", "attempt": attempt, "ok": bool(res.get("ok")), "route_source": res.get("route_source"), "multimodal": bool(state.get("image_paths"))},
+        {"stage": "invoke_external_ai", "attempt": attempt, "ok": bool(res.get("ok")), "route_source": res.get("route_source"), "multimodal": bool(state.get("image_paths") or state.get("media_paths"))},
     ]
     return {"result": res, "attempts": attempt, "stage_trace": trace}
 
@@ -147,6 +149,7 @@ def run_specialist_agent(
     extra_rules: str = "",
     history: list[dict[str, str]] | None = None,
     image_paths: list[Path] | None = None,
+    media_paths: list[Path] | None = None,
     required_keys: list[str] | None = None,
     validator: Callable[[dict[str, Any]], list[str]] | None = None,
     timeout_s: float | None = None,
@@ -166,6 +169,7 @@ def run_specialist_agent(
         "active_provider": prov,
         "history": history,
         "image_paths": image_paths,
+        "media_paths": media_paths,
         "required_keys": required_keys or [],
         "custom_validator": validator,
         **({"timeout_s": timeout_s} if timeout_s is not None else {}),

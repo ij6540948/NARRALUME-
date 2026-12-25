@@ -18,6 +18,28 @@ from adapters.cognition_router import invoke_cognition_json
 from adapters.director_proposals import build_intent_proposals
 from adapters.playbook_loader import list_screenwriting_skills, load_playbook_excerpts
 
+_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_LOCK_TAG_RE = re.compile(r"\[锁定[：:][^\]]*\]\s*")
+
+
+def _entity_label_maps(state: DirectorState) -> tuple[dict[str, str], dict[str, str], str]:
+    shot_labels: dict[str, str] = {}
+    for idx, s in enumerate(state.get("existing_shots") or [], start=1):
+        sid = str(s.get("id") or "").strip()
+        if sid:
+            ord_no = s.get("order") or idx
+            stitle = str(s.get("title") or "").strip()
+            shot_labels[sid.lower()] = f"第{ord_no}镜（{stitle}）" if stitle else f"第{ord_no}镜"
+    asset_labels = {str(a.get("id") or "").strip().lower(): str(a.get("original_name") or a.get("name") or "参考素材").strip() for a in (*(state.get("project_assets") or []), *(state.get("referenced_assets") or [])) if a.get("id")}
+    return shot_labels, asset_labels, str(state.get("project_title") or "当前项目").strip() or "当前项目"
+
+
+def _sanitize_director_text(text: Any, shot_labels: dict[str, str], asset_labels: dict[str, str], project_title: str) -> str:
+    cleaned = _LOCK_TAG_RE.sub("", str(text or ""))
+    cleaned = re.sub(r"@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", lambda m: f"《{asset_labels.get(m.group(1).lower(), '指定参考素材')}》", cleaned)
+    cleaned = _UUID_RE.sub(lambda m: shot_labels.get(m.group(0).lower()) or asset_labels.get(m.group(0).lower()) or f"《{project_title}》", cleaned)
+    return re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+
 
 class DirectorState(TypedDict, total=False):
     project_title: str
@@ -116,32 +138,36 @@ def _node_intent_planner(state: DirectorState) -> DirectorState:
 def _node_director_composer(state: DirectorState) -> DirectorState:
     from adapters.agent_registry import compose_agent_system_prompt, get_agent_profile
 
+    shot_labels, asset_labels, proj_title = _entity_label_maps(state)
+    clean_prompt = _sanitize_director_text(state.get("user_prompt") or "", shot_labels, asset_labels, proj_title)
+    clean_state: DirectorState = {**state, "user_prompt": clean_prompt}
     prof = get_agent_profile("director")
     if not prof.get("enabled", True):
-        reply, props = build_intent_proposals(state)
+        reply, props = build_intent_proposals(clean_state)
         return {"reply": f"（导演外接 AI 岗位已停用，当前采用本地规则方案）{reply}", "proposals": props, "route_source": "agent_disabled"}
 
     pb_text = "\n\n".join(f"[{p['name']}]\n{p['excerpt']}" for p in (state.get("playbook_excerpts") or []))
     shots_summary = [
-        {"id": s.get("id"), "order": s.get("order"), "title": s.get("title"), "locked": bool(s.get("locked")), "duration_frames": s.get("duration_frames"), "prompt": str(s.get("prompt", ""))[:100]}
+        {"order": s.get("order"), "title": s.get("title"), "locked": bool(s.get("locked")), "duration_frames": s.get("duration_frames"), "prompt": str(s.get("prompt", ""))[:100]}
         for s in (state.get("existing_shots") or [])[:12]
     ]
+    locked_labels = [shot_labels.get(sid.lower(), "锁定镜头") for sid in (state.get("locked_shot_ids") or [])]
     mcp_tool_names = [
         "narralume_generate_script", "narralume_generate_storyboard", "narralume_apply_plan",
         "narralume_queue_shot_take", "narralume_start_auto_film", "narralume_collect_trends",
         "narralume_search_assets", "narralume_export_project",
     ]
-    sys_p, loaded_skills, _ = compose_agent_system_prompt(
+    sys_p, _loaded_skills, _ = compose_agent_system_prompt(
         "director",
-        extra_rules=(f"可用 MCP 工作室工具：{', '.join(mcp_tool_names)}\n" + (f"本次选中的剧作规则：\n{pb_text}" if pb_text else "")).strip(),
+        extra_rules=(f"可用 MCP 工作室工具：{', '.join(mcp_tool_names)}\n严禁在回复或方案描述中输出原始 UUID 或 [锁定：...] 内部标记，一律使用通俗中文项目名与镜头序号。\n" + (f"本次选中的剧作规则：\n{pb_text}" if pb_text else "")).strip(),
         max_screenwriting_skills=0,
     )
     user_p = (
-        f"项目：《{state.get('project_title')}》\n项目长期创作指令：{state.get('creative_instructions') or '无'}\n"
+        f"项目：《{proj_title}》\n项目长期创作指令：{state.get('creative_instructions') or '无'}\n"
         f"意图：{state.get('intent')}\n深度：{state.get('planning_depth','normal')}\n"
-        f"锁定镜头：{state.get('locked_shot_ids')}\n角色圣经：{state.get('character_bible')}\n"
-        f"参考包：{state.get('reference_packs')}\n引用素材：{state.get('referenced_assets')}\n"
-        f"当前分镜：{shots_summary}\n用户指令：{state.get('user_prompt')}"
+        f"锁定镜头：{locked_labels}\n角色圣经：{state.get('character_bible')}\n"
+        f"参考包：{state.get('reference_packs')}\n引用素材：{[a.get('name') for a in (state.get('referenced_assets') or [])]}\n"
+        f"当前分镜：{shots_summary}\n用户指令：{clean_prompt}"
     )
     timeout_s = float(prof.get("timeout_s") or 35.0)
     max_retries = max(1, int(prof.get("max_retries") or 1))
@@ -158,17 +184,18 @@ def _node_director_composer(state: DirectorState) -> DirectorState:
             if not isinstance(pr, dict):
                 continue
             ops = pr.get("operations") if isinstance(pr.get("operations"), list) and pr.get("operations") else [
-                {"op": "append_shot", "title": str(pr.get("title") or f"方案 {idx+1}"), "duration_frames": int(pr.get("duration_frames") or 144), "prompt": str(pr.get("description") or state.get("user_prompt", ""))}
+                {"op": "append_shot", "title": str(pr.get("title") or f"方案 {idx+1}"), "duration_frames": int(pr.get("duration_frames") or 144), "prompt": str(pr.get("description") or clean_prompt)}
             ]
             normalized.append({"option_id": str(pr.get("option_id") or f"opt-{chr(97 + idx)}"), "title": str(pr.get("title") or f"方案 {idx+1}"), "camera_plan": str(pr.get("camera_plan") or "电影级运镜"), "description": str(pr.get("description") or ""), "duration_frames": int(pr.get("duration_frames") or 144), "continuity_locks": pr.get("continuity_locks") or [], "source": res["route_source"], "operations": ops})
         if normalized:
             return {"reply": str(res["data"].get("reply") or "已生成结构化导演方案："), "proposals": normalized, "route_source": res["route_source"]}
 
-    reply, props = build_intent_proposals(state)
+    reply, props = build_intent_proposals(clean_state)
     return {"reply": reply, "proposals": props, "route_source": res["route_source"]}
 
 
 def _node_continuity_critic(state: DirectorState) -> DirectorState:
+    shot_labels, asset_labels, proj_title = _entity_label_maps(state)
     locked = set(state.get("locked_shot_ids") or [])
     warnings: list[str] = []
     safe_proposals: list[dict[str, Any]] = []
@@ -177,14 +204,29 @@ def _node_continuity_critic(state: DirectorState) -> DirectorState:
         for op in pr.get("operations") or []:
             sid = str(op.get("shot_id") or "")
             if op.get("op") in {"update_shot", "delete_shot"} and sid in locked:
-                warnings.append(f"已拦截对锁定镜头 {sid} 的修改，改以新增候选镜头方式保护原镜头")
-                safe_ops.append({"op": "append_shot", "title": f"替代候选 · {pr.get('title','')[:14]}", "duration_frames": int(pr.get("duration_frames") or 144), "prompt": str(op.get("prompt") or pr.get("description") or "")})
+                shot_lbl = shot_labels.get(sid.lower()) or "目标锁定镜头"
+                warnings.append(f"已拦截对锁定镜头「{shot_lbl}」的修改，改以新增候选镜头方式保护原镜头")
+                clean_op_title = _sanitize_director_text(f"替代候选 · {str(pr.get('title') or '')[:14]}", shot_labels, asset_labels, proj_title)
+                clean_op_prompt = _sanitize_director_text(op.get("prompt") or pr.get("description") or "", shot_labels, asset_labels, proj_title)
+                safe_ops.append({"op": "append_shot", "title": clean_op_title, "duration_frames": int(pr.get("duration_frames") or 144), "prompt": clean_op_prompt})
             else:
-                safe_ops.append(op)
-        safe_proposals.append({**pr, "operations": safe_ops})
+                clean_op = dict(op)
+                for txt_k in ("title", "prompt"):
+                    if isinstance(clean_op.get(txt_k), str):
+                        clean_op[txt_k] = _sanitize_director_text(clean_op[txt_k], shot_labels, asset_labels, proj_title)
+                safe_ops.append(clean_op)
+        safe_proposals.append({
+            **pr,
+            "title": _sanitize_director_text(pr.get("title") or "", shot_labels, asset_labels, proj_title),
+            "camera_plan": _sanitize_director_text(pr.get("camera_plan") or "", shot_labels, asset_labels, proj_title),
+            "description": _sanitize_director_text(pr.get("description") or "", shot_labels, asset_labels, proj_title),
+            "operations": safe_ops,
+        })
     if state.get("planning_depth") == "deep":
         warnings.append(f"深度规划自检已启用：核验 {len(state.get('existing_shots') or [])} 个分镜、{len(locked)} 个锁定镜头与 {len(state.get('skill_refs') or [])} 套编剧规则。")
-    return {"proposals": safe_proposals, "critic_warnings": warnings}
+    clean_reply = _sanitize_director_text(state.get("reply") or "", shot_labels, asset_labels, proj_title)
+    clean_warnings = [_sanitize_director_text(w, shot_labels, asset_labels, proj_title) for w in warnings]
+    return {"reply": clean_reply, "proposals": safe_proposals, "critic_warnings": clean_warnings}
 
 
 def _build_graph():
@@ -238,7 +280,12 @@ def run_director_turn(
             "provider_model": provider_model,
         }
     )
+    from adapters.agent_registry import get_agent_profile
+
+    director_title = get_agent_profile("director")["title"]
     return {
+        "agent_role": "director",
+        "agent_title": director_title,
         "reply": result.get("reply", ""),
         "intent": result.get("intent", "add_shots"),
         "proposals": result.get("proposals", []),

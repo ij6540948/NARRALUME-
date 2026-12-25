@@ -25,8 +25,30 @@ import { ContextualActionBar } from './ContextualActionBar';
 import { MediaLightboxModal, type LightboxAssetItem } from './MediaLightboxModal';
 import { MediaPreview } from './MediaPreview';
 import { formatFriendlyAssetName, getAssetMediaKindLabel } from './VisualAssetPicker';
+import { WorkstationAgentStrip } from './WorkstationAgentStrip';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
+
+function formatCleanAssetTitle(asset: { original_name?: string; mime?: string; id?: string }): string {
+  const raw = String(asset.original_name || '').trim();
+  const mime = String(asset.mime || '');
+  const noExt = raw.replace(/\.[a-zA-Z0-9]{2,5}$/, '');
+  const internalPrefixed = noExt.match(/^(?:wfd|wf|prun|run|job|plan|art|ref)[\s_-]+([0-9a-f]{4,})/i);
+  if (internalPrefixed) {
+    const tag = internalPrefixed[1].slice(0, 4).toUpperCase();
+    if (mime.startsWith('video/')) return `自动生成视频 #${tag}`;
+    if (mime.startsWith('audio/')) return `自动生成音频 #${tag}`;
+    return `自动生成图片 #${tag}`;
+  }
+  const friendly = formatFriendlyAssetName(asset);
+  if (/^(?:wfd|wf|prun|run|job|plan|art|ref)\s+[0-9a-f]{4,}/i.test(friendly)) {
+    const tag = friendly.replace(/^[a-z]+\s+/i, '').slice(0, 4).toUpperCase();
+    if (mime.startsWith('video/')) return `自动生成视频 #${tag}`;
+    if (mime.startsWith('audio/')) return `自动生成音频 #${tag}`;
+    return `自动生成图片 #${tag}`;
+  }
+  return friendly;
+}
 
 export interface LibraryAsset extends LightboxAssetItem {
   project_id?: string | null;
@@ -74,15 +96,16 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(24);
 
-  const loadAssets = async (skipQueryFilter = false) => {
+  const loadAssets = async (skipQueryFilter = false, queryOverride?: string) => {
     if (!backendOnline) {
       setAssets([]);
       onAssetsLoaded?.([]);
       return;
     }
+    const effectiveQuery = queryOverride !== undefined ? queryOverride : searchText;
     try {
       const res = await narralumeApi.listAssets(undefined, {
-        query: skipQueryFilter ? undefined : searchText.trim() || undefined,
+        query: skipQueryFilter ? undefined : effectiveQuery.trim() || undefined,
         mime_prefix: mimeFilter === 'all' ? undefined : mimeFilter,
         collection: collectionFilter === 'all' ? undefined : collectionFilter,
         favorite: onlyFavorites ? true : undefined,
@@ -90,14 +113,14 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
       const items = (res.items || []) as unknown as LibraryAsset[];
       setAssets(items);
       const nextCols = Array.from(new Set(items.map((a) => a.collection || '未分类素材'))).filter(Boolean);
-      if (collectionFilter === 'all' && !searchText.trim() && mimeFilter === 'all' && !onlyFavorites) {
+      if (collectionFilter === 'all' && !effectiveQuery.trim() && mimeFilter === 'all' && !onlyFavorites) {
         setKnownCollections(nextCols);
       } else if (nextCols.length > 0) {
         setKnownCollections((prev) => Array.from(new Set([...prev, ...nextCols])));
       }
       onAssetsLoaded?.(items);
-    } catch {
-      // keep existing
+    } catch (err) {
+      setToast(`加载素材库失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -170,7 +193,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
       }
       const q = searchText.trim().toLowerCase();
       if (!q) return true;
-      const friendly = formatFriendlyAssetName(a).toLowerCase();
+      const friendly = formatCleanAssetTitle(a).toLowerCase();
       return (
         friendly.includes(q) ||
         (a.original_name || '').toLowerCase().includes(q) ||
@@ -230,12 +253,21 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   };
 
   const runBatch = async (action: 'tag' | 'move_collection' | 'copy_to_project' | 'delete') => {
-    if (selectedIds.length === 0) return;
+    if (selectedIds.length === 0) {
+      setToast('请先勾选至少一项素材后再执行批量操作', 'warning');
+      return;
+    }
+    if (action === 'tag' && !batchTagInput.trim()) {
+      setToast('请先填写需要批量添加的标签内容', 'warning');
+      return;
+    }
     if (!backendOnline) {
       if (action === 'delete') {
         setAssets((prev) => prev.filter((a) => !selectedIds.includes(a.id)));
         setSelectedIds([]);
-        setToast('已删除选中素材');
+        setToast('已删除选中素材', 'success');
+      } else {
+        setToast('请先连接主控服务后再执行批量归集与复用', 'warning');
       }
       return;
     }
@@ -253,40 +285,46 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
           : action === 'delete'
             ? `已批量删除 ${res.affected_count} 项素材`
             : `已批量更新 ${res.affected_count} 项素材`,
+        'success',
       );
       setSelectedIds([]);
       setBatchTagInput('');
       setBatchCollectionInput('');
       await loadAssets();
     } catch (err) {
-      setToast(`批量操作失败：${String(err)}`);
+      setToast(`批量操作失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleLoadQuota = async () => {
-    setShowQuota((v) => !v);
-    if (!backendOnline) return;
+    const nextOpen = !showQuota;
+    setShowQuota(nextOpen);
+    if (!nextOpen || !backendOnline) return;
     try {
       const q = await narralumeApi.getStorageQuota();
       setQuotaInfo(q);
-    } catch {
-      // ignore
+    } catch (err) {
+      setToast(`查询存储空间配额失败：${formatApiError(err)}`, 'error');
     }
   };
 
   const handleSafeGc = async (dryRun: boolean) => {
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法扫描或回收本地存储缓存', 'warning');
+      return;
+    }
     try {
       const res = await narralumeApi.runStorageGc(dryRun);
       setToast(
         dryRun
           ? `安全扫描完成：发现 ${String(res.reclaimed_blobs_count)} 个无引用孤儿文件（受保护引用 ${String(res.protected_referenced_count)} 项）`
           : `已安全回收 ${String(res.reclaimed_blobs_count)} 个孤儿缓存，受引用素材零损失`,
+        'success',
       );
       const q = await narralumeApi.getStorageQuota();
       setQuotaInfo(q);
     } catch (err) {
-      setToast(`存储清理失败：${String(err)}`);
+      setToast(`存储清理失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -333,6 +371,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                 if (!next.trim()) {
                   setSemanticHitScores(null);
                   setSemanticNotice(null);
+                  void loadAssets(true, '');
                 }
               }}
               onKeyDown={(e) => {
@@ -340,13 +379,29 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                   if (semanticMode) {
                     void runSemanticSearch(searchText);
                   } else {
-                    void loadAssets();
+                    void loadAssets(false, searchText);
                   }
                 }
               }}
               placeholder={semanticMode ? '描述画面、氛围或标签进行语义检索...' : '搜索文件名、标签或集合...'}
-              className="w-[220px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] py-1.5 pl-8 pr-3 text-[12.5px]"
+              className="w-[220px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] py-1.5 pl-8 pr-7 text-[12.5px]"
             />
+            {searchText && (
+              <button
+                type="button"
+                aria-label="清空搜索词并恢复全部素材"
+                title="清空搜索词并恢复全部素材"
+                onClick={() => {
+                  setSearchText('');
+                  setSemanticHitScores(null);
+                  setSemanticNotice(null);
+                  void loadAssets(true, '');
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+              >
+                ×
+              </button>
+            )}
           </div>
 
           <button
@@ -457,7 +512,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                         : '扫描完成：素材库无重复文件，已全部内容寻址去重',
                     );
                   } catch (err) {
-                    setToast(`查重提示：${String(err)}`);
+                    setToast(`查重失败：${formatApiError(err)}`, 'error');
                   }
                 }}
                 className="flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
@@ -501,6 +556,36 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
         </div>
       </div>
 
+      <WorkstationAgentStrip
+        compact
+        station="asset-library"
+        projectId={projectId}
+        agents={[
+          {
+            role: 'asset_librarian',
+            label: '素材归档管理官',
+            actionLabel: 'AI 归类与标签规划',
+            hint: '分析当前素材库分布并生成清晰的集合命名、标签体系与跨项目复用建议',
+          },
+        ]}
+        buildPrompt={() => {
+          const sampleNames = visibleAssets.slice(0, 12).map((a) => formatCleanAssetTitle(a)).join('、');
+          return `当前素材库共有 ${assets.length} 项素材（当前视图显示 ${visibleAssets.length} 项，已有集合：${collections.join('、') || '暂无'}，代表素材：${sampleNames || '暂无'}）。请给出清晰的集合分类方案、推荐标签体系与防重复用建议。`;
+        }}
+        buildContext={() => ({
+          total_assets: assets.length,
+          visible_assets: visibleAssets.length,
+          collections,
+          selected_count: selectedIds.length,
+        })}
+        onApplyResult={(_role, data) => {
+          if (data.suggestions.length > 0 && selectedIds.length > 0) {
+            setBatchTagInput(data.suggestions.slice(0, 3).map((s) => s.slice(0, 10)).join(', '));
+          }
+        }}
+        applyLabel="填入批量标签草稿"
+      />
+
       {/* Optional Storage Quota & Safe Reference-Counted GC Drawer (A26-05/06) */}
       {showQuota && quotaInfo && (
         <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4 text-[12.5px]">
@@ -542,11 +627,13 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
           </span>
           <button
             type="button"
+            data-testid="asset-reset-all-btn"
             onClick={() => {
+              setSearchText('');
               setSemanticMode(false);
               setSemanticHitScores(null);
               setSemanticNotice(null);
-              void loadAssets(false);
+              void loadAssets(true, '');
             }}
             className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
           >
@@ -670,7 +757,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
             const checked = selectedIds.includes(a.id);
             const isVisual = a.mime.startsWith('image/') || a.mime.startsWith('video/');
             const thumb = a.thumb_url || (isVisual && a.content_url ? a.content_url : null);
-            const friendlyTitle = formatFriendlyAssetName(a);
+            const friendlyTitle = formatCleanAssetTitle(a);
             return (
               <div
                 key={a.id}
@@ -798,7 +885,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                         title={a.original_name}
                         className="hover:text-[var(--accent)]"
                       >
-                        {formatFriendlyAssetName(a)}
+                        {formatCleanAssetTitle(a)}
                       </button>
                     </td>
                     <td className="px-3 py-2.5 text-[var(--muted)]">
@@ -852,10 +939,17 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
               icon: Sparkles,
               label: 'AI 自动识别打标',
               run: async () => {
-                if (!backendOnline) return;
-                const res = await narralumeApi.autoTagAsset(contextMenu.asset.id);
-                setToast(`AI 已打标：${((res.asset.tags as string[]) || []).join('、')}`);
-                await loadAssets();
+                if (!backendOnline) {
+                  setToast('主控服务未连接，无法执行 AI 自动识别打标', 'warning');
+                  return;
+                }
+                try {
+                  const res = await narralumeApi.autoTagAsset(contextMenu.asset.id);
+                  setToast(`AI 已打标：${((res.asset.tags as string[]) || []).join('、')}`, 'success');
+                  await loadAssets();
+                } catch (err) {
+                  setToast(`AI 自动打标失败：${formatApiError(err)}`, 'error');
+                }
               },
             },
             {
@@ -878,11 +972,16 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
               run: async () => {
                 if (!backendOnline) {
                   setAssets((prev) => prev.filter((x) => x.id !== contextMenu.asset.id));
+                  setToast('已移除本地预览素材', 'success');
                   return;
                 }
-                await narralumeApi.batchAssets({ asset_ids: [contextMenu.asset.id], action: 'delete' });
-                setToast('已删除素材记录');
-                await loadAssets();
+                try {
+                  await narralumeApi.batchAssets({ asset_ids: [contextMenu.asset.id], action: 'delete' });
+                  setToast('已删除素材记录', 'success');
+                  await loadAssets();
+                } catch (err) {
+                  setToast(`删除素材失败：${formatApiError(err)}`, 'error');
+                }
               },
             },
           ].map((item) => {

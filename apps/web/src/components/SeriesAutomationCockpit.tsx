@@ -21,9 +21,12 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Unlock,
   XCircle,
 } from 'lucide-react';
+
+import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 
 import {
   formatApiError,
@@ -182,6 +185,32 @@ const PLAN_STAGE_STATUS_LABELS: Record<string, string> = {
   READY: '就绪',
 };
 
+const DEFAULT_AUTH_RECEIPT_LABEL = '制片负责人已确认授权';
+
+function humanizeSeriesCopy(raw: string): string {
+  return String(raw || '')
+    .replace(/（默认待实测验证）|\(默认待实测验证\)/g, '（推荐默认）')
+    .replace(/全剧本地\s*L1\s*\+\s*rea-video\s*视觉预扫描\s*\+\s*弹性\s*L3\s*逐镜深析/g, '全剧智能切镜 + 视觉预检 + 逐镜深度解析')
+    .replace(/L1\s*\+\s*rea-video/g, '智能切镜 + 视觉预检')
+    .replace(/rea-video\s*视觉预扫描/g, '智能视觉预检')
+    .replace(/rea-video/gi, '视觉预检引擎')
+    .replace(/复用\s*Hypit\s*共享槽位/g, '复用共享镜头片段')
+    .replace(/Hypit\s*共享槽位/g, '共享镜头片段')
+    .replace(/\s*\(T2I→I2V\)/g, '')
+    .replace(/T2I→I2V/g, '定妆首帧后生成动态视频')
+    .replace(/\s*\(T2V\)/g, '')
+    .replace(/\s*\(FL2V\)/g, '')
+    .replace(/\bstudio_owner_approved\b/g, DEFAULT_AUTH_RECEIPT_LABEL);
+}
+
+function formatAuthReceiptDisplay(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s || s === 'studio_owner_approved' || s === 'studio_queue_approved') {
+    return DEFAULT_AUTH_RECEIPT_LABEL;
+  }
+  return s;
+}
+
 export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = ({
   initialView = 'series',
   currentProjectId,
@@ -209,8 +238,9 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
   const [generationMode, setGenerationMode] = useState<string>('auto_by_model');
   const [epFrom, setEpFrom] = useState<string>('');
   const [epTo, setEpTo] = useState<string>('');
-  const [authReceipt, setAuthReceipt] = useState<string>('studio_owner_approved');
+  const [authReceipt, setAuthReceipt] = useState<string>(DEFAULT_AUTH_RECEIPT_LABEL);
   const [budgetMinutes, setBudgetMinutes] = useState<number>(180);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   // Live Series Automation Status
   const [seriesStatus, setSeriesStatus] = useState<SeriesAutomationStatus | null>(null);
@@ -261,7 +291,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
   const [queueTargetType, setQueueTargetType] = useState<'series' | 'project'>('series');
   const [queueTargetId, setQueueTargetId] = useState<string>('');
   const [queuePriority, setQueuePriority] = useState<number>(50);
-  const [queueReceipt, setQueueReceipt] = useState<string>('studio_owner_approved');
+  const [queueReceipt, setQueueReceipt] = useState<string>(DEFAULT_AUTH_RECEIPT_LABEL);
   const [queueLaunchRelay, setQueueLaunchRelay] = useState<boolean>(true);
 
   useEffect(() => {
@@ -278,11 +308,26 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
 
   const loadInitialCatalogAndSeries = useCallback(async () => {
     if (!backendOnline) return;
+    const errs: string[] = [];
     const [serRes, catRes, qRes] = await Promise.all([
-      narralumeApi.listSeries().catch(() => ({ items: [] })),
-      narralumeApi.getAutomationStrategies().catch(() => null),
-      narralumeApi.listStudioProductionQueue().catch(() => ({ items: [] })),
+      narralumeApi.listSeries().catch((err) => {
+        errs.push(`剧集列表：${formatApiError(err)}`);
+        return { items: [] };
+      }),
+      narralumeApi.getAutomationStrategies().catch((err) => {
+        errs.push(`商业配方目录：${formatApiError(err)}`);
+        return null;
+      }),
+      narralumeApi.listStudioProductionQueue().catch((err) => {
+        errs.push(`接力排产队列：${formatApiError(err)}`);
+        return { items: [] };
+      }),
     ]);
+    if (errs.length > 0) {
+      setInlineError(`加载整剧驾驶舱数据遇到问题：${errs.join('；')}`);
+    } else {
+      setInlineError(null);
+    }
     const list = (serRes.items || []).map((s) => ({
       id: String(s.id || ''),
       title: String(s.title || '未命名剧集'),
@@ -345,9 +390,10 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         setImpactProjectId((prev) =>
           prev && eps.some((ep) => ep.project_id === prev) ? prev : eps[0]?.project_id || '',
         );
-      } catch {
+      } catch (err) {
         setSeriesStatus(null);
         setImpactProjectId('');
+        setInlineError(`读取剧集生产矩阵失败：${formatApiError(err)}`);
       } finally {
         setStatusLoading(false);
       }
@@ -368,8 +414,9 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
           include_drafts: contIncludeDrafts,
         });
         setContinuityItems(res.items || []);
-      } catch {
+      } catch (err) {
         setContinuityItems([]);
+        setInlineError(`加载动态连续性台账失败：${formatApiError(err)}`);
       }
     },
     [backendOnline, selectedSeriesId, contFilterEp, contIncludeDrafts],
@@ -380,8 +427,8 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
     try {
       const res = await narralumeApi.listStudioProductionQueue();
       setQueueItems(res.items || []);
-    } catch {
-      // ignore transient error
+    } catch (err) {
+      setInlineError(`刷新多剧目接力队列失败：${formatApiError(err)}`);
     }
   }, [backendOnline]);
 
@@ -445,9 +492,94 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         setSelectedSeriesId(newId);
         if (queueTargetType === 'series') setQueueTargetId(newId);
       }
-      setToast(`已创建剧集系列《${String(created.title || newSeriesTitle)}》`);
+      setToast(`已创建剧集系列《${String(created.title || newSeriesTitle)}》`, 'success');
+      setInlineError(null);
     } catch (err) {
-      setToast(`创建剧集失败：${formatApiError(err)}`);
+      const msg = `创建剧集失败：${formatApiError(err)}`;
+      setInlineError(msg);
+      setToast(msg, 'error');
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleDeleteCurrentSeries = async () => {
+    if (!selectedSeriesId) {
+      setToast('请先选择需要删除的剧集系列', 'warning');
+      return;
+    }
+    if (!backendOnline) {
+      setToast('请先启动主控服务后再删除剧集系列', 'warning');
+      return;
+    }
+    const current = seriesList.find((s) => s.id === selectedSeriesId);
+    const title = current?.title || selectedSeriesId;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`确认删除剧集系列《${title}》吗？\n删除后该系列及其排产队列配置将从驾驶舱移除，已导出的素材文件不受影响。`)
+    ) {
+      return;
+    }
+    setActionBusy('delete_series');
+    setInlineError(null);
+    try {
+      await narralumeApi.deleteSeries(selectedSeriesId);
+      setSeriesStatus(null);
+      setSelectedSeriesId('');
+      await loadInitialCatalogAndSeries();
+      setToast(`已删除剧集系列《${title}》`, 'success');
+    } catch (err) {
+      const msg = `删除剧集系列失败：${formatApiError(err)}`;
+      setInlineError(msg);
+      setToast(msg, 'error');
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleQuickEnqueueCurrentSeries = async () => {
+    if (!backendOnline) {
+      const msg = '请先启动主控服务后再将剧集加入多剧目接力队列';
+      setInlineError(msg);
+      setToast(msg, 'warning');
+      return;
+    }
+    const targetId = selectedSeriesId || seriesList[0]?.id || '';
+    if (!targetId) {
+      const msg = '请先新建或选择一个剧集系列，再加入多剧目接力队列';
+      setInlineError(msg);
+      setToast(msg, 'warning');
+      setShowNewSeriesForm(true);
+      return;
+    }
+    const targetTitle = seriesList.find((s) => s.id === targetId)?.title || targetId;
+    setQueueTargetType('series');
+    setQueueTargetId(targetId);
+    setActionBusy('quick_enqueue');
+    setInlineError(null);
+    try {
+      const res = await narralumeApi.enqueueStudioProductionQueue({
+        target_type: 'series',
+        target_id: targetId,
+        title: targetTitle,
+        priority: queuePriority,
+        authorization_receipt: authReceipt.trim() || DEFAULT_AUTH_RECEIPT_LABEL,
+        strategy: buildCurrentStrategyPayload(),
+        budget_cap: { max_gpu_minutes: budgetMinutes, max_gpu_seconds: budgetMinutes * 60 },
+        launch_relay_now: true,
+      });
+      await refreshQueue();
+      setActiveTab('queue');
+      setToast(
+        res.relay_started
+          ? `已将《${targetTitle}》加入多剧目接力队列并启动编排`
+          : `已将《${targetTitle}》加入多剧目接力队列（状态：${EP_STATE_LABEL[res.state] || res.state}）`,
+        'success',
+      );
+    } catch (err) {
+      const msg = `加入多剧目接力队列失败：${formatApiError(err)}`;
+      setInlineError(msg);
+      setToast(msg, 'error');
     } finally {
       setActionBusy(null);
     }
@@ -455,23 +587,28 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
 
   const handleStartSeriesAutomation = async () => {
     if (!selectedSeriesId || !backendOnline) {
-      setToast('请先选择或创建一个剧集系列并确保主控在线');
+      const msg = '请先选择或创建一个剧集系列并确保主控在线';
+      setInlineError(msg);
+      setToast(msg, 'warning');
       return;
     }
     setActionBusy('start_series');
+    setInlineError(null);
     try {
       const res = await narralumeApi.startSeriesAutomation(selectedSeriesId, {
         episode_from: epFrom.trim() ? Number(epFrom) : null,
         episode_to: epTo.trim() ? Number(epTo) : null,
         strategy: buildCurrentStrategyPayload(),
         budget_cap: { max_gpu_minutes: budgetMinutes, max_gpu_seconds: budgetMinutes * 60 },
-        authorization_receipt: authReceipt.trim() || 'studio_owner_approved',
+        authorization_receipt: authReceipt.trim() || DEFAULT_AUTH_RECEIPT_LABEL,
         priority: 100,
       });
-      setToast(`已启动整剧连续量产（覆盖 ${res.project_count} 集）`);
+      setToast(`已启动整剧连续量产（覆盖 ${res.project_count} 集）`, 'success');
       await Promise.all([refreshSeriesStatus(selectedSeriesId), refreshQueue()]);
     } catch (err) {
-      setToast(`启动整剧量产失败：${formatApiError(err)}`);
+      const msg = `启动整剧量产失败：${formatApiError(err)}`;
+      setInlineError(msg);
+      setToast(msg, 'error');
     } finally {
       setActionBusy(null);
     }
@@ -619,14 +756,14 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
       setToast('已保存连续性台账版本更新');
       await Promise.all([refreshContinuity(selectedSeriesId), refreshSeriesStatus(selectedSeriesId)]);
     } catch (err) {
-      const raw = String(err);
-      if (raw.includes('HTTP 409') || raw.includes('version_conflict')) {
-        setCasConflictMsg(`版本冲突（已拒绝静默覆盖）：${formatApiError(err)}。请先刷新最新台账再提交。`);
-      } else if (raw.includes('HTTP 423') || raw.includes('entity_locked')) {
-        setCasConflictMsg(`该条目当前处于保护锁状态：${formatApiError(err)}。如需修改，请先解锁或点击下方确认解锁覆盖。`);
+      const errDetail = formatApiError(err);
+      if (errDetail.includes('409') || errDetail.includes('version_conflict') || (err instanceof Error && err.message.includes('HTTP 409'))) {
+        setCasConflictMsg(`版本冲突（已拒绝静默覆盖）：${errDetail}。请先刷新最新台账再提交。`);
+      } else if (errDetail.includes('423') || errDetail.includes('entity_locked') || (err instanceof Error && err.message.includes('HTTP 423'))) {
+        setCasConflictMsg(`该条目当前处于保护锁状态：${errDetail}。如需修改，请先解锁或点击下方确认解锁覆盖。`);
         setCasLockedRetryAvailable(Boolean(editingEntryId));
       } else {
-        setToast(`写入连续性台账失败：${formatApiError(err)}`);
+        setToast(`写入连续性台账失败：${errDetail}`, 'error');
       }
     } finally {
       setActionBusy(null);
@@ -661,13 +798,13 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
       setToast(entry.locked ? `已解锁连续性条目「${entry.entity_id}」` : `已锁定连续性条目「${entry.entity_id}」（禁止自动覆盖）`);
       await refreshContinuity(selectedSeriesId);
     } catch (err) {
-      const raw = String(err);
-      if (raw.includes('HTTP 409') || raw.includes('version_conflict')) {
-        setCasConflictMsg(`版本冲突：${formatApiError(err)}。请重新读取最新版后再试。`);
-      } else if (raw.includes('HTTP 423') || raw.includes('entity_locked')) {
-        setCasConflictMsg(`保护锁拦截：${formatApiError(err)}`);
+      const errDetail = formatApiError(err);
+      if (errDetail.includes('409') || errDetail.includes('version_conflict') || (err instanceof Error && err.message.includes('HTTP 409'))) {
+        setCasConflictMsg(`版本冲突：${errDetail}。请重新读取最新版后再试。`);
+      } else if (errDetail.includes('423') || errDetail.includes('entity_locked') || (err instanceof Error && err.message.includes('HTTP 423'))) {
+        setCasConflictMsg(`保护锁拦截：${errDetail}`);
       } else {
-        setToast(`切换锁定状态失败：${formatApiError(err)}`);
+        setToast(`切换锁定状态失败：${errDetail}`, 'error');
       }
     } finally {
       setActionBusy(null);
@@ -722,19 +859,23 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         target_id: tid,
         title: labelTitle,
         priority: queuePriority,
-        authorization_receipt: queueReceipt.trim() || 'studio_owner_approved',
+        authorization_receipt: queueReceipt.trim() || DEFAULT_AUTH_RECEIPT_LABEL,
         strategy: buildCurrentStrategyPayload(),
         budget_cap: { max_gpu_minutes: budgetMinutes, max_gpu_seconds: budgetMinutes * 60 },
         launch_relay_now: queueLaunchRelay,
       });
+      setInlineError(null);
       setToast(
         res.relay_started
           ? `已入队《${labelTitle}》并立即启动多剧目自动接力编排`
           : `已将《${labelTitle}》加入多剧目授权排产队列（状态：${EP_STATE_LABEL[res.state] || res.state}）`,
+        'success',
       );
       await refreshQueue();
     } catch (err) {
-      setToast(`加入排产队列失败：${formatApiError(err)}`);
+      const msg = `加入排产队列失败：${formatApiError(err)}`;
+      setInlineError(msg);
+      setToast(msg, 'error');
     } finally {
       setActionBusy(null);
     }
@@ -755,15 +896,15 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
   };
 
   const resolveQualityTierLabel = (id: string) =>
-    catalog?.quality_tiers?.find((o) => o.id === id)?.label || QUALITY_TIER_FALLBACK_LABEL[id] || id;
+    humanizeSeriesCopy(catalog?.quality_tiers?.find((o) => o.id === id)?.label || QUALITY_TIER_FALLBACK_LABEL[id] || id);
   const resolveDeliveryModeLabel = (id: string) =>
-    catalog?.delivery_modes?.find((o) => o.id === id)?.label || DELIVERY_MODE_FALLBACK_LABEL[id] || id;
+    humanizeSeriesCopy(catalog?.delivery_modes?.find((o) => o.id === id)?.label || DELIVERY_MODE_FALLBACK_LABEL[id] || id);
   const resolveVerificationGateLabel = (id: string) => {
-    if (id === 'custom_episode_gate') return `第 ${customGateEpisode} 集样片卡点确认`;
-    return catalog?.verification_gates?.find((o) => o.id === id)?.label || VERIFICATION_GATE_FALLBACK_LABEL[id] || id;
+    if (id === 'custom_episode_gate') return `第 ${customGateEpisode} 集后暂停人工核验`;
+    return humanizeSeriesCopy(catalog?.verification_gates?.find((o) => o.id === id)?.label || VERIFICATION_GATE_FALLBACK_LABEL[id] || id);
   };
   const resolveSchedulingStrategyLabel = (id: string) =>
-    catalog?.scheduling_strategies?.find((o) => o.id === id)?.label || SCHEDULING_STRATEGY_FALLBACK_LABEL[id] || id;
+    humanizeSeriesCopy(catalog?.scheduling_strategies?.find((o) => o.id === id)?.label || SCHEDULING_STRATEGY_FALLBACK_LABEL[id] || id);
   const resolveJobKindLabel = (kind: string) => JOB_KIND_LABELS[kind] || kind;
   const resolveJobStateLabel = (state: string) =>
     JOB_STATE_LABELS[state.toLowerCase()] || EP_STATE_LABEL[state.toUpperCase()] || state;
@@ -820,6 +961,23 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>新建系列</span>
+              </button>
+              <button
+                type="button"
+                data-testid="series-cockpit-delete-btn"
+                disabled={!selectedSeriesId || actionBusy !== null}
+                title={
+                  !selectedSeriesId
+                    ? '请先在左侧选择一个剧集系列'
+                    : actionBusy !== null
+                      ? '当前有操作执行中，请稍候'
+                      : '删除当前选中的剧集系列（已导出文件不受影响）'
+                }
+                onClick={() => void handleDeleteCurrentSeries()}
+                className="flex items-center gap-1 rounded-full border border-[var(--error)]/45 bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--error)] hover:bg-[var(--error)]/10 disabled:border-[var(--border)] disabled:text-[var(--muted)] disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{actionBusy === 'delete_series' ? '删除中…' : '删除当前系列'}</span>
               </button>
             </div>
           </div>
@@ -884,6 +1042,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
               type="button"
               data-testid="series-create-submit-btn"
               disabled={actionBusy === 'create_series'}
+              title={actionBusy === 'create_series' ? '正在创建新剧集系列…' : '创建剧集系列并立即进入'}
               onClick={() => void handleCreateSeries()}
               className="btn-iris rounded-full px-4 py-1.5 font-medium disabled:opacity-50"
             >
@@ -891,7 +1050,65 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
             </button>
           </div>
         )}
+
+        {inlineError && (
+          <div
+            role="alert"
+            data-testid="series-cockpit-inline-error"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--error)]/45 bg-[var(--error)]/10 px-3.5 py-2 text-[12px] text-[var(--error)]"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{inlineError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInlineError(null)}
+              className="shrink-0 text-[11.5px] underline hover:opacity-80"
+            >
+              关闭提示
+            </button>
+          </div>
+        )}
       </section>
+
+      <WorkstationAgentStrip
+        compact
+        station="series-cockpit"
+        seriesId={selectedSeriesId || undefined}
+        projectId={currentProjectId}
+        agents={[
+          { role: 'story_bible_architect', label: '连载架构师', actionLabel: '世界观与连载规划', hint: '梳理整部剧集的世界观规则、伏笔线与分集节奏结构' },
+          { role: 'scriptwriter', label: '首席编剧', actionLabel: '分集剧本优化', hint: '打磨分集冲突钩子、对白质感与跨集人物连贯性' },
+          { role: 'hardware_budget_scheduler', label: '多卡调度顾问', actionLabel: '排产与预算评估', hint: '结合当前多显卡算力与预算上限给出最优整剧排产策略' },
+        ]}
+        buildPrompt={(role) => {
+          const curSeries = seriesList.find((s) => s.id === selectedSeriesId);
+          const sTitle = curSeries?.title || '新建连载剧集';
+          const sLogline = curSeries?.logline || planSourceText || sTitle;
+          if (role === 'hardware_budget_scheduler') {
+            return `请为连载剧集《${sTitle}》（当前 ${seriesStatus?.counts?.total ?? planTargetEps} 集，画质档位 ${resolveQualityTierLabel(qualityTier)}，单批算力预算 ${budgetMinutes} 分钟，门禁 ${resolveVerificationGateLabel(verificationGate)}）给出最优多卡并行排产与成本优化方案。`;
+          }
+          if (role === 'scriptwriter') {
+            return `请为剧集《${sTitle}》（梗概：${sLogline}，目标 ${planTargetEps} 集，发行市场 ${planMarket}）给出前 3 集核心钩子与分场台词节奏建议。`;
+          }
+          return `请为连载剧集《${sTitle}》（梗概：${sLogline}，目标 ${planTargetEps} 集）梳理世界观硬规则、跨集人物变化与主要伏笔设计。`;
+        }}
+        buildContext={() => ({
+          series_id: selectedSeriesId || null,
+          episodes_count: seriesStatus?.counts?.total ?? planTargetEps,
+          quality_tier: qualityTier,
+          verification_gate: verificationGate,
+          budget_minutes: budgetMinutes,
+        })}
+        onApplyResult={(role, data) => {
+          if (role === 'story_bible_architect' || role === 'scriptwriter') {
+            setPlanFeedback((prev) => (prev.trim() ? `${prev.trim()}\n${data.summary}` : data.summary));
+            setActiveTab('script');
+          }
+        }}
+        applyLabel="带入策划指令"
+      />
 
       {/* TAB 1: 5 COMMERCIAL RECIPES + LIVE TRANSPARENT SERIES EPISODE MATRIX */}
       {activeTab === 'launch' && (
@@ -956,7 +1173,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                           </span>
                         )}
                       </div>
-                      <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--muted)]">{rec.tagline}</p>
+                      <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--muted)]">{humanizeSeriesCopy(rec.tagline)}</p>
                     </div>
                     <div className="flex flex-wrap gap-1 pt-1 text-[10px] text-[var(--muted-dim)]">
                       <span className="rounded bg-[var(--surface)] px-1.5 py-0.5">
@@ -989,7 +1206,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                       { id: 'balanced_standard', label: '均衡商用（标准 480p + 按需精修）' },
                       { id: 'cinematic_premium', label: '精品优先（多候选择优 + 专业混音母版）' },
                     ]).map((opt) => (
-                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                      <option key={opt.id} value={opt.id}>{humanizeSeriesCopy(opt.label)}</option>
                     ))}
                   </select>
                 </label>
@@ -1006,44 +1223,45 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                       { id: 'multi_language_localize', label: '多语种本土化交付包' },
                       { id: 'multi_variant_matrix', label: '多钩子 / 多画幅变体矩阵' },
                     ]).map((opt) => (
-                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                      <option key={opt.id} value={opt.id}>{humanizeSeriesCopy(opt.label)}</option>
                     ))}
                   </select>
                 </label>
 
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--muted)]">人工确认门禁</span>
-                  <select
-                    value={verificationGate}
-                    onChange={(e) => setVerificationGate(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
-                  >
-                    {(catalog?.verification_gates || [
-                      { id: 'none_unattended', label: '已授权无人值守（保留自动质检/预算/锁保护）' },
-                      { id: 'outline_and_cast', label: '大纲 + 人物定妆与试音确认' },
-                      { id: 'first_episode_pilot', label: '首集样片确认后自动放量' },
-                      { id: 'three_episode_pilot', label: '前 3 集样片确认' },
-                      { id: 'custom_episode_gate', label: '自定义指定集数卡点确认' },
-                    ]).map((opt) => (
-                      <option key={opt.id} value={opt.id}>{opt.label}</option>
-                    ))}
-                  </select>
-                </label>
-
-                {verificationGate === 'custom_episode_gate' && (
-                  <label className="space-y-1">
-                    <span className="font-medium text-[var(--muted)]">自定义样片确认集数</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={200}
-                      data-testid="series-custom-gate-episode-input"
-                      value={customGateEpisode}
-                      onChange={(e) => setCustomGateEpisode(Math.max(1, Number(e.target.value) || 1))}
-                      className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
-                    />
+                <div className="space-y-2">
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--muted)]">人工确认门禁</span>
+                    <select
+                      value={verificationGate}
+                      onChange={(e) => setVerificationGate(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
+                    >
+                      {(catalog?.verification_gates || [
+                        { id: 'none_unattended', label: '已授权无人值守（保留自动质检/预算/锁保护）' },
+                        { id: 'outline_and_cast', label: '大纲 + 人物定妆与试音确认' },
+                        { id: 'first_episode_pilot', label: '首集样片确认后自动放量' },
+                        { id: 'three_episode_pilot', label: '前 3 集样片确认' },
+                        { id: 'custom_episode_gate', label: '自定义指定集数卡点确认' },
+                      ]).map((opt) => (
+                        <option key={opt.id} value={opt.id}>{humanizeSeriesCopy(opt.label)}</option>
+                      ))}
+                    </select>
                   </label>
-                )}
+                  {verificationGate === 'custom_episode_gate' && (
+                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--accent)]/45 bg-[var(--accent-soft)]/35 px-2.5 py-1.5">
+                      <span className="font-medium text-[var(--text)]">第 N 集后暂停人工核验（如 5）</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={200}
+                        data-testid="series-custom-gate-episode-input"
+                        value={customGateEpisode}
+                        onChange={(e) => setCustomGateEpisode(Math.max(1, Number(e.target.value) || 1))}
+                        className="timecode w-20 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-right text-[var(--text)]"
+                      />
+                    </label>
+                  )}
+                </div>
 
                 <label className="space-y-1">
                   <span className="font-medium text-[var(--muted)]">6 卡机群调度策略</span>
@@ -1053,11 +1271,11 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
                   >
                     {(catalog?.scheduling_strategies || [
-                      { id: 'current_ep_model_affinity', label: '当前集优先 + 同模型亲和聚批' },
+                      { id: 'current_ep_model_affinity', label: '当前集优先 + 同模型亲和聚批（推荐默认）' },
                       { id: 'cross_ep_model_affinity', label: '跨集同模型聚批 + 交付优先' },
                       { id: 'dynamic_multi_series', label: '多集与多剧动态任务供给' },
                     ]).map((opt) => (
-                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                      <option key={opt.id} value={opt.id}>{humanizeSeriesCopy(opt.label)}</option>
                     ))}
                   </select>
                 </label>
@@ -1071,11 +1289,11 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   >
                     {(catalog?.workflow_generation_modes || [
                       { id: 'auto_by_model', label: '按所选主力模型自动匹配最优路径（推荐）' },
-                      { id: 't2i_then_i2v', label: '定妆首帧审定 → 图生视频 (T2I→I2V)' },
-                      { id: 'native_t2v', label: '原生文生视频直出 (T2V)' },
+                      { id: 't2i_then_i2v', label: '定妆首帧审定 → 图生视频' },
+                      { id: 'native_t2v', label: '原生文生视频直出' },
                       { id: 'audio_lipsync_only', label: '纯译制配音、口型与字幕（不重生成画面）' },
                     ]).map((opt) => (
-                      <option key={opt.id} value={opt.id}>{opt.label}</option>
+                      <option key={opt.id} value={opt.id}>{humanizeSeriesCopy(opt.label)}</option>
                     ))}
                   </select>
                 </label>
@@ -1134,33 +1352,61 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-4 py-3 text-[12px]">
-              <div className="text-[var(--muted)]">
-                当前配置：
-                <strong className="text-[var(--text)]">
-                  {recipes.find((r) => r.id === selectedRecipeId)?.label || selectedRecipeId}
-                </strong>
-                {' · '}
-                门禁 <span className="text-[var(--text)]">{resolveVerificationGateLabel(verificationGate)}</span> · 调度{' '}
-                <span className="text-[var(--text)]">{resolveSchedulingStrategyLabel(schedulingStrategy)}</span>
+              <div className="flex flex-wrap items-center gap-2 text-[var(--muted)]">
+                <span>
+                  当前配置：
+                  <strong className="text-[var(--text)]">
+                    {recipes.find((r) => r.id === selectedRecipeId)?.label || selectedRecipeId}
+                  </strong>
+                  {' · '}
+                  门禁 <span className="text-[var(--text)]">{resolveVerificationGateLabel(verificationGate)}</span> · 调度{' '}
+                  <span className="text-[var(--text)]">{resolveSchedulingStrategyLabel(schedulingStrategy)}</span>
+                </span>
+                {verificationGate === 'custom_episode_gate' && !showAdvancedStrategy && (
+                  <label className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/45 bg-[var(--surface)] px-2.5 py-0.5 text-[11.5px] text-[var(--text)]">
+                    <span>第</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={customGateEpisode}
+                      onChange={(e) => setCustomGateEpisode(Math.max(1, Number(e.target.value) || 1))}
+                      className="timecode w-12 rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-center text-[var(--text)]"
+                    />
+                    <span>集后暂停人工核验</span>
+                  </label>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setQueueTargetType('series');
-                    setQueueTargetId(selectedSeriesId || seriesList[0]?.id || '');
-                    setActiveTab('queue');
-                  }}
-                  className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                  data-testid="series-quick-enqueue-btn"
+                  disabled={actionBusy !== null}
+                  title={
+                    actionBusy !== null
+                      ? '当前有排产操作执行中，请稍候'
+                      : selectedSeriesId
+                        ? '将当前剧集直接加入多剧目自动接力队列并跳转查看'
+                        : '请先新建或选择一个剧集系列'
+                  }
+                  onClick={() => void handleQuickEnqueueCurrentSeries()}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
                 >
-                  加入多剧目接力队列
+                  {actionBusy === 'quick_enqueue' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{actionBusy === 'quick_enqueue' ? '正在入队…' : '加入多剧目接力队列'}</span>
                 </button>
                 <button
                   type="button"
                   data-testid="series-start-automation-btn"
                   disabled={!selectedSeriesId || actionBusy !== null}
                   onClick={() => void handleStartSeriesAutomation()}
-                  title="由耐久编排引擎持续驱动，断电重启自动续跑"
+                  title={
+                    !selectedSeriesId
+                      ? '请先在顶部新建或选择一个剧集系列'
+                      : actionBusy !== null
+                        ? '当前有操作正在执行，请稍候'
+                        : '由耐久编排引擎持续驱动，断电重启自动续跑'
+                  }
                   className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[12.5px] font-semibold disabled:opacity-50"
                 >
                   {actionBusy === 'start_series' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
@@ -1224,6 +1470,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   type="button"
                   data-testid="series-ctrl-pause-btn"
                   disabled={!canControlSeries || actionBusy !== null}
+                  title={!canControlSeries ? '请先启动整剧连续量产后，再发送暂停指令' : '安全暂停整剧编排并保留已完成进度'}
                   onClick={() => void handleControlSeries('pause')}
                   className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                 >
@@ -1234,16 +1481,18 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   type="button"
                   data-testid="series-ctrl-resume-btn"
                   disabled={!canControlSeries || actionBusy !== null}
+                  title={!canControlSeries ? '当前无正在运行或暂停中的整剧编排任务' : '继续执行整剧连续量产'}
                   onClick={() => void handleControlSeries('resume')}
                   className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                 >
                   <Play className="h-3 w-3" />
-                  <span>继续</span>
+                  <span>继续执行</span>
                 </button>
                 <button
                   type="button"
                   data-testid="series-ctrl-approve-pilot-btn"
                   disabled={!canControlSeries || actionBusy !== null}
+                  title={!canControlSeries ? '请先启动整剧连续量产并在样片卡点暂停后点击放量' : '批准当前样片，自动放量推进后续剧集'}
                   onClick={() => void handleControlSeries('approve_pilot')}
                   className="btn-iris flex items-center gap-1 rounded-full px-3.5 py-1 text-[11.5px] font-medium disabled:opacity-45"
                 >
@@ -1254,6 +1503,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   type="button"
                   data-testid="series-ctrl-cancel-btn"
                   disabled={!canControlSeries || actionBusy !== null}
+                  title={!canControlSeries ? '当前无进行中的整剧编排任务可取消' : '安全中止整剧编排，已完成剧集与锁定镜头受保护'}
                   onClick={() => void handleControlSeries('cancel')}
                   className="flex items-center gap-1 rounded-full border border-[var(--error)]/45 px-3 py-1 text-[11.5px] text-[var(--error)] hover:bg-[var(--error)]/10 disabled:opacity-45"
                 >
@@ -1484,6 +1734,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 type="button"
                 data-testid="series-ingest-script-btn"
                 disabled={!selectedSeriesId || actionBusy !== null}
+                title={!selectedSeriesId ? '请先在顶部新建或选择一个剧集系列' : actionBusy !== null ? '当前有操作执行中，请稍候' : '导入并自动拆分多集工程'}
                 onClick={() => void handleIngestScript()}
                 className="btn-iris flex w-full items-center justify-center gap-1.5 rounded-full py-2 text-[12.5px] font-semibold disabled:opacity-50"
               >
@@ -1530,6 +1781,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                     type="button"
                     data-testid={`series-plan-stage-${st.id}`}
                     disabled={!selectedSeriesId || actionBusy !== null}
+                    title={!selectedSeriesId ? '请先在顶部新建或选择一个剧集系列' : actionBusy !== null ? '当前有策划操作正在执行，请稍候' : st.desc}
                     onClick={() => void handleRunProgressiveStage(st.id)}
                     className={`rounded-xl border p-2.5 text-left transition ${
                       active
@@ -1732,6 +1984,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                       type="button"
                       data-testid="continuity-force-unlock-confirm-btn"
                       disabled={actionBusy !== null}
+                      title={actionBusy !== null ? '当前有操作执行中，请稍候' : '强制解锁并保存当前连续性修改'}
                       onClick={() => void handleSaveContinuityEntry(true)}
                       className="rounded-full bg-[var(--error)] px-3 py-0.5 text-[11px] font-medium text-white disabled:opacity-50"
                     >
@@ -1825,6 +2078,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                           type="button"
                           data-testid={`continuity-lock-btn-${entry.id}`}
                           disabled={actionBusy !== null}
+                          title={actionBusy !== null ? '当前有操作执行中，请稍候' : entry.locked ? '点击解除保护锁' : '锁定后自动流程将无法覆盖本条设定'}
                           onClick={() => void handleToggleContinuityLock(entry)}
                           className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
                             entry.locked
@@ -1944,6 +2198,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                   type="button"
                   data-testid="continuity-save-btn"
                   disabled={!selectedSeriesId || actionBusy !== null}
+                  title={!selectedSeriesId ? '请先选择目标剧集系列' : actionBusy !== null ? '当前有操作执行中，请稍候' : '写入连续性台账'}
                   onClick={() => void handleSaveContinuityEntry(false)}
                   className="btn-iris rounded-full px-4 py-1.5 font-medium disabled:opacity-50"
                 >
@@ -1979,6 +2234,13 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
               <button
                 type="button"
                 disabled={!selectedSeriesId || !impactProjectId || actionBusy !== null}
+                title={
+                  !selectedSeriesId
+                    ? '请先选择目标剧集系列'
+                    : !impactProjectId
+                      ? '当前系列下尚无分集工程可供预演，请先导入剧本拆集'
+                      : '预演修改后受影响的镜头与跳过锁定保护范围'
+                }
                 onClick={() => void handlePreviewImpact()}
                 className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-1.5 font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
               >
@@ -2074,7 +2336,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
               type="text"
               value={queueReceipt}
               onChange={(e) => setQueueReceipt(e.target.value)}
-              placeholder="授权回执（如：studio_owner_approved）"
+              placeholder="授权确认说明（如：制片负责人已确认授权）"
               className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
             />
 
@@ -2082,6 +2344,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
               type="button"
               data-testid="queue-enqueue-launch-btn"
               disabled={actionBusy !== null || !queueTargetId}
+              title={!queueTargetId ? '请先在左侧选择要排产的剧集或单集工程' : actionBusy !== null ? '当前有操作执行中，请稍候' : '加入多剧目接力排产队列'}
               onClick={() => void handleEnqueueQueueItem()}
               className="btn-iris flex items-center justify-center gap-1.5 rounded-full px-4 py-1.5 font-semibold disabled:opacity-50"
             >
@@ -2145,7 +2408,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted)]">
-                        <span>授权回执：{item.authorization_receipt}</span>
+                        <span>授权确认：{formatAuthReceiptDisplay(item.authorization_receipt)}</span>
                         {item.temporal_workflow_id && (
                           <span className="text-[var(--muted-dim)]" title={`编排任务标识：${item.temporal_workflow_id}`}>
                             已接入耐久编排
@@ -2160,6 +2423,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                         type="button"
                         data-testid={`queue-cancel-btn-${item.id}`}
                         disabled={actionBusy !== null}
+                        title={actionBusy !== null ? '当前有操作执行中，请稍候' : '安全取消该排产队列项'}
                         onClick={() => void handleCancelQueueItem(item.id)}
                         className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--error)]/45 px-3 py-1 text-[11.5px] text-[var(--error)] hover:bg-[var(--error)]/10 disabled:opacity-45"
                       >

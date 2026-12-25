@@ -259,6 +259,7 @@ def optimize_shot_prompt(
     mood: str = "电影质感",
     style_bible: dict[str, Any] | None = None,
     active_provider: dict[str, Any] | None = None,
+    target_engine: str | None = None,
 ) -> dict[str, Any]:
     """Optimize a shot prompt while preserving the exact original prompt (A14-06, A15-03)."""
     cam_desc = f"{CAMERA_PRESET_ZH.get(str((camera or {}).get('shot_size', 'medium')), '中景')} / {CAMERA_PRESET_ZH.get(str((camera or {}).get('movement', 'tracking')), '跟拍')}"
@@ -268,11 +269,12 @@ def optimize_shot_prompt(
 
     res = run_specialist_agent(
         "prompt_engineer",
-        f"原始描述：{original_prompt}\n运镜：{cam_desc}\n影调：{mood}\n角色锁：{char_desc or '无'}" + (f"\n风格圣经：{sb_ctx}" if sb_ctx else ""),
+        f"原始描述：{original_prompt}\n运镜：{cam_desc}\n影调：{mood}\n角色锁：{char_desc or '无'}" + (f"\n目标工具与引擎：{target_engine}" if target_engine else "") + (f"\n风格圣经：{sb_ctx}" if sb_ctx else ""),
         active_provider=active_provider,
         required_keys=["optimized_prompt"],
     )
     if res["ok"] and isinstance((res["data"] or {}).get("optimized_prompt"), str):
-        return {"original_prompt": original_prompt, "optimized_prompt": res["data"]["optimized_prompt"], "highlights": res["data"].get("highlights") or [], "route_source": res["route_source"]}
+        d = res["data"]
+        return {"original_prompt": original_prompt, "optimized_prompt": d["optimized_prompt"], "negative_prompt": str(d.get("negative_prompt") or ""), "highlights": d.get("highlights") or ([str(d.get("lighting_note"))] if d.get("lighting_note") else []), "mode": "live_llm", "agent_role": "prompt_engineer", "route_source": res.get("route_source") or "live_llm"}
     suffix = f"；镜头语言：{cam_desc}；光影质感：{mood}、自然景深与真实纹理" + (f"；风格圣经：{sb_ctx}" if sb_ctx else "") + (f"；保持角色一致性：{char_desc}" if char_desc else "")
-    return {"original_prompt": original_prompt, "optimized_prompt": f"{original_prompt.strip()}{suffix}", "highlights": ["补全景别与运镜描述", "注入影调光影层次", "绑定故事圣经角色一致性"], "route_source": res["route_source"]}
+    return {"original_prompt": original_prompt, "optimized_prompt": f"{original_prompt.strip()}{suffix}", "negative_prompt": "extra fingers, deformed face, flickering clothes, garbled text, watermark", "highlights": ["补全景别与运镜描述", "注入影调光影层次", "绑定故事圣经角色一致性"], "mode": "local_template_fallback", "agent_role": "prompt_engineer", "route_source": res.get("route_source") or "local_template_fallback"}

@@ -41,8 +41,10 @@ def external_ai_multimodal_qc(
 
     if ctrl_config.settings.offline_mode or not (ai_prov := resolve_active_cognition_provider(db, role="qc_inspector")):
         return [], None
-    frames = sample_bgr_frames(Path(media_path), max_frames=2)
-    if not frames:
+    src_p = Path(media_path)
+    is_pure_audio = src_p.suffix.lower() in {".wav", ".mp3", ".m4a", ".ogg", ".flac"}
+    frames = [] if is_pure_audio else sample_bgr_frames(src_p, max_frames=2)
+    if not frames and not (is_pure_audio and src_p.is_file()):
         return [], None
     tmp_imgs: list[Path] = []
     try:
@@ -52,8 +54,9 @@ def external_ai_multimodal_qc(
             cv2.imwrite(str(tp), fr)
             tmp_imgs.append(tp)
         attach = [*tmp_imgs, *[Path(rp) for rp in (ref_paths or [])[:1] if Path(rp).is_file()]]
+        aud_vid = [src_p] if (src_p.is_file() and src_p.suffix.lower() in {".mp4", ".mov", ".webm", ".wav", ".mp3", ".m4a", ".ogg", ".flac"} and src_p.stat().st_size <= 16 * 1024 * 1024) else None
         res = run_specialist_agent(
-            "qc_inspector", f"镜头剧本与提示词：{shot_prompt}", db=db, active_provider=ai_prov, image_paths=attach,
+            "qc_inspector", f"镜头剧本与提示词：{shot_prompt}", db=db, active_provider=ai_prov, image_paths=attach or None, media_paths=aud_vid,
             required_keys=["verdict", "score"],
             validator=lambda d: (["判定 FAIL 时必须给出可执行 retune_prompt_hint"] if str(d.get("verdict", "")).upper() == "FAIL" and not str(d.get("retune_prompt_hint") or "").strip() else []),
             timeout_s=20.0,

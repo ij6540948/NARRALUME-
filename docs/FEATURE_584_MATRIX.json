@@ -9,7 +9,7 @@
       "docs/test_evidence/junit_controller.xml",
       "docs/test_evidence/junit_worker.xml"
     ],
-    "passed_test_cases": 135,
+    "passed_test_cases": 144,
     "failed_test_cases": 0
   },
   "live_gpu_evidence_files": [

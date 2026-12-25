@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Check, Film, Image as ImageIcon, Music, Upload } from 'lucide-react';
 
 import { MediaPreview } from './MediaPreview';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 
 export interface VisualPickerAsset {
@@ -166,10 +166,10 @@ export const VisualAssetPicker: React.FC<VisualAssetPickerProps> = ({
         } else {
           onChange(Array.from(new Set([...selectedIds, ...newlySelected])));
         }
-        setToast(`已上传并选中 ${newlySelected.length} 项素材`);
+        setToast(`已上传并选中 ${newlySelected.length} 项素材`, 'success');
       }
     } catch (err) {
-      setToast(`上传素材失败：${String(err)}`);
+      setToast(`上传素材失败：${formatApiError(err)}`, 'error');
     } finally {
       setUploading(false);
     }

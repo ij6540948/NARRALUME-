@@ -1276,6 +1276,44 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
                 "permission_receipt": "abstract_skeleton_only",
             }
         ]
+    from adapters.agent_registry import run_specialist_agent
+
+    synth_prov = resolve_active_cognition_provider(db, role="recipe_synthesizer")
+    synth_res = run_specialist_agent(
+        "recipe_synthesizer",
+        f"多参考数量：{len(req.reference_analysis_ids or [])}；时基集合：{sorted(timebases) or ['24/1']}\n已抽取特征：{json.dumps(traits[:16], ensure_ascii=False)[:2500]}\n已知冲突：{json.dumps(conflicts, ensure_ascii=False)}",
+        db=db,
+        active_provider=synth_prov,
+        required_keys=["traits"],
+        timeout_s=20.0,
+    )
+    synth_route = str(synth_res.get("route_source") or "local_deterministic")
+    synth_live = bool(synth_res.get("ok") and isinstance(synth_res.get("data"), dict) and synth_route.startswith(("official_cli:", "litellm:", "local_llm:")))
+    if synth_live and isinstance(synth_res["data"].get("traits"), list) and synth_res["data"]["traits"]:
+        existing_texts = {str(t.get("trait") or "").strip() for t in traits}
+        for item in synth_res["data"]["traits"][:16]:
+            if isinstance(item, dict) and (t_txt := str(item.get("trait") or "").strip()) and t_txt not in existing_texts:
+                traits.append({
+                    "source_reference_id": str(item.get("source_ref") or (req.reference_analysis_ids[0] if req.reference_analysis_ids else "ref-abstract")),
+                    "source_sha256": canonical_sha256({"trait": t_txt, "refs": req.reference_analysis_ids}),
+                    "timebase": "24/1",
+                    "start_tick": 0,
+                    "end_tick": 72,
+                    "beat_role": str(item.get("beat_role") or "synthesized_pattern"),
+                    "trait": t_txt,
+                    "transfer_rule": "abstract_only",
+                    "weight": float(item.get("weight") or 0.8),
+                    "permission_receipt": "recipe_synthesizer_abstract_only",
+                })
+                existing_texts.add(t_txt)
+        for c_item in synth_res["data"].get("conflicts") or []:
+            if isinstance(c_item, dict):
+                c_txt = f"{c_item.get('axis') or '节奏/风格'}冲突：{c_item.get('description') or ''}（建议：{c_item.get('resolution') or '统一以核心主线为准'}）"
+            else:
+                c_txt = str(c_item or "").strip()
+            if c_txt and c_txt not in conflicts:
+                conflicts.append(c_txt)
+
     rec = RecipeModel(
         project_id=req.project_id,
         revision=req.revision,
@@ -1283,7 +1321,16 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
         traits=traits,
         conflicts=conflicts,
         originality_constraints=["严禁复制他人台词/肖像/音乐/原镜头画面，仅迁移抽象叙事结构与节奏配方"],
-        provenance={"engine": "rea_video+hypit_svml", "fused_references": len(req.reference_analysis_ids)},
+        provenance={
+            "engine": "rea_video+hypit_svml",
+            "fused_references": len(req.reference_analysis_ids),
+            "recipe_synthesizer": {
+                "agent_role": "recipe_synthesizer",
+                "mode": "live_llm" if synth_live else "local_template_fallback",
+                "route_source": synth_route,
+                "loaded_skills": list(synth_res.get("loaded_skills") or []),
+            },
+        },
     )
     db.add(rec)
     db.commit()
@@ -1610,8 +1657,27 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
     src_lang = str(adapt_brief.get("target_language") or "en-US") if adapt else "zh-CN"
     aspect = str(adapt_brief.get("aspect") or "9:16") if adapt else "9:16"
     res_mode = str(eff_budget.get("generation_resolution_mode") or "fast_draft_then_upscale")
-    active_dict = resolve_active_cognition_provider(db, role="adaptation")
+    from adapters.agent_registry import run_specialist_agent
 
+    ab_prov = resolve_active_cognition_provider(db, role="ab_variant_strategist")
+    ab_res = run_specialist_agent(
+        "ab_variant_strategist",
+        f"画幅：{aspect}；源语言：{src_lang}；计划变体数：{req.quantity}；现有因子：{json.dumps(eff_factors, ensure_ascii=False)}；预算：{json.dumps(eff_budget, ensure_ascii=False)}；分场数：{len(scenes or [])}",
+        db=db,
+        active_provider=ab_prov,
+        required_keys=["variant_factors"],
+        timeout_s=20.0,
+    )
+    ab_route = str(ab_res.get("route_source") or "local_deterministic")
+    ab_live = bool(ab_res.get("ok") and isinstance(ab_res.get("data"), dict) and ab_route.startswith(("official_cli:", "litellm:", "local_llm:")))
+    if ab_live and not eff_factors and isinstance(ab_res["data"].get("variant_factors"), dict):
+        for fk, fvals in ab_res["data"]["variant_factors"].items():
+            if isinstance(fvals, list):
+                kept = [v for v in fvals if str(v) not in excl_set and f"{fk}={v}" not in excl_set]
+                if kept:
+                    eff_factors[str(fk)] = kept
+
+    sub_prov = resolve_active_cognition_provider(db, role="subtitle_localization_editor")
     variants, reuse_ratio = expand_svml_variants(
         req.workflow_draft_id,
         eff_factors,
@@ -1620,11 +1686,21 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
         source_language=src_lang,
         aspect=aspect,
         persist_root=settings.resolved_data_dir() / "hypit_runs" / req.workflow_draft_id,
-        active_provider=active_dict,
+        active_provider=sub_prov,
     )
+    variant_strategy = {
+        "agent_role": "ab_variant_strategist",
+        "mode": "live_llm" if ab_live else "local_template_fallback",
+        "route_source": ab_route,
+        "recommended_factors": (ab_res["data"].get("variant_factors") if ab_live else eff_factors) or {"hook": ["visual_mystery"], "ending": ["cliffhanger_cta"]},
+        "shared_scene_indices": list((ab_res["data"].get("shared_scene_indices") if ab_live else None) or ([1] if len(scenes or []) >= 3 else [])),
+        "estimated_reuse_ratio": float((ab_res["data"].get("estimated_reuse_ratio") if ab_live else None) or reuse_ratio),
+        "rationale": str((ab_res["data"].get("rationale") if ab_live else "") or "共享中段核心镜底片，优先在开场 3 秒钩子与结尾转化位做正交 A/B 变体，在显卡预算内放大批量产能。"),
+    }
     cost_est = estimate_plan_gpu_cost(db, variants, aspect=aspect, resolution_mode=res_mode)
     online_v = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     cost_est["pool"] = f"video ({len(online_v)} online)" if online_v else "video (0 online · waiting worker)"
+    cost_est["variant_strategy"] = variant_strategy
     if exclusions:
         cost_est["applied_exclusions"] = exclusions
     plan = ProductionPlanModel(
@@ -1641,6 +1717,7 @@ def preview_production(req: ProductionPreviewReq, db: Session = Depends(get_db))
         "plan_id": plan.id,
         "cost_estimate": plan.cost_estimate,
         "variants": variants,
+        "variant_strategy": variant_strategy,
         "applied_exclusions": exclusions,
         "reuse": {"shared_character_bible": True, "reuse_ratio": reuse_ratio, "svml_engine": "vendor/hypit"},
         "queue_forecast": "narralume-video-50xx",
@@ -2079,16 +2156,86 @@ def post_production_feedback(run_id: str, req: ProdFeedbackReq, db: Session = De
     }
 
 
+def _run_growth_retrospective(
+    db: Session,
+    *,
+    observations: list[dict[str, Any]],
+    monitors_summary: dict[str, Any] | None = None,
+    recipe_learning: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from adapters.agent_registry import run_specialist_agent
+
+    ga_prov = resolve_active_cognition_provider(db, role="performance_growth_analyst")
+    obs_brief = [
+        {"variant": o.get("variant_id"), "metrics": o.get("metrics"), "exposure_hours": o.get("exposure_hours"), "paid_promotion": o.get("paid_promotion"), "predicted_views": o.get("predicted_views")}
+        for o in (observations or [])[:20]
+        if isinstance(o, dict)
+    ]
+    ga_res = run_specialist_agent(
+        "performance_growth_analyst",
+        f"发布回流观测样本数：{len(obs_brief)}\n观测数据：{json.dumps(obs_brief, ensure_ascii=False)[:2000]}\n巡检汇总：{json.dumps(monitors_summary or {}, ensure_ascii=False)[:800]}\n配方历史因子权重：{json.dumps(recipe_learning or {}, ensure_ascii=False)[:800]}",
+        db=db,
+        active_provider=ga_prov,
+        required_keys=["top_winning_factors", "next_iteration_actions"],
+        timeout_s=20.0,
+    )
+    ga_route = str(ga_res.get("route_source") or "local_statistical_fallback")
+    ga_live = bool(ga_res.get("ok") and isinstance(ga_res.get("data"), dict) and ga_route.startswith(("official_cli:", "litellm:", "local_llm:")))
+    if ga_live:
+        d = ga_res["data"]
+        return {
+            "agent_role": "performance_growth_analyst",
+            "mode": "live_llm",
+            "route_source": ga_route,
+            "top_winning_factors": list(d.get("top_winning_factors") or []),
+            "underperforming_factors": list(d.get("underperforming_factors") or []),
+            "prediction_error_diagnosis": str(d.get("prediction_error_diagnosis") or ""),
+            "next_iteration_actions": list(d.get("next_iteration_actions") or []),
+            "summary": str(d.get("summary") or d.get("prediction_error_diagnosis") or "已完成发布回流归因与下一轮变体复盘。"),
+        }
+    top_factors = [str(f.get("factor")) for f in ((recipe_learning or {}).get("top_performing_factors") or []) if isinstance(f, dict) and f.get("factor")]
+    if not top_factors and obs_brief:
+        ranked = sorted(obs_brief, key=lambda x: float(((x.get("metrics") or {}).get("views") or 0)), reverse=True)
+        top_factors = [f"变体 {r.get('variant') or 'v001'}（实测播放 {(r.get('metrics') or {}).get('views') or 0}）" for r in ranked[:3]]
+    breakout_n = int((monitors_summary or {}).get("breakout_count") or 0)
+    stalled_n = int((monitors_summary or {}).get("stalled_count") or 0)
+    actions = [
+        "仅在同平台、同曝光窗口与同自然/投放条件下对照变体完播率与 3 秒留存，避免跨平台混算。",
+        "优先放大高完播钩子因子并复用中段底片，淘汰低留存结尾引导。" if (obs_brief or top_factors) else "先回填至少 2 组真实发布 24h 播放与完播快照，以触发配方因子加权归因。",
+    ]
+    if stalled_n > 0:
+        actions.append(f"当前有 {stalled_n} 条监控作品增速停滞，建议替换前 3 秒钩子画面并重做封面标题 A/B 测试。")
+    return {
+        "agent_role": "performance_growth_analyst",
+        "mode": "local_template_fallback",
+        "route_source": ga_route,
+        "top_winning_factors": top_factors,
+        "underperforming_factors": [],
+        "prediction_error_diagnosis": f"基于 {len(obs_brief)} 条实测回流记录完成本地统计复盘（爆量 {breakout_n} 条、停滞 {stalled_n} 条）。",
+        "next_iteration_actions": actions,
+        "summary": f"已整理 {len(obs_brief)} 条发布回流记录并输出配方迭代建议；连接外接 AI 订阅后可解锁深度归因分析。",
+    }
+
+
 # 86. GET /api/v3/production/runs/{run_id}/feedback
 @router.get("/production/runs/{run_id}/feedback")
 def get_production_feedback(run_id: str, db: Session = Depends(get_db)):
     run = db.get(ProductionRunModel, run_id)
     if not run:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "生产批次不存在"})
+    recipe_learning: dict[str, Any] | None = None
+    plan = db.get(ProductionPlanModel, run.plan_id)
+    if plan:
+        adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+        rec_m = db.get(RecipeModel, adapt.recipe_id) if adapt else None
+        if rec_m and isinstance(rec_m.provenance, dict):
+            recipe_learning = rec_m.provenance.get("feedback_learning")
+    retro = _run_growth_retrospective(db, observations=list(run.feedback_records or []), recipe_learning=recipe_learning)
     return {
         "run_id": run.id,
         "observations": run.feedback_records or [],
         "unknown_fields_policy": "null",
+        "growth_retrospective": retro,
     }
 
 
@@ -2302,7 +2449,47 @@ def poll_all_publish_monitors_api(limit: int = 50, offset: int = 0, db: Session 
         polled += 1
     db.commit()
     items = [serialize_monitor_db(db, r) for r in rows]
-    return {"polled_count": polled, "offset": safe_offset, "limit": safe_limit, "items": items, "summary": _rollup_monitors(items)}
+    summary = _rollup_monitors(items)
+    obs_list = [{"variant_id": it.get("variant_id") or it.get("title"), "metrics": {"views": (it.get("analytics") or {}).get("latest_views"), "completion_rate_pct": (it.get("analytics") or {}).get("latest_completion_rate_pct")}} for it in items]
+    retro = _run_growth_retrospective(db, observations=obs_list, monitors_summary=summary)
+    return {"polled_count": polled, "offset": safe_offset, "limit": safe_limit, "items": items, "summary": summary, "growth_retrospective": retro}
+
+
+class PublishRetrospectiveReq(BaseModel):
+    run_id: str | None = None
+    recipe_id: str | None = None
+    market: str | None = None
+    platform: str | None = None
+
+
+@router.post("/publish-monitors/retrospective")
+def publish_monitors_retrospective_api(req: PublishRetrospectiveReq, db: Session = Depends(get_db)):
+    from adapters.publish_monitor import serialize_monitor_db
+    from ..models import PublishMonitorModel
+
+    q = select(PublishMonitorModel).order_by(desc(PublishMonitorModel.created_at))
+    if req.market:
+        q = q.where(PublishMonitorModel.market == req.market.upper())
+    if req.run_id:
+        q = q.where(PublishMonitorModel.run_id == req.run_id)
+    if req.recipe_id:
+        q = q.where(PublishMonitorModel.recipe_id == req.recipe_id)
+    rows = db.scalars(q.limit(200)).all()
+    if req.platform:
+        rows = [r for r in rows if req.platform.lower() in str(r.platform or "").lower()]
+    items = [serialize_monitor_db(db, r) for r in rows]
+    summary = _rollup_monitors(items)
+    obs: list[dict[str, Any]] = []
+    if req.run_id and (run_m := db.get(ProductionRunModel, req.run_id)):
+        obs.extend(list(run_m.feedback_records or []))
+    for it in items:
+        an = it.get("analytics") or {}
+        obs.append({"variant_id": it.get("variant_id") or it.get("title"), "metrics": {"views": an.get("latest_views"), "completion_rate_pct": an.get("latest_completion_rate_pct")}})
+    rec_learn = None
+    if req.recipe_id and (rec_m := db.get(RecipeModel, req.recipe_id)) and isinstance(rec_m.provenance, dict):
+        rec_learn = rec_m.provenance.get("feedback_learning")
+    retro = _run_growth_retrospective(db, observations=obs, monitors_summary=summary, recipe_learning=rec_learn)
+    return {"summary": summary, "monitored_count": len(items), "growth_retrospective": retro}
 
 
 @router.post("/publish-monitors/{monitor_id}/snapshot")

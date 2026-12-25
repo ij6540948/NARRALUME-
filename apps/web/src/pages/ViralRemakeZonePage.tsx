@@ -5,9 +5,9 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
-  Flame,
   Globe2,
   SplitSquareHorizontal,
+  TrendingUp,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
@@ -25,18 +25,18 @@ const VIRAL_ENTRIES: Array<{
     id: 'radar',
     label: '热点发现与选题',
     desc: '定向抓取爆款榜 · 自动滤杂讯 · 一键立项',
-    icon: Flame,
+    icon: TrendingUp,
   },
   {
     id: 'breakdown',
-    label: '单片与整剧拆解 (L1-L3)',
-    desc: '双片帧级拉片 · 视觉预扫描 · 整剧聚合',
+    label: '单片与整剧逐镜拆解',
+    desc: '双片帧级拉片 · 画面节奏分析 · 整剧聚合',
     icon: SplitSquareHorizontal,
   },
   {
     id: 'adapt',
     label: '翻拍改编与多语变体',
-    desc: '四维查重门禁 · 共享槽位 · 多语批量量产',
+    desc: '四维原创查重 · 共享镜头复用 · 多语批量量产',
     icon: Globe2,
   },
   {
@@ -50,9 +50,9 @@ const VIRAL_ENTRIES: Array<{
 const BEGINNER_SIX_STEPS: Array<{ step: string; title: string; detail: string; view: ViralZoneView }> = [
   { step: '01', title: '定向抓爆款', detail: '选赛道与播放门槛，滤掉新闻杂讯', view: 'radar' },
   { step: '02', title: '授权导参考', detail: '导入单片或整季授权视频/链接', view: 'breakdown' },
-  { step: '03', title: 'L1-L3 拆骨架', detail: '只提炼景别节奏，按需深化关键镜', view: 'breakdown' },
+  { step: '03', title: '逐镜拆骨架', detail: '只提炼景别节奏，按需深化关键镜', view: 'breakdown' },
   { step: '04', title: '原创本土改写', detail: '生成目标市场剧本并过四维原创查重', view: 'adapt' },
-  { step: '05', title: '多语共享量产', detail: '复用中段槽位批量产出多版本变体', view: 'adapt' },
+  { step: '05', title: '多语共享量产', detail: '复用中段共享镜头批量产出多版本', view: 'adapt' },
   { step: '06', title: '监察回流迭代', detail: '追踪真实播放与完播，自动优化配方', view: 'monitor' },
 ];
 
@@ -77,7 +77,7 @@ export const ViralRemakeZonePage: React.FC = () => {
               <div className="eyebrow-label">VIRAL REMAKE &amp; GLOBAL LOCALIZATION STUDIO</div>
               <h1 className="mt-0.5 text-[24px] font-semibold tracking-tight text-[var(--text)]">爆款复刻专区</h1>
               <p className="mt-1 text-[13px] text-[var(--muted)]">
-                从全球热点雷达、L1–L3 单片/整剧拆解到四维原创改编、多语变体量产与发布回流迭代的独立工作台。
+                从全球热点雷达、单片与整剧逐镜拆解到四维原创改编、多语变体量产与发布回流迭代的独立工作台。
               </p>
             </div>
             <button
@@ -145,9 +145,9 @@ export const ViralRemakeZonePage: React.FC = () => {
                   >
                     <Icon className="h-4 w-4" />
                   </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-[13px] font-semibold text-[var(--text)]">{entry.label}</div>
-                    <div className="truncate text-[11px] text-[var(--muted)]">{entry.desc}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-semibold leading-snug text-[var(--text)]">{entry.label}</div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{entry.desc}</div>
                   </div>
                 </button>
               );

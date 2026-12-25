@@ -2,7 +2,7 @@
 
 Strict anti-fabrication rules (`spec/施工总则.md` R13 & §5.2):
 - NEVER substitutes unrelated canned boilerplate dialogue and claims localization succeeded!
-- When an active AI brain is available, invokes the `adaptation` specialist Agent for cultural localization.
+- When an active AI brain is available, invokes `subtitle_localization_editor` & `adaptation` specialist Agents.
 - When AI cognition is offline/unavailable, honestly marks `NEEDS_LOCALIZATION_HANDOFF` with a structured
   `handoff_envelope.v1` brief preserving exact source lines.
 - Validates & plans SVML/SVRUN documents directly via unmodified `vendor/hypit/bin/hypit.mjs` (`check` + `plan`).
@@ -76,11 +76,11 @@ def localize_dialogue_for_language(
         from adapters.agent_registry import run_specialist_agent
 
         res = run_specialist_agent(
-            "adaptation",
+            "subtitle_localization_editor",
             f"目标语言：{target_language}；目标市场：{market or target_language}；场次定位：{scene_role} ({purpose})；原台词：{clean_src}",
             active_provider=active_provider,
             market=market or "US",
-            extra_rules='将原台词按目标语言和市场文化习惯自然本土化改写，不要生硬机翻。严格输出 JSON：{"localized_line":"...","cultural_note":"..."}',
+            extra_rules='请完成多语字幕译制、口型时长匹配与文化本土化校对，不要生硬机翻。严格输出 JSON：{"localized_line":"...","cultural_note":"...","cues":[{"text":"..."}]}',
             required_keys=["localized_line"],
         )
         if res["ok"] and isinstance(res["data"], dict) and str(res["data"].get("localized_line") or "").strip():
@@ -89,6 +89,7 @@ def localize_dialogue_for_language(
                 "language": target_language,
                 "localized": True,
                 "localization_status": "LOCALIZED_BY_AI",
+                "agent_role": "subtitle_localization_editor",
                 "method": f"cognition_localized:{res['route_source']}",
                 "cultural_note": str(res["data"].get("cultural_note") or ""),
                 "source_text_preserved": clean_src,
@@ -106,6 +107,7 @@ def localize_dialogue_for_language(
         "handoff_envelope": {
             "schema": "handoff_envelope.v1",
             "capability": "localization.dialogue",
+            "role": "subtitle_localization_editor",
             "source_language": source_language,
             "target_language": target_language,
             "target_market": market or target_language,

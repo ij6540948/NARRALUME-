@@ -49,7 +49,9 @@ const RUNNER_LABELS: Record<string, string> = {
 
 const POOL_LABELS: Record<string, string> = {
   video: '主力视频卡',
-  aux_cuda: '音频辅助卡',
+  aux_cuda: '3050 音频/识别辅助池',
+  aux_amd: 'AMD 辅助渲染与补帧池',
+  external: '外部云端/扩展算力组',
   cpu: 'CPU 处理',
   auto: '自动调度',
 };
@@ -102,23 +104,30 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
 
   const refreshAll = async () => {
     if (!backendOnline) return;
-    const [cm, hm, jb, bm, cap, dl, ub] = await Promise.all([
-      narralumeApi.listCustomModels().catch(() => ({ items: [] })),
-      narralumeApi.matchModelsHardware().catch(() => ({ recommendations: [] })),
-      narralumeApi.listJobs().catch(() => ({ items: [] })),
-      narralumeApi.listBenchmarks().catch(() => ({ benchmarks: [], job_duration_summary: {} })),
-      narralumeApi.listCapabilityEngines().catch(() => null),
-      narralumeApi.listModelDownloads().catch(() => ({ items: [] })),
-      narralumeApi.listUnattendedBatches().catch(() => ({ items: [] })),
+    const results = await Promise.allSettled([
+      narralumeApi.listCustomModels(),
+      narralumeApi.matchModelsHardware(),
+      narralumeApi.listJobs(),
+      narralumeApi.listBenchmarks(),
+      narralumeApi.listCapabilityEngines(),
+      narralumeApi.listModelDownloads(),
+      narralumeApi.listUnattendedBatches(),
     ]);
-    setCustomModels(cm.items || []);
-    setHwRecs(hm.recommendations || []);
-    setJobs((jb.items || []).slice(0, 12));
-    setBenchmarks((bm.benchmarks || []).slice(0, 10));
-    setDurationSummary(bm.job_duration_summary || {});
-    if (cap) setCapRegistry(cap);
-    setModelDownloads((dl.items || []).slice(0, 8));
-    setUnattendedBatches((ub.items || []).slice(0, 8));
+    const [cm, hm, jb, bm, cap, dl, ub] = results;
+    if (cm.status === 'fulfilled') setCustomModels(cm.value.items || []);
+    if (hm.status === 'fulfilled') setHwRecs(hm.value.recommendations || []);
+    if (jb.status === 'fulfilled') setJobs((jb.value.items || []).slice(0, 12));
+    if (bm.status === 'fulfilled') {
+      setBenchmarks((bm.value.benchmarks || []).slice(0, 10));
+      setDurationSummary(bm.value.job_duration_summary || {});
+    }
+    if (cap.status === 'fulfilled' && cap.value) setCapRegistry(cap.value);
+    if (dl.status === 'fulfilled') setModelDownloads((dl.value.items || []).slice(0, 8));
+    if (ub.status === 'fulfilled') setUnattendedBatches((ub.value.items || []).slice(0, 8));
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed.length > 0) {
+      setToast(`模型与队列部分面板加载失败（${failed.length} 项）：${formatApiError(failed[0].reason)}`, 'warning');
+    }
   };
 
   const handleSaveCapEngine = async () => {
@@ -150,7 +159,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
       setToast(`已接入并切换槽位「${newCapSlot}」的默认引擎`);
       await refreshAll();
     } catch (err) {
-      setToast(`引擎接入失败：${String(err)}`);
+      setToast(`引擎接入失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -184,7 +193,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
       setToast('已保存自定义模型（支持随时切换、修改、版本回退或删除）');
       await refreshAll();
     } catch (err) {
-      setToast(`模型保存失败：${String(err)}`);
+      setToast(`模型保存失败：${formatApiError(err)}`, 'error');
     }
   };
 
@@ -224,7 +233,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                     setToast('已恢复出厂推荐组合（可随时再次修改）');
                     await refreshAll();
                   } catch (err) {
-                    setToast(`恢复默认组合失败：${String(err)}`);
+                    setToast(`恢复默认组合失败：${formatApiError(err)}`, 'error');
                   }
                 }}
                 className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[12px] hover:border-[var(--accent)]"
@@ -250,7 +259,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                       setToast(`已一键切换组合方案：${pr.name}`);
                       await refreshAll();
                     } catch (err) {
-                      setToast(`切换组合方案失败：${String(err)}`);
+                      setToast(`切换组合方案失败：${formatApiError(err)}`, 'error');
                     }
                   }}
                   className={`rounded-xl border p-3 text-left transition-colors ${
@@ -396,7 +405,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                           setToast(`已将「${label}」切换为 ${eid}`);
                           await refreshAll();
                         } catch (err) {
-                          setToast(`切换引擎失败：${String(err)}`);
+                          setToast(`切换引擎失败：${formatApiError(err)}`, 'error');
                         }
                       }}
                       className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[11.5px]"
@@ -421,7 +430,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                             setToast(nextEnabled ? `已重新启用引擎 ${activeId}` : `已停用引擎 ${activeId}`);
                             await refreshAll();
                           } catch (err) {
-                            setToast(`切换引擎状态失败：${String(err)}`);
+                            setToast(`切换引擎状态失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                         className={`shrink-0 rounded-lg border px-2 py-1 text-[10.5px] ${
@@ -443,7 +452,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                             setToast(`已从「${label}」移除 ${activeId}`);
                             await refreshAll();
                           } catch (err) {
-                            setToast(`移除引擎失败：${String(err)}`);
+                            setToast(`移除引擎失败：${formatApiError(err)}`, 'error');
                           }
                         }}
                         className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)]"
@@ -499,7 +508,8 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
           </select>
           <select value={pool} onChange={(e) => setPool(e.target.value)} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
             <option value="video">主力 50 系视频池</option>
-            <option value="aux_cuda">3050 辅助池</option>
+            <option value="aux_cuda">3050 音频/识别辅助池</option>
+            <option value="aux_amd">AMD 辅助渲染与补帧池</option>
             <option value="cpu">CPU 池</option>
           </select>
           <select value={quant} onChange={(e) => setQuant(e.target.value)} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
@@ -561,7 +571,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                 <div className="min-w-0">
                   <div className="truncate font-semibold text-[var(--text)]">{String(m.id)}</div>
                   <div className="text-[11px] text-[var(--muted)]">
-                    {String(m.family)} · {String(m.quant) === 'nvfp4' ? '极速低显存' : String(m.quant) === 'gguf' ? '轻量化兼容' : String(m.quant)} · 池：{String(m.device_pool)} · 内存借用:{m.cpu_offload ? '开' : '关'} · 分级缓存:{String(m.block_swap || 0)}层
+                    {String(m.family)} · {String(m.quant) === 'nvfp4' ? '极速低显存' : String(m.quant) === 'gguf' ? '轻量化兼容' : String(m.quant)} · 池：{POOL_LABELS[String(m.device_pool)] || String(m.device_pool)} · 内存借用:{m.cpu_offload ? '开' : '关'} · 分级缓存:{String(m.block_swap || 0)}层
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -570,10 +580,10 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                     onClick={async () => {
                       try {
                         await narralumeApi.rollbackCustomModel(String(m.id));
-                        setToast(`已将模型 ${String(m.id)} 回退至上一版本`);
+                        setToast(`已将模型 ${String(m.id)} 回退至上一版本`, 'success');
                         await refreshAll();
                       } catch (err) {
-                        setToast(`回退提示：${String(err)}`);
+                        setToast(`回退模型失败：${formatApiError(err)}`, 'error');
                       }
                     }}
                     className="rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] hover:border-[var(--accent)]"
@@ -582,10 +592,15 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                   </button>
                   <button
                     type="button"
+                    title="删除自定义模型配置"
                     onClick={async () => {
-                      await narralumeApi.deleteCustomModel(String(m.id)).catch(() => {});
-                      setToast(`已删除模型配置：${String(m.id)}`);
-                      await refreshAll();
+                      try {
+                        await narralumeApi.deleteCustomModel(String(m.id));
+                        setToast(`已删除模型配置：${String(m.id)}`, 'success');
+                        await refreshAll();
+                      } catch (err) {
+                        setToast(`删除模型配置失败：${formatApiError(err)}`, 'error');
+                      }
                     }}
                     className="rounded-lg border border-[var(--border)] p-1 text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)]"
                   >
@@ -656,9 +671,13 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                     <button
                       type="button"
                       onClick={async () => {
-                        await narralumeApi.updateJobPriority(String(j.id), Number(j.priority ?? 0) + 10);
-                        setToast('已提升任务调度优先级 (+10)');
-                        await refreshAll();
+                        try {
+                          await narralumeApi.updateJobPriority(String(j.id), Number(j.priority ?? 0) + 10);
+                          setToast('已提升任务调度优先级 (+10)', 'success');
+                          await refreshAll();
+                        } catch (err) {
+                          setToast(`提升任务优先级失败：${formatApiError(err)}`, 'error');
+                        }
                       }}
                       className="rounded-lg border border-[var(--border)] px-2 py-0.5 text-[11px] hover:border-[var(--accent)]"
                     >
@@ -667,9 +686,13 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                     <button
                       type="button"
                       onClick={async () => {
-                        await narralumeApi.rerunJob(String(j.id));
-                        setToast('已按原参数与随机编号重新入队执行');
-                        await refreshAll();
+                        try {
+                          await narralumeApi.rerunJob(String(j.id));
+                          setToast('已按原参数与随机编号重新入队执行', 'success');
+                          await refreshAll();
+                        } catch (err) {
+                          setToast(`重跑任务失败：${formatApiError(err)}`, 'error');
+                        }
                       }}
                       className="rounded-lg border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
                     >
@@ -728,13 +751,20 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
               data-testid="system-diagnostics-btn"
               onClick={async () => {
                 if (!backendOnline) {
-                  setToast('主控端未连接，启动主控后可执行本机依赖与端口冲突诊断');
+                  setToast('主控端未连接，启动主控后可执行本机依赖与端口冲突诊断', 'warning');
                   return;
                 }
-                const d = await narralumeApi.getSystemDiagnostics().catch(() => null);
-                if (d) {
+                try {
+                  const d = await narralumeApi.getSystemDiagnostics();
                   setDiagInfo(d);
-                  setToast(d.healthy ? '本机依赖与端口诊断全部健康' : `发现 ${(d.conflicts as string[] | undefined)?.length || 0} 项环境提示`);
+                  setToast(
+                    d.healthy
+                      ? '本机依赖与端口诊断全部健康'
+                      : `发现 ${(d.conflicts as string[] | undefined)?.length || 0} 项环境提示`,
+                    d.healthy ? 'success' : 'warning',
+                  );
+                } catch (err) {
+                  setToast(`执行系统环境诊断失败：${formatApiError(err)}`, 'error');
                 }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 text-[12px] hover:border-[var(--accent)]"
@@ -757,7 +787,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                   );
                   setToast(`全库便携备份生成且校验通过${shaShort ? `（校验和 ${shaShort}…）` : ''}`);
                 } catch (err) {
-                  setToast(`备份失败：${String(err)}`);
+                  setToast(`备份失败：${formatApiError(err)}`, 'error');
                 }
               }}
               className="btn-iris rounded-xl px-3.5 py-1.5 text-[12px] font-medium"
@@ -790,12 +820,15 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
             <button
               type="button"
               onClick={async () => {
-                if (!backendOnline) return;
+                if (!backendOnline) {
+                  setToast('主控服务未连接，无法释放显存缓存', 'warning');
+                  return;
+                }
                 try {
                   await narralumeApi.controlModelVram({ action: 'free_memory', pin_shared_components: true, eviction_policy: 'priority_aware' });
-                  setToast('已触发 ComfyUI 显存缓存清理并保持公共 CLIP/VAE 共享常驻');
+                  setToast('已触发 ComfyUI 显存缓存清理并保持公共 CLIP/VAE 共享常驻', 'success');
                 } catch (err) {
-                  setToast(`释放显存缓存失败：${String(err)}`);
+                  setToast(`释放显存缓存失败：${formatApiError(err)}`, 'error');
                 }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
@@ -805,12 +838,15 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
             <button
               type="button"
               onClick={async () => {
-                if (!backendOnline) return;
+                if (!backendOnline) {
+                  setToast('主控服务未连接，无法卸载显卡模型', 'warning');
+                  return;
+                }
                 try {
                   await narralumeApi.controlModelVram({ action: 'unload_all', eviction_policy: 'strict_single_model' });
-                  setToast('已向本机 ComfyUI 发送全模型卸载指令，释放全部显存');
+                  setToast('已向本机 ComfyUI 发送全模型卸载指令，释放全部显存', 'success');
                 } catch (err) {
-                  setToast(`卸载模型失败：${String(err)}`);
+                  setToast(`卸载模型失败：${formatApiError(err)}`, 'error');
                 }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
@@ -820,10 +856,13 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
             <button
               type="button"
               onClick={async () => {
-                if (!backendOnline) return;
+                if (!backendOnline) {
+                  setToast('主控服务未连接，无法登记夜间无人值守批跑', 'warning');
+                  return;
+                }
                 const targetIds = projects.map((p) => p.id).filter(Boolean);
                 if (targetIds.length === 0) {
-                  setToast('当前尚无可加入批跑的工程，请先新建至少一个作品项目');
+                  setToast('当前尚无可加入批跑的工程，请先新建至少一个作品项目', 'warning');
                   return;
                 }
                 try {
@@ -836,10 +875,10 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                     auto_export_master: true,
                     enabled: true,
                   });
-                  setToast(`已登记夜间无人值守批跑策略（包含 ${targetIds.length} 个工程 · 23:00 启动 · 温控 82°C 上限）`);
+                  setToast(`已登记夜间无人值守批跑策略（包含 ${targetIds.length} 个工程 · 23:00 启动 · 温控 82°C 上限）`, 'success');
                   await refreshAll();
                 } catch (err) {
-                  setToast(`登记夜间批跑失败：${String(err)}`);
+                  setToast(`登记夜间批跑失败：${formatApiError(err)}`, 'error');
                 }
               }}
               className="btn-iris rounded-xl px-3.5 py-1.5 font-medium"
@@ -890,11 +929,16 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
               type="button"
               data-testid="system-dpapi-verify-btn"
               onClick={async () => {
-                if (!backendOnline) return;
-                const r = await narralumeApi.updateSystemSecurity({ lan_session_required: true, csrf_guard_enabled: true, test_secret: 'narralume-dpapi-probe' }).catch(() => null);
-                if (r) {
+                if (!backendOnline) {
+                  setToast('主控服务未连接，无法校验安全防护', 'warning');
+                  return;
+                }
+                try {
+                  const r = await narralumeApi.updateSystemSecurity({ lan_session_required: true, csrf_guard_enabled: true, test_secret: 'narralume-dpapi-probe' });
                   const sc = (r.secret_check || {}) as Record<string, unknown>;
-                  setToast(`系统凭据加密校验通过（引擎：${String(sc.backend || 'dpapi')}，局域网会话与 CSRF 防护已开启）`);
+                  setToast(`系统凭据加密校验通过（引擎：${String(sc.backend || 'dpapi')}，局域网会话与 CSRF 防护已开启）`, 'success');
+                } catch (err) {
+                  setToast(`安全凭据与 CSRF 校验失败：${formatApiError(err)}`, 'error');
                 }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
@@ -904,9 +948,16 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
             <button
               type="button"
               onClick={async () => {
-                if (!backendOnline) return;
-                const u = await narralumeApi.checkSystemUpdates().catch(() => null);
-                if (u) setToast(String(u.notice || `当前版本 v${String(u.current_version)}（最新 v${String(u.latest_version)}，支持安全回滚）`));
+                if (!backendOnline) {
+                  setToast('主控服务未连接，无法检查版本更新', 'warning');
+                  return;
+                }
+                try {
+                  const u = await narralumeApi.checkSystemUpdates();
+                  setToast(String(u.notice || `当前版本 v${String(u.current_version)}（最新 v${String(u.latest_version)}，支持安全回滚）`), 'info');
+                } catch (err) {
+                  setToast(`检查版本更新失败：${formatApiError(err)}`, 'error');
+                }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
             >
@@ -915,9 +966,16 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
             <button
               type="button"
               onClick={async () => {
-                if (!backendOnline) return;
-                const pa = await narralumeApi.getPrivacyAudit().catch(() => null);
-                if (pa) setToast(`离线隐私审计通过：遥测已禁用=${String(pa.telemetry_disabled)}，纯本地数据目录=${String(pa.data_dir_local_only)}`);
+                if (!backendOnline) {
+                  setToast('主控服务未连接，无法执行离线隐私审计', 'warning');
+                  return;
+                }
+                try {
+                  const pa = await narralumeApi.getPrivacyAudit();
+                  setToast(`离线隐私审计通过：遥测已禁用=${String(pa.telemetry_disabled)}，纯本地数据目录=${String(pa.data_dir_local_only)}`, 'success');
+                } catch (err) {
+                  setToast(`隐私零外联审计失败：${formatApiError(err)}`, 'error');
+                }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
             >
@@ -926,11 +984,16 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
             <button
               type="button"
               onClick={async () => {
-                if (!backendOnline) return;
-                const comps = await narralumeApi.listSystemComponents().catch(() => null);
-                if (comps) {
+                if (!backendOnline) {
+                  setToast('主控服务未连接，无法盘点可选组件', 'warning');
+                  return;
+                }
+                try {
+                  const comps = await narralumeApi.listSystemComponents();
                   const installed = comps.items.filter((c) => Boolean(c.installed)).length;
-                  setToast(`可选组件盘点：本机已就绪 ${installed} / ${comps.total} 项（可按需安装 50系 / 3050 引擎）`);
+                  setToast(`可选组件盘点：本机已就绪 ${installed} / ${comps.total} 项（可按需安装 50系 / 3050 引擎）`, 'info');
+                } catch (err) {
+                  setToast(`按需组件盘点失败：${formatApiError(err)}`, 'error');
                 }
               }}
               className="rounded-xl border border-[var(--border)] px-3 py-1.5 hover:border-[var(--accent)]"
