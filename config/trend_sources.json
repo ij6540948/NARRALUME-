@@ -1,12 +1,153 @@
 {
-  "version": "1.1.0",
-  "description": "Editable regional public video & trend feed registry + paid radar budget config for NARRALUME Global Trend Radar (zero hardcoded URLs in code). Unknown fields stay null; real metrics and source receipts are preserved.",
+  "version": "2.0.0",
+  "description": "Editable studio-grade targeted viral video collector config (niche presets, platform registry, noise/news blocklist, and paid API budget). Zero hardcoded rules in code.",
   "paid_radar_budget": {
     "enabled": false,
     "providers": [],
     "monthly_budget_usd": 25,
     "spent_usd_this_month": 0.0
   },
+  "noise_filter_defaults": {
+    "exclude_general_news_by_default": true,
+    "exclude_keywords": [
+      "nba",
+      "nfl",
+      "mlb",
+      "nhl",
+      "fifa",
+      "ufc",
+      "espn",
+      "box score",
+      "playoffs",
+      "touchdown",
+      "scoreboard",
+      "trump",
+      "biden",
+      "election",
+      "senate",
+      "congress",
+      "white house",
+      "tariff",
+      "weather forecast",
+      "lottery",
+      "powerball",
+      "mega millions",
+      "obituary",
+      "arrested",
+      "lawsuit",
+      "stock price",
+      "earnings call",
+      "得分",
+      "比分",
+      "季后赛",
+      "常规赛",
+      "球队",
+      "球星",
+      "制服罚款",
+      "罚款",
+      "尼克斯",
+      "凯尔特人",
+      "湖人",
+      "勇士",
+      "热火游戏",
+      "德文·布克",
+      "特朗普",
+      "总统",
+      "大选",
+      "国会",
+      "天气预报",
+      "彩票",
+      "股市",
+      "股价",
+      "暴跌",
+      "涨停"
+    ]
+  },
+  "niche_presets": [
+    {
+      "id": "short_drama",
+      "label": "短剧 · 悬疑反转",
+      "description": "聚焦强钩子悬疑短剧、高反转微短剧与情绪张力爆款",
+      "queries": {
+        "CN": "悬疑反转 短剧 高能 微电影",
+        "US": "suspense thriller short film plot twist",
+        "EU": "thriller mystery short film award winning",
+        "JP": "サスペンス 短編映画 どんでん返し",
+        "KR": "스릴러 단편 영화 반전 쇼츠",
+        "SEA": "suspense short drama plot twist"
+      },
+      "preferred_platforms": ["YouTube", "Bilibili影视", "Vimeo精选"],
+      "category": "short_drama"
+    },
+    {
+      "id": "ai_scifi_anime",
+      "label": "AI 漫剧 · 科幻动画",
+      "description": "聚焦 AI 电影、赛博末日科幻短片、国漫/日漫爆款视觉",
+      "queries": {
+        "CN": "AI电影 科幻末日 动画短片 4K",
+        "US": "sci fi AI short film cyberpunk animation 4K",
+        "EU": "sci-fi cyberpunk animated short film 4K",
+        "JP": "AI アニメ SF 短編映画 4K",
+        "KR": "AI 단편 영화 SF 사이버펑크 애니메이션",
+        "SEA": "AI sci-fi short film animation 4K"
+      },
+      "preferred_platforms": ["YouTube", "Bilibili影视", "Vimeo精选"],
+      "category": "drama_cinema"
+    },
+    {
+      "id": "cinema_short",
+      "label": "电影感短片 · 预告",
+      "description": "聚焦院线预告片、国际获奖导演短片、镜头语言与调色参考",
+      "queries": {
+        "CN": "高分微电影 电影感短片 运镜剪辑",
+        "US": "award winning cinematic short film official trailer",
+        "EU": "award winning short film cinematography",
+        "JP": "シネマティック ショートフィルム 予告編",
+        "KR": "시네마틱 단편 영화 예고편",
+        "SEA": "cinematic short film trailer 4K"
+      },
+      "preferred_platforms": ["Vimeo精选", "YouTube", "Bilibili影视"],
+      "category": "cinema_short"
+    },
+    {
+      "id": "commercial_ad",
+      "label": "商业广告 · 爆款种草",
+      "description": "聚焦高质感产品广告片、品牌大片与海外带货创意结构",
+      "queries": {
+        "CN": "高端商业广告片 产品TVC 创意短片",
+        "US": "cinematic commercial spec ad product film",
+        "EU": "luxury brand commercial film director cut",
+        "JP": "クリエイティブ CM 映像 広告",
+        "KR": "브랜드 광고 영상 시네마틱 CF",
+        "SEA": "creative commercial product video ad"
+      },
+      "preferred_platforms": ["YouTube", "Vimeo精选", "Bilibili"],
+      "category": "commercial_ad"
+    },
+    {
+      "id": "documentary_story",
+      "label": "人文故事 · 治愈科普",
+      "description": "聚焦高完播微型纪录片、视觉科普、自然奇观与治愈叙事",
+      "queries": {
+        "CN": "微型纪录片 视觉科普 治愈短片",
+        "US": "mini documentary visual storytelling short film",
+        "EU": "short documentary storytelling film",
+        "JP": "ミニドキュメンタリー 短編 映像",
+        "KR": "미니 다큐멘터리 스토리텔링 영상",
+        "SEA": "mini documentary storytelling video"
+      },
+      "preferred_platforms": ["YouTube", "Bilibili", "Vimeo精选"],
+      "category": "documentary"
+    },
+    {
+      "id": "all_video",
+      "label": "全部影视视频榜",
+      "description": "汇总当前地区公开影视/短片热门榜（默认自动过滤无关体育与政治新闻）",
+      "queries": {},
+      "preferred_platforms": ["YouTube", "Bilibili影视", "Bilibili", "Vimeo精选"],
+      "category": "video_trending"
+    }
+  ],
   "market_geo_map": {
     "US": "US",
     "EU": "GB",
@@ -26,41 +167,64 @@
   "markets": {
     "CN": [
       {
+        "kind": "bilibili_ranking",
+        "source_kind": "video",
+        "platform": "Bilibili影视",
+        "url": "https://api.bilibili.com/x/web-interface/ranking/v2?rid=181&type=all",
+        "language": "zh-CN",
+        "category": "short_drama",
+        "timeout_s": 8.0
+      },
+      {
         "kind": "bilibili_popular",
+        "source_kind": "video",
         "platform": "Bilibili",
-        "url": "https://api.bilibili.com/x/web-interface/popular?ps=14",
+        "url": "https://api.bilibili.com/x/web-interface/popular?ps=20",
         "language": "zh-CN",
         "category": "video_trending",
         "timeout_s": 8.0
       },
       {
-        "kind": "bilibili_ranking",
-        "platform": "Bilibili影视",
-        "url": "https://api.bilibili.com/x/web-interface/ranking/v2?rid=181&type=all",
-        "language": "zh-CN",
-        "category": "short_drama",
+        "kind": "rss_atom",
+        "source_kind": "video",
+        "platform": "Vimeo精选",
+        "url": "https://vimeo.com/channels/staffpicks/videos/rss",
+        "language": "en-US",
+        "category": "cinema_short",
         "timeout_s": 8.0
       }
     ],
     "US": [
       {
         "kind": "rss_atom",
+        "source_kind": "video",
         "platform": "YouTube",
-        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCWOA1ZGywLbqmigxE4Qlvuw",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC7sDT8jZ76VLV1u__krUutA",
         "language": "en-US",
         "category": "drama_cinema",
         "timeout_s": 7.0
       },
       {
         "kind": "rss_atom",
+        "source_kind": "video",
         "platform": "YouTube",
-        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCvC4D8onUfXzvjTOM-dBfEA",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCTMt7iMWa7jy0fNXIktwyLA",
+        "language": "en-US",
+        "category": "short_drama",
+        "timeout_s": 7.0
+      },
+      {
+        "kind": "rss_atom",
+        "source_kind": "video",
+        "platform": "YouTube",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCWOA1ZGywLbqmigxE4Qlvuw",
         "language": "en-US",
         "category": "cinema_trailer",
         "timeout_s": 7.0
       },
       {
         "kind": "rss_atom",
+        "source_kind": "video",
         "platform": "Vimeo精选",
         "url": "https://vimeo.com/channels/staffpicks/videos/rss",
         "language": "en-US",
@@ -69,6 +233,7 @@
       },
       {
         "kind": "rss_atom",
+        "source_kind": "news_search",
         "platform": "GoogleTrends",
         "url": "https://trends.google.com/trending/rss?geo=US",
         "language": "en-US",
@@ -79,6 +244,7 @@
     "EU": [
       {
         "kind": "rss_atom",
+        "source_kind": "video",
         "platform": "Vimeo精选",
         "url": "https://vimeo.com/channels/staffpicks/videos/rss",
         "language": "en-GB",
@@ -87,7 +253,8 @@
       },
       {
         "kind": "rss_atom",
-        "platform": "YouTube UK",
+        "source_kind": "video",
+        "platform": "YouTube",
         "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCCj956IF62FbT7Gouszaj9w",
         "language": "en-GB",
         "category": "drama_cinema",
@@ -95,6 +262,7 @@
       },
       {
         "kind": "rss_atom",
+        "source_kind": "news_search",
         "platform": "GoogleTrends",
         "url": "https://trends.google.com/trending/rss?geo=GB",
         "language": "en-GB",
@@ -105,7 +273,8 @@
     "JP": [
       {
         "kind": "rss_atom",
-        "platform": "YouTube JP",
+        "source_kind": "video",
+        "platform": "YouTube",
         "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCZ_2aN6Y6iD0D5vE4W4dY9A",
         "language": "ja-JP",
         "category": "short_drama",
@@ -113,6 +282,16 @@
       },
       {
         "kind": "rss_atom",
+        "source_kind": "video",
+        "platform": "Vimeo精选",
+        "url": "https://vimeo.com/channels/staffpicks/videos/rss",
+        "language": "ja-JP",
+        "category": "cinema_short",
+        "timeout_s": 8.0
+      },
+      {
+        "kind": "rss_atom",
+        "source_kind": "news_search",
         "platform": "GoogleTrends",
         "url": "https://trends.google.com/trending/rss?geo=JP",
         "language": "ja-JP",
@@ -123,7 +302,8 @@
     "KR": [
       {
         "kind": "rss_atom",
-        "platform": "YouTube KR",
+        "source_kind": "video",
+        "platform": "YouTube",
         "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC5BMQOsAB8hKUyHu9KI6yig",
         "language": "ko-KR",
         "category": "short_drama",
@@ -131,6 +311,16 @@
       },
       {
         "kind": "rss_atom",
+        "source_kind": "video",
+        "platform": "Vimeo精选",
+        "url": "https://vimeo.com/channels/staffpicks/videos/rss",
+        "language": "ko-KR",
+        "category": "cinema_short",
+        "timeout_s": 8.0
+      },
+      {
+        "kind": "rss_atom",
+        "source_kind": "news_search",
         "platform": "GoogleTrends",
         "url": "https://trends.google.com/trending/rss?geo=KR",
         "language": "ko-KR",
@@ -141,17 +331,19 @@
     "SEA": [
       {
         "kind": "rss_atom",
-        "platform": "GoogleTrends SG",
-        "url": "https://trends.google.com/trending/rss?geo=SG",
+        "source_kind": "video",
+        "platform": "Vimeo精选",
+        "url": "https://vimeo.com/channels/staffpicks/videos/rss",
         "language": "en-SG",
-        "category": "trending_topic",
+        "category": "cinema_short",
         "timeout_s": 8.0
       },
       {
         "kind": "rss_atom",
-        "platform": "GoogleTrends ID",
-        "url": "https://trends.google.com/trending/rss?geo=ID",
-        "language": "id-ID",
+        "source_kind": "news_search",
+        "platform": "GoogleTrends",
+        "url": "https://trends.google.com/trending/rss?geo=SG",
+        "language": "en-SG",
         "category": "trending_topic",
         "timeout_s": 8.0
       }

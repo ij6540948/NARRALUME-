@@ -16,6 +16,7 @@ from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import control_run_child_jobs
 from adapters.media_engine import detect_shot_boundaries, technical_qc
 from adapters.trend_collector import collect_live_trends, fetch_authorized_media_ytdlp
+from adapters.trend_filter import get_trend_collector_options, is_noise_entry
 from adapters.viral_breakdown import (
     adapt_recipe_cross_market,
     analyze_reference_media,
@@ -131,12 +132,28 @@ def create_trend_import(req: TrendImportReq, db: Session = Depends(get_db)):
     }
 
 
-# 61b. POST /api/v3/trends/collect (Live RSSHub / Public Atom-RSS Trend Collector)
+# 61a. GET /api/v3/trends/collector-options (Editable niche presets, platforms & noise rules from config/trend_sources.json)
+@router.get("/trends/collector-options")
+def get_trends_collector_options():
+    return get_trend_collector_options()
+
+
+# 61b. POST /api/v3/trends/collect (Targeted, noise-filtered live collector with optional preview-before-save)
 class TrendCollectReq(BaseModel):
     market: str = "US"
     rsshub_routes: list[str] = Field(default_factory=list)
     custom_feed_urls: list[str] = Field(default_factory=list)
-    limit: int = 10
+    limit: int = 12
+    niche: str | None = "short_drama"
+    keywords: str = ""
+    platforms: list[str] = Field(default_factory=list)
+    include_news_search: bool = False
+    min_views: int = 0
+    min_duration_s: int = 0
+    max_duration_s: int = 0
+    exclude_keywords: list[str] = Field(default_factory=list)
+    exclude_noise: bool = True
+    preview_only: bool = False
 
 
 @router.post("/trends/collect")
@@ -146,16 +163,43 @@ def collect_trends_live(req: TrendCollectReq, db: Session = Depends(get_db)):
         rsshub_routes=req.rsshub_routes,
         custom_feed_urls=req.custom_feed_urls,
         limit=req.limit,
+        niche=req.niche,
+        keywords=req.keywords,
+        platforms=req.platforms or None,
+        include_news_search=req.include_news_search,
+        min_views=req.min_views,
+        min_duration_s=req.min_duration_s,
+        max_duration_s=req.max_duration_s,
+        exclude_keywords=req.exclude_keywords or None,
+        exclude_noise=req.exclude_noise,
     )
     rows = live.get("rows") or []
+    if req.preview_only:
+        return {
+            "preview_only": True,
+            "collected_count": len(rows),
+            "filtered_out_count": live.get("filtered_out_count", 0),
+            "dropped_summary": live.get("dropped_summary", {}),
+            "applied_filters": live.get("applied_filters", {}),
+            "preview_rows": rows,
+            "sources_tried": live.get("sources_tried", []),
+            "errors": live.get("errors", []),
+        }
     imp = TrendImportModel(
-        source_id="live_rsshub_public_collector",
+        source_id="live_targeted_video_collector",
         market=req.market,
         time_range="live",
         status="committed",
         rows=rows,
         rejected_rows=[],
-        coverage={"market": req.market, "sample_count": len(rows), "sources_tried": live.get("sources_tried", [])},
+        coverage={
+            "market": req.market,
+            "sample_count": len(rows),
+            "filtered_out_count": live.get("filtered_out_count", 0),
+            "dropped_summary": live.get("dropped_summary", {}),
+            "applied_filters": live.get("applied_filters", {}),
+            "sources_tried": live.get("sources_tried", []),
+        },
         provenance={"collected_at": live.get("collected_at"), "errors": live.get("errors", [])},
     )
     db.add(imp)
@@ -210,10 +254,42 @@ def collect_trends_live(req: TrendCollectReq, db: Session = Depends(get_db)):
     return {
         "import_id": imp.id,
         "collected_count": len(created_ids),
+        "filtered_out_count": live.get("filtered_out_count", 0),
+        "dropped_summary": live.get("dropped_summary", {}),
+        "applied_filters": live.get("applied_filters", {}),
         "candidate_ids": created_ids,
         "sources_tried": live.get("sources_tried", []),
         "errors": live.get("errors", []),
     }
+
+
+class TrendCleanupNoiseReq(BaseModel):
+    market: str | None = None
+    extra_exclude_keywords: list[str] = Field(default_factory=list)
+    remove_google_news: bool = True
+
+
+@router.post("/trends/candidates/cleanup-noise")
+def cleanup_trend_noise(req: TrendCleanupNoiseReq, db: Session = Depends(get_db)):
+    """Exclude historical unrelated news/sports/politics entries so the studio radar stays focused on video trends."""
+    q = select(TrendCandidateModel).where(TrendCandidateModel.disposition != "excluded")
+    if req.market:
+        q = q.where(TrendCandidateModel.market == req.market)
+    rows = db.scalars(q).all()
+    cleaned_ids: list[str] = []
+    for c in rows:
+        prov = c.provenance or {}
+        if is_noise_entry(
+            c.title or "",
+            str(prov.get("summary") or ""),
+            c.platform or "",
+            extra_exclude_keywords=req.extra_exclude_keywords,
+            include_news_search=not req.remove_google_news,
+        ):
+            c.disposition = "excluded"
+            cleaned_ids.append(c.id)
+    db.commit()
+    return {"cleaned_count": len(cleaned_ids), "cleaned_ids": cleaned_ids}
 
 
 # 62. GET /api/v3/trends/imports/{import_id}

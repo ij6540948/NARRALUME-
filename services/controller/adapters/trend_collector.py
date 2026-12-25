@@ -7,10 +7,8 @@ Strictly enforces honest provenance & metric separation:
 from __future__ import annotations
 
 import html
-import json
 import os
 import re
-import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,27 +16,22 @@ from typing import Any
 
 import httpx
 
+from adapters.trend_filter import (
+    filter_and_rank_trends,
+    load_trend_sources_config,
+    resolve_niche_query,
+    search_youtube_videos_ytdlp,
+    select_market_sources,
+    trend_config_path,
+)
+
 
 def _trend_config_path() -> Path:
-    candidates = [
-        Path(getattr(sys, "_MEIPASS", "")) / "config" / "trend_sources.json",
-        Path(__file__).resolve().parents[3] / "config" / "trend_sources.json",
-        Path.cwd() / "config" / "trend_sources.json",
-    ]
-    for p in candidates:
-        if p.is_file():
-            return p
-    return candidates[1]
+    return trend_config_path()
 
 
 def _load_trend_sources_config() -> dict[str, Any]:
-    path = _trend_config_path()
-    if path.is_file():
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return {"markets": {}}
+    return load_trend_sources_config()
 
 
 def _clean_text(raw: str | None, max_len: int = 240) -> str:
@@ -215,26 +208,47 @@ def collect_live_trends(
     rsshub_routes: list[str] | None = None,
     custom_feed_urls: list[str] | None = None,
     limit: int = 12,
+    *,
+    niche: str | None = None,
+    keywords: str | None = None,
+    platforms: list[str] | None = None,
+    include_news_search: bool = False,
+    min_views: int = 0,
+    min_duration_s: int = 0,
+    max_duration_s: int = 0,
+    exclude_keywords: list[str] | None = None,
+    exclude_noise: bool = True,
 ) -> dict[str, Any]:
-    """Pull genuine live trend entries from editable config/trend_sources.json + optional RSSHub/TikHub/Apify."""
+    """Pull targeted, noise-filtered live viral video trends from editable config/trend_sources.json + yt_dlp search."""
     cfg = _load_trend_sources_config()
     mkt_key = (market or "US").upper()
     rsshub_base = os.getenv("NARRALUME_RSSHUB_URL", "http://127.0.0.1:1200").rstrip("/")
-    targets: list[dict[str, Any]] = []
-    for route in rsshub_routes or []:
-        targets.append({"kind": "rss_atom", "platform": "RSSHub", "url": f"{rsshub_base}/{route.lstrip('/')}", "language": "zh" if mkt_key in {"CN", "TW", "HK"} else "en", "category": "short_drama", "timeout_s": 3.0})
-    for url in custom_feed_urls or []:
-        targets.append({"kind": "rss_atom", "platform": "CustomFeed", "url": url, "language": "en", "category": "short_drama", "timeout_s": 8.0})
+    targets: list[dict[str, Any]] = [
+        {"kind": "rss_atom", "platform": "RSSHub", "url": f"{rsshub_base}/{r.lstrip('/')}", "language": "zh" if mkt_key in {"CN", "TW", "HK"} else "en", "category": "short_drama", "timeout_s": 3.0}
+        for r in (rsshub_routes or [])
+    ] + [
+        {"kind": "rss_atom", "platform": "CustomFeed", "url": u, "language": "en", "category": "short_drama", "timeout_s": 8.0}
+        for u in (custom_feed_urls or [])
+    ]
     if not targets:
-        markets_map = cfg.get("markets") or {}
-        targets.extend(markets_map.get(mkt_key) or markets_map.get("US") or [])
+        targets = select_market_sources(cfg, mkt_key, platforms, include_news_search)
 
     collected: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     sources_tried: list[str] = []
-    per_source = max(4, (limit + max(1, len(targets)) - 1) // max(1, len(targets)))
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"}
 
+    yt_allowed = (not platforms) or any("youtube" in p.lower() for p in platforms)
+    search_q, niche_cat = resolve_niche_query(cfg, niche, mkt_key, keywords)
+    if yt_allowed and search_q and not rsshub_routes and not custom_feed_urls:
+        sources_tried.append(f"ytsearch:{search_q}")
+        lang_map = {"CN": "zh-CN", "JP": "ja-JP", "KR": "ko-KR", "EU": "en-GB", "SEA": "en-SG"}
+        yt_rows, yt_err = search_youtube_videos_ytdlp(search_q, market=mkt_key, language=lang_map.get(mkt_key, "en-US"), category=niche_cat, limit=max(8, limit))
+        if yt_err:
+            errors.append({"url": f"ytsearch:{search_q}", "error": yt_err})
+        collected.extend(yt_rows)
+
+    per_source = max(6, (limit + max(1, len(targets)) - 1) // max(1, len(targets)) + 4)
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"}
     for src in targets:
         url = str(src.get("url") or "").strip()
         if not url:
@@ -247,9 +261,9 @@ def collect_live_trends(
                 errors.append({"url": url, "error": f"HTTP {r.status_code}"})
                 continue
             if src.get("kind") in {"bilibili_popular", "bilibili_ranking"}:
-                items = _parse_bilibili_popular(r.json(), mkt_key, str(src.get("language") or "zh-CN"), min(limit, per_source + 4))
-                if src.get("platform"):
-                    for it in items:
+                items = _parse_bilibili_popular(r.json(), mkt_key, str(src.get("language") or "zh-CN"), min(limit + 8, per_source + 6))
+                for it in items:
+                    if src.get("platform"):
                         it["platform"] = str(src["platform"])
             else:
                 items = _parse_feed_xml(r.text, str(src.get("platform") or "Feed"), mkt_key, str(src.get("language") or "en"), str(src.get("category") or "general"), url, per_source)
@@ -257,11 +271,10 @@ def collect_live_trends(
         except Exception as exc:
             errors.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
 
-    # Optional authorized commercial APIs when enabled within monthly budget cap (TikHub / Apify)
     budget_cfg = cfg.get("paid_radar_budget") or {}
     budget_allowed = bool(budget_cfg.get("enabled", False)) and float(budget_cfg.get("spent_usd_this_month") or 0.0) < float(budget_cfg.get("monthly_budget_usd") or 25.0)
     tikhub_key = os.getenv("NARRALUME_TIKHUB_API_KEY")
-    if tikhub_key and (budget_allowed or os.getenv("NARRALUME_TIKHUB_API_KEY")) and len(collected) < limit:
+    if tikhub_key and budget_allowed and len(collected) < limit:
         url = "https://api.tikhub.io/api/v1/tiktok/web/fetch_trending_videos"
         sources_tried.append(url)
         try:
@@ -269,22 +282,12 @@ def collect_live_trends(
                 r = client.get(url, params={"region": mkt_key, "count": min(10, limit - len(collected))})
             if r.status_code == 200:
                 for it in (r.json().get("data") or [])[: limit - len(collected)]:
-                    collected.append({
-                        "platform": "TikTok/TikHub",
-                        "source_id": str(it.get("aweme_id") or it.get("id") or ""),
-                        "title": _clean_text(it.get("desc") or it.get("title") or "TikTok Trend", 240),
-                        "market": mkt_key,
-                        "language": "en",
-                        "category": "short_drama",
-                        "metrics": {"views": (it.get("statistics") or {}).get("play_count"), "likes": (it.get("statistics") or {}).get("digg_count")},
-                        "thumbnail_url": (it.get("video") or {}).get("cover", {}).get("url_list", [None])[0] if isinstance(it.get("video"), dict) else None,
-                        "source_receipt": str(it.get("share_url") or url),
-                        "collection_scope": "authorized_tikhub_api",
-                    })
+                    collected.append({"platform": "TikTok/TikHub", "source_id": str(it.get("aweme_id") or it.get("id") or ""), "title": _clean_text(it.get("desc") or it.get("title") or "TikTok Trend", 240), "market": mkt_key, "language": "en", "category": "short_drama", "metrics": {"views": (it.get("statistics") or {}).get("play_count"), "likes": (it.get("statistics") or {}).get("digg_count")}, "thumbnail_url": (it.get("video") or {}).get("cover", {}).get("url_list", [None])[0] if isinstance(it.get("video"), dict) else None, "source_receipt": str(it.get("share_url") or url), "collection_scope": "authorized_tikhub_api"})
         except Exception as exc:
             errors.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
 
-    return {"collected_at": datetime.now(timezone.utc).isoformat(), "sources_tried": sources_tried, "rows": collected[:limit], "errors": errors}
+    filtered = filter_and_rank_trends(collected, cfg=cfg, keywords=keywords, exclude_keywords=exclude_keywords, platforms=platforms, min_views=min_views, min_duration_s=min_duration_s, max_duration_s=max_duration_s, exclude_noise=exclude_noise, include_news_search=include_news_search, limit=limit)
+    return {"collected_at": datetime.now(timezone.utc).isoformat(), "sources_tried": sources_tried, "rows": filtered["rows"], "filtered_out_count": filtered["filtered_out_count"], "dropped_summary": filtered["dropped_summary"], "applied_filters": {"market": mkt_key, "niche": niche or "all_video", "keywords": keywords or "", "platforms": platforms or [], "include_news_search": include_news_search, "min_views": min_views, "min_duration_s": min_duration_s, "max_duration_s": max_duration_s, "exclude_noise": exclude_noise}, "errors": errors}
 
 
 def fetch_authorized_media_ytdlp(source_url: str, output_dir: str, permission: str) -> dict[str, Any]:

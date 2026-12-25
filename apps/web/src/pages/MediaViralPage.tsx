@@ -56,6 +56,27 @@ export const MediaViralPage: React.FC = () => {
   const [trendRange, setTrendRange] = useState<'' | '24h' | '7d' | '30d'>('');
   const [radarBusy, setRadarBusy] = useState(false);
   const [showManualTrend, setShowManualTrend] = useState(false);
+  const [collectorNiches, setCollectorNiches] = useState<
+    Array<{ id: string; label: string; description: string; preferred_platforms: string[]; category: string }>
+  >([
+    { id: 'short_drama', label: '短剧 · 悬疑反转', description: '聚焦强钩子悬疑短剧、高反转微短剧与情绪张力爆款', preferred_platforms: ['YouTube', 'Bilibili影视', 'Vimeo精选'], category: 'short_drama' },
+    { id: 'ai_scifi_anime', label: 'AI 漫剧 · 科幻动画', description: '聚焦 AI 电影、赛博末日科幻短片与动画爆款视觉', preferred_platforms: ['YouTube', 'Bilibili影视', 'Vimeo精选'], category: 'drama_cinema' },
+    { id: 'cinema_short', label: '电影感短片 · 预告', description: '聚焦院线预告片、获奖导演短片与运镜调色参考', preferred_platforms: ['Vimeo精选', 'YouTube', 'Bilibili影视'], category: 'cinema_short' },
+    { id: 'commercial_ad', label: '商业广告 · 爆款种草', description: '聚焦高质感产品广告片、品牌大片与海外带货创意', preferred_platforms: ['YouTube', 'Vimeo精选', 'Bilibili'], category: 'commercial_ad' },
+    { id: 'documentary_story', label: '人文故事 · 治愈科普', description: '聚焦微型纪录片、视觉科普与治愈叙事', preferred_platforms: ['YouTube', 'Bilibili', 'Vimeo精选'], category: 'documentary' },
+    { id: 'all_video', label: '全部影视视频榜', description: '汇总公开影视与短片热门榜（不含无关新闻）', preferred_platforms: ['YouTube', 'Bilibili影视', 'Bilibili', 'Vimeo精选'], category: 'video_trending' },
+  ]);
+  const [collectNiche, setCollectNiche] = useState<string>('short_drama');
+  const [collectKeywords, setCollectKeywords] = useState<string>('');
+  const [collectPlatforms, setCollectPlatforms] = useState<string[]>(['YouTube', 'Bilibili影视', 'Vimeo精选']);
+  const [collectIncludeNews, setCollectIncludeNews] = useState<boolean>(false);
+  const [collectMinViews, setCollectMinViews] = useState<number>(0);
+  const [collectDurationBand, setCollectDurationBand] = useState<'any' | 'short' | 'drama' | 'mid'>('any');
+  const [collectExcludeNoise, setCollectExcludeNoise] = useState<boolean>(true);
+  const [collectExcludeCustom, setCollectExcludeCustom] = useState<string>('');
+  const [previewRows, setPreviewRows] = useState<Array<Record<string, unknown>>>([]);
+  const [previewSelectedIdx, setPreviewSelectedIdx] = useState<number[]>([]);
+  const [lastFilterReport, setLastFilterReport] = useState<{ kept: number; dropped: number; noiseDropped: number } | null>(null);
   const [trendAnalytics, setTrendAnalytics] = useState<Record<string, unknown> | null>(null);
   const [candidates, setCandidates] = useState<Array<Record<string, unknown>>>([]);
   const [cohortSummary, setCohortSummary] = useState<Record<string, unknown> | null>(null);
@@ -168,38 +189,159 @@ export const MediaViralPage: React.FC = () => {
       .catch(() => {});
   }, [backendOnline, pid]);
 
-  // Auto-load existing real trend candidates, cohorts & deep cross-platform analytics
+  // Auto-load existing real trend candidates, cohorts, collector presets & deep cross-platform analytics
   useEffect(() => {
     if (!backendOnline || tab !== 'radar') return;
     Promise.all([
       narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }).catch(() => ({ items: [] })),
       narralumeApi.getTrendCohorts(targetMarket).catch(() => null),
       narralumeApi.getTrendAnalytics('views').catch(() => null),
-    ]).then(([list, cohorts, analytics]) => {
+      narralumeApi.getTrendCollectorOptions().catch(() => null),
+    ]).then(([list, cohorts, analytics, opts]) => {
       setCandidates(((list as Record<string, unknown>)?.items as Array<Record<string, unknown>>) || []);
       if (cohorts) setCohortSummary(cohorts);
       if (analytics) setTrendAnalytics(analytics);
+      if (opts && Array.isArray(opts.niches) && opts.niches.length > 0) {
+        setCollectorNiches(opts.niches);
+      }
     });
   }, [backendOnline, tab, targetMarket, trendSort, trendRange]);
 
-  const handleCollectLiveTrends = async () => {
+  const buildCollectOptions = (previewOnly: boolean) => {
+    const durMap: Record<'any' | 'short' | 'drama' | 'mid', { min: number; max: number }> = {
+      any: { min: 0, max: 0 },
+      short: { min: 0, max: 65 },
+      drama: { min: 60, max: 360 },
+      mid: { min: 300, max: 1500 },
+    };
+    const d = durMap[collectDurationBand];
+    const customExcl = collectExcludeCustom
+      .split(/[,，;；\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const activePlats = collectIncludeNews
+      ? Array.from(new Set([...collectPlatforms, 'GoogleTrends']))
+      : collectPlatforms.filter((p) => p !== 'GoogleTrends');
+    return {
+      niche: collectNiche,
+      keywords: collectKeywords.trim(),
+      platforms: activePlats,
+      include_news_search: collectIncludeNews,
+      min_views: collectMinViews,
+      min_duration_s: d.min,
+      max_duration_s: d.max,
+      exclude_keywords: customExcl,
+      exclude_noise: collectExcludeNoise,
+      preview_only: previewOnly,
+    };
+  };
+
+  const handleCollectLiveTrends = async (previewOnly = false) => {
     if (!backendOnline) {
-      setToast('请先启动主控端服务后再拉取实时公开热点');
+      setToast('请先启动主控端服务后再进行定向采集');
       return;
     }
     if (radarBusy) return;
+    if (collectPlatforms.length === 0 && !collectIncludeNews) {
+      setToast('请至少勾选一个采集平台（例如 YouTube 爆款视频 或 B站影视榜）');
+      return;
+    }
     setRadarBusy(true);
     try {
-      const res = await narralumeApi.collectLiveTrends(targetMarket, 16);
-      const [list, cohorts] = await Promise.all([
-        narralumeApi.listTrendCandidates(targetMarket),
-        narralumeApi.getTrendCohorts(),
+      const opts = buildCollectOptions(previewOnly);
+      const res = await narralumeApi.collectLiveTrends(targetMarket, 16, opts);
+      const droppedTotal = Number(res.filtered_out_count || 0);
+      const noiseDropped = Number((res.dropped_summary || {}).noise || 0);
+      setLastFilterReport({ kept: res.collected_count, dropped: droppedTotal, noiseDropped });
+
+      if (previewOnly) {
+        const rows = (res.preview_rows || []) as Array<Record<string, unknown>>;
+        setPreviewRows(rows);
+        setPreviewSelectedIdx(rows.map((_, i) => i));
+        setToast(
+          rows.length > 0
+            ? `已筛出 ${rows.length} 条精准视频候选（自动拦截 ${droppedTotal} 条无关新闻/不达标项），请勾选后收录`
+            : `按当前严格条件暂未匹配到视频（已过滤 ${droppedTotal} 条），可放宽播放量或时长门槛重试`,
+        );
+        return;
+      }
+
+      setPreviewRows([]);
+      setPreviewSelectedIdx([]);
+      const [list, cohorts, analytics] = await Promise.all([
+        narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }),
+        narralumeApi.getTrendCohorts(targetMarket),
+        narralumeApi.getTrendAnalytics('views').catch(() => null),
       ]);
       setCandidates((list.items as Array<Record<string, unknown>>) || []);
       setCohortSummary(cohorts);
-      setToast(`已拉取 ${res.collected_count} 条 ${targetMarket} 实时公开热点（含视频榜与图文背景）`);
+      if (analytics) setTrendAnalytics(analytics);
+      setToast(
+        `精准采集完成：已收录 ${res.collected_count} 条影视/短剧爆款` +
+          (droppedTotal > 0 ? `（已自动屏蔽 ${droppedTotal} 条无关新闻与不达标项）` : ''),
+      );
     } catch (err) {
-      setToast(`实时采集提示：${String(err)}`);
+      setToast(`定向采集提示：${String(err)}`);
+    } finally {
+      setRadarBusy(false);
+    }
+  };
+
+  const handleCommitSelectedPreview = async () => {
+    if (!backendOnline || previewSelectedIdx.length === 0) return;
+    setRadarBusy(true);
+    try {
+      const picked = previewSelectedIdx.map((idx) => previewRows[idx]).filter(Boolean);
+      const imp = (await narralumeApi.importTrends({
+        source_id: `curated_preview:${collectNiche}`,
+        market: targetMarket,
+        rows: picked,
+      })) as { import_id: string };
+      await narralumeApi.commitTrendImport(imp.import_id);
+      const [list, cohorts, analytics] = await Promise.all([
+        narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }),
+        narralumeApi.getTrendCohorts(targetMarket),
+        narralumeApi.getTrendAnalytics('views').catch(() => null),
+      ]);
+      setCandidates((list.items as Array<Record<string, unknown>>) || []);
+      setCohortSummary(cohorts);
+      if (analytics) setTrendAnalytics(analytics);
+      setPreviewRows([]);
+      setPreviewSelectedIdx([]);
+      setToast(`已精准收录你勾选的 ${picked.length} 条爆款样本到雷达库`);
+    } catch (err) {
+      setToast(`收录勾选样本失败：${String(err)}`);
+    } finally {
+      setRadarBusy(false);
+    }
+  };
+
+  const handleCleanupHistoricalNoise = async () => {
+    if (!backendOnline || radarBusy) return;
+    setRadarBusy(true);
+    try {
+      const customExcl = collectExcludeCustom
+        .split(/[,，;；\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await narralumeApi.cleanupTrendNoise({
+        market: targetMarket,
+        extra_exclude_keywords: customExcl,
+        remove_google_news: true,
+      });
+      const [list, cohorts] = await Promise.all([
+        narralumeApi.listTrendCandidates(targetMarket, { sort: trendSort, date_range: trendRange || undefined }),
+        narralumeApi.getTrendCohorts(targetMarket),
+      ]);
+      setCandidates((list.items as Array<Record<string, unknown>>) || []);
+      setCohortSummary(cohorts);
+      setToast(
+        res.cleaned_count > 0
+          ? `已一键清理 ${res.cleaned_count} 条无关新闻/体育政治历史条目`
+          : '当前地区雷达库已非常干净，未发现无关新闻噪声',
+      );
+    } catch (err) {
+      setToast(`清理无关条目失败：${String(err)}`);
     } finally {
       setRadarBusy(false);
     }
@@ -811,22 +953,33 @@ export const MediaViralPage: React.FC = () => {
 
           return (
             <div className="space-y-5">
-              {/* Top Commercial Radar Control Bar */}
+              {/* Top Commercial Radar Control Bar — Targeted Niche/Keyword/Platform/Threshold Scouting */}
               <div className="surface-card space-y-4 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
                       <Flame className="h-4 w-4 text-[var(--cinema-mark)]" />
-                      <span>多平台爆款视频与实时热搜雷达</span>
+                      <span>定向爆款视频采集雷达</span>
                     </div>
                     <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                      同步抓取公开视频榜（B 站热门 / YouTube 影视 / Vimeo 导演短片）与 Google 热搜图文背景，点击任意热点可直接立项拍片或带入拆解。
+                      先选题材赛道、关键词、平台与播放量门槛再精准采集，默认自动屏蔽体育/政治/新闻等无关杂讯，支持「先预览勾选再入库」。
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {searchCount > 0 && (
+                      <button
+                        type="button"
+                        data-testid="radar-cleanup-noise-btn"
+                        disabled={radarBusy}
+                        onClick={handleCleanupHistoricalNoise}
+                        className="flex items-center gap-1.5 rounded-full border border-[var(--warning)]/50 bg-[var(--warning)]/10 px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--warning)] disabled:opacity-50"
+                      >
+                        <span>一键清理无关新闻 ({searchCount})</span>
+                      </button>
+                    )}
                     <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]">
                       <Import className="h-3.5 w-3.5" />
-                      <span>导入 CSV/JSON 榜单</span>
+                      <span>导入 CSV/JSON</span>
                       <input
                         type="file"
                         accept=".csv,.json"
@@ -844,31 +997,288 @@ export const MediaViralPage: React.FC = () => {
                       className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>手动录入灵感</span>
+                      <span>手动录入</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="radar-preview-collect-btn"
+                      disabled={radarBusy}
+                      onClick={() => handleCollectLiveTrends(true)}
+                      className="flex items-center gap-1.5 rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-60"
+                    >
+                      {radarBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
+                      <span>先预览挑选</span>
                     </button>
                     <button
                       type="button"
                       data-testid="radar-collect-btn"
                       disabled={radarBusy}
-                      onClick={handleCollectLiveTrends}
+                      onClick={() => handleCollectLiveTrends(false)}
                       className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-2 text-[12.5px] font-medium disabled:opacity-60"
                     >
                       {radarBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Import className="h-3.5 w-3.5" />}
-                      <span>{radarBusy ? '正在同步热点…' : '一键拉取今日热点'}</span>
+                      <span>{radarBusy ? '正在精准筛选采集…' : '按条件精准采集'}</span>
                     </button>
                   </div>
                 </div>
+
+                {/* Targeted Collection Criteria Panel */}
+                <div data-testid="radar-targeted-criteria" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3.5 text-[12px]">
+                  {/* Row 1: Niche Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="shrink-0 font-medium text-[var(--text)]">题材赛道：</span>
+                    {collectorNiches.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        data-testid={`radar-niche-${n.id}`}
+                        title={n.description}
+                        onClick={() => setCollectNiche(n.id)}
+                        className={`rounded-full border px-3 py-1 transition ${
+                          collectNiche === n.id
+                            ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {n.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Row 2: Keywords + Platforms */}
+                  <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[1.2fr_1.4fr]">
+                    <div className="flex items-center gap-2">
+                      <span className="shrink-0 font-medium text-[var(--text)]">精准关键词：</span>
+                      <input
+                        type="text"
+                        data-testid="radar-keywords-input"
+                        value={collectKeywords}
+                        onChange={(e) => setCollectKeywords(e.target.value)}
+                        placeholder="留空按赛道默认检索，或输入如：末日短剧、cyberpunk short film、悬疑反转"
+                        className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="shrink-0 font-medium text-[var(--text)]">采集平台：</span>
+                      {[
+                        { id: 'YouTube', label: 'YouTube 爆款视频' },
+                        { id: 'Bilibili影视', label: 'B站影视榜' },
+                        { id: 'Bilibili', label: 'B站全站热门' },
+                        { id: 'Vimeo精选', label: 'Vimeo 导演短片' },
+                      ].map((pl) => {
+                        const on = collectPlatforms.includes(pl.id);
+                        return (
+                          <button
+                            key={pl.id}
+                            type="button"
+                            onClick={() =>
+                              setCollectPlatforms((prev) => (prev.includes(pl.id) ? prev.filter((x) => x !== pl.id) : [...prev, pl.id]))
+                            }
+                            className={`rounded-full border px-2.5 py-1 text-[11.5px] transition ${
+                              on
+                                ? 'border-[var(--accent)]/60 bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)]'
+                            }`}
+                          >
+                            {on ? '✓ ' : '+ '}
+                            {pl.label}
+                          </button>
+                        );
+                      })}
+                      <label className="ml-1 flex cursor-pointer items-center gap-1 text-[11px] text-[var(--muted)]" title="默认关闭，防止体育/政治/综合新闻混入爆款视频库">
+                        <input
+                          type="checkbox"
+                          checked={collectIncludeNews}
+                          onChange={(e) => setCollectIncludeNews(e.target.checked)}
+                          className="accent-[var(--accent)]"
+                        />
+                        <span>含 Google 综合热搜</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Row 3: Views threshold + Duration + Noise filter */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] pt-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex items-center gap-1.5">
+                        <span className="text-[var(--muted)]">最低播放量：</span>
+                        <select
+                          data-testid="radar-min-views-select"
+                          value={collectMinViews}
+                          onChange={(e) => setCollectMinViews(Number(e.target.value))}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--text)]"
+                        >
+                          <option value={0}>不限</option>
+                          <option value={10000}>≥ 1 万播放</option>
+                          <option value={100000}>≥ 10 万播放</option>
+                          <option value={500000}>≥ 50 万播放</option>
+                          <option value={1000000}>≥ 100 万爆款</option>
+                        </select>
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        <span className="text-[var(--muted)]">视频时长：</span>
+                        <select
+                          data-testid="radar-duration-select"
+                          value={collectDurationBand}
+                          onChange={(e) => setCollectDurationBand(e.target.value as 'any' | 'short' | 'drama' | 'mid')}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--text)]"
+                        >
+                          <option value="any">不限时长</option>
+                          <option value="short">≤ 1 分钟（Shorts/短视频）</option>
+                          <option value="drama">1 ~ 6 分钟（短剧/预告片）</option>
+                          <option value="mid">5 ~ 25 分钟（中视频/微电影）</option>
+                        </select>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[var(--text)]">
+                        <input
+                          type="checkbox"
+                          checked={collectExcludeNoise}
+                          onChange={(e) => setCollectExcludeNoise(e.target.checked)}
+                          className="accent-[var(--accent)]"
+                        />
+                        <span>自动屏蔽无关新闻/体育/政治</span>
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11.5px] text-[var(--muted)]">追加屏蔽词：</span>
+                      <input
+                        type="text"
+                        value={collectExcludeCustom}
+                        onChange={(e) => setCollectExcludeCustom(e.target.value)}
+                        placeholder="如：解说, 直播回放, 测评"
+                        className="w-44 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
+                      />
+                    </div>
+                  </div>
+
+                  {lastFilterReport && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface)] px-3 py-1.5 text-[11.5px] text-[var(--muted)]">
+                      <span>
+                        本次定向筛选结果：命中 <strong className="text-[var(--text)]">{lastFilterReport.kept}</strong> 条精准视频 · 自动过滤{' '}
+                        <strong className="text-[var(--text)]">{lastFilterReport.dropped}</strong> 条不匹配项
+                        {lastFilterReport.noiseDropped > 0 ? `（含 ${lastFilterReport.noiseDropped} 条无关新闻/体育政治噪声）` : ''}
+                      </span>
+                      <button type="button" onClick={() => setLastFilterReport(null)} className="text-[11px] hover:text-[var(--text)]">
+                        关闭提示
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Preview-Before-Save Curated Picker */}
+                {previewRows.length > 0 && (
+                  <div data-testid="radar-preview-picker" className="space-y-3 rounded-2xl border border-[var(--accent)]/45 bg-[var(--accent-soft)]/20 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[13.5px] font-semibold text-[var(--text)]">
+                          待收录爆款预览（已勾选 {previewSelectedIdx.length} / {previewRows.length} 条）
+                        </div>
+                        <p className="text-[11.5px] text-[var(--muted)]">
+                          先亲眼挑出真正符合工作室风格的参考视频，未勾选的条目不会进入雷达库。
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewSelectedIdx(
+                              previewSelectedIdx.length === previewRows.length ? [] : previewRows.map((_, i) => i),
+                            )
+                          }
+                          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[var(--text)] hover:border-[var(--accent)]"
+                        >
+                          {previewSelectedIdx.length === previewRows.length ? '全部取消' : '全选'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewRows([]);
+                            setPreviewSelectedIdx([]);
+                          }}
+                          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[var(--muted)] hover:text-[var(--text)]"
+                        >
+                          放弃本次预览
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="radar-commit-preview-btn"
+                          disabled={radarBusy || previewSelectedIdx.length === 0}
+                          onClick={handleCommitSelectedPreview}
+                          className="btn-iris rounded-full px-4 py-1.5 font-medium disabled:opacity-50"
+                        >
+                          收录所选 {previewSelectedIdx.length} 条
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid max-h-[360px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
+                      {previewRows.map((row, idx) => {
+                        const checked = previewSelectedIdx.includes(idx);
+                        const metrics = (row.metrics as Record<string, unknown> | undefined) || {};
+                        const views = typeof metrics.views === 'number' ? metrics.views : null;
+                        const dur = typeof row.duration_s === 'number' ? row.duration_s : null;
+                        const thumb = String(row.thumbnail_url || '');
+                        return (
+                          <div
+                            key={`${String(row.source_id || idx)}-${idx}`}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() =>
+                              setPreviewSelectedIdx((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setPreviewSelectedIdx((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]));
+                              }
+                            }}
+                            className={`flex cursor-pointer gap-2.5 rounded-xl border p-2.5 text-left transition ${
+                              checked
+                                ? 'border-[var(--accent)] bg-[var(--surface)] shadow-xs'
+                                : 'border-[var(--border-subtle)] bg-[var(--surface)]/60 opacity-65 hover:opacity-100'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {}}
+                              className="mt-1 shrink-0 accent-[var(--accent)]"
+                            />
+                            {thumb && (
+                              <img
+                                src={thumb}
+                                alt={String(row.title || '')}
+                                className="h-14 w-24 shrink-0 rounded-lg object-cover bg-black/20"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="line-clamp-2 text-[12px] font-medium leading-snug text-[var(--text)]">
+                                {String(row.title || '')}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--muted)]">
+                                <span className="rounded bg-[var(--bg)] px-1.5 py-0.5 text-[var(--text)]">{String(row.platform || '')}</span>
+                                {views !== null && <span className="timecode">{formatCompactNum(views)} 播放</span>}
+                                {dur !== null && dur > 0 && <span className="timecode">{formatDur(dur)}</span>}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Market + Source Filter Row */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5 text-[12px]">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[var(--muted)]">关注地区：</span>
                     {[
-                      ['CN', '国内 · B站/短片'],
-                      ['US', '北美 · YouTube/Vimeo/热搜'],
+                      ['CN', '国内'],
+                      ['US', '北美'],
                       ['EU', '欧洲'],
                       ['JP', '日本'],
                       ['KR', '韩国'],
+                      ['SEA', '东南亚'],
                     ].map(([code, lbl]) => (
                       <button
                         key={code}
@@ -1054,10 +1464,10 @@ export const MediaViralPage: React.FC = () => {
                   <button
                     type="button"
                     disabled={radarBusy}
-                    onClick={handleCollectLiveTrends}
+                    onClick={() => handleCollectLiveTrends(true)}
                     className="btn-iris mt-1 rounded-full px-5 py-2 text-[12.5px] font-medium"
                   >
-                    立即拉取 {marketDisplayName[targetMarket] || targetMarket} 今日热点
+                    按当前赛道预览 {marketDisplayName[targetMarket] || targetMarket} 爆款视频
                   </button>
                 </div>
               ) : (

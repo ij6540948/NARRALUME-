@@ -894,10 +894,45 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ candidate_id: candidateId, observed_at: new Date().toISOString(), metrics, source_receipt: sourceReceipt }),
     }),
-  collectLiveTrends: (market = 'US', limit = 16) =>
-    apiFetch<{ import_id: string; collected_count: number; sources_tried: string[]; errors: Array<{ url: string; error: string }> }>('/api/v3/trends/collect', {
+  getTrendCollectorOptions: () =>
+    apiFetch<{
+      niches: Array<{ id: string; label: string; description: string; preferred_platforms: string[]; category: string }>;
+      platforms: Array<{ id: string; label: string; source_kind: string }>;
+      noise_filter_defaults: { exclude_general_news_by_default: boolean; exclude_keywords_count: number; sample_excluded: string[] };
+    }>('/api/v3/trends/collector-options'),
+  collectLiveTrends: (
+    market = 'US',
+    limit = 16,
+    opts?: {
+      niche?: string;
+      keywords?: string;
+      platforms?: string[];
+      include_news_search?: boolean;
+      min_views?: number;
+      min_duration_s?: number;
+      max_duration_s?: number;
+      exclude_keywords?: string[];
+      exclude_noise?: boolean;
+      preview_only?: boolean;
+    },
+  ) =>
+    apiFetch<{
+      import_id?: string;
+      preview_only?: boolean;
+      collected_count: number;
+      filtered_out_count?: number;
+      dropped_summary?: Record<string, number>;
+      preview_rows?: Array<Record<string, unknown>>;
+      sources_tried: string[];
+      errors: Array<{ url: string; error: string }>;
+    }>('/api/v3/trends/collect', {
       method: 'POST',
-      body: JSON.stringify({ market, limit }),
+      body: JSON.stringify({ market, limit, ...(opts || {}) }),
+    }),
+  cleanupTrendNoise: (payload?: { market?: string; extra_exclude_keywords?: string[]; remove_google_news?: boolean }) =>
+    apiFetch<{ cleaned_count: number; cleaned_ids: string[] }>('/api/v3/trends/candidates/cleanup-noise', {
+      method: 'POST',
+      body: JSON.stringify(payload || { remove_google_news: true }),
     }),
   importTrends: (payload: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>('/api/v3/trends/imports', { method: 'POST', body: JSON.stringify(payload) }),

@@ -136,3 +136,57 @@ def test_script_sync_track_lock_missing_thumb_and_viral_guards():
             },
         )
         assert fb.status_code == 200, f"Unexpected feedback failure: {fb.status_code} {fb.text}"
+
+
+def test_targeted_trend_filter_blocks_news_and_applies_thresholds():
+    """Targeted trend collector must block unrelated sports/politics/GoogleTrends noise and enforce views/duration/keyword filters."""
+    from fastapi.testclient import TestClient
+
+    from adapters.trend_filter import filter_and_rank_trends
+    from narralume_controller.main import app
+
+    sample_rows = [
+        {"platform": "GoogleTrends", "source_id": "gt1", "title": "唐纳德·特朗普", "metrics": {"views": None}},
+        {"platform": "YouTube", "source_id": "yt-nba", "title": "Knicks NBA Box Score Playoffs Highlights", "metrics": {"views": 950000}, "duration_s": 180},
+        {"platform": "YouTube", "source_id": "yt-low", "title": "Cyberpunk Short Film Indie Test", "metrics": {"views": 800}, "duration_s": 120},
+        {"platform": "YouTube", "source_id": "yt-long", "title": "Cyberpunk Full 3 Hour Live Stream", "metrics": {"views": 500000}, "duration_s": 10800},
+        {"platform": "YouTube", "source_id": "yt-hit", "title": "Cyberpunk 2099 Sci-Fi Short Film 4K", "metrics": {"views": 420000}, "duration_s": 210, "collection_scope": "yt_dlp_targeted_search"},
+    ]
+    res = filter_and_rank_trends(
+        sample_rows,
+        keywords="cyberpunk",
+        platforms=["YouTube"],
+        min_views=10000,
+        min_duration_s=60,
+        max_duration_s=360,
+        exclude_noise=True,
+        include_news_search=False,
+    )
+    assert len(res["rows"]) == 1
+    assert res["rows"][0]["source_id"] == "yt-hit"
+    assert res["dropped_summary"]["noise"] >= 1
+    assert res["dropped_summary"]["low_views"] == 1
+    assert res["dropped_summary"]["duration"] == 1
+
+    with TestClient(app) as client:
+        opts = client.get("/api/v3/trends/collector-options")
+        assert opts.status_code == 200
+        body = opts.json()
+        assert len(body.get("niches") or []) >= 5
+        assert body["noise_filter_defaults"]["exclude_general_news_by_default"] is True
+
+        # Seed a noisy GoogleTrends candidate and verify cleanup-noise excludes it
+        imp = client.post(
+            "/api/v3/trends/imports",
+            json={
+                "source_id": "noise_cleanup_test",
+                "market": "US",
+                "rows": [
+                    {"platform": "GoogleTrends", "source_receipt": "https://trends.google.com/test", "title": "尼克斯队得分", "market": "US", "category": "trending_topic", "metrics": {}},
+                ],
+            },
+        ).json()
+        client.post(f"/api/v3/trends/imports/{imp['import_id']}/commit", json={})
+        cln = client.post("/api/v3/trends/candidates/cleanup-noise", json={"market": "US", "remove_google_news": True})
+        assert cln.status_code == 200
+        assert cln.json()["cleaned_count"] >= 1
