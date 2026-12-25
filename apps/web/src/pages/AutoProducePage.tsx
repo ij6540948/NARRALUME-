@@ -2016,9 +2016,9 @@ export const AutoProducePage: React.FC = () => {
 
         <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} />
 
-        {/* Always-Accessible Live Visual Execution & Human-Intervention Floating Dock (Auto Produce Mode) */}
+        {/* Always-Accessible Live Visual Execution & Human-Intervention Floating Dock (Single-Episode Auto Mode only so Series Cockpit CTA is never occluded) */}
         <LiveExecutionDock
-          visible
+          visible={prodScope === 'single'}
           defaultMinimized={!run}
           modeLabel="全自动制片"
           statusTitle={

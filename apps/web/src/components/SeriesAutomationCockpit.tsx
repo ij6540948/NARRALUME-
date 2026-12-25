@@ -1098,7 +1098,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
             {/* Episode Matrix Grid */}
             {!seriesStatus || seriesStatus.episodes.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/45 p-8 text-center text-[12.5px] text-[var(--muted)]">
-                当前系列下暂无分集工程。请切换到「剧本导入与四阶策划」导入 `.docx`/`.pdf`/`.fountain`/`.fdx`/`.txt` 多集剧本自动拆集，或先创建单集工程。
+                当前系列下暂无分集工程。请切换到「剧本导入与四阶策划」导入 .docx / .pdf / .fountain / .fdx / .txt 多集剧本自动拆集，或先创建单集工程。
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -1203,7 +1203,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 <span>多集剧本文档无损导入</span>
               </div>
               <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                支持 `.docx` / `.pdf` / `.fountain` / `.fdx` / `.txt` / `.md` / `.epub`，开启原文保留后绝不魔改你的台词与分场，扫描版 PDF 将诚实提示需先 OCR。
+                支持 .docx / .pdf / .fountain / .fdx / .txt / .md / .epub，开启原文保留后绝不魔改你的台词与分场，扫描版 PDF 将诚实提示需先 OCR。
               </p>
             </div>
 
@@ -1302,7 +1302,7 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
                 <span>四阶渐进式低成本剧集策划</span>
               </div>
               <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                按「故事方向 → 剧集圣经 → 分集大纲 → 单集剧本」逐阶定稿，避免一次性跑歪返工；若外接 AI 大脑离线将诚实呈现 `WAITING_AI_BRAIN` 状态。
+                按「故事方向 → 剧集圣经 → 分集大纲 → 单集剧本」逐阶定稿，避免一次性跑歪返工；若外接 AI 大脑离线将诚实呈现等待 AI 接入状态。
               </p>
             </div>
 
@@ -1785,13 +1785,21 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
               onChange={(e) => setQueueTargetId(e.target.value)}
               className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[var(--text)]"
             >
-              {queueTargetType === 'series'
-                ? seriesList.map((s) => (
+              {queueTargetType === 'series' ? (
+                seriesList.length > 0 ? (
+                  seriesList.map((s) => (
                     <option key={s.id} value={s.id}>{s.title}</option>
                   ))
-                : projects.map((p) => (
-                    <option key={p.id} value={p.id}>{p.title}</option>
-                  ))}
+                ) : (
+                  <option value="">请先创建剧集系列…</option>
+                )
+              ) : projects.length > 0 ? (
+                projects.map((p) => (
+                  <option key={p.id} value={p.id}>{p.title}</option>
+                ))
+              ) : (
+                <option value="">暂无可用单集工程…</option>
+              )}
             </select>
 
             <input

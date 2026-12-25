@@ -2189,7 +2189,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     data-testid="viral-revoke-auth-btn"
                     disabled={!refId || viralOpsBusy !== null}
                     onClick={() => void handleRevokeReferenceAuthorization()}
-                    className="flex items-center gap-1 rounded-full border border-[var(--error)]/45 bg-[var(--error)]/8 px-3 py-1 text-[11.5px] font-medium text-[var(--error)] hover:bg-[var(--error)]/15 disabled:opacity-45"
+                    className="flex items-center gap-1 rounded-full border border-[var(--error)]/55 bg-[var(--error)]/12 px-3 py-1 text-[11.5px] font-medium text-[var(--error)] hover:bg-[var(--error)]/20 disabled:border-[var(--border)] disabled:bg-[var(--surface-raised)] disabled:text-[var(--muted)] disabled:opacity-75"
                   >
                     {viralOpsBusy === 'revoke' ? <Loader2 className="h-3 w-3 animate-spin" /> : <ShieldOff className="h-3 w-3" />}
                     <span>撤回参考授权</span>

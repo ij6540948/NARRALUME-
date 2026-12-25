@@ -964,7 +964,9 @@ export const SettingsComputePage: React.FC = () => {
                       const isDevOnly = !isProdPg && h?.active_engine === 'temporal_dev_test_only';
                       const badgeText = !temporalOps
                         ? backendOnline
-                          ? '待检测'
+                          ? temporalOpsLoading
+                            ? '检测中…'
+                            : '待检测'
                           : '主控未连接'
                         : isProdPg
                           ? 'temporal_production_pg · 正式集群在线'

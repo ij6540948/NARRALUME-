@@ -346,6 +346,23 @@ export const ManualEditorPage: React.FC = () => {
   const [exportDefaultFormat, setExportDefaultFormat] = useState<'otio' | 'mlt' | 'mp4_1080p' | 'srt'>('mp4_1080p');
 
   useEffect(() => {
+    const el = monitorViewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (previsOpen !== 'none') return;
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -0.15 : 0.15;
+      setMonitorZoom((z) => {
+        const next = Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2))));
+        if (next <= 1) setMonitorPan({ x: 0, y: 0 });
+        return next;
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [previsOpen]);
+
+  useEffect(() => {
     if (projectId) selectProject(projectId);
   }, [projectId, backendOnline, selectProject]);
 
@@ -1226,16 +1243,6 @@ export const ManualEditorPage: React.FC = () => {
               {/* Dynamic Viewport Stage — GPU transform zoom & drag-pan in 画面 mode, zero scrollbar clipping! */}
               <div
                 ref={monitorViewportRef}
-                onWheel={(e) => {
-                  if (previsOpen !== 'none') return;
-                  e.preventDefault();
-                  const delta = e.deltaY > 0 ? -0.15 : 0.15;
-                  setMonitorZoom((z) => {
-                    const next = Math.max(0.5, Math.min(3, Number((z + delta).toFixed(2))));
-                    if (next <= 1) setMonitorPan({ x: 0, y: 0 });
-                    return next;
-                  });
-                }}
                 onMouseDown={(e) => {
                   if (previsOpen !== 'none' || monitorZoom <= 1) return;
                   monitorPanDragRef.current = {
