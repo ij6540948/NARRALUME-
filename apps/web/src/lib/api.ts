@@ -1,4 +1,4 @@
-import type { ProjectRecord, RealTakeItem, TimelineState, WorkflowRunState } from './types';
+import type { CreationMode, ProjectRecord, RealTakeItem, TimelineState, WorkflowRunState } from './types';
 
 const API_BASE = '';
 
@@ -1198,6 +1198,26 @@ export const narralumeApi = {
   deletePublishMonitor: (monitorId: string) =>
     apiFetch<{ deleted: boolean; id: string }>(`/api/v3/publish-monitors/${encodeURIComponent(monitorId)}`, {
       method: 'DELETE',
+    }),
+
+  // Config-Driven 584-to-UX Capability Map & Editable Starter Recipes
+  getUxCapabilityMap: () =>
+    apiFetch<{
+      schema_version: string;
+      platform_positioning: Record<string, unknown>;
+      creation_modes: Array<Record<string, unknown>>;
+      standalone_quick_tasks: Array<Record<string, unknown>>;
+      starter_recipes: Array<Record<string, unknown>>;
+      contextual_actions: Record<string, Array<Record<string, unknown>>>;
+      effect_previews: Record<string, Array<Record<string, unknown>>>;
+      module_ux_presentations: Record<string, Record<string, unknown>>;
+      live_availability: Record<string, { ready: boolean; label: string; detail: string }>;
+      summary: { video_50xx_online: number; aux_3050_online: number; asr_local_ready: boolean; ai_brain_ready: boolean };
+    }>('/api/v1/ux/capability-map'),
+  cloneStarterRecipe: (recipeId: string, mode?: CreationMode) =>
+    apiFetch<ProjectRecord>(`/api/v1/ux/starter-recipes/${encodeURIComponent(recipeId)}/clone`, {
+      method: 'POST',
+      body: JSON.stringify({ mode: mode || null }),
     }),
 
   // Voice Dictation (Dual-engine: Browser Web Speech + Local faster-whisper / Connected Cloud AI)

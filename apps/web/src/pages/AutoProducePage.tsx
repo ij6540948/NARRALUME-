@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
+import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { ExportModal } from '@/components/ExportModal';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { MediaPreview } from '@/components/MediaPreview';
@@ -113,11 +114,11 @@ export const AutoProducePage: React.FC = () => {
     { check: '主力显卡最终成片渲染校验', status: 'NOT_RUN', detail: '等待 6×16GB 主力算力机上线执行后自动补全实测', reviewer: 'technical' },
   ]);
   const [reviewStatus, setReviewStatus] = useState<'PASS' | 'FAIL'>('PASS');
-  const [reviewNote, setReviewNote] = useState('前 3 秒钩子画面张力到位，人物服装连贯，批准进入发布池。');
-  const [feedbackList, setFeedbackList] = useState<Array<{ pubId: string; variant: string; views: number; completion: number; paid: boolean; ts: string }>>([]);
+  const [reviewNote, setReviewNote] = useState('');
+  const [feedbackList, setFeedbackList] = useState<Array<{ pubId: string; variant: string; views: number | null; completion: number | null; paid: boolean; ts: string }>>([]);
   const [fbPubId, setFbPubId] = useState(isStarterCoast ? 'pub-coast-ep01' : `pub-${(project?.id || 'ep01').slice(0, 8)}`);
-  const [fbViews, setFbViews] = useState(12800);
-  const [fbCompletion, setFbCompletion] = useState(46);
+  const [fbViews, setFbViews] = useState('');
+  const [fbCompletion, setFbCompletion] = useState('');
   const [fbPaidPromo, setFbPaidPromo] = useState(false);
 
   useEffect(() => {
@@ -430,22 +431,29 @@ export const AutoProducePage: React.FC = () => {
   };
 
   const handleSubmitFeedback = async () => {
+    const hasViews = fbViews.trim() !== '' && !Number.isNaN(Number(fbViews)) && Number(fbViews) >= 0;
+    const hasComp = fbCompletion.trim() !== '' && !Number.isNaN(Number(fbCompletion)) && Number(fbCompletion) >= 0;
+    const parsedViews = hasViews ? Number(fbViews) : null;
+    const parsedCompletion = hasComp ? Number(fbCompletion) : null;
     const chosenVar = fbVariantId || batchPlan?.variants[0]?.variant_id || 'V01';
     const entry = {
       pubId: fbPubId.trim() || 'pub-01',
       variant: chosenVar,
-      views: fbViews,
-      completion: fbCompletion,
+      views: parsedViews,
+      completion: parsedCompletion,
       paid: fbPaidPromo,
       ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
     };
     setFeedbackList((prev) => [entry, ...prev]);
     if (backendOnline && activeProdRunId) {
       try {
+        const snapshot: Record<string, unknown> = {};
+        if (parsedViews !== null) snapshot.views = parsedViews;
+        if (parsedCompletion !== null) snapshot.completion_pct = parsedCompletion;
         await narralumeApi.postFeedback(activeProdRunId, {
           publication_id: entry.pubId,
           artifact_id: `${project.id}-${chosenVar}`,
-          actual_metric_snapshot: { views: fbViews, completion_pct: fbCompletion },
+          actual_metric_snapshot: snapshot,
           source: 'creator_console_import',
           variant_id: chosenVar,
           exposure_hours: 24,
@@ -456,7 +464,11 @@ export const AutoProducePage: React.FC = () => {
         // fallback local
       }
     }
-    setToast(`已回流发布表现数据（${chosenVar} · 播放 ${fbViews} · 完播 ${fbCompletion}%）`);
+    setToast(
+      parsedViews !== null
+        ? `已回流真实发布表现数据（${chosenVar} · 播放 ${parsedViews.toLocaleString()}${parsedCompletion !== null ? ` · 完播 ${parsedCompletion}%` : ''}）`
+        : `已登记发布编号 ${entry.pubId}（${chosenVar} · 播放量待 24h 后补录，未观测字段不补零）`,
+    );
   };
 
   return (
@@ -577,9 +589,13 @@ export const AutoProducePage: React.FC = () => {
                         ? '已暂停 · 人工接管中'
                         : isWaitingApproval
                           ? '待人工审批分镜'
-                          : videoWorkersOnline > 0
-                            ? `正在调度镜头 · 共 ${shots.length} 镜`
-                            : '等待算力机上线'}
+                          : run
+                            ? run.state === 'SUCCEEDED'
+                              ? '全自动成片已完成'
+                              : `正在推进流水线 · 共 ${shots.length} 镜`
+                            : videoWorkersOnline > 0
+                              ? '全自动生产已就绪 · 可一键启动'
+                              : '全自动生产待命 · 等待算力机上线'}
                     </h1>
 
                     <div className="mt-3 flex items-center gap-3">
@@ -597,9 +613,13 @@ export const AutoProducePage: React.FC = () => {
                     <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
                       {isPaused
                         ? '流水线已安全暂停在当前检查点，可锁定满意镜头、在当前页直接修改任意阶段或单镜后继续。'
-                        : videoWorkersOnline > 0
-                          ? `当前阶段：视频生成 · 已连接 ${videoWorkersOnline} 台本地主力算力节点`
-                          : '当前阶段：创意、剧本与分镜已就绪；视频渲染需本地主力算力机上线后真实执行（绝不伪造进度）'}
+                        : run
+                          ? videoWorkersOnline > 0
+                            ? `已连接 ${videoWorkersOnline} 台本地主力算力节点 · 系统将按步骤依次产出分镜、实片并质检合成。`
+                            : '当前处于任务排队状态，待主力算力节点在线后立即接管渲染。'
+                          : shots.length > 0
+                            ? `当前已有 ${shots.length} 个分镜（锁定 ${lockedCount} 镜）；${videoWorkersOnline > 0 ? `本地 ${videoWorkersOnline} 台主力显卡在线，点击「启动自动成片」立即执行。` : '可先审批或修改分镜，待主力算力机上线后自动渲染。'}`
+                            : '当前尚未拆解分镜：点击「启动自动成片」后，AI 团队将依次完成创意解析、剧本、分镜设计、视频渲染与质检成片。'}
                     </p>
                   </div>
 
@@ -655,6 +675,18 @@ export const AutoProducePage: React.FC = () => {
                       </a>
                     )}
                   </div>
+                  {run?.outputs?.download_url && (
+                    <div className="border-t border-[var(--border-subtle)] pt-3">
+                      <ContextualActionBar
+                        compact
+                        objectType="export"
+                        projectId={project.id}
+                        assetId={run.outputs.master_asset_id || undefined}
+                        previewUrl={run.outputs.download_url}
+                        label={project.title}
+                      />
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -737,12 +769,18 @@ export const AutoProducePage: React.FC = () => {
                       ariaLabel="成片时长"
                       value={durationSec}
                       onValueChange={(val) => updateProjectSettings(project.id, { duration_seconds: Number(val) })}
-                      options={[
-                        { value: '30', label: '30 秒' },
-                        { value: '60', label: '60 秒' },
-                        { value: '90', label: '90 秒' },
-                        { value: '180', label: '3 分钟' },
-                      ]}
+                      options={(() => {
+                        const base = [
+                          { value: '15', label: '15 秒' },
+                          { value: '30', label: '30 秒' },
+                          { value: '60', label: '60 秒' },
+                          { value: '90', label: '90 秒' },
+                          { value: '180', label: '3 分钟' },
+                        ];
+                        return base.some((o) => o.value === durationSec)
+                          ? base
+                          : [{ value: durationSec, label: `${durationSec} 秒` }, ...base];
+                      })()}
                     />
                   </div>
 
@@ -836,7 +874,7 @@ export const AutoProducePage: React.FC = () => {
                       />
                     </button>
 
-                    <div className="mb-2 flex items-center gap-1.5 text-[12px]">
+                    <div className="mb-1 flex items-center gap-1.5 text-[12px]">
                       <span
                         className={`h-2 w-2 rounded-full ${
                           done ? 'bg-[var(--success)]' : active ? 'bg-[var(--accent)]' : 'bg-[var(--muted-dim)]'
@@ -845,6 +883,19 @@ export const AutoProducePage: React.FC = () => {
                       <span className={done ? 'text-[var(--success)]' : active ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}>
                         {statusText}
                       </span>
+                    </div>
+                    <div className="mb-2 truncate text-[10.5px] text-[var(--muted-dim)]">
+                      {st.step_id === 'idea'
+                        ? 'AI 策划编剧 · 故事大纲与卖点'
+                        : st.step_id === 'script'
+                          ? 'AI 专业编剧 · 分场台词与角色锁'
+                          : st.step_id === 'storyboard'
+                            ? 'AI 分镜导演 · 景别运镜镜头表'
+                            : st.step_id === 'video_gen'
+                              ? '本地主力 GPU · 逐镜动态视频'
+                              : st.step_id === 'qc'
+                                ? 'AI 视觉质检 · 人物一致与画质复核'
+                                : '专业多轨渲染 · 成品母版与字幕'}
                     </div>
 
                     <button
@@ -1405,6 +1456,11 @@ export const AutoProducePage: React.FC = () => {
               </div>
 
               <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+                {shots.filter((s) => Boolean(s.preview_url)).length === 0 && (
+                  <div className="rounded-xl border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-3 py-2 text-[11.5px] text-[var(--muted)]">
+                    当前 <strong className="text-[var(--warning)]">0 / {shots.length} 镜</strong> 已产出实片，建议待镜头画面渲染并审片后再正式放行进入发布池。
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-[13px]">
                   <span className="font-medium text-[var(--text)]">提交人工复核意见</span>
                   <StudioSelect
@@ -1419,8 +1475,9 @@ export const AutoProducePage: React.FC = () => {
                 <textarea
                   rows={2}
                   value={reviewNote}
+                  placeholder="审片后填写人工复核意见（例如：镜头节奏、人物服装与音画同步核验结论）…"
                   onChange={(e) => setReviewNote(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[12.5px] text-[var(--text)]"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
                 />
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -1536,7 +1593,7 @@ export const AutoProducePage: React.FC = () => {
             <section className="surface-card space-y-4 p-5">
               <div className="flex items-center gap-2 text-[17px] font-semibold">
                 <BarChart3 className="h-4.5 w-4.5 text-[var(--accent)]" />
-                <span>发布后表现数据回流（诚实记录，未观测字段不补零）</span>
+                <span>发布后真实表现数据回流</span>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-[12.5px]">
@@ -1566,7 +1623,8 @@ export const AutoProducePage: React.FC = () => {
                     type="number"
                     min={0}
                     value={fbViews}
-                    onChange={(e) => setFbViews(Number(e.target.value))}
+                    placeholder="填入实际观测播放量（如：12800）"
+                    onChange={(e) => setFbViews(e.target.value)}
                     className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[var(--text)]"
                   />
                 </label>
@@ -1577,7 +1635,8 @@ export const AutoProducePage: React.FC = () => {
                     min={0}
                     max={100}
                     value={fbCompletion}
-                    onChange={(e) => setFbCompletion(Number(e.target.value))}
+                    placeholder="选填真实完播率（如：46）"
+                    onChange={(e) => setFbCompletion(e.target.value)}
                     className="timecode w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[var(--text)]"
                   />
                 </label>
@@ -1603,7 +1662,8 @@ export const AutoProducePage: React.FC = () => {
                   feedbackList.map((f, i) => (
                     <div key={i} className="flex items-center justify-between rounded-xl bg-[var(--bg)]/60 px-3 py-2">
                       <span>
-                        {f.pubId} ({f.variant}) · 播放 {f.views.toLocaleString()} · 完播 {f.completion}%
+                        {f.pubId} ({f.variant}) · 播放 {f.views !== null ? f.views.toLocaleString() : '待补录'}
+                        {f.completion !== null ? ` · 完播 ${f.completion}%` : ''}
                       </span>
                       <span className="timecode text-[var(--muted-dim)]">{f.ts}</span>
                     </div>
@@ -1619,6 +1679,7 @@ export const AutoProducePage: React.FC = () => {
         {/* Always-Accessible Live Visual Execution & Human-Intervention Floating Dock (Auto Produce Mode) */}
         <LiveExecutionDock
           visible
+          defaultMinimized={!run}
           modeLabel="全自动制片"
           statusTitle={
             isPaused
@@ -1721,7 +1782,7 @@ export const AutoProducePage: React.FC = () => {
             narralumeApi.cancelJob(jid).then(() => setToast('已取消该任务')).catch(() => {});
           }}
         />
-        <div className="h-20" />
+        <div className="h-32" />
       </div>
     </AppShell>
   );

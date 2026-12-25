@@ -45,8 +45,8 @@
   --surface-raised: #1E1E1C;
   --surface-hover: #282825;
   --text: #F4F3EF;
-  --muted: #A19E96;
-  --muted-dim: #686660;
+  --muted: #B8B5AC;
+  --muted-dim: #807D76;
   --border: #2C2B28;
   --border-subtle: rgba(244, 243, 239, 0.09);
   --accent: #F4F3EF;
@@ -125,15 +125,20 @@ body,
 
 /* Signature Flagship Monochrome Primary Action (Obsidian in Light / Matte Ivory in Dark) */
 .btn-iris {
-  background-color: var(--accent);
+  background-color: var(--accent) !important;
   color: var(--on-accent) !important;
   border: 1px solid transparent;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms ease, opacity 140ms ease, box-shadow 180ms ease;
+  transition: transform 120ms ease, opacity 140ms ease, box-shadow 180ms ease;
+}
+
+[data-theme="dark"] .btn-iris {
+  background-color: #F4F3EF !important;
+  color: #111110 !important;
 }
 
 .btn-iris:hover:not(:disabled) {
-  background-color: var(--accent-strong);
+  background-color: var(--accent-strong) !important;
   box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   transform: translateY(-0.5px);
 }

@@ -1,0 +1,349 @@
+{
+  "schema_version": "narralume-ux-map/v1",
+  "platform_positioning": {
+    "headline": "从一句话、一张图或一段视频出发，走完电影级成片与全球量产",
+    "subheadline": "普通用户不用懂模型与剪辑就能做出专业作品；专业导演掌控每一帧与音轨；工作室一键拆解爆款、跨语出海与批量交付。",
+    "differentiators": [
+      {
+        "id": "diff-continuity",
+        "title": "同一工程贯穿 4 种创作方式",
+        "summary": "引导新手、AI 导演协作、专业多轨精剪、全自动批量共享同一份剧本、人物、镜头与时间线，随时无缝切换不丢进度。"
+      },
+      {
+        "id": "diff-consistency",
+        "title": "跨镜头人物与品牌一致性",
+        "summary": "锁定虚拟演员、服装、场景与音色，多镜头和多部作品保持同一张脸与统一品牌风格。"
+      },
+      {
+        "id": "diff-pro-edit",
+        "title": "局部精修 + 3D 运镜 + 专业多轨",
+        "summary": "不止重新抽卡：支持画布局部改图换装、视频去物与延长、3D 镜头轨迹预演、六轨精剪与原生 MLT 电影级渲染。"
+      },
+      {
+        "id": "diff-commercial",
+        "title": "爆款研究 → 跨语本土化 → 效果闭环",
+        "summary": "热点雷达、逐镜拆解、原创度复核、多语变体复用算力、全网播放监察回流学习，一站打通商业规模化生产。"
+      }
+    ]
+  },
+  "creation_modes": [
+    {
+      "id": "guided",
+      "name": "引导制作",
+      "tagline": "新手首选 · 系统手把手带你从想法到成片",
+      "best_for": "第一次使用、只有模糊灵感，或不想研究复杂剪辑和参数时",
+      "you_control": "只需确认故事方向、挑喜欢的画面与风格，每一步都有默认推荐和 AI 协助",
+      "typical_output": "完整分场短片 / 商业广告 / 故事短剧（带配音与字幕）",
+      "intent_chip": "我是新手，希望系统一步步带我做完",
+      "route_slug": "guided"
+    },
+    {
+      "id": "assisted",
+      "name": "AI 辅助导演",
+      "tagline": "人机共创 · 像跟专业导演和剪辑师对话一样微调每镜",
+      "best_for": "已有明确想法，希望边聊边改构图、表演、换装、镜头节奏并保留多版对比",
+      "you_control": "随时口述或打字下指令，对比多条候选举措、锁定满意镜、预览差异并一键回滚",
+      "typical_output": "高把控度精品短片、角色一致剧情片、多候选精挑成片",
+      "intent_chip": "我有创作想法，想和 AI 边聊边精细把控",
+      "route_slug": "assisted"
+    },
+    {
+      "id": "manual",
+      "name": "专业多轨精剪",
+      "tagline": "精细掌控 · 六轨时间线、调色、关键帧、配音与 AI 局部精修",
+      "best_for": "已有视频/图片素材，或需要逐帧剪辑、专业调色、混音、字幕与画中画控制",
+      "you_control": "完整多轨时间线（V2/V1/T1/A1/A2/A3）、关键帧、3D 机位、LUT 调色与随时呼出 AI 精修单镜",
+      "typical_output": "1080p/4K/9:16 母版、Premiere/达芬奇 .otio 与 Shotcut .mlt 工程",
+      "intent_chip": "我已有素材，或想自己精细剪辑调色混音",
+      "route_slug": "manual"
+    },
+    {
+      "id": "auto",
+      "name": "全自动生产",
+      "tagline": "规模量产 · 全程透明可视流水线，随时暂停人工接管",
+      "best_for": "批量产出多版本 A/B 测试短片、多语种出海视频或夜间无人值守排产",
+      "you_control": "设定目标、预算和审批点；每阶段产出与决策透明可见，随时可暂停改单镜后继续",
+      "typical_output": "批量变体矩阵、跨语种交付包与质检签核成片",
+      "intent_chip": "我给目标，希望 AI 自动排产并可随时接管",
+      "route_slug": "auto"
+    }
+  ],
+  "standalone_quick_tasks": [
+    {
+      "id": "qt-image-outfit",
+      "title": "生图 / 局部改图与换装",
+      "subtitle": "文生图、涂抹重绘、服装换装、扩图与 4K 超分",
+      "keywords": ["生图", "改图", "换装", "衣服", "重绘", "去物", "背景", "扩图", "遮罩", "inpaint"],
+      "action_type": "drawer",
+      "drawer_tab": "image",
+      "availability_key": "image_generation",
+      "category": "视觉精修"
+    },
+    {
+      "id": "qt-video-retake",
+      "title": "视频生成 / 局部修改与延长",
+      "subtitle": "首尾帧生视频、去物换字、动作迁移、末帧续写与提帧",
+      "keywords": ["视频", "图生视频", "去物", "换字", "局部修改", "延长", "续写", "动作迁移", "首尾帧"],
+      "action_type": "drawer",
+      "drawer_tab": "video",
+      "availability_key": "video_generation",
+      "category": "视频创作"
+    },
+    {
+      "id": "qt-voice-lipsync",
+      "title": "配音 / 声音克隆 / 口型同步 / 字幕",
+      "subtitle": "多角色情绪配音、授权音色克隆、口型同步、配乐音效与语音转字幕",
+      "keywords": ["声音", "配音", "克隆", "声音克隆", "口型", "口型同步", "字幕", "转字幕", "降噪", "人声分离", "配乐", "音效", "tts", "asr", "lipsync"],
+      "action_type": "drawer",
+      "drawer_tab": "audio",
+      "availability_key": "audio_studio",
+      "category": "声音与口型"
+    },
+    {
+      "id": "qt-camera-3d",
+      "title": "3D 导演运镜与景别构图",
+      "subtitle": "直观拖拽 3D 机位、推拉摇移环绕动态预演并写入镜头",
+      "keywords": ["运镜", "3d", "机位", "推镜", "拉镜", "环绕", "焦距", "景别", "构图"],
+      "action_type": "drawer",
+      "drawer_tab": "camera",
+      "availability_key": "always_ready",
+      "category": "导演摄影"
+    },
+    {
+      "id": "qt-character-pack",
+      "title": "虚拟演员与角色一致性定妆",
+      "subtitle": "绑定人物多角度参考图、服装与场景包，跨作品锁脸",
+      "keywords": ["角色", "人物", "演员", "锁脸", "一致性", "参考包", "服装", "lora", "数字分身"],
+      "action_type": "route",
+      "route": "/media?tab=refs",
+      "availability_key": "always_ready",
+      "category": "角色与资产"
+    },
+    {
+      "id": "qt-viral-localize",
+      "title": "爆款视频拆解与跨语出海量产",
+      "subtitle": "热点追踪、双片逐镜拉片、原创度复核与英/日/西批量变体",
+      "keywords": ["爆款", "拆解", "拉片", "复刻", "出海", "多语言", "英语", "日语", "本土化", "批量", "变体", "热点"],
+      "action_type": "route",
+      "route": "/media?tab=breakdown",
+      "availability_key": "always_ready",
+      "category": "商业出海"
+    },
+    {
+      "id": "qt-pro-timeline",
+      "title": "直接进专业多轨剪辑与导出",
+      "subtitle": "导入本地视频/音频立刻剪辑、调色、字幕、混音与 9:16/4K 导出",
+      "keywords": ["剪辑", "时间线", "多轨", "调色", "lut", "转场", "导出", "竖屏", "9:16", "mlt", "otio"],
+      "action_type": "mode",
+      "mode": "manual",
+      "availability_key": "always_ready",
+      "category": "多轨后期"
+    },
+    {
+      "id": "qt-publish-monitor",
+      "title": "全网发布播放量与完播率监察",
+      "subtitle": "追踪 YouTube/TikTok/抖音等平台播放增速，爆款自动扩产",
+      "keywords": ["监测", "监察", "播放量", "观看率", "完播率", "大屏", "回流", "youtube", "tiktok", "抖音"],
+      "action_type": "route",
+      "route": "/media?tab=monitor",
+      "availability_key": "always_ready",
+      "category": "经营增长"
+    }
+  ],
+  "starter_recipes": [
+    {
+      "id": "recipe-short-drama",
+      "badge": "新手教学样板 · 悬疑短剧",
+      "title": "30 秒强钩子电影感悬疑短片（4 镜完整工程）",
+      "summary": "安全复制一份含分场剧本、4 个电影运镜分镜、双语对白与角色设定的可编辑工程，体验从分镜到成片的完整能力。",
+      "recommended_mode": "guided",
+      "aspect": "16:9",
+      "demonstrates": ["剧本分场", "角色一致性锁定", "3D 导演运镜", "多轨字幕混音"],
+      "prompt": "黄昏海雾笼罩的旧车站，穿深蓝风衣的女调查员打开一封十年前寄出的未拆信件，3 秒强悬念开场，电影级 35mm 实拍质感。",
+      "scenes": [
+        {
+          "scene_id": "sc-01",
+          "title": "第一场 · 3 秒悬念开场（站台微光）",
+          "summary": "近景慢推，雾气穿过旧站台路灯，调查员手指停在火漆封口上。",
+          "dialogue": ["这封写着我名字的信，寄出日期是十年前的今晚。"]
+        },
+        {
+          "scene_id": "sc-02",
+          "title": "第二场 · 线索反转（信纸特写）",
+          "summary": "极特写俯拍信纸与褪色站台照片，背景传来远方列车汽笛声。",
+          "dialogue": ["照片背面只有一行字：别坐上最后一班车。"]
+        },
+        {
+          "scene_id": "sc-03",
+          "title": "第三场 · 空间张力（空荡月台）",
+          "summary": "广角轨道横移，列车进站灯光划破浓雾，车窗里映出熟悉背影。",
+          "dialogue": ["可今夜的时刻表上，根本没有这趟车。"]
+        },
+        {
+          "scene_id": "sc-04",
+          "title": "第四场 · 定格留白（车门开启）",
+          "summary": "中景环绕推近主角目光，车门缓缓滑开，强悬念收尾引导追更。",
+          "dialogue": ["如果门里站着的是十年前的自己，你会上去吗？"]
+        }
+      ]
+    },
+    {
+      "id": "recipe-product-ad",
+      "badge": "商业广告样板 · 竖屏带货",
+      "title": "9:16 精品硬件/美妆商业广告（高转率节奏）",
+      "summary": "演示商品一致性锁外观、棚拍光影构图、快节奏转场、卖点字幕与 9:16 / 16:9 双画幅交付。",
+      "recommended_mode": "assisted",
+      "aspect": "9:16",
+      "demonstrates": ["商品外观锁定", "AI 导演多版对比", "品牌动态标题", "双画幅一键导出"],
+      "prompt": "极简奶油白石膏与晨光水波反射的摄影棚内，一支磨砂玻璃精华瓶缓缓旋转，3 秒视觉冲击开场，突出质感与成分卖点，9:16 竖屏商业广告。",
+      "scenes": [
+        {
+          "scene_id": "sc-01",
+          "title": "第一场 · 3 秒视觉冲击（光影入画）",
+          "summary": "微距推镜，晨光折射水波掠过磨砂瓶身与金属瓶盖。",
+          "dialogue": ["好质感不需要滤镜，光线会替你说话。"]
+        },
+        {
+          "scene_id": "sc-02",
+          "title": "第二场 · 核心卖点演示（质地特写）",
+          "summary": "慢动作滴落水润精华在手背延展，叠加极简品牌动态卖点卡。",
+          "dialogue": ["三秒吸收不黏腻，熬夜后的第一缕透亮感。"]
+        },
+        {
+          "scene_id": "sc-03",
+          "title": "第三场 · 品牌收束与行动号召",
+          "summary": "居中高级定格，自然光晕收尾，留出平台底部安全区。",
+          "dialogue": ["点击下方体验你的清晨极简仪式。"]
+        }
+      ]
+    },
+    {
+      "id": "recipe-overseas-batch",
+      "badge": "商业量产样板 · 跨语出海",
+      "title": "一鱼多吃：中/英/日多市场批量变体生产样板",
+      "summary": "演示如何共享中段镜头节省算力，自动衍生不同开场钩子与多语种本土化版本，并接入全网播放量监察闭环。",
+      "recommended_mode": "auto",
+      "aspect": "9:16",
+      "demonstrates": ["可视化流水线", "批量变体复用算力", "跨语本土化门禁", "全网播放监察"],
+      "prompt": "都市雨夜咖啡馆的 15 秒反转微剧：陌生人归还一把刻着日期的旧钥匙，适配北美英语与日本市场双语本土化改写及 2 组不同开场钩子变体。",
+      "scenes": [
+        {
+          "scene_id": "sc-01",
+          "title": "第一场 · A/B 双开场钩子位",
+          "summary": "雨滴敲打玻璃窗，陌生人把一把黄铜旧钥匙推过木桌。",
+          "dialogue": ["你把这把钥匙落在了三年前的东京站。"]
+        },
+        {
+          "scene_id": "sc-02",
+          "title": "第二场 · 共享中段核心叙事",
+          "summary": "主角低头查看钥匙编号，抬眼瞬间神情剧变，中段镜头多版本共享复用。",
+          "dialogue": ["不可能，三年前我从未离开过这座城市。"]
+        },
+        {
+          "scene_id": "sc-03",
+          "title": "第三场 · 多市场本土化悬念收尾",
+          "summary": "门铃轻响，陌生人已消失在雨幕中，桌上只留下一张登机牌。",
+          "dialogue": ["明天零点，这把钥匙会打开哪扇门？"]
+        }
+      ]
+    }
+  ],
+  "contextual_actions": {
+    "image": [
+      { "id": "img-to-video", "label": "以此图生视频（首帧）", "desc": "直接作为首帧生成动态镜头", "target": "drawer:video", "availability_key": "video_generation", "priority": "primary" },
+      { "id": "img-inpaint", "label": "局部改图 / 换装", "desc": "涂抹修改人物服装、物体或背景", "target": "drawer:image_edit", "availability_key": "image_generation", "priority": "primary" },
+      { "id": "img-save-ref", "label": "存入角色/场景参考包", "desc": "跨镜头锁脸与服装一致", "target": "action:add_to_ref_pack", "availability_key": "always_ready", "priority": "primary" },
+      { "id": "img-to-timeline", "label": "加入多轨时间线", "desc": "直接放入 V1 主轨或 V2 叠加轨", "target": "action:send_to_timeline", "availability_key": "always_ready", "priority": "secondary" },
+      { "id": "img-understand", "label": "AI 读图拆解画面", "desc": "让 AI 分析构图、光线与改图建议", "target": "action:understand_media", "availability_key": "always_ready", "priority": "secondary" },
+      { "id": "img-upscale", "label": "高清超分放大", "desc": "无损提升分辨率与细节清晰度", "target": "drawer:image_upscale", "availability_key": "image_generation", "priority": "more" }
+    ],
+    "video": [
+      { "id": "vid-edit", "label": "视频局部精修 / 去物", "desc": "修改局部画面、去物换字或动作迁移", "target": "drawer:video_edit", "availability_key": "video_generation", "priority": "primary" },
+      { "id": "vid-extend", "label": "末帧续写延长", "desc": "衔接当前画面尾帧自然延长镜头", "target": "action:extend_shot", "availability_key": "video_generation", "priority": "primary" },
+      { "id": "vid-audio-lip", "label": "配音与口型同步", "desc": "生成角色对白并对齐嘴型", "target": "drawer:audio", "availability_key": "audio_studio", "priority": "primary" },
+      { "id": "vid-enhance", "label": "4K 超分 / 60fps 补帧", "desc": "提升画面清晰度与 60fps 流畅补帧", "target": "action:enhance_video", "availability_key": "video_enhance", "priority": "secondary" },
+      { "id": "vid-asr", "label": "智能识别字幕", "desc": "本机离线语音识别自动生成精准时间码字幕", "target": "action:auto_asr", "availability_key": "asr_local", "priority": "secondary" },
+      { "id": "vid-to-timeline", "label": "送入专业多轨精剪", "desc": "直接进入时间线调色、转场、混音", "target": "action:send_to_timeline", "availability_key": "always_ready", "priority": "secondary" },
+      { "id": "vid-extract-frame", "label": "提取关键帧", "desc": "截取清晰静帧用作下镜首帧或封面", "target": "drawer:extract_frame", "availability_key": "always_ready", "priority": "more" },
+      { "id": "vid-reframe", "label": "9:16 竖屏智能构图", "desc": "自动追踪主体转为短视频竖屏版", "target": "action:smart_reframe", "availability_key": "always_ready", "priority": "more" },
+      { "id": "vid-breakdown", "label": "送入爆款逐镜拆解", "desc": "拆解镜号节奏并复创跨语变体", "target": "action:send_to_breakdown", "availability_key": "always_ready", "priority": "more" }
+    ],
+    "audio": [
+      { "id": "aud-to-timeline", "label": "加入时间线音轨", "desc": "直接挂载到 A1 对白或 A2 配乐轨", "target": "action:send_to_timeline_audio", "availability_key": "always_ready", "priority": "primary" },
+      { "id": "aud-asr", "label": "语音自动转字幕", "desc": "生成 T1 字幕轨精准时间码", "target": "action:auto_asr", "availability_key": "asr_local", "priority": "primary" },
+      { "id": "aud-lipsync", "label": "驱动人物口型同步", "desc": "将本音频同步到指定镜头人物嘴型", "target": "drawer:audio_lipsync", "availability_key": "audio_studio", "priority": "primary" },
+      { "id": "aud-denoise", "label": "降噪 / 人声分离", "desc": "消除底噪或拆分人声与伴奏", "target": "drawer:audio_clean", "availability_key": "always_ready", "priority": "secondary" }
+    ],
+    "export": [
+      { "id": "exp-monitor", "label": "加入全网浏览量监察", "desc": "发布后自动追踪多平台播放增速与爆款预警", "target": "route:/media?tab=monitor", "availability_key": "always_ready", "priority": "primary" },
+      { "id": "exp-localize", "label": "制作多语言出海变体", "desc": "一键展开英/日/西本土化改编与批量生产", "target": "route:/media?tab=adapt", "availability_key": "always_ready", "priority": "primary" },
+      { "id": "exp-preview", "label": "独立全屏审片窗", "desc": "拖到副屏或客户显示器全屏检视成片", "target": "action:open_standalone_preview", "availability_key": "always_ready", "priority": "secondary" },
+      { "id": "exp-reframe", "label": "再出一版 9:16 智能竖屏", "desc": "保留人物安全构图快速交付短视频平台", "target": "action:smart_reframe", "availability_key": "always_ready", "priority": "secondary" },
+      { "id": "exp-audio-only", "label": "单独导出纯音频母版", "desc": "导出 48kHz 无损音轨供外部混音或播客", "target": "action:export_audio_only", "availability_key": "always_ready", "priority": "more" }
+    ]
+  },
+  "effect_previews": {
+    "transitions": [
+      { "id": "dissolve", "label": "平滑叠化", "desc": "两镜自然融接，适合情绪与时间过渡", "kind": "fade" },
+      { "id": "fadeblack", "label": "黑场淡入淡出", "desc": "章节转场与剧集段落分隔", "kind": "black" },
+      { "id": "wipeleft", "label": "左推划像", "desc": "节奏明快的空间切换与短剧转场", "kind": "wipe" },
+      { "id": "slideleft", "label": "横向滑动", "desc": "商业广告与多商品展示切换", "kind": "slide" },
+      { "id": "circleopen", "label": "光圈展开", "desc": "聚焦主角特写或悬念揭示", "kind": "iris" },
+      { "id": "zoomin", "label": "冲镜推进", "desc": "高燃卡点与动作衔接", "kind": "zoom" }
+    ],
+    "luts": [
+      { "id": "standard", "label": "Rec.709 真实还原", "desc": "自然忠实色彩，适合通用商业成片", "css_filter": "none", "swatch": ["#2A2E35", "#9BA3AE", "#EFECE6"] },
+      { "id": "电影青橙 .cube", "label": "电影青橙质感", "desc": "高光暖肤色 + 暗部青蓝，院线级对比", "css_filter": "contrast(1.12) saturate(1.18) sepia(0.14) hue-rotate(-8deg)", "swatch": ["#143B4D", "#C87A4B", "#F3D3B3"] },
+      { "id": "冷调悬疑 .cube", "label": "冷调悬疑雨夜", "desc": "低饱和冷灰蓝，突出悬疑与都市张力", "css_filter": "contrast(1.15) saturate(0.76) hue-rotate(12deg) brightness(0.94)", "swatch": ["#111C2B", "#4B647D", "#B8C7D6"] },
+      { "id": "暖胶片 .cube", "label": "35mm 暖调胶片", "desc": "柔和高光与温润胶片色温，适合情感叙事", "css_filter": "contrast(1.06) saturate(1.08) sepia(0.22) brightness(1.02)", "swatch": ["#3C2A21", "#B58158", "#F4E5CE"] }
+    ],
+    "audio_emotions": [
+      { "id": "neutral", "label": "自然叙述", "desc": "克制平稳，适合旁白与纪录片" },
+      { "id": "warm", "label": "温暖柔和", "desc": "亲和力强，适合品牌故事与情感独白" },
+      { "id": "tense", "label": "悬疑低沉", "desc": "压低语速带紧张感，适合反转短剧" },
+      { "id": "excited", "label": "高燃有力", "desc": "语调上扬节奏快，适合 3 秒开场钩子与带货" },
+      { "id": "sad", "label": "克制伤感", "desc": "轻缓微停顿，适合离别与回忆戏" }
+    ]
+  },
+  "module_ux_presentations": {
+    "A01": { "plain_name": "统一创作工作台", "layer": "home_showcase", "object_type": "project", "entry": "顶部导航与首页总控台", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A02": { "plain_name": "工程与多集管理", "layer": "home_showcase", "object_type": "project", "entry": "顶栏「项目」页与首页最近项目", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A03": { "plain_name": "智能素材库与去重", "layer": "standalone_studio", "object_type": "asset", "entry": "「素材与出海 → 本地素材库」及创作区内置素材选择器", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A04": { "plain_name": "AI 绘画与关键帧生成", "layer": "standalone_studio", "object_type": "image", "entry": "首页快捷入口、工坊「图像生成」与单镜上下文菜单", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "image_generation" },
+    "A05": { "plain_name": "画布局部改图、换装与智能抠图", "layer": "contextual_bar", "object_type": "image", "entry": "选中图片后情境操作条 →「局部改图/换装」", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "sam3_or_image_edit" },
+    "A06": { "plain_name": "AI 视频生成与首尾帧控制", "layer": "standalone_studio", "object_type": "video", "entry": "首页快捷入口、工坊「视频生成」与分镜生成卡片", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "video_generation" },
+    "A07": { "plain_name": "视频局部精修、去物、换字与动作迁移", "layer": "contextual_bar", "object_type": "video", "entry": "选中视频/镜头后情境操作条 →「视频局部精修」", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "sam3_or_video_edit" },
+    "A08": { "plain_name": "3D 导演运镜与景别构图", "layer": "contextual_bar", "object_type": "shot", "entry": "工坊「3D 导演运镜」及专业剪辑监视器「3D 机位」", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A09": { "plain_name": "虚拟演员、角色锁脸与 LoRA 训练", "layer": "contextual_bar", "object_type": "character", "entry": "「参考资产包」、AI 辅助导演「角色设定」及首页锁角色入口", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "lora_or_ref_pack" },
+    "A10": { "plain_name": "剧本分场与可视化故事板", "layer": "standalone_studio", "object_type": "project", "entry": "引导制作步骤 1-3、AI 辅助导演与首页「导入剧本」", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A11": { "plain_name": "专业六轨时间线剪辑", "layer": "pro_inspector", "object_type": "timeline", "entry": "「专业多轨精剪」模式（V2/V1/T1/A1/A2/A3）", "modes": ["manual", "assisted", "guided", "auto"], "availability_key": "always_ready" },
+    "A12": { "plain_name": "多角色配音、声音克隆、口型同步、配乐音效与转字幕", "layer": "contextual_bar", "object_type": "audio", "entry": "工坊「声音与口型」页签、多轨页声音/字幕面板及视频情境条", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "audio_studio" },
+    "A13": { "plain_name": "品牌套件与动态标题包装", "layer": "pro_inspector", "object_type": "timeline", "entry": "专业多轨右侧「品牌」检查器与自动成片品牌叠加", "modes": ["manual", "auto"], "availability_key": "always_ready" },
+    "A14": { "plain_name": "AI 导演协作与智能问答助手", "layer": "ai_guide", "object_type": "project", "entry": "「AI 辅助导演」模式与顶栏全局「AI 助手」", "modes": ["assisted", "guided", "manual", "auto"], "availability_key": "always_ready" },
+    "A15": { "plain_name": "生成历史、参数追溯与多版本回滚", "layer": "contextual_bar", "object_type": "project", "entry": "顶栏「版本历史」按钮与镜头多 Take 对比抽屉", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A16": { "plain_name": "4K 超分、60fps 补帧与多格式商业交付", "layer": "post_result_rail", "object_type": "export", "entry": "顶栏「导出」弹窗及视频生成后情境操作条", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A17": { "plain_name": "开放模型库、热插拔引擎与权重下载", "layer": "pro_inspector", "object_type": "system_bg", "entry": "「设置中心 → 模型与能力组合」（普通创作默认自动推荐）", "modes": ["auto", "manual"], "availability_key": "always_ready" },
+    "A18": { "plain_name": "任务队列、优先级与夜间无人值守排产", "layer": "background_auto", "object_type": "system_bg", "entry": "顶栏「任务中心」、底部浮动执行条与「设置 → 本地算力」", "modes": ["auto", "guided", "assisted", "manual"], "availability_key": "always_ready" },
+    "A19": { "plain_name": "30 岗位 AI 专家团队与三家订阅账号轮切", "layer": "pro_inspector", "object_type": "system_bg", "entry": "顶栏「账号切换」与「设置中心 → AI 大脑与账号」", "modes": ["auto", "assisted", "guided"], "availability_key": "always_ready" },
+    "A20": { "plain_name": "全自动可视化工作流编排与人工检查点", "layer": "standalone_studio", "object_type": "project", "entry": "「全自动生产」模式（流水线全景 / 可视化编排 / 批量变体 / 质检）", "modes": ["auto"], "availability_key": "always_ready" },
+    "A21": { "plain_name": "商业级设计体系、新手样板与交互引导", "layer": "home_showcase", "object_type": "project", "entry": "首页能力全景、模式选型器、可编辑样板工程与全局 AI 助手", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A22": { "plain_name": "多台 GPU 算力集群调度与局域网监控", "layer": "background_auto", "object_type": "system_bg", "entry": "后台自动调度；「设置 → 本地算力电脑」及「副屏大屏」可视化查看", "modes": ["auto", "manual"], "availability_key": "cluster_6gpu" },
+    "A23": { "plain_name": "Google 云端短剧与 Colab GPU 福利算力桥接", "layer": "pro_inspector", "object_type": "system_bg", "entry": "「设置中心 → AI 大脑与账号」及 AI 辅助导演监视器按钮", "modes": ["assisted", "auto"], "availability_key": "always_ready" },
+    "A24": { "plain_name": "音画质检、一致性复核与打包可靠性保障", "layer": "background_auto", "object_type": "export", "entry": "后台自动拦截黑帧/静音/超差；「全自动生产 → 质检与数据回流」人工签核", "modes": ["auto", "manual"], "availability_key": "always_ready" },
+    "A25": { "plain_name": "原生 OpenReel + Shotcut MLT 专业渲染与 OTIO 交换", "layer": "background_auto", "object_type": "timeline", "entry": "多轨剪辑与导出弹窗透明调用，支持无损导出 .otio / .mlt", "modes": ["manual", "auto", "guided", "assisted"], "availability_key": "always_ready" },
+    "A26": { "plain_name": "原件保护、局域网权限隔离、DPAPI 加密与备份恢复", "layer": "background_auto", "object_type": "system_bg", "entry": "后台默认守护；顶栏「局域网多端访问」与「设置 → 备份与系统维护」", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A27": { "plain_name": "后台缓存、断点续传、显存管理与事件推送", "layer": "background_auto", "object_type": "system_bg", "entry": "全站后台静默运行，异常时以人话提示并支持一键恢复", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A28": { "plain_name": "锁镜保护、自动选优、风格圣经与 9:16 智能构图", "layer": "contextual_bar", "object_type": "shot", "entry": "各模式单镜锁头、多 Take 选优及导出智能构图", "modes": ["assisted", "auto", "manual", "guided"], "availability_key": "always_ready" },
+    "A29": { "plain_name": "多分辨率适配、无障碍快捷键与零卡顿渲染体验", "layer": "background_auto", "object_type": "project", "entry": "全站自适应（1366~4K/iPad/手机）与顶栏快捷键帮助", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "A30": { "plain_name": "长片章节分段渲染、定向返工与成片终审放行", "layer": "pro_inspector", "object_type": "project", "entry": "「全自动生产 → 质检与数据回流」章节合流与终审面板", "modes": ["auto"], "availability_key": "always_ready" },
+    "X00": { "plain_name": "三铁律防自研与商业合规总控", "layer": "background_auto", "object_type": "system_bg", "entry": "系统构建与运行时自动门禁保障", "modes": ["auto"], "availability_key": "always_ready" },
+    "X01": { "plain_name": "多显卡硬件资格认证与算力池管理", "layer": "background_auto", "object_type": "system_bg", "entry": "后台自动按显存分流；「设置 → 本地算力电脑」可视化查看", "modes": ["auto"], "availability_key": "cluster_6gpu" },
+    "X02": { "plain_name": "外接多厂商 AI 编剧大脑与离线交接包", "layer": "pro_inspector", "object_type": "system_bg", "entry": "顶栏「账号切换」与「设置 → AI 大脑与账号」", "modes": ["guided", "assisted", "auto"], "availability_key": "always_ready" },
+    "X03": { "plain_name": "全球热点趋势雷达与高潜选题提炼", "layer": "commercial_hub", "object_type": "campaign", "entry": "「素材与出海 → 热点雷达」一键拉取并直接立项或拆解", "modes": ["auto", "guided", "assisted"], "availability_key": "always_ready" },
+    "X04": { "plain_name": "参考片/爆款双片逐镜拆解与镜头节拍分析", "layer": "commercial_hub", "object_type": "campaign", "entry": "「素材与出海 → 逐镜拆解」或从视频情境操作条一键送入", "modes": ["auto", "assisted", "manual"], "availability_key": "always_ready" },
+    "X05": { "plain_name": "跨文化原创本土化改编与原创度安全复核", "layer": "commercial_hub", "object_type": "campaign", "entry": "「素材与出海 → 跨市场量产」（自动承接拆解结果）", "modes": ["auto", "guided"], "availability_key": "always_ready" },
+    "X06": { "plain_name": "结构化批量变体生产、算力复用与播放数据回流学习", "layer": "commercial_hub", "object_type": "campaign", "entry": "「跨市场量产」「全自动批量变体」与「全网浏览量监察」一键闭环", "modes": ["auto"], "availability_key": "always_ready" },
+    "X07": { "plain_name": "全站统一能力认知、主动呈现与四模式连续体验", "layer": "home_showcase", "object_type": "project", "entry": "首页全景、情境任务条、结果延伸栏与全局 AI 引导助手", "modes": ["guided", "assisted", "manual", "auto"], "availability_key": "always_ready" },
+    "X08": { "plain_name": "正式安装包发行与实机多卡生产验证", "layer": "background_auto", "object_type": "system_bg", "entry": "无黑框桌面安装版、开机自启与工作室副屏大屏", "modes": ["auto"], "availability_key": "cluster_6gpu" }
+  }
+}

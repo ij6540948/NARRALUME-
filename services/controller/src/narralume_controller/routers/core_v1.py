@@ -277,6 +277,222 @@ async def get_health(db: Session = Depends(get_db)):
     }
 
 
+def _load_ux_capability_map_cfg() -> dict[str, Any]:
+    from ..paths import find_resource
+
+    p = find_resource("config", "ux_capability_map.json")
+    if p and p.is_file():
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"schema_version": "narralume-ux-map/v1", "creation_modes": [], "standalone_quick_tasks": [], "starter_recipes": [], "contextual_actions": {}, "effect_previews": {}, "module_ux_presentations": {}}
+
+
+@router.get("/ux/capability-map")
+def get_ux_capability_map(db: Session = Depends(get_db)):
+    """Serve config-driven 584-to-UX capability presentation map merged with LIVE honest host availability."""
+    from adapters.voice_dictation import get_dictation_capabilities
+
+    cfg = _load_ux_capability_map_cfg()
+    workers = db.scalars(select(WorkerModel)).all()
+    video_workers = [w for w in workers if w.pool == "video" and w.health == "online"]
+    aux_workers = [w for w in workers if w.pool in {"aux_cuda", "aux_amd"} and w.health == "online"]
+    dict_cap = get_dictation_capabilities(db)
+    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
+    cog = probe_provider_capabilities(active_conn.provider_id if active_conn else None)
+    has_video_gpu = len(video_workers) > 0
+    has_aux_gpu = len(aux_workers) > 0
+    has_asr = bool(dict_cap.get("faster_whisper_local") or dict_cap.get("server_asr_ready"))
+    has_ai_brain = bool(cog.get("live_llm_available"))
+
+    live_availability = {
+        "always_ready": {"ready": True, "label": "本机立即可用", "detail": "无需额外算力机或模型权重，打开即可直接操作"},
+        "image_generation": {
+            "ready": has_video_gpu,
+            "label": f"本机 GPU 就绪（{len(video_workers)} 台）" if has_video_gpu else "待接入主力 GPU",
+            "detail": "本机已连入主力算力节点（需启动 ComfyUI 推理引擎后出图）" if has_video_gpu else "当前无在线主力显卡节点，任务提交后将真实排队等待上线",
+        },
+        "video_generation": {
+            "ready": has_video_gpu,
+            "label": f"主力视频卡在线（{len(video_workers)} 台）" if has_video_gpu else "待接入主力 GPU",
+            "detail": "主力显卡在线，支持 MiniMax H3 / Wan 2.2 等引擎出片（需 ComfyUI 就绪）" if has_video_gpu else "待接入 RTX 50 系算力机或使用云端订阅出片通道",
+        },
+        "video_enhance": {
+            "ready": has_video_gpu,
+            "label": "超分/补帧就绪" if has_video_gpu else "待接入主力显卡",
+            "detail": "支持 4K 超分增强与 60fps 流畅补帧（需主力显卡引擎就绪）" if has_video_gpu else "需主力显卡节点在线后执行",
+        },
+        "audio_studio": {
+            "ready": has_aux_gpu or has_asr,
+            "label": "专业音频辅助节点在线" if has_aux_gpu else "基础配音与离线字幕就绪（高级克隆/口型待接入音频节点）",
+            "detail": "独立音频辅助算力节点在线，支持神经声音克隆、口型同步与 AI 配乐" if has_aux_gpu else "本机已支持语音口述、离线语音转字幕、基础配音与人声降噪；高级情绪克隆、人物口型同步与 AI 配乐需部署音频辅助节点",
+        },
+        "asr_local": {
+            "ready": has_asr,
+            "label": "本机离线语音识别已就绪" if has_asr else "待安装本地语音识别引擎",
+            "detail": "支持离线高精度中文/多语语音识别与 SRT 字幕生成" if has_asr else "尚未检测到本机离线语音识别引擎",
+        },
+        "sam3_or_image_edit": {
+            "ready": has_video_gpu,
+            "label": "局部涂抹改图就绪（智能点选待补齐分割模型）" if has_video_gpu else "待接入主力显卡",
+            "detail": "画笔遮罩改图、换装、扩图可用；一键悬停智能点选物体需额外补齐分割模型权重",
+        },
+        "sam3_or_video_edit": {
+            "ready": has_video_gpu,
+            "label": "视频局部编辑就绪（自动追踪待补齐分割模型）" if has_video_gpu else "待接入主力显卡",
+            "detail": "支持首尾帧控制、区间重拍、末帧续写与动作迁移；全自动物体追踪遮罩需补齐分割模型权重",
+        },
+        "lora_or_ref_pack": {
+            "ready": True,
+            "label": "参考资产包立即可用（自定义微调待装训练组件）",
+            "detail": "角色/服装/场景参考包零训练立即可锁脸；自定义数字分身微调训练需在主力显卡安装训练组件",
+        },
+        "cluster_6gpu": {
+            "ready": len(video_workers) >= 2,
+            "label": f"当前 {len(video_workers)} 台主力卡 + {len(aux_workers)} 台辅助卡在线",
+            "detail": "多机并发与 10GbE 集群压测将在接入多台算力机后自动解锁全速并行",
+        },
+        "ai_brain": {
+            "ready": has_ai_brain,
+            "label": f"已连接 AI 大脑 ({cog.get('active_provider_id') or 'LLM'})" if has_ai_brain else "本地模式（可随时在设置连接外接 AI 订阅）",
+            "detail": "已连接实时外接 AI 编剧/导演大脑" if has_ai_brain else "当前支持本地规则编剧、离线交接包及全部剪辑/渲染能力",
+        },
+    }
+    return {
+        **cfg,
+        "live_availability": live_availability,
+        "summary": {
+            "video_50xx_online": len(video_workers),
+            "aux_3050_online": len(aux_workers),
+            "asr_local_ready": has_asr,
+            "ai_brain_ready": has_ai_brain,
+        },
+    }
+
+
+@router.post("/ux/starter-recipes/{recipe_id}/clone")
+def clone_starter_recipe(recipe_id: str, payload: dict[str, Any] | None = None, db: Session = Depends(get_db)):
+    """Safely clone an editable starter template project from config/ux_capability_map.json (never fakes media)."""
+    cfg = _load_ux_capability_map_cfg()
+    recipe = next((r for r in (cfg.get("starter_recipes") or []) if str(r.get("id")) == recipe_id), None)
+    if not recipe:
+        raise HTTPException(status_code=404, detail={"code": "starter_recipe_not_found", "message": f"未找到教学样板 {recipe_id}"})
+    req_body = payload or {}
+    target_mode = str(req_body.get("mode") or recipe.get("recommended_mode") or "guided")
+    if target_mode not in {"guided", "assisted", "manual", "auto"}:
+        target_mode = "guided"
+    aspect = str(recipe.get("aspect") or "16:9")
+    w, h = (1080, 1920) if aspect == "9:16" else (1920, 1080)
+    scenes = list(recipe.get("scenes") or [])
+    rev_id = str(uuid.uuid4())
+    total_f = max(96, len(scenes) * 96)
+
+    proj = ProjectModel(
+        title=f"[样板副本] {recipe.get('title', '教学样板')[:28]}",
+        prompt=str(recipe.get("prompt") or ""),
+        active_mode=target_mode,
+        status="draft",
+        current_revision=rev_id,
+        settings={
+            "fps": {"num": 24, "den": 1},
+            "aspect": aspect,
+            "width": w,
+            "height": h,
+            "duration_seconds": 30 if (total_f // 24) <= 35 else 60,
+            "audio_sample_rate": 48000,
+            "starter_recipe_id": recipe_id,
+            "is_starter_template_copy": True,
+        },
+        script_data={"logline": str(recipe.get("prompt") or ""), "scenes": scenes},
+    )
+    db.add(proj)
+    db.flush()
+
+    created_shots: list[ShotModel] = []
+    v1_clips: list[dict[str, Any]] = []
+    t1_clips: list[dict[str, Any]] = []
+    cursor_f = 0
+    for idx, sc in enumerate(scenes, start=1):
+        dur_f = 96
+        title_s = str(sc.get("title") or f"镜 {idx:02d}")
+        summary_s = str(sc.get("summary") or "")
+        dlg_list = [str(x) for x in (sc.get("dialogue") or []) if str(x).strip()]
+        shot_row = ShotModel(
+            project_id=proj.id,
+            scene_id=str(sc.get("scene_id") or f"scene-{idx:02d}"),
+            order_index=idx,
+            title=title_s,
+            duration_frames=dur_f,
+            prompt=f"{summary_s} {recipe.get('prompt', '')}".strip(),
+            camera={"shot_size": "MS" if idx % 2 else "CU", "movement": "push_in" if idx == 1 else "static", "lens_mm": 35},
+            locked=False,
+            status="draft",
+        )
+        db.add(shot_row)
+        db.flush()
+        created_shots.append(shot_row)
+        v1_clips.append({
+            "id": f"clip-v1-{idx}",
+            "shot_id": shot_row.id,
+            "asset_id": shot_row.id,
+            "label": title_s,
+            "timeline_start_frame": cursor_f,
+            "timeline_duration_frames": dur_f,
+            "source_pts": 0,
+            "transitions": ["dissolve"] if idx < len(scenes) else [],
+            "effects": [],
+            "keyframes": [],
+        })
+        if dlg_list:
+            t1_clips.append({
+                "id": f"clip-t1-{idx}",
+                "asset_id": f"sub-{idx}",
+                "label": dlg_list[0][:18],
+                "text": dlg_list[0],
+                "timeline_start_frame": cursor_f + 4,
+                "timeline_duration_frames": dur_f - 8,
+                "source_pts": 0,
+                "transitions": [],
+                "effects": [],
+                "keyframes": [],
+            })
+        cursor_f += dur_f
+
+    proj.timeline_data = {
+        "id": f"tl-{uuid.uuid4().hex[:8]}",
+        "revision_id": rev_id,
+        "fps": {"num": 24, "den": 1},
+        "audio_sample_rate": 48000,
+        "color_config": {"ocio_profile": "ACEScg-Rec709", "exposure": 0, "contrast": 0, "highlights": 0, "shadows": 0, "saturation": 0},
+        "audio_config": {"loudness_lufs": -14, "sidechain_ducking": True, "dialogue_eq": True},
+        "markers": [],
+        "tracks": [
+            {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "muted": False, "locked": False, "clips": []},
+            {"id": "V1", "name": "视频轨", "kind": "video", "order": 1, "muted": False, "locked": False, "clips": v1_clips},
+            {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "muted": False, "locked": False, "clips": t1_clips},
+            {"id": "A1", "name": "对话轨", "kind": "audio", "order": 3, "muted": False, "locked": False, "clips": []},
+            {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "muted": False, "locked": False, "clips": []},
+            {"id": "A3", "name": "音效轨", "kind": "audio", "order": 5, "muted": False, "locked": False, "clips": []},
+        ],
+    }
+    db.add(
+        RevisionModel(
+            id=rev_id,
+            project_id=proj.id,
+            parent_id=None,
+            command="ux.starter_recipe.clone",
+            delta={"recipe_id": recipe_id, "mode": target_mode},
+            snapshot={"title": proj.title, "prompt": proj.prompt, "settings": proj.settings, "script_data": proj.script_data, "timeline_data": proj.timeline_data},
+            digest=canonical_sha256({"title": proj.title, "recipe_id": recipe_id, "shots": len(created_shots)}),
+        )
+    )
+    emit_event(db, "ux.starter_recipe.cloned", {"project_id": proj.id, "recipe_id": recipe_id, "mode": target_mode}, project_id=proj.id)
+    db.commit()
+    db.refresh(proj)
+    return _serialize_project(proj, created_shots)
+
+
 # 2. POST /api/v1/pairing/issue & POST /api/v1/pairing/redeem (One-Time SHA-256 TTL Pairing Codes)
 def _pairing_codes_path() -> Path:
     p = settings.resolved_data_dir() / "pairing_codes.json"

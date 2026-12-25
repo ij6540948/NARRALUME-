@@ -284,7 +284,7 @@ export const ViralOriginalityAuditCard: React.FC<OriginalityPanelProps> = ({ sim
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--text)]">
           <Sparkles className="h-4 w-4 text-[var(--accent)]" />
-          <span>四维原创合规体检（实测门禁）</span>
+          <span>四维原创度安全复核</span>
         </div>
         <span
           className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
@@ -307,7 +307,7 @@ export const ViralOriginalityAuditCard: React.FC<OriginalityPanelProps> = ({ sim
         </span>
       </div>
       <p className="text-[12px] leading-relaxed text-[var(--muted)]">
-        严格基于真实 TF-IDF、叙事节拍、多帧 dHash 与音频 BPM 实测输出；未生成画面/音轨前绝不伪造高分。
+        从台词原创度、叙事节拍、画面构图与音频节奏四个维度自动复核；未生成画面或音轨前保留待检状态。
       </p>
       <div className="space-y-2.5 text-[12px]">
         {dimRows.map((dim) => (

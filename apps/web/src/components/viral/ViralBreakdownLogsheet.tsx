@@ -145,19 +145,57 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
             </span>
           </div>
 
-          <VisualAssetPicker
-            assets={libraryAssets}
-            selectedIds={selectedRefAssetId ? [selectedRefAssetId] : []}
-            onChange={(ids) => onSelectRefAsset(ids[0] || '')}
-            mode="single"
-            filterMime="video/"
-            compact
-            projectId={projectId}
-            allowUpload
-            uploadLabel="上传参考视频"
-            emptyHint="拖入或点击上传 MP4 / MOV 参考视频，实时进行帧级拉片与关键帧提取"
-            onUploaded={onAssetUploaded}
-          />
+          {/* Top Primary URL Ingest + Rights Permission + Analyze CTA (Always immediately visible!) */}
+          <div className="space-y-2.5 rounded-xl border border-[var(--accent)]/35 bg-[var(--bg)]/65 p-3">
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={refUrl}
+                onChange={(e) => onRefUrlChange(e.target.value)}
+                placeholder="粘贴爆款视频链接（B站 / YouTube / Vimeo / 抖音 / TikTok），或下方选择本地视频…"
+                className="min-w-[200px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12.5px]"
+              />
+              <select
+                value={refPermission}
+                onChange={(e) => onPermissionChange(e.target.value as 'owned' | 'licensed' | 'public_reference_abstract_only')}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[12px]"
+              >
+                <option value="owned">自有版权（可下载分析）</option>
+                <option value="licensed">已获授权（可下载分析）</option>
+                <option value="public_reference_abstract_only">公开参考（仅抽象结构）</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
+                <input
+                  type="checkbox"
+                  checked={autoDownloadUrl}
+                  disabled={refPermission === 'public_reference_abstract_only'}
+                  onChange={(e) => onAutoDownloadChange(e.target.checked)}
+                  className="accent-[var(--accent)]"
+                />
+                <span>有权链接自动拉取本地画质代理并生成版权存证</span>
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onAnalyze}
+                  className="btn-iris rounded-full px-5 py-2 text-[12.5px] font-medium disabled:opacity-60"
+                >
+                  {busy ? '正在逐镜拆解…' : '开始逐镜拆解'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="breakdown-proceed-adapt-btn"
+                  onClick={onProceedAdapt}
+                  className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                >
+                  送入跨市场改编 →
+                </button>
+              </div>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="cinema-monitor overflow-hidden rounded-[14px]">
@@ -204,47 +242,19 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* URL Ingest + Rights Permission */}
-          <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                value={refUrl}
-                onChange={(e) => onRefUrlChange(e.target.value)}
-                placeholder="或粘贴爆款视频链接（B站 / YouTube / Vimeo / 抖音 / TikTok）…"
-                className="min-w-[200px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12.5px]"
-              />
-              <select
-                value={refPermission}
-                onChange={(e) => onPermissionChange(e.target.value as 'owned' | 'licensed' | 'public_reference_abstract_only')}
-                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[12px]"
-              >
-                <option value="owned">自有版权（可下载分析）</option>
-                <option value="licensed">已获授权（可下载分析）</option>
-                <option value="public_reference_abstract_only">公开参考（仅抽象结构）</option>
-              </select>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
-                <input
-                  type="checkbox"
-                  checked={autoDownloadUrl}
-                  disabled={refPermission === 'public_reference_abstract_only'}
-                  onChange={(e) => onAutoDownloadChange(e.target.checked)}
-                  className="accent-[var(--accent)]"
-                />
-                <span>有权链接自动拉取本地画质代理并生成版权存证</span>
-              </label>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onAnalyze}
-                className="btn-iris rounded-full px-5 py-2 text-[12.5px] font-medium disabled:opacity-60"
-              >
-                {busy ? '正在逐镜拆解…' : '开始逐镜拆解'}
-              </button>
-            </div>
-          </div>
+          <VisualAssetPicker
+            assets={libraryAssets}
+            selectedIds={selectedRefAssetId ? [selectedRefAssetId] : []}
+            onChange={(ids) => onSelectRefAsset(ids[0] || '')}
+            mode="single"
+            filterMime="video/"
+            compact
+            projectId={projectId}
+            allowUpload
+            uploadLabel="上传本地参考视频"
+            emptyHint="拖入或点击上传 MP4 / MOV 参考视频，实时进行帧级拉片与关键帧提取"
+            onUploaded={onAssetUploaded}
+          />
 
           {/* Multi-Reference Fusion Bar (X04-08) */}
           {analyzedRefIds.length > 0 && (
@@ -286,11 +296,22 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
                 支持点选任意镜头精准拆点、合并或标注节奏功能（黄金 3 秒 / 冲突 / 反转 / CTA），实时写入原创配方。
               </p>
             </div>
-            {shots.length > 0 && (
-              <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)]">
-                {shots.length} 镜 · {mediaObserved ? '实测帧级' : '抽象骨架'}
-              </span>
-            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {shots.length > 0 && (
+                <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)]">
+                  {shots.length} 镜 · {mediaObserved ? '实测帧级' : '抽象骨架'}
+                </span>
+              )}
+              {(shots.length > 0 || videoMd) && (
+                <button
+                  type="button"
+                  onClick={onProceedAdapt}
+                  className="btn-iris rounded-full px-3 py-1 text-[11.5px] font-medium"
+                >
+                  送入跨市场改编 →
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Recipe Isolation Banner (X04-07) */}

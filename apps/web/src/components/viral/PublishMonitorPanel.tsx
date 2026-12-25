@@ -99,7 +99,7 @@ const MiniSparkline: React.FC<{ points: Array<{ t: string; v: number }> }> = ({ 
 
 export const PublishMonitorPanel: React.FC = () => {
   const navigate = useNavigate();
-  const { projects, backendOnline, setToast } = useStudioStore();
+  const { projects, backendOnline, setViralCampaign, setToast } = useStudioStore();
   const [items, setItems] = useState<PublishMonitorRecord[]>([]);
   const [summary, setSummary] = useState<Record<string, number>>({
     total_monitored: 0,
@@ -632,6 +632,54 @@ export const PublishMonitorPanel: React.FC = () => {
                     </button>
                   </div>
                 )}
+
+                {/* Loop-Closing Commercial Growth Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[11.5px]">
+                  <span className="text-[var(--muted-dim)]">数据驱动下一轮创作：</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetPid = item.project_id || projects[0]?.id || '';
+                        setViralCampaign({
+                          projectId: targetPid,
+                          targetMarket: item.market || 'US',
+                        });
+                        setToast(`已将《${item.title.slice(0, 16)}》带入跨市场量产页准备多语复制出海`);
+                        navigate('/media?tab=adapt');
+                      }}
+                      className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      爆款复制出海 →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetPid = item.project_id || projects[0]?.id;
+                        if (targetPid) {
+                          setToast('正在进入 AI 导演模式更换前 3 秒开场钩子重拍');
+                          navigate(`/projects/${targetPid}/assisted`);
+                        } else {
+                          navigate('/projects');
+                        }
+                      }}
+                      className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      换开场钩子重拍
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToast('请在跨市场量产右侧回流面板确认变体胜率因子，系统已同步关联工程');
+                        setViralCampaign({ projectId: item.project_id || projects[0]?.id || '' });
+                        navigate('/media?tab=adapt');
+                      }}
+                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                    >
+                      回流配方学习
+                    </button>
+                  </div>
+                </div>
 
                 {an?.alert_level === 'needs_manual_stats' && (
                   <div className="flex items-center gap-2 rounded-xl bg-[var(--surface-raised)]/80 px-3 py-2 text-[11.5px] text-[var(--muted)]">

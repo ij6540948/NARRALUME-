@@ -35,7 +35,9 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { AssetMentionInput } from '@/components/AssetMentionInput';
+import { BeforeAfterCompare } from '@/components/BeforeAfterCompare';
 import { FlowingNMark } from '@/components/BrandLogo';
+import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
@@ -82,12 +84,16 @@ export const AssistedPage: React.FC = () => {
     updateShot,
     addShot,
     submitShotGenerate,
+    activeShotId,
+    setActiveShotId,
+    sharedPlayheadFrame,
+    setSharedPlayheadFrame,
     setToast,
   } = useStudioStore();
 
   const pid = projectId || activeProjectId || projects[0]?.id || 'coast-light';
   const project = projects.find((p) => p.id === pid) || projects[0];
-  const [selectedShotIdx, setSelectedShotIdx] = useState(1);
+  const [selectedShotIdx, setSelectedShotIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState('opt-a');
   const [rightTab, setRightTab] = useState<'chat' | 'bible' | 'history'>('chat');
   const [chatInput, setChatInput] = useState('');
@@ -95,11 +101,12 @@ export const AssistedPage: React.FC = () => {
   const [playing, setPlaying] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
   const previewWrapRef = useRef<HTMLDivElement | null>(null);
-  const [playheadFrame, setPlayheadFrame] = useState(0);
+  const [playheadFrame, setPlayheadFrame] = useState(() => Math.max(0, sharedPlayheadFrame || 0));
   const [diffOpen, setDiffOpen] = useState(false);
   const [serverPreviewInfo, setServerPreviewInfo] = useState<string | null>(null);
   const [quickEditOpen, setQuickEditOpen] = useState(false);
   const [takesOpen, setTakesOpen] = useState(false);
+  const [takesCompareMode, setTakesCompareMode] = useState(false);
   const [studioDrawerOpen, setStudioDrawerOpen] = useState(false);
   const [cloudFlowOpen, setCloudFlowOpen] = useState(false);
   const [cloudFlowBusy, setCloudFlowBusy] = useState(false);
@@ -125,34 +132,52 @@ export const AssistedPage: React.FC = () => {
     if (projectId) selectProject(projectId);
   }, [projectId, backendOnline, selectProject]);
 
-  // Hydrate Story Bible dynamically from real project Reference Packs (ZERO hardcoded sample characters!)
+  // Hydrate Character & Visual Bible dynamically by merging BOTH Reference Packs and Characters (no clobber!)
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
-    narralumeApi
-      .listReferencePacks(project.id)
-      .then((res) => {
-        const mapped: CharacterBibleItem[] = (res.items || []).map((pk) => {
-          const attrs = (pk.attributes as Record<string, unknown> | undefined) || {};
-          return {
-            id: String(pk.id),
-            name: String(pk.name || '未命名设定'),
-            role:
-              pk.pack_type === 'character'
-                ? '角色参考包'
-                : pk.pack_type === 'scene'
-                  ? '场景参考包'
-                  : pk.pack_type === 'product'
-                    ? '道具参考包'
-                    : '风格预设',
-            appearance: String(pk.description || '已在参考资产包锁定视觉特征'),
-            costume: String(attrs.costume || pk.description || '随参考包保持一致'),
-            voice: '跟随项目配音设定',
-          };
+    Promise.all([
+      narralumeApi.listReferencePacks(project.id).catch(() => ({ items: [] })),
+      narralumeApi.listCharacters(project.id).catch(() => ({ items: [] })),
+    ]).then(([pkRes, chRes]) => {
+      const merged: CharacterBibleItem[] = [];
+      const seen = new Set<string>();
+      for (const c of chRes.items || []) {
+        const key = `${String(c.name || '').trim().toLowerCase()}`;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        merged.push({
+          id: String(c.id),
+          name: String(c.name),
+          role: String(c.role || '主角'),
+          appearance: String(c.appearance || '保持人物特征一致'),
+          costume: String(c.costume || '保持服装一致'),
+          voice: '锁定音色模板',
         });
-        setCharacters(mapped);
-      })
-      .catch(() => {});
-  }, [backendOnline, project?.id]);
+      }
+      for (const pk of pkRes.items || []) {
+        const key = `${String(pk.name || '').trim().toLowerCase()}`;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        const attrs = (pk.attributes as Record<string, unknown> | undefined) || {};
+        merged.push({
+          id: String(pk.id),
+          name: String(pk.name || '未命名设定'),
+          role:
+            pk.pack_type === 'character'
+              ? '角色参考包'
+              : pk.pack_type === 'scene'
+                ? '场景参考包'
+                : pk.pack_type === 'product'
+                  ? '道具参考包'
+                  : '风格预设',
+          appearance: String(pk.description || '已在参考资产包锁定视觉特征'),
+          costume: String(attrs.costume || pk.description || '随参考包保持一致'),
+          voice: '跟随项目配音设定',
+        });
+      }
+      setCharacters(merged);
+    });
+  }, [backendOnline, project?.id, rightTab]);
 
   // Real-time job polling for AI Assisted live visual execution dock
   useEffect(() => {
@@ -179,7 +204,7 @@ export const AssistedPage: React.FC = () => {
   );
   const failedJobsList = liveJobs.filter((j) => String(j.state || '').toLowerCase() === 'failed');
   const completedJobsCount = liveJobs.filter((j) => String(j.state || '').toLowerCase() === 'succeeded').length;
-  const aiProgressPct = liveJobs.length > 0 ? Math.round((completedJobsCount / liveJobs.length) * 100) : null;
+  const aiProgressPct = activeJobsList.length > 0 && liveJobs.length > 0 ? Math.round((completedJobsCount / liveJobs.length) * 100) : null;
 
   const formatAuditEventTitle = (evt: string): string => {
     const map: Record<string, string> = {
@@ -223,29 +248,20 @@ export const AssistedPage: React.FC = () => {
         .then((res) => setAgentAuditLogs(res.items ?? []))
         .catch(() => {});
     }
-    if (rightTab === 'bible') {
-      narralumeApi
-        .listCharacters(project.id)
-        .then((res) => {
-          if (res.items && res.items.length > 0) {
-            setCharacters(
-              res.items.map((c) => ({
-                id: String(c.id),
-                name: String(c.name),
-                role: String(c.role || '主角'),
-                appearance: String(c.appearance || '保持人物特征一致'),
-                costume: String(c.costume || '保持服装一致'),
-                voice: '锁定音色模板',
-              })),
-            );
-          }
-        })
-        .catch(() => {});
-    }
   }, [backendOnline, project?.id, rightTab]);
 
   const shots = project?.shots ?? [];
   const totalFrames = Math.max(120, shots.reduce((acc, s) => acc + (s.duration_frames || 144), 0));
+
+  useEffect(() => {
+    if (!activeShotId || shots.length === 0) return;
+    const foundIdx = shots.findIndex((s) => s.id === activeShotId);
+    if (foundIdx >= 0) setSelectedShotIdx(foundIdx);
+  }, [activeShotId, shots]);
+
+  useEffect(() => {
+    setSharedPlayheadFrame(playheadFrame);
+  }, [playheadFrame, setSharedPlayheadFrame]);
 
   // Real interactive 24fps playback advancing playheadFrame & syncing active shot
   useEffect(() => {
@@ -301,7 +317,7 @@ export const AssistedPage: React.FC = () => {
       : [
           {
             role: 'director' as const,
-            text: `已加载工程《${project.title}》（共 ${shots.length} 镜）。输入任意自然语言导演指令即可由 5 节点导演组生成可执行修改方案，已锁定镜头受保护。`,
+            text: `已加载工程《${project.title}》（共 ${shots.length} 镜）。输入任意自然语言导演指令即可由 AI 导演协作组生成可执行修改方案，已锁定镜头受保护。`,
             proposals: [],
           },
         ]) ||
@@ -335,6 +351,7 @@ export const AssistedPage: React.FC = () => {
 
   const jumpToShot = (idx: number) => {
     setSelectedShotIdx(idx);
+    if (shots[idx]?.id) setActiveShotId(shots[idx].id);
     let start = 0;
     for (let i = 0; i < idx; i++) start += shots[i]?.duration_frames || 144;
     setPlayheadFrame(start);
@@ -487,7 +504,7 @@ export const AssistedPage: React.FC = () => {
               className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>切入手动微调</span>
+              <span>切入专业多轨精剪</span>
             </button>
           </div>
         </div>
@@ -849,42 +866,82 @@ export const AssistedPage: React.FC = () => {
 
             {/* Multi-Take Candidate Comparison Drawer */}
             {takesOpen && activeShot && (
-              <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
-                <div className="flex items-center justify-between">
+              <div className="mt-2.5 space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-[var(--text)]">镜头 {safeIdx + 1} · 多 Take 候选对比挑选</span>
-                  <button
-                    type="button"
-                    disabled={activeShot.locked}
-                    onClick={() => submitShotGenerate(project.id, activeShot.id)}
-                    className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-0.5 text-[11px] text-[var(--accent)] disabled:opacity-40"
-                  >
-                    + 拍新候选 Take
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {shotTakes.map((tk) => {
-                    const picked = tk.id === activeTakeId;
-                    return (
+                  <div className="flex items-center gap-1.5">
+                    {shotTakes.length >= 2 && (
                       <button
-                        key={tk.id}
                         type="button"
-                        onClick={() => handleSelectTake(tk)}
-                        className={`flex items-center gap-2.5 rounded-xl border p-2 text-left ${
-                          picked ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
+                        onClick={() => setTakesCompareMode((v) => !v)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                          takesCompareMode ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
                         }`}
                       >
-                        <MediaPreview src={tk.preview_url} alt={tk.label} className="h-12 w-20 shrink-0 rounded-lg object-cover" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1 font-medium text-[var(--text)]">
-                            <span className="truncate">{tk.label}</span>
-                            {picked && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />}
-                          </div>
-                          <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{tk.note}</div>
-                        </div>
+                        {takesCompareMode ? '返回列表' : '左右滑块对比'}
                       </button>
-                    );
-                  })}
+                    )}
+                    {backendOnline && shotTakes.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const sel = await narralumeApi.autoSelectBestTake(project.id, activeShot.id);
+                            await selectProject(project.id);
+                            setToast(`AI 选片完成：${sel.rationale || '已锁定最佳候选版本'}`);
+                          } catch (err) {
+                            setToast(`AI 智能选片提示：${String(err)}`);
+                          }
+                        }}
+                        className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        AI 智能选优
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={activeShot.locked}
+                      onClick={() => submitShotGenerate(project.id, activeShot.id)}
+                      className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-0.5 text-[11px] text-[var(--accent)] disabled:opacity-40"
+                    >
+                      + 拍新候选 Take
+                    </button>
+                  </div>
                 </div>
+                {takesCompareMode && shotTakes.length >= 2 && shotTakes[0]?.preview_url && (activeTake?.preview_url || shotTakes[1]?.preview_url) ? (
+                  <BeforeAfterCompare
+                    beforeUrl={shotTakes[0].preview_url}
+                    afterUrl={(activeTake && activeTake.id !== shotTakes[0].id ? activeTake.preview_url : shotTakes[1].preview_url) || shotTakes[0].preview_url}
+                    beforeLabel={shotTakes[0].label}
+                    afterLabel={activeTake && activeTake.id !== shotTakes[0].id ? activeTake.label : shotTakes[1].label}
+                    mediaType={shotTakes[0].preview_url.endsWith('.mp4') ? 'video' : 'image'}
+                  />
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {shotTakes.map((tk) => {
+                      const picked = tk.id === activeTakeId;
+                      return (
+                        <button
+                          key={tk.id}
+                          type="button"
+                          onClick={() => handleSelectTake(tk)}
+                          className={`flex items-center gap-2.5 rounded-xl border p-2 text-left ${
+                            picked ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
+                          }`}
+                        >
+                          <MediaPreview src={tk.preview_url} alt={tk.label} className="h-12 w-20 shrink-0 rounded-lg object-cover" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1 font-medium text-[var(--text)]">
+                              <span className="truncate">{tk.label}</span>
+                              {picked && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />}
+                            </div>
+                            <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{tk.note}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -937,14 +994,27 @@ export const AssistedPage: React.FC = () => {
                 <Maximize2 className="h-4 w-4" />
               </button>
             </div>
+            {activeShot && (
+              <div className="mt-2 border-t border-[var(--border-subtle)] pt-2">
+                <ContextualActionBar
+                  compact
+                  objectType="video"
+                  projectId={project.id}
+                  shotId={activeShot.id}
+                  previewUrl={activeTake?.preview_url || activeShot.preview_url || undefined}
+                  label={activeShot.title}
+                  onExtendShot={() => submitShotGenerate(project.id, activeShot.id, 'video.extend')}
+                />
+              </div>
+            )}
           </section>
 
-          {/* Right 3-Tab Panel: AI 导演对话 | 故事圣经与角色锁 | 版本历史 */}
+          {/* Right 3-Tab Panel: AI 导演对话 | 角色与世界观 | 版本历史 */}
           <aside className="surface-card flex flex-col overflow-hidden p-4">
             <div className="mb-3 flex items-center gap-1 rounded-xl bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'chat', label: 'AI 导演', icon: Sparkles },
-                { id: 'bible', label: '故事圣经', icon: BookOpen },
+                { id: 'bible', label: '角色与世界观', icon: BookOpen },
                 { id: 'history', label: '版本历史', icon: History },
               ].map((t) => {
                 const Icon = t.icon;
@@ -975,14 +1045,14 @@ export const AssistedPage: React.FC = () => {
                       onClick={() => setPlanningDepth('normal')}
                       className={`whitespace-nowrap rounded-full px-2.5 py-0.5 ${planningDepth === 'normal' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
                     >
-                      常规规划
+                      快速出方案
                     </button>
                     <button
                       type="button"
                       onClick={() => setPlanningDepth('deep')}
                       className={`whitespace-nowrap rounded-full px-2.5 py-0.5 ${planningDepth === 'deep' ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`}
                     >
-                      深度自检
+                      深度复核方案
                     </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
@@ -1099,7 +1169,7 @@ export const AssistedPage: React.FC = () => {
                           <div>{m.text}</div>
                           {m.critic_warnings && m.critic_warnings.length > 0 && (
                             <div className="space-y-1 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)]/60 px-2.5 py-1.5 text-[11px] text-[var(--text)]">
-                              <div className="font-semibold text-[var(--accent)]">5 节点导演连续性自检</div>
+                              <div className="font-semibold text-[var(--accent)]">AI 导演连续性复核提示</div>
                               {m.critic_warnings.map((w, wi) => (
                                 <div key={wi}>· {w}</div>
                               ))}
@@ -1291,7 +1361,7 @@ export const AssistedPage: React.FC = () => {
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px]"
                   />
                   <button type="button" onClick={handleAddCharacterLock} className="btn-iris w-full rounded-lg py-1.5 text-[12px] font-medium">
-                    写入故事圣经并锁定
+                    写入角色设定并锁定
                   </button>
                 </div>
               </div>
@@ -1473,24 +1543,17 @@ export const AssistedPage: React.FC = () => {
           </Dialog.Portal>
         </Dialog.Root>
 
-        {/* Bottom Filmstrip Bar matching 03_AI辅助.png with comfortable dock clearance */}
+        {/* Bottom Shot Filmstrip Strip (No duplicate Play/Pause bar; quick prev/next shot + direct generate) */}
         <div className="surface-card mb-28 flex flex-wrap items-center justify-between gap-4 px-5 py-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setPlaying(!playing)}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text)]"
-            >
-              {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => jumpToShot(Math.max(0, safeIdx - 1))} title="上一镜" className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-1.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
+              <SkipBack className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={() => jumpToShot(Math.max(0, safeIdx - 1))} className="text-[var(--muted)] hover:text-[var(--text)]">
-              <SkipBack className="h-4 w-4" />
+            <button type="button" onClick={() => jumpToShot(Math.min(shots.length - 1, safeIdx + 1))} title="下一镜" className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-1.5 text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
+              <SkipForward className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={() => jumpToShot(Math.min(shots.length - 1, safeIdx + 1))} className="text-[var(--muted)] hover:text-[var(--text)]">
-              <SkipForward className="h-4 w-4" />
-            </button>
-            <span className="timecode text-[12.5px] text-[var(--muted)]">
-              {shots.length === 0 ? '00:00 / 00:00' : `${formatShortDuration(Math.min(playheadFrame, totalFrames))} / ${formatShortDuration(totalFrames)}`}
+            <span className="timecode text-[12px] text-[var(--muted)]">
+              {shots.length === 0 ? '共 0 镜' : `第 ${safeIdx + 1} / ${shots.length} 镜`}
             </span>
           </div>
 

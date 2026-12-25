@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -29,6 +29,7 @@ export interface LiveDockJobItem {
 
 interface LiveExecutionDockProps {
   visible?: boolean;
+  defaultMinimized?: boolean;
   modeLabel: string;
   statusTitle: string;
   statusSubtitle?: string;
@@ -59,6 +60,7 @@ interface LiveExecutionDockProps {
  */
 export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
   visible = true,
+  defaultMinimized = false,
   modeLabel,
   statusTitle,
   statusSubtitle,
@@ -81,7 +83,13 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
   onCancelJob,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [minimized, setMinimized] = useState(false);
+  const [minimized, setMinimized] = useState(defaultMinimized);
+
+  useEffect(() => {
+    if (isRunning || isPaused || isWaitingApproval || hasFailed) {
+      setMinimized(false);
+    }
+  }, [isRunning, isPaused, isWaitingApproval, hasFailed]);
 
   if (!visible) return null;
 
@@ -91,7 +99,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
         type="button"
         data-testid="live-execution-dock"
         onClick={() => setMinimized(false)}
-        className="fixed bottom-[70px] right-4 z-40 flex items-center gap-2.5 rounded-full border border-white/16 bg-[#141413]/92 px-4 py-2 text-[12px] font-medium text-white shadow-[var(--shadow-float)] backdrop-blur-2xl transition hover:border-white/35 md:bottom-5 md:right-6"
+        className="fixed bottom-[70px] right-4 z-40 flex items-center gap-2 rounded-full border border-white/16 bg-[#141413]/92 px-3.5 py-1.5 text-[11.5px] font-medium text-white shadow-[var(--shadow-float)] backdrop-blur-2xl transition hover:border-white/35 md:bottom-3.5 md:right-5"
       >
         <span className="relative flex h-2 w-2">
           {isRunning && !isPaused && (
@@ -119,7 +127,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
   return (
     <div
       data-testid="live-execution-dock"
-      className="fixed bottom-[66px] left-1/2 z-40 w-[min(940px,calc(100vw-24px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-white/15 bg-[#121211]/92 text-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.82)] backdrop-blur-2xl transition-all md:bottom-4 md:left-[calc(68px+(100vw-68px)/2)] md:w-[min(940px,calc(100vw-104px))]"
+      className="fixed bottom-[66px] left-1/2 z-40 w-[min(920px,calc(100vw-24px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-white/15 bg-[#121211]/92 text-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.82)] backdrop-blur-2xl transition-all md:bottom-4 md:w-[min(920px,calc(100vw-48px))]"
     >
       {/* Razor-thin honest cinema illumination progress rail (indeterminate pulse when exact % unknown) */}
       <div className="relative h-[2.5px] w-full overflow-hidden bg-white/10">
@@ -231,7 +239,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
                   isWaitingApproval
                     ? 'bg-white text-[#111110]'
                     : isPaused

@@ -21,6 +21,7 @@ import {
   Upload,
 } from 'lucide-react';
 
+import { ContextualActionBar } from './ContextualActionBar';
 import { MediaLightboxModal, type LightboxAssetItem } from './MediaLightboxModal';
 import { MediaPreview } from './MediaPreview';
 import { formatFriendlyAssetName, getAssetMediaKindLabel } from './VisualAssetPicker';
@@ -64,6 +65,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   const [copyTargetProjectId, setCopyTargetProjectId] = useState('');
   const [quotaInfo, setQuotaInfo] = useState<Record<string, unknown> | null>(null);
   const [showQuota, setShowQuota] = useState(false);
+  const [dupSummary, setDupSummary] = useState<{ total_groups: number; duplicate_groups: Array<Record<string, unknown>> } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(24);
 
@@ -308,15 +310,38 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
 
         <div className="flex items-center gap-2">
           {backendOnline && (
-            <button
-              type="button"
-              data-testid="asset-storage-quota-btn"
-              onClick={handleLoadQuota}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-            >
-              <HardDrive className="h-3.5 w-3.5" />
-              <span>空间与回收</span>
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="asset-duplicates-btn"
+                onClick={async () => {
+                  try {
+                    const res = await narralumeApi.listAssetDuplicates();
+                    setDupSummary(res);
+                    setToast(
+                      res.total_groups > 0
+                        ? `检测到 ${res.total_groups} 组重复素材（内容指纹完全一致），可勾选清理冗余项`
+                        : '扫描完成：素材库无重复文件，已全部内容寻址去重',
+                    );
+                  } catch (err) {
+                    setToast(`查重提示：${String(err)}`);
+                  }
+                }}
+                className="flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>查找重复</span>
+              </button>
+              <button
+                type="button"
+                data-testid="asset-storage-quota-btn"
+                onClick={handleLoadQuota}
+                className="flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                <HardDrive className="h-3.5 w-3.5" />
+                <span>空间与回收</span>
+              </button>
+            </>
           )}
           <div className="flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] p-0.5">
             <button
@@ -373,12 +398,28 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
         </div>
       )}
 
+      {dupSummary && (
+        <div className="surface-card flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[12px]">
+          <span className="text-[var(--text)]">
+            {dupSummary.total_groups > 0
+              ? `发现 ${dupSummary.total_groups} 组完全相同的重复素材，可结合下方多选栏批量清理`
+              : '素材库去重检查通过：当前无冗余重复文件'}
+          </span>
+          <button type="button" onClick={() => setDupSummary(null)} className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]">
+            关闭提示
+          </button>
+        </div>
+      )}
+
       {/* Multi-Select Batch Action Toolbar (A01-07, A02-07) */}
-      {selectedIds.length > 0 && (
+      {selectedIds.length > 0 && (() => {
+        const singleSelected = selectedIds.length === 1 ? assets.find((a) => a.id === selectedIds[0]) : undefined;
+        return (
         <div
           data-testid="asset-batch-bar"
-          className="surface-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/60 bg-[var(--accent-soft)]/50 px-4 py-3 text-[12px]"
+          className="surface-card space-y-2.5 border-[var(--accent)]/60 bg-[var(--accent-soft)]/50 px-4 py-3 text-[12px]"
         >
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 font-medium text-[var(--text)]">
             <CheckSquare className="h-4 w-4 text-[var(--accent)]" />
             <span>已选中 {selectedIds.length} 项素材</span>
@@ -437,7 +478,27 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
             </button>
           </div>
         </div>
-      )}
+        {singleSelected && (
+          <div className="border-t border-[var(--border-subtle)] pt-2">
+            <ContextualActionBar
+              compact
+              objectType={
+                (singleSelected.mime || '').startsWith('video/')
+                  ? 'video'
+                  : (singleSelected.mime || '').startsWith('audio/')
+                    ? 'audio'
+                    : 'image'
+              }
+              projectId={projectId}
+              assetId={singleSelected.id}
+              previewUrl={singleSelected.content_url || `/api/v1/assets/${singleSelected.id}/content`}
+              label={singleSelected.original_name}
+            />
+          </div>
+        )}
+        </div>
+        );
+      })()}
 
       {/* Grid or List View (A01-03) */}
       {visibleAssets.length === 0 ? (

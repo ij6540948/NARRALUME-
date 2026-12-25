@@ -35,6 +35,8 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
   const [durationSummary, setDurationSummary] = useState<Record<string, { count: number; avg_s: number; min_s: number; max_s: number }>>({});
   const [diagInfo, setDiagInfo] = useState<Record<string, unknown> | null>(null);
   const [backupReceipt, setBackupReceipt] = useState<string>('');
+  const [modelDownloads, setModelDownloads] = useState<Array<Record<string, unknown>>>([]);
+  const [unattendedBatches, setUnattendedBatches] = useState<Array<Record<string, unknown>>>([]);
 
   // Dynamic Composable Capability-Engine Registry state (all 13+ slots: lip-sync, TTS, video, image, enhance, music, SFX...)
   const [capRegistry, setCapRegistry] = useState<{
@@ -68,12 +70,14 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
 
   const refreshAll = async () => {
     if (!backendOnline) return;
-    const [cm, hm, jb, bm, cap] = await Promise.all([
+    const [cm, hm, jb, bm, cap, dl, ub] = await Promise.all([
       narralumeApi.listCustomModels().catch(() => ({ items: [] })),
       narralumeApi.matchModelsHardware().catch(() => ({ recommendations: [] })),
       narralumeApi.listJobs().catch(() => ({ items: [] })),
       narralumeApi.listBenchmarks().catch(() => ({ benchmarks: [], job_duration_summary: {} })),
       narralumeApi.listCapabilityEngines().catch(() => null),
+      narralumeApi.listModelDownloads().catch(() => ({ items: [] })),
+      narralumeApi.listUnattendedBatches().catch(() => ({ items: [] })),
     ]);
     setCustomModels(cm.items || []);
     setHwRecs(hm.recommendations || []);
@@ -81,6 +85,8 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
     setBenchmarks((bm.benchmarks || []).slice(0, 10));
     setDurationSummary(bm.job_duration_summary || {});
     if (cap) setCapRegistry(cap);
+    setModelDownloads((dl.items || []).slice(0, 8));
+    setUnattendedBatches((ub.items || []).slice(0, 8));
   };
 
   const handleSaveCapEngine = async () => {
@@ -783,6 +789,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                     enabled: true,
                   });
                   setToast(`已登记夜间无人值守批跑策略（包含 ${targetIds.length} 个工程 · 23:00 启动 · 温控 82°C 上限）`);
+                  await refreshAll();
                 } catch (err) {
                   setToast(`登记夜间批跑失败：${String(err)}`);
                 }
@@ -794,8 +801,36 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
           </div>
         </div>
         <p className="text-[12px] text-[var(--muted)]">
-          支持在多模型（FLUX / Qwen-Image-Edit / Wan 2.2 / MiniMax H3）间共享公共编码器与 VAE 组件、按优先级自动换出显存，以及开启温度受控的夜间无人值守成片队列。
+          支持在多模型间共享公共编码器与显存组件、按优先级自动换出显存，以及开启温度受控的夜间无人值守成片队列。
         </p>
+        {(unattendedBatches.length > 0 || modelDownloads.length > 0) && (
+          <div className="grid grid-cols-1 gap-2.5 pt-1 text-[11.5px] md:grid-cols-2">
+            {unattendedBatches.length > 0 && (
+              <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
+                <div className="font-semibold text-[var(--text)]">已登记夜间批跑计划 ({unattendedBatches.length})</div>
+                {unattendedBatches.map((b, i) => (
+                  <div key={String(b.id || i)} className="flex items-center justify-between gap-2 text-[var(--muted)]">
+                    <span className="truncate text-[var(--text)]">{String(b.name || '夜间批跑')}</span>
+                    <span className="timecode shrink-0">
+                      {String(b.start_hour_local ?? 23)}:00 · ≤{String(b.max_gpu_temp_c ?? 82)}°C
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {modelDownloads.length > 0 && (
+              <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
+                <div className="font-semibold text-[var(--text)]">模型权重下载队列 ({modelDownloads.length})</div>
+                {modelDownloads.map((d, i) => (
+                  <div key={String(d.id || i)} className="flex items-center justify-between gap-2 text-[var(--muted)]">
+                    <span className="truncate text-[var(--text)]">{String(d.filename || d.model_id || '模型权重')}</span>
+                    <span className="timecode shrink-0">{String(d.status || 'queued')}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* 5. Windows DPAPI Security, Autostart, Release Updates, Optional Components & Privacy Audit (A19-07/09/13, A24-10, A26-07/08/18, X01-07) */}

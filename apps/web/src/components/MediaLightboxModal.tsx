@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ExternalLink, Image as ImageIcon, Sparkles, Star, Tag, X } from 'lucide-react';
 
+import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { narralumeApi } from '@/lib/api';
 
 export interface LightboxAssetItem {
@@ -237,6 +238,18 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({
                   <span>设为当前项目封面</span>
                 </button>
               )}
+            </div>
+
+            <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
+              <div className="text-[11px] font-medium text-[var(--muted)]">基于此素材，直接继续创作</div>
+              <ContextualActionBar
+                compact
+                objectType={isVideo ? 'video' : isAudio ? 'audio' : 'image'}
+                projectId={projectId}
+                assetId={asset.id}
+                previewUrl={mediaUrl}
+                label={asset.original_name}
+              />
             </div>
 
             <div className="mt-auto space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[11px] text-[var(--muted)]">

@@ -15,6 +15,7 @@ import {
   Grip,
   Image as ImageIcon,
   Layers,
+  Mic,
   Monitor,
   Paperclip,
   Play,
@@ -25,6 +26,7 @@ import {
   Smartphone,
   Sparkles,
   SplitSquareHorizontal,
+  Wand2,
   X,
 } from 'lucide-react';
 
@@ -75,38 +77,48 @@ const MODE_OPTIONS: Array<{
   title: string;
   short: string;
   subtitle: string;
+  bestFor: string;
+  intentChip: string;
   image: string;
 }> = [
   {
     mode: 'guided',
-    tag: '01 · 轻松上手',
+    tag: '01 · 新手首选',
     title: '引导制作',
-    short: '引导向导',
-    subtitle: '创意、剧本、分镜到成片 5 步走完',
+    short: '引导制作',
+    subtitle: '从想法、剧本、分镜到成片 5 步手把手带你完成',
+    bestFor: '适合第一次用、只有模糊想法，不想研究参数与剪辑时',
+    intentChip: '我从零开始，希望系统一步步带我做完',
     image: '/studio-art/mode-guided.jpg',
   },
   {
     mode: 'assisted',
-    tag: '02 · 导演协同',
+    tag: '02 · 人机共创',
     title: 'AI 辅助导演',
-    short: 'AI 导演',
-    subtitle: '边聊边拍，多 Take 对比与随时回滚',
+    short: 'AI 辅助导演',
+    subtitle: '边聊边拍，多版对比、换装微调与差异预览回滚',
+    bestFor: '适合已有画面想法，想边口述边把控每镜构图与表演',
+    intentChip: '我有想法，想和 AI 导演边聊边微调每镜',
     image: '/studio-art/mode-assisted.jpg',
   },
   {
     mode: 'manual',
-    tag: '03 · 专业精剪',
+    tag: '03 · 精细掌控',
     title: '专业多轨精剪',
-    short: '多轨精剪',
-    subtitle: '时间线精修、电影调色、配音与字幕',
+    short: '专业多轨精剪',
+    subtitle: '六轨时间线、LUT 调色、关键帧、配音字幕与 AI 单镜精修',
+    bestFor: '适合已有本地视频/音频素材，或需要逐帧精剪调色混音',
+    intentChip: '我已有素材，或想自己精细剪辑与调色混音',
     image: '/studio-art/mode-manual.jpg',
   },
   {
     mode: 'auto',
-    tag: '04 · 批量工厂',
-    title: '全自动成片',
-    short: '全自动批量',
-    subtitle: '可视化流水线，随时暂停人工接管',
+    tag: '04 · 规模量产',
+    title: '全自动生产',
+    short: '全自动生产',
+    subtitle: '透明可视化流水线与批量变体，随时暂停人工接管',
+    bestFor: '适合批量产出多版本 A/B 测试片、多语种出海与夜间排产',
+    intentChip: '我给目标，希望 AI 自动批量排产并随时接管',
     image: '/studio-art/mode-auto.jpg',
   },
 ];
@@ -129,7 +141,22 @@ type StudioPillarId = 'workspaces' | 'creation' | 'global' | 'cluster';
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
-  const { projects, createProjectFromPrompt, selectProject, setToast, bootstrapping, backendOnline, videoWorkersOnline } = useStudioStore();
+  const {
+    projects,
+    createProjectFromPrompt,
+    cloneStarterRecipe,
+    selectProject,
+    updateScriptOutline,
+    updateGuidedStep,
+    openStudioDrawer,
+    openCopilot,
+    uxMap,
+    liveAvailability,
+    setToast,
+    bootstrapping,
+    backendOnline,
+    videoWorkersOnline,
+  } = useStudioStore();
   const [heroIdx, setHeroIdx] = useState(0);
   const [activePillar, setActivePillar] = useState<StudioPillarId>('workspaces');
   const [prompt, setPrompt] = useState('');
@@ -139,10 +166,15 @@ export const HomePage: React.FC = () => {
   const [pacing, setPacing] = useState<'cinematic' | 'short_drama' | 'commercial'>('cinematic');
   const [paramsOpen, setParamsOpen] = useState(false);
   const [refsOpen, setRefsOpen] = useState(false);
+  const [assetsOpen, setAssetsOpen] = useState(false);
+  const [vaultAssets, setVaultAssets] = useState<Array<{ id: string; name: string; mime: string; thumb?: string }>>([]);
+  const [selectedVaultAssetId, setSelectedVaultAssetId] = useState<string | null>(null);
   const [refPacks, setRefPacks] = useState<RefPackBrief[]>([]);
   const [attachedFramePreview, setAttachedFramePreview] = useState<string | null>(null);
   const [attachedFrameName, setAttachedFrameName] = useState<string>('');
   const [attachedFrameFile, setAttachedFrameFile] = useState<File | null>(null);
+  const [attachedMediaKind, setAttachedMediaKind] = useState<'image' | 'video' | 'audio' | null>(null);
+  const [cloningRecipeId, setCloningRecipeId] = useState<string | null>(null);
   const [projectFilter, setProjectFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -158,16 +190,17 @@ export const HomePage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!paramsOpen && !refsOpen) return;
+    if (!paramsOpen && !refsOpen && !assetsOpen) return;
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setParamsOpen(false);
         setRefsOpen(false);
+        setAssetsOpen(false);
       }
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [paramsOpen, refsOpen]);
+  }, [paramsOpen, refsOpen, assetsOpen]);
 
   useEffect(() => {
     if (!backendOnline) return;
@@ -181,6 +214,23 @@ export const HomePage: React.FC = () => {
             name: String(x.name || '未命名参考包'),
             pack_type: String(x.pack_type || 'character'),
           })),
+        );
+      })
+      .catch(() => {});
+    narralumeApi
+      .listAssets()
+      .then((res) => {
+        const items = (res.items || []) as Array<Record<string, unknown>>;
+        setVaultAssets(
+          items
+            .filter((a) => Boolean(a.content_url))
+            .slice(0, 12)
+            .map((a) => ({
+              id: String(a.id || ''),
+              name: String(a.original_name || a.id || '素材'),
+              mime: String(a.mime || ''),
+              thumb: typeof a.thumb_url === 'string' ? a.thumb_url : typeof a.content_url === 'string' && String(a.mime || '').startsWith('image/') ? a.content_url : undefined,
+            })),
         );
       })
       .catch(() => {});
@@ -203,12 +253,23 @@ export const HomePage: React.FC = () => {
         return acc;
       }, []);
 
-  const openGlobalStudio = (tab: 'image' | 'video' | 'camera') => {
-    window.dispatchEvent(new CustomEvent('narralume:open-studio', { detail: { tab } }));
+  const openGlobalStudio = (tab: 'image' | 'video' | 'audio' | 'camera', ctx?: { assetId?: string; previewUrl?: string; prompt?: string; subMode?: string }) => {
+    openStudioDrawer(tab, ctx || (prompt.trim() ? { prompt: prompt.trim() } : null));
   };
 
   const openFullAtlas = () => {
     window.dispatchEvent(new CustomEvent('narralume:open-atlas'));
+  };
+
+  const handleCloneRecipe = async (recipeId: string, recMode?: CreationMode) => {
+    if (cloningRecipeId) return;
+    setCloningRecipeId(recipeId);
+    try {
+      const created = await cloneStarterRecipe(recipeId, recMode);
+      navigate(`/projects/${created.id}/${recMode || created.active_mode || 'guided'}`);
+    } finally {
+      setCloningRecipeId(null);
+    }
   };
 
   const handleStart = async (overrideMode?: CreationMode) => {
@@ -216,7 +277,7 @@ export const HomePage: React.FC = () => {
     const targetMode = overrideMode || selectedMode;
     setBusy(true);
     try {
-      const basePrompt = prompt.trim() || '一位女孩在海岸寻找失落的灯塔';
+      const basePrompt = prompt.trim() || '我的新电影感短片工程';
       const pacingHint = pacing === 'short_drama' ? '（强钩子短剧节奏）' : pacing === 'commercial' ? '（商业广告质感）' : '';
       const proj = await createProjectFromPrompt(`${basePrompt}${pacingHint}`, targetMode, {
         aspect,
@@ -227,10 +288,20 @@ export const HomePage: React.FC = () => {
           const uploaded = await narralumeApi.uploadAssetFile(attachedFrameFile, proj.id);
           if (uploaded?.id) {
             await narralumeApi.setProjectCover(proj.id, String(uploaded.id)).catch(() => {});
+            if (attachedMediaKind === 'video') {
+              useStudioStore.getState().appendClipToTrack(proj.id, 'V1', {
+                asset_id: String(uploaded.id),
+                label: attachedFrameName || '上传视频',
+                duration_frames: 120,
+                preview_url: `/api/v1/assets/${uploaded.id}/content`,
+              });
+            }
           }
         } catch {
           // non-blocking
         }
+      } else if (selectedVaultAssetId && backendOnline) {
+        await narralumeApi.setProjectCover(proj.id, selectedVaultAssetId).catch(() => {});
       }
       navigate(`/projects/${proj.id}/${targetMode}`);
     } finally {
@@ -242,9 +313,28 @@ export const HomePage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      setPrompt(text.trim().slice(0, 1200));
-      setToast(`已载入文档《${file.name}》至创作台`);
+      const text = (await file.text()).trim();
+      const blocks = text
+        .split(/\r?\n\s*\r?\n+/)
+        .map((b) => b.trim())
+        .filter(Boolean);
+      const parsedScenes = (blocks.length >= 2 ? blocks : text.split(/\r?\n/).filter((l) => l.trim()))
+        .slice(0, 12)
+        .map((chunk, i) => ({
+          scene_id: `sc-${String(i + 1).padStart(2, '0')}`,
+          title: `第 ${i + 1} 场 · ${chunk.slice(0, 16)}`,
+          summary: chunk.slice(0, 260),
+        }));
+      if (parsedScenes.length > 0 && backendOnline) {
+        const proj = await createProjectFromPrompt(file.name.replace(/\.[^.]+$/, ''), 'guided', { aspect, duration_seconds: durationS });
+        await updateScriptOutline(proj.id, text.slice(0, 220), parsedScenes);
+        await updateGuidedStep(proj.id, 2);
+        setToast(`已将剧本《${file.name}》智能拆分为 ${parsedScenes.length} 个场次，直接进入剧本精修`);
+        navigate(`/projects/${proj.id}/guided`);
+      } else {
+        setPrompt(text.slice(0, 1200));
+        setToast(`已载入剧本《${file.name}》至创作台`);
+      }
     } catch {
       setToast('文档读取失败，请确认使用 UTF-8 文本格式');
     } finally {
@@ -256,10 +346,23 @@ export const HomePage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const localUrl = URL.createObjectURL(file);
+    const kind: 'image' | 'video' | 'audio' = file.type.startsWith('video/')
+      ? 'video'
+      : file.type.startsWith('audio/')
+        ? 'audio'
+        : 'image';
     setAttachedFramePreview(localUrl);
     setAttachedFrameName(file.name);
     setAttachedFrameFile(file);
-    setToast(`已载入参考画面《${file.name}》，点击开始创作时将自动绑定到新工程`);
+    setAttachedMediaKind(kind);
+    setSelectedVaultAssetId(null);
+    setToast(
+      kind === 'video'
+        ? `已载入视频《${file.name}》，可直接进多轨剪辑、逐镜拆解或局部精修`
+        : kind === 'audio'
+          ? `已载入音频《${file.name}》，可直接转字幕、降噪或驱动口型同步`
+          : `已载入参考图《${file.name}》，可直接图生视频、局部改图换装或立项`,
+    );
     e.target.value = '';
   };
 
@@ -421,9 +524,14 @@ export const HomePage: React.FC = () => {
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0.02)_0%,rgba(0,0,0,0.58)_100%)]"
           />
 
-          {/* Top Quiet Cinema Telemetry Whisper Bar (No loud button rows) */}
+          {/* Top Quiet Cinema Telemetry Whisper Bar (Clickable to inspect live local capability readiness) */}
           <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-center justify-between gap-4 px-5 pt-3 md:px-10">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-black/38 px-3 py-1 text-[11px] font-medium tracking-wide text-white/88 backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => openCopilot('')}
+              title="点击查看本机实时可用能力、GPU 算力与 AI 引导助手"
+              className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-black/38 px-3 py-1 text-[11px] font-medium tracking-wide text-white/88 backdrop-blur-md transition hover:border-white/35 hover:bg-black/55"
+            >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   backendOnline && videoWorkersOnline > 0
@@ -436,11 +544,11 @@ export const HomePage: React.FC = () => {
                   ? '正在连接叙光引擎…'
                   : backendOnline
                     ? videoWorkersOnline > 0
-                      ? `叙光引擎在线 · ${videoWorkersOnline} 台 GPU 算力就绪`
-                      : '叙光主控服务在线'
+                      ? `叙光引擎在线 · ${videoWorkersOnline} 台 GPU 算力就绪 · 点击查看全部能力`
+                      : '叙光主控服务在线 · 点击查看可用能力'
                     : '本地创作预览'}
               </span>
-            </div>
+            </button>
 
             <div className="hidden items-center gap-1.5 text-[11px] tracking-[0.16em] text-white/62 uppercase sm:flex">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--cinema-mark)]" />
@@ -529,7 +637,7 @@ export const HomePage: React.FC = () => {
                 <input
                   ref={frameInputRef}
                   type="file"
-                  accept="image/*,video/*"
+                  accept="image/*,video/*,audio/*"
                   onChange={handleFrameFile}
                   className="hidden"
                 />
@@ -544,10 +652,48 @@ export const HomePage: React.FC = () => {
                       handleStart();
                     }
                   }}
-                  placeholder="描述你想拍的故事、镜头画面或商业短片（例如：清晨薄雾中，女孩沿着黑礁海岸走向亮起微光的旧灯塔……）"
+                  placeholder="描述你想拍的故事、镜头画面或商业短片；也可以直接上传图片/视频/音频或点击下方教学样板开始……"
                   className="composer-input min-h-[70px] flex-1 resize-none bg-transparent py-0.5 text-[15px] leading-relaxed text-white placeholder:text-white/44"
                 />
               </div>
+
+              {/* Smart Media-Attached Contextual Bar (Zero Dead-End Upload!) */}
+              {(attachedFramePreview || selectedVaultAssetId) && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-white/14 bg-white/[0.06] px-3 py-1.5 text-[11px] text-white/85">
+                  <span className="text-white/60">已载入《{attachedFrameName || '素材'}》· 你可以直接：</span>
+                  {attachedMediaKind === 'video' ? (
+                    <>
+                      <button type="button" onClick={() => void handleStart('manual')} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                        直接进多轨精剪
+                      </button>
+                      <button type="button" onClick={() => openGlobalStudio('video', { assetId: selectedVaultAssetId || undefined, subMode: 'video_edit' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                        视频局部去物/精修
+                      </button>
+                      <button type="button" onClick={() => navigate(`/media?tab=breakdown${selectedVaultAssetId ? `&assetId=${encodeURIComponent(selectedVaultAssetId)}` : ''}`)} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                        爆款逐镜拆解
+                      </button>
+                    </>
+                  ) : attachedMediaKind === 'audio' ? (
+                    <>
+                      <button type="button" onClick={() => openGlobalStudio('audio', { assetId: selectedVaultAssetId || undefined, subMode: 'audio_clean' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                        自动转字幕 / 降噪
+                      </button>
+                      <button type="button" onClick={() => openGlobalStudio('audio', { assetId: selectedVaultAssetId || undefined, subMode: 'audio_lipsync' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                        驱动人物口型同步
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => openGlobalStudio('video', { assetId: selectedVaultAssetId || undefined })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                        直接图生视频
+                      </button>
+                      <button type="button" onClick={() => openGlobalStudio('image', { assetId: selectedVaultAssetId || undefined, subMode: 'image_edit' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                        局部改图 / 换装
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
 
               {/* Bottom Whisper Controls + Consolidated Visual Spec Pill + Primary CTA */}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 pt-2.5">
@@ -617,14 +763,82 @@ export const HomePage: React.FC = () => {
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => navigate('/media?tab=assets')}
-                    className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 transition hover:bg-white/10 hover:text-white"
-                  >
-                    <Paperclip className="h-3.5 w-3.5" />
-                    <span>选用素材</span>
-                  </button>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssetsOpen((v) => !v);
+                        setRefsOpen(false);
+                        setParamsOpen(false);
+                      }}
+                      className={`relative z-40 flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 transition ${
+                        assetsOpen ? 'bg-white/18 text-white' : 'hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      <Paperclip className="h-3.5 w-3.5" />
+                      <span>选用素材</span>
+                    </button>
+                    {assetsOpen && (
+                      <>
+                        <div className="fixed inset-0 z-30" onClick={() => setAssetsOpen(false)} />
+                        <div className="absolute bottom-10 left-0 z-40 w-[290px] rounded-2xl border border-white/16 bg-[#171716]/96 p-3 text-left text-white shadow-2xl backdrop-blur-xl">
+                          <div className="mb-2 flex items-center justify-between text-[11.5px] font-semibold text-white/85">
+                            <span>从素材库直接引用（不离开当前输入）</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAssetsOpen(false);
+                                navigate('/media?tab=assets');
+                              }}
+                              className="text-[11px] font-normal text-white/65 hover:text-white"
+                            >
+                              素材库 →
+                            </button>
+                          </div>
+                          {vaultAssets.length === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAssetsOpen(false);
+                                frameInputRef.current?.click();
+                              }}
+                              className="w-full rounded-xl border border-dashed border-white/20 px-3 py-3 text-center text-[11.5px] text-white/70 hover:border-white/40 hover:text-white"
+                            >
+                              暂无已入库素材 · 点击立刻从本地上传图片/视频/音频
+                            </button>
+                          ) : (
+                            <div className="max-h-48 space-y-1 overflow-y-auto">
+                              {vaultAssets.map((a) => (
+                                <button
+                                  key={a.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedVaultAssetId(a.id);
+                                    setAttachedFrameName(a.name);
+                                    setAttachedFramePreview(a.thumb || null);
+                                    setAttachedFrameFile(null);
+                                    setAttachedMediaKind(a.mime.startsWith('video/') ? 'video' : a.mime.startsWith('audio/') ? 'audio' : 'image');
+                                    setAssetsOpen(false);
+                                    setToast(`已绑定素材《${a.name}》到当前创作台`);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] text-white/85 hover:bg-white/12"
+                                >
+                                  {a.thumb ? (
+                                    <img src={a.thumb} alt={a.name} className="h-7 w-10 rounded object-cover" />
+                                  ) : (
+                                    <span className="flex h-7 w-10 items-center justify-center rounded bg-white/10 text-[10px]">
+                                      {a.mime.startsWith('video/') ? '视频' : a.mime.startsWith('audio/') ? '音频' : '素材'}
+                                    </span>
+                                  )}
+                                  <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
 
                   <button
                     type="button"
@@ -808,6 +1022,14 @@ export const HomePage: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={() => openGlobalStudio('audio')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/14 bg-black/36 px-3.5 py-1.5 text-white/85 backdrop-blur-md transition hover:border-white/38 hover:bg-white/14 hover:text-white"
+              >
+                <Mic className="h-3.5 w-3.5" />
+                <span>配音·克隆·口型</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => openGlobalStudio('camera')}
                 className="hidden items-center gap-1.5 rounded-full border border-white/14 bg-black/36 px-3.5 py-1.5 text-white/85 backdrop-blur-md transition hover:border-white/38 hover:bg-white/14 hover:text-white sm:inline-flex"
               >
@@ -816,11 +1038,19 @@ export const HomePage: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={() => openCopilot('')}
+                className="hidden items-center gap-1.5 rounded-full border border-white/14 bg-black/36 px-3.5 py-1.5 text-white/85 backdrop-blur-md transition hover:border-white/38 hover:bg-white/14 hover:text-white md:inline-flex"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>AI 引导助手</span>
+              </button>
+              <button
+                type="button"
                 onClick={openFullAtlas}
                 className="inline-flex items-center gap-1.5 rounded-full border border-white/24 bg-white/12 px-3.5 py-1.5 font-medium text-white backdrop-blur-md transition hover:bg-white/22"
               >
                 <Grip className="h-3.5 w-3.5" />
-                <span>全部 20 项工坊</span>
+                <span>全部工坊</span>
               </button>
             </div>
           </div>
@@ -863,7 +1093,33 @@ export const HomePage: React.FC = () => {
               </div>
 
               {activePillar === 'workspaces' ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-4">
+                  {/* 3-Second Plain-Language Mode Recommender Bar */}
+                  <div
+                    data-testid="home-mode-recommender"
+                    className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-4 py-2.5 text-[12px]"
+                  >
+                    <span className="font-semibold text-[var(--text)]">不知道选哪种模式？按你的想法一键匹配：</span>
+                    {MODE_OPTIONS.map((opt) => (
+                      <button
+                        key={`intent-${opt.mode}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedMode(opt.mode);
+                          setToast(`已为你推荐「${opt.title}」：${opt.bestFor}`);
+                        }}
+                        className={`rounded-full border px-3 py-1 transition ${
+                          selectedMode === opt.mode
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)] font-medium'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {opt.intentChip}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {MODE_OPTIONS.map((card) => {
                     const active = selectedMode === card.mode;
                     return (
@@ -875,7 +1131,7 @@ export const HomePage: React.FC = () => {
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') setSelectedMode(card.mode);
                         }}
-                        className={`group relative flex aspect-[16/9.6] cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] bg-[#0F0F0E] p-4 text-left shadow-[var(--shadow-card)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)] ${
+                        className={`group relative flex aspect-[16/10.5] cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] bg-[#0F0F0E] p-4 text-left shadow-[var(--shadow-card)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)] ${
                           active
                             ? 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg)]'
                             : 'ring-1 ring-black/10 dark:ring-white/10'
@@ -888,7 +1144,7 @@ export const HomePage: React.FC = () => {
                         />
                         <div
                           aria-hidden="true"
-                          className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/18 transition-opacity group-hover:from-black/94"
+                          className="absolute inset-0 bg-gradient-to-t from-black/94 via-black/42 to-black/18 transition-opacity group-hover:from-black/96"
                         />
 
                         <div className="relative z-10 flex items-center justify-between gap-2">
@@ -899,13 +1155,13 @@ export const HomePage: React.FC = () => {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedMode(card.mode);
-                              navigate(`/projects/${projects[0]?.id || 'coast-light'}/${card.mode}`);
+                              void handleStart(card.mode);
                             }}
-                            title={`直接进入${card.title}`}
-                            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/22 bg-black/45 text-white backdrop-blur-md transition-all group-hover:border-white group-hover:bg-white group-hover:text-[#111110]"
+                            title={`以「${card.title}」新建并开始`}
+                            className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-all group-hover:border-white group-hover:bg-white group-hover:text-[#111110]"
                           >
-                            <ArrowUpRight className="h-3.5 w-3.5" />
+                            <span>立即开始</span>
+                            <ArrowUpRight className="h-3 w-3" />
                           </button>
                         </div>
 
@@ -914,15 +1170,17 @@ export const HomePage: React.FC = () => {
                             <span className="text-[16.5px] font-semibold tracking-tight text-white">{card.title}</span>
                             {active && (
                               <span className="rounded-full bg-white px-2 py-0.5 text-[9.5px] font-semibold text-[#111110]">
-                                默认
+                                已推荐
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 line-clamp-1 text-[12px] text-white/74">{card.subtitle}</p>
+                          <p className="mt-1 line-clamp-1 text-[12px] text-white/82">{card.subtitle}</p>
+                          <p className="mt-0.5 line-clamp-1 text-[10.5px] text-white/60">{card.bestFor}</p>
                         </div>
                       </div>
                     );
                   })}
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -964,6 +1222,176 @@ export const HomePage: React.FC = () => {
                   })}
                 </div>
               )}
+            </section>
+
+            {/* Section 1B: Standalone Single-Task Quick Launcher + Editable Starter Recipes */}
+            <section className="mb-14 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1.45fr]">
+              {/* Left: Standalone Quick-Task Strip (Zero-Project Friction) */}
+              <div data-testid="home-standalone-tasks" className="surface-card flex flex-col justify-between p-5">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="eyebrow-label">STANDALONE STUDIO TOOLS</div>
+                      <h2 className="mt-0.5 text-[17px] font-semibold text-[var(--text)]">
+                        只想做一件事？无需建完整工程
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openCopilot('')}
+                      className="rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      帮我找功能 →
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[12px] text-[var(--muted)]">
+                    直达改图换装、视频去物超分、声音克隆与口型同步、爆款拆解或直接剪辑本地视频。
+                  </p>
+                  <div className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {(
+                      (uxMap?.standalone_quick_tasks as Array<{
+                        id: string;
+                        title: string;
+                        subtitle: string;
+                        action_type: string;
+                        drawer_tab?: 'image' | 'video' | 'audio' | 'camera';
+                        route?: string;
+                        mode?: CreationMode;
+                        availability_key: string;
+                      }> | undefined) || [
+                        { id: 'qt-image-outfit', title: '生图 / 局部改图与换装', subtitle: '涂抹重绘、服装换装、扩图超分', action_type: 'drawer', drawer_tab: 'image' as const, availability_key: 'image_generation' },
+                        { id: 'qt-video-retake', title: '视频生成 / 局部修改', subtitle: '首尾帧、去物换字、4K 超分补帧', action_type: 'drawer', drawer_tab: 'video' as const, availability_key: 'video_generation' },
+                        { id: 'qt-voice-lipsync', title: '配音 / 声音克隆 / 口型', subtitle: '情绪配音、克隆音色、口型与字幕', action_type: 'drawer', drawer_tab: 'audio' as const, availability_key: 'audio_studio' },
+                        { id: 'qt-camera-3d', title: '3D 导演运镜与景别', subtitle: '拖拽机位、推拉摇移环绕动态预演', action_type: 'drawer', drawer_tab: 'camera' as const, availability_key: 'always_ready' },
+                        { id: 'qt-character-pack', title: '虚拟演员锁脸参考包', subtitle: '跨作品保持人物、服装与场景一致', action_type: 'route', route: '/media?tab=refs', availability_key: 'lora_or_ref_pack' },
+                        { id: 'qt-viral-localize', title: '爆款拆解与多语出海', subtitle: '逐镜拉片、本土化改编、批量变体', action_type: 'route', route: '/media?tab=breakdown', availability_key: 'always_ready' },
+                      ]
+                    )
+                      .slice(0, 6)
+                      .map((qt) => {
+                        const av = liveAvailability[qt.availability_key];
+                        const isReady = av ? av.ready : true;
+                        return (
+                          <button
+                            key={qt.id}
+                            type="button"
+                            onClick={() => {
+                              if (qt.action_type === 'drawer' && qt.drawer_tab) {
+                                openGlobalStudio(qt.drawer_tab);
+                              } else if (qt.action_type === 'route' && qt.route) {
+                                navigate(qt.route);
+                              } else if (qt.action_type === 'mode' && qt.mode) {
+                                void handleStart(qt.mode);
+                              }
+                            }}
+                            title={av?.detail || qt.subtitle}
+                            className="group flex items-start justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3 text-left transition hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--text)]">
+                                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isReady ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'}`} />
+                                <span className="truncate">{qt.title}</span>
+                              </div>
+                              <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{qt.subtitle}</div>
+                            </div>
+                            <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)] group-hover:text-[var(--text)]" />
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Safe Editable Starter Scenario Recipes (Honest Templates, Zero Fake Media!) */}
+              <div data-testid="home-starter-recipes" className="surface-card flex flex-col justify-between p-5">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="eyebrow-label">INTERACTIVE STARTER RECIPES</div>
+                      <h2 className="mt-0.5 text-[17px] font-semibold text-[var(--text)]">
+                        先看叙光能做成什么 · 复制可编辑教学样板亲手体验
+                      </h2>
+                    </div>
+                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[10.5px] text-[var(--muted)]">
+                      安全复制 · 不覆盖原模板 · 绝不伪造已渲染成片
+                    </span>
+                  </div>
+                  <div className="mt-3.5 grid grid-cols-1 gap-3 md:grid-cols-3">
+                    {(
+                      (uxMap?.starter_recipes as Array<{
+                        id: string;
+                        badge: string;
+                        title: string;
+                        summary: string;
+                        recommended_mode: CreationMode;
+                        demonstrates: string[];
+                      }> | undefined) || [
+                        {
+                          id: 'recipe-short-drama',
+                          badge: '新手样板 · 悬疑短剧',
+                          title: '30 秒电影感悬疑短片（4 镜）',
+                          summary: '含完整分场剧本、4 镜电影运镜与双语对白，体验全流程创作。',
+                          recommended_mode: 'guided' as CreationMode,
+                          demonstrates: ['剧本分场', '角色锁脸', '3D 运镜', '多轨字幕'],
+                        },
+                        {
+                          id: 'recipe-product-ad',
+                          badge: '商业广告 · 9:16 竖屏',
+                          title: '精品商业带货短片（3 镜）',
+                          summary: '演示商品锁外观、AI 导演多版对比与双画幅交付。',
+                          recommended_mode: 'assisted' as CreationMode,
+                          demonstrates: ['商品锁定', '多版对比', '品牌标题', '双画幅导出'],
+                        },
+                        {
+                          id: 'recipe-overseas-batch',
+                          badge: '出海量产 · 多语变体',
+                          title: '中/英/日多市场批量变体样板',
+                          summary: '演示共享中段镜头省算力与多语本土化门禁量产。',
+                          recommended_mode: 'auto' as CreationMode,
+                          demonstrates: ['可视流水线', '算力复用', '多语门禁', '播放监测'],
+                        },
+                      ]
+                    ).map((rec) => (
+                      <div
+                        key={rec.id}
+                        className="flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5 transition hover:border-[var(--accent)]"
+                      >
+                        <div>
+                          <span className="inline-block rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)]">
+                            {rec.badge}
+                          </span>
+                          <h3 className="mt-2 text-[13.5px] font-semibold leading-snug text-[var(--text)]">
+                            {rec.title}
+                          </h3>
+                          <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[var(--muted)]">
+                            {rec.summary}
+                          </p>
+                          <div className="mt-2.5 flex flex-wrap gap-1">
+                            {(rec.demonstrates || []).map((tag) => (
+                              <span
+                                key={tag}
+                                className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--muted)]"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={cloningRecipeId === rec.id}
+                          data-testid={`clone-recipe-${rec.id}`}
+                          onClick={() => void handleCloneRecipe(rec.id, rec.recommended_mode)}
+                          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1.5 text-[12px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-50"
+                        >
+                          <Wand2 className="h-3.5 w-3.5" />
+                          <span>{cloningRecipeId === rec.id ? '正在复制样板…' : '安全复制并体验'}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </section>
 
             {/* Section 2: Edge-to-Edge Widescreen Cinema Project Gallery */}

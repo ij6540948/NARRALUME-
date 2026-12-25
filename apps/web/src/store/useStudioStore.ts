@@ -119,9 +119,36 @@ interface StudioState {
   backendOnline: boolean;
   hardwareNotice: string;
   videoWorkersOnline: number;
+  auxWorkersOnline: number;
+  asrLocalReady: boolean;
+  aiBrainReady: boolean;
+  uxMap: Record<string, unknown> | null;
+  liveAvailability: Record<string, { ready: boolean; label: string; detail: string }>;
   projects: ProjectRecord[];
   activeProjectId: string;
   activeMode: CreationMode;
+  activeShotId: string | null;
+  sharedPlayheadFrame: number;
+  studioDrawerOpen: boolean;
+  studioDrawerTab: 'image' | 'video' | 'audio' | 'camera';
+  studioDrawerContext: {
+    assetId?: string;
+    previewUrl?: string;
+    shotId?: string;
+    prompt?: string;
+    subMode?: string;
+  } | null;
+  copilotOpen: boolean;
+  copilotInitialQuery: string;
+  viralCampaign: {
+    refId: string;
+    recipeId: string;
+    adaptationId: string;
+    prodRunId: string;
+    projectId: string;
+    targetMarket: string;
+    targetLang: string;
+  };
   agentSessionIds: Record<string, string>;
   directorMessages: Record<string, DirectorMessage[]>;
   workflowRuns: Record<string, WorkflowRunState>;
@@ -137,6 +164,17 @@ interface StudioState {
   bootstrap: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectRecord | undefined>;
   setActiveMode: (mode: CreationMode) => void;
+  setActiveShotId: (shotId: string | null) => void;
+  setSharedPlayheadFrame: (frame: number) => void;
+  openStudioDrawer: (
+    tab: 'image' | 'video' | 'audio' | 'camera',
+    ctx?: { assetId?: string; previewUrl?: string; shotId?: string; prompt?: string; subMode?: string } | null,
+  ) => void;
+  closeStudioDrawer: () => void;
+  openCopilot: (query?: string) => void;
+  closeCopilot: () => void;
+  setViralCampaign: (patch: Partial<StudioState['viralCampaign']>) => void;
+  cloneStarterRecipe: (recipeId: string, mode?: CreationMode) => Promise<ProjectRecord>;
   createProjectFromPrompt: (prompt: string, mode: CreationMode, opts?: { aspect?: string; duration_seconds?: number }) => Promise<ProjectRecord>;
   updateGuidedStep: (projectId: string, step: number) => Promise<void>;
   addShot: (projectId: string, title?: string, prompt?: string) => Promise<void>;
@@ -179,9 +217,30 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   backendOnline: false,
   hardwareNotice: '等待算力机上线（尚未连入 6×16GB RTX 50 系显卡节点）',
   videoWorkersOnline: 0,
+  auxWorkersOnline: 0,
+  asrLocalReady: false,
+  aiBrainReady: false,
+  uxMap: null,
+  liveAvailability: {},
   projects: initialProjects,
   activeProjectId: initialProjects[0].id,
   activeMode: 'guided',
+  activeShotId: null,
+  sharedPlayheadFrame: 0,
+  studioDrawerOpen: false,
+  studioDrawerTab: 'image',
+  studioDrawerContext: null,
+  copilotOpen: false,
+  copilotInitialQuery: '',
+  viralCampaign: (() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.sessionStorage.getItem('narralume_viral_campaign_v1') : null;
+      if (raw) return { refId: '', recipeId: '', adaptationId: '', prodRunId: '', projectId: '', targetMarket: 'US', targetLang: 'en-US', ...JSON.parse(raw) };
+    } catch {
+      // ignore storage errors
+    }
+    return { refId: '', recipeId: '', adaptationId: '', prodRunId: '', projectId: '', targetMarket: 'US', targetLang: 'en-US' };
+  })(),
   agentSessionIds: {},
   directorMessages: {},
   workflowRuns: {},
@@ -254,12 +313,25 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           bootstrapping: false,
           backendOnline: true,
           videoWorkersOnline: Number(hw.video_50xx_online ?? 0),
+          auxWorkersOnline: Number(hw.aux_3050_online ?? 0),
           hardwareNotice: String(hw.notice ?? '等待算力机上线'),
         });
       })
       .catch(() => {});
 
-    await Promise.allSettled([projPromise, healthPromise]);
+    const uxMapPromise = narralumeApi
+      .getUxCapabilityMap()
+      .then((m) => {
+        set({
+          uxMap: m as unknown as Record<string, unknown>,
+          liveAvailability: m.live_availability || {},
+          asrLocalReady: Boolean(m.summary?.asr_local_ready),
+          aiBrainReady: Boolean(m.summary?.ai_brain_ready),
+        });
+      })
+      .catch(() => {});
+
+    await Promise.allSettled([projPromise, healthPromise, uxMapPromise]);
   },
 
   selectProject: async (projectId) => {
@@ -283,8 +355,62 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setActiveMode: (mode) => set({ activeMode: mode }),
 
+  setActiveShotId: (shotId) => set({ activeShotId: shotId }),
+
+  setSharedPlayheadFrame: (frame) => set({ sharedPlayheadFrame: Math.max(0, Math.round(frame)) }),
+
+  openStudioDrawer: (tab, ctx = null) =>
+    set({
+      studioDrawerOpen: true,
+      studioDrawerTab: tab,
+      studioDrawerContext: ctx,
+    }),
+
+  closeStudioDrawer: () => set({ studioDrawerOpen: false }),
+
+  openCopilot: (query = '') => set({ copilotOpen: true, copilotInitialQuery: query }),
+
+  closeCopilot: () => set({ copilotOpen: false }),
+
+  setViralCampaign: (patch) =>
+    set((s) => {
+      const next = { ...s.viralCampaign, ...patch };
+      try {
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.setItem('narralume_viral_campaign_v1', JSON.stringify(next));
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return { viralCampaign: next };
+    }),
+
+  cloneStarterRecipe: async (recipeId, mode) => {
+    const ux = get().uxMap as { starter_recipes?: Array<Record<string, unknown>> } | null;
+    const recipe = (ux?.starter_recipes || []).find((r) => String(r.id) === recipeId);
+    const chosenMode: CreationMode = mode || (String(recipe?.recommended_mode || 'guided') as CreationMode);
+    if (get().backendOnline) {
+      try {
+        const created = hydrateProjectMedia(await narralumeApi.cloneStarterRecipe(recipeId, chosenMode));
+        set((s) => ({
+          projects: [created, ...s.projects.filter((p) => p.id !== created.id)],
+          activeProjectId: created.id,
+          activeMode: chosenMode,
+          activeShotId: created.shots?.[0]?.id || null,
+          sharedPlayheadFrame: 0,
+          toastMessage: `已安全复制可编辑教学样板《${created.title}》，不影响原模板`,
+        }));
+        return created;
+      } catch {
+        // fall through to local creation if endpoint unavailable
+      }
+    }
+    const prompt = String(recipe?.prompt || '新商业短片样板工程');
+    return get().createProjectFromPrompt(prompt, chosenMode, { aspect: String(recipe?.aspect || '16:9') });
+  },
+
   createProjectFromPrompt: async (prompt, mode, opts) => {
-    const cleanPrompt = prompt.trim() || '一位女孩在海岸寻找失落的灯塔';
+    const cleanPrompt = prompt.trim() || '我的新影视项目';
     const title = cleanPrompt.length > 14 ? `${cleanPrompt.slice(0, 12)}…` : cleanPrompt;
     const aspect = opts?.aspect || '16:9';
     const durationSeconds = opts?.duration_seconds || 60;
@@ -1076,7 +1202,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return;
     }
     const paused = cur.state === 'WAITING_MANUAL';
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId) && !cur.id.startsWith('run-')) {
       try {
         const updated = paused ? await narralumeApi.resumeRun(cur.id) : await narralumeApi.pauseRun(cur.id);
         set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: { ...cur, ...updated } } }));
@@ -1097,7 +1223,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   approveAutoRunStoryboard: async (projectId) => {
     const cur = get().workflowRuns[projectId];
     if (!cur) return;
-    if (get().backendOnline) {
+    if (get().backendOnline && isBackendProjectId(projectId) && !cur.id.startsWith('run-')) {
       try {
         const updated = await narralumeApi.approveRun(cur.id, 'video_gen', 'approve');
         set((s) => ({

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { BookOpen, Copy, Download, FileText, Film, Plus, Search, Trash2, Upload, Users, X } from 'lucide-react';
+import { BookOpen, Check, Copy, Download, FileText, Film, Pencil, Plus, Search, Trash2, Upload, Users, X } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { MediaPreview } from '@/components/MediaPreview';
@@ -24,6 +24,8 @@ export const ProjectsPage: React.FC = () => {
   const [instrText, setInstrText] = useState('');
   const [styleNotesText, setStyleNotesText] = useState('');
   const [savingInstr, setSavingInstr] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   useEffect(() => {
     if (!backendOnline) {
@@ -32,8 +34,40 @@ export const ProjectsPage: React.FC = () => {
       return;
     }
     narralumeApi.listSeries().then((r) => setSeriesList(r.items || [])).catch(() => {});
-    narralumeApi.listCharacters().then((r) => setCharacters(r.items || [])).catch(() => {});
+    narralumeApi
+      .listCharacters()
+      .then((r) => {
+        const seen = new Set<string>();
+        const deduped: Array<Record<string, unknown>> = [];
+        for (const c of r.items || []) {
+          const k = String(c.name || '').trim().toLowerCase();
+          if (!k || seen.has(k)) continue;
+          seen.add(k);
+          deduped.push(c);
+        }
+        setCharacters(deduped);
+      })
+      .catch(() => {});
   }, [backendOnline]);
+
+  const handleConfirmRename = async (p: ProjectRecord) => {
+    const next = renameDraft.trim();
+    setRenamingId(null);
+    if (!next || next === p.title) return;
+    if (backendOnline) {
+      try {
+        await narralumeApi.projectCommand(p.id, {
+          expected_revision: p.current_revision,
+          command: 'update_meta',
+          payload: { title: next },
+        });
+        await bootstrap();
+        setToast(`已将工程重命名为《${next}》`);
+      } catch (err) {
+        setToast(`重命名失败：${String(err)}`);
+      }
+    }
+  };
 
   const filteredProjects = projects.filter((p) => {
     const q = searchQuery.trim().toLowerCase();
@@ -286,7 +320,46 @@ export const ProjectsPage: React.FC = () => {
                 <div className="space-y-3 p-4">
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-semibold text-[var(--text)]">{p.title}</span>
+                      {renamingId === p.id ? (
+                        <div className="flex flex-1 items-center gap-1.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') void handleConfirmRename(p);
+                              if (e.key === 'Escape') setRenamingId(null);
+                            }}
+                            className="min-w-0 flex-1 rounded-lg border border-[var(--accent)] bg-[var(--bg)] px-2 py-0.5 text-[13px] font-semibold text-[var(--text)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmRename(p)}
+                            title="确认重命名"
+                            className="rounded-md bg-[var(--accent)] p-1 text-[var(--on-accent)]"
+                          >
+                            <Check className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate font-semibold text-[var(--text)]">{p.title}</span>
+                          {backendOnline && (
+                            <button
+                              type="button"
+                              title="重命名工程"
+                              onClick={() => {
+                                setRenamingId(p.id);
+                                setRenameDraft(p.title);
+                              }}
+                              className="shrink-0 rounded p-0.5 text-[var(--muted-dim)] hover:text-[var(--accent)]"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {p.settings?.creative_instructions ? (
                         <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] text-[var(--accent)]">
                           已设长期指令

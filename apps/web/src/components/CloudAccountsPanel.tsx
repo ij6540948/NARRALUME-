@@ -71,6 +71,7 @@ export const CloudAccountsPanel: React.FC = () => {
   const [items, setItems] = useState<AccountItem[]>([]);
   const [policy, setPolicy] = useState<'local_first' | 'cloud_first' | 'hybrid'>('local_first');
   const [adding, setAdding] = useState(false);
+  const [showAdvancedAcct, setShowAdvancedAcct] = useState(false);
 
   // Add account form
   const [vendor, setVendor] = useState('google_gemini');
@@ -462,17 +463,8 @@ export const CloudAccountsPanel: React.FC = () => {
             <div className="text-[var(--muted)]">认证接入方式</div>
             <StudioSelect value={authMode} onValueChange={setAuthMode} className="w-full" options={AUTH_MODE_OPTIONS} />
           </div>
-          <div className="space-y-1">
-            <div className="text-[var(--muted)]">【主力】订阅 CLI 独立配置目录（每号填不同路径即可同机登录秒切）</div>
-            <input
-              value={cliConfigDir}
-              onChange={(e) => setCliConfigDir(e.target.value)}
-              placeholder="例如：C:\Users\你\.narralume\profiles\google-ultra-1"
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[var(--text)]"
-            />
-          </div>
-          <div className="space-y-1">
-            <div className="text-[var(--muted)]">【备用】官方 API Key（可选，仅在订阅通道不可用或手动启用备用时调用）</div>
+          <div className="space-y-1 md:col-span-2">
+            <div className="text-[var(--muted)]">官方 API Key（可选，留空默认直走订阅通道）</div>
             <input
               type="password"
               value={apiKey}
@@ -481,32 +473,54 @@ export const CloudAccountsPanel: React.FC = () => {
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[var(--text)]"
             />
           </div>
-          <div className="space-y-1">
-            <div className="text-[var(--muted)]">Chrome / Edge 配置文件（可选，Flow/Colab 切号提示）</div>
-            <input
-              value={browserProfile}
-              onChange={(e) => setBrowserProfile(e.target.value)}
-              placeholder="例如：Profile 1 / Google副号"
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[var(--text)]"
-            />
+          <div className="md:col-span-2">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedAcct((v) => !v)}
+              className="text-[11.5px] font-medium text-[var(--accent)] hover:underline"
+            >
+              {showAdvancedAcct ? '收起高级 CLI / 浏览器 / GCP 参数' : '展开高级参数（独立 CLI 目录 / 浏览器配置 / Veo 模型，一般无需填写）'}
+            </button>
           </div>
-          <div className="space-y-1">
-            <div className="text-[var(--muted)]">Google Veo 模型 / Cloud Project（可选）</div>
-            <div className="flex gap-2">
-              <input
-                value={veoModel}
-                onChange={(e) => setVeoModel(e.target.value)}
-                placeholder="veo-3.1-fast-generate-preview"
-                className="w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[var(--text)]"
-              />
-              <input
-                value={gcpProjectId}
-                onChange={(e) => setGcpProjectId(e.target.value)}
-                placeholder="GCP Project ID"
-                className="w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[var(--text)]"
-              />
-            </div>
-          </div>
+          {showAdvancedAcct && (
+            <>
+              <div className="space-y-1">
+                <div className="text-[var(--muted)]">订阅 CLI 独立配置目录（可选，多号同机秒切）</div>
+                <input
+                  value={cliConfigDir}
+                  onChange={(e) => setCliConfigDir(e.target.value)}
+                  placeholder="例如：C:\Users\你\.narralume\profiles\google-ultra-1"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[var(--text)]"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="text-[var(--muted)]">Chrome / Edge 配置文件（可选，Flow/Colab 切号提示）</div>
+                <input
+                  value={browserProfile}
+                  onChange={(e) => setBrowserProfile(e.target.value)}
+                  placeholder="例如：Profile 1 / Google副号"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[var(--text)]"
+                />
+              </div>
+              <div className="space-y-1 md:col-span-2">
+                <div className="text-[var(--muted)]">Google Veo 模型 / Cloud Project（可选）</div>
+                <div className="flex gap-2">
+                  <input
+                    value={veoModel}
+                    onChange={(e) => setVeoModel(e.target.value)}
+                    placeholder="veo-3.1-fast-generate-preview"
+                    className="w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[var(--text)]"
+                  />
+                  <input
+                    value={gcpProjectId}
+                    onChange={(e) => setGcpProjectId(e.target.value)}
+                    placeholder="GCP Project ID"
+                    className="w-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[var(--text)]"
+                  />
+                </div>
+              </div>
+            </>
+          )}
           <div className="flex justify-end gap-2 md:col-span-2">
             <button type="button" onClick={() => setAdding(false)} className="rounded-full border border-[var(--border)] px-4 py-1.5">
               取消

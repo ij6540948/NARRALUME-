@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Download, FileCode2, FileText, Film, Smartphone, X } from 'lucide-react';
 
+import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { ProjectRecord } from '@/lib/types';
 
-type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'mov_1080p' | 'webm_alpha' | 'otio' | 'mlt' | 'srt' | 'vtt' | 'batch_all';
+type ExportFormatId = 'mp4_1080p' | 'mp4_4k' | 'mp4_9x16' | 'mov_1080p' | 'webm_alpha' | 'audio_wav' | 'otio' | 'mlt' | 'srt' | 'vtt' | 'batch_all';
 
 const EXPORT_FORMATS: Array<{
   id: ExportFormatId;
@@ -50,6 +51,13 @@ const EXPORT_FORMATS: Array<{
     desc: '支持 Alpha 透明通道与 VP9+Opus 网页轻量直出',
     badge: '透明',
     icon: <Film className="h-4 w-4 text-[var(--accent)]" />,
+  },
+  {
+    id: 'audio_wav',
+    title: '48kHz 纯音频母版 (.wav)',
+    desc: '独立导出混音后广播级立体声音频母版，适合播客与二次混音',
+    badge: '音频',
+    icon: <Download className="h-4 w-4 text-[var(--accent)]" />,
   },
   {
     id: 'batch_all',
@@ -160,6 +168,7 @@ export const ExportModal: React.FC<{
       mp4_9x16: `9x16_vertical_${colorSpace.toLowerCase().replace('.', '')}`,
       mov_1080p: `1080p_mov_${colorSpace.toLowerCase().replace('.', '')}`,
       webm_alpha: `1080p_webm_alpha_${colorSpace.toLowerCase().replace('.', '')}`,
+      audio_wav: '48khz_audio_master_wav',
       batch_all: 'batch_multi_delivery',
       otio: `otio_${colorSpace.toLowerCase().replace('.', '')}`,
       mlt: `mlt_${colorSpace.toLowerCase().replace('.', '')}`,
@@ -175,6 +184,18 @@ export const ExportModal: React.FC<{
           : format;
 
     try {
+      if (backendOnline && format === 'audio_wav') {
+        const firstAsset =
+          project.timeline_data?.tracks?.find((t) => t.kind === 'audio')?.clips?.[0]?.asset_id ||
+          project.timeline_data?.tracks?.find((t) => t.id === 'V1')?.clips?.[0]?.asset_id ||
+          '';
+        const res = await narralumeApi.exportAudioOnly(project.id, firstAsset, 'wav');
+        const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
+        const msg = String(res.message || `已生成 48kHz 纯音频母版（${loudness} LUFS）`);
+        setLastResult({ filename: `${project.id}_audio.wav`, dlUrl, summary: msg });
+        setToast(msg);
+        return;
+      }
       if (backendOnline && format === 'batch_all') {
         const res = await narralumeApi.exportBatchMultiFormat(project.id, 'v1');
         const deliverables = (res.deliverables || []) as Array<{
@@ -421,6 +442,16 @@ export const ExportModal: React.FC<{
                     )}
                   </div>
                 )}
+                <div className="border-t border-[var(--border-subtle)] pt-2">
+                  <div className="mb-1 text-[11px] text-[var(--muted)]">导出完成后，一键继续：</div>
+                  <ContextualActionBar
+                    compact
+                    objectType="export"
+                    projectId={project.id}
+                    previewUrl={lastResult.dlUrl}
+                    label={project.title}
+                  />
+                </div>
               </div>
             )}
           </div>

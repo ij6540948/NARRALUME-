@@ -30,7 +30,7 @@ const NODE_KIND_PALETTE: Array<{ kind: string; title: string; defaultCfg: Record
   { kind: 'script', title: '剧本与分镜', defaultCfg: {} },
   { kind: 'cognition', title: 'AI 岗位分析', defaultCfg: { role: 'scriptwriter', prompt: '输出分场创意与前3秒钩子评估' } },
   { kind: 'condition', title: '条件分支', defaultCfg: { expression: "inputs.quality == 'high'" } },
-  { kind: 'loop', title: '批量循环扇出', defaultCfg: { over: 'inputs.items', capability: '' } },
+  { kind: 'loop', title: '批量并行循环', defaultCfg: { over: 'inputs.items', capability: '' } },
   { kind: 'approval', title: '人工审批门禁', defaultCfg: {} },
   { kind: 'video_gen', title: '视频批量生成', defaultCfg: {} },
   { kind: 'ai_adapt', title: '跨文化改编', defaultCfg: { role: 'cross_cultural_adapter', target_market: 'US', target_language: 'en' } },
@@ -63,6 +63,20 @@ function stateBorder(st?: string): string {
   return '#3B4252';
 }
 
+function formatNodeStateLabel(st?: string): string {
+  const map: Record<string, string> = {
+    QUEUED: '等待执行',
+    RUNNING: '执行中',
+    SUCCEEDED: '已完成',
+    FAILED: '执行失败',
+    WAITING_APPROVAL: '待人工审批',
+    WAITING_DEVICE: '等待算力上线',
+    WAITING_MANUAL: '人工接管暂停',
+    SKIPPED: '条件跳过',
+  };
+  return map[st || 'QUEUED'] || st || '等待执行';
+}
+
 export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }) => {
   const { backendOnline, setToast } = useStudioStore();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<DagNodeData>>(INITIAL_NODES);
@@ -76,6 +90,15 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
   const [busy, setBusy] = useState(false);
   const [autoApprove, setAutoApprove] = useState(true);
   const [presetTemplates, setPresetTemplates] = useState<Array<Record<string, unknown>>>([]);
+  const [savedWorkflows, setSavedWorkflows] = useState<Array<Record<string, unknown>>>([]);
+
+  const refreshSavedWorkflows = useCallback(() => {
+    if (!backendOnline) return;
+    narralumeApi
+      .listWorkflows()
+      .then((res) => setSavedWorkflows((res.items || []).filter((w) => String(w.id || '') !== 'auto-film-v1')))
+      .catch(() => {});
+  }, [backendOnline]);
 
   useEffect(() => {
     if (!backendOnline) return;
@@ -83,7 +106,8 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       .listDagPresetTemplates()
       .then((res) => setPresetTemplates(res.items || []))
       .catch(() => {});
-  }, [backendOnline]);
+    refreshSavedWorkflows();
+  }, [backendOnline, refreshSavedWorkflows]);
 
   // Real Cron / File-Watch Triggers
   const [triggerType, setTriggerType] = useState<'cron' | 'file_watch'>('cron');
@@ -216,6 +240,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       const created = await narralumeApi.createWorkflow({ name: workflowName, description: nlPrompt, schema });
       const wid = String(created.id);
       setWorkflowId(wid);
+      refreshSavedWorkflows();
       setToast(`已保存新工作流「${workflowName}」（校验无环通过）`);
       return wid;
     } catch (err) {
@@ -442,6 +467,35 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
             ))}
           </div>
         )}
+        {savedWorkflows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2 text-[11.5px]">
+            <span className="text-[var(--muted)]">已保存自定义编排：</span>
+            {savedWorkflows.slice(0, 8).map((wf) => {
+              const wfId = String(wf.id || '');
+              const sch = (wf.schema as Record<string, unknown> | undefined) || {};
+              const wfTitle = String(wf.name || sch.name || wfId);
+              return (
+                <button
+                  key={wfId}
+                  type="button"
+                  onClick={() => {
+                    applySchemaToCanvas(sch);
+                    setWorkflowName(wfTitle);
+                    setWorkflowId(wfId);
+                    setToast(`已重新载入已保存编排「${wfTitle}」`);
+                  }}
+                  className={`rounded-full border px-2.5 py-0.5 transition-colors ${
+                    workflowId === wfId
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  {wfTitle}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {activeDagRun && activeDagRun.state === 'WAITING_APPROVAL' && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/60 bg-[var(--warning)]/10 px-3.5 py-2.5 text-[12px]">
             <span className="font-medium text-[var(--text)]">
@@ -528,7 +582,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
             {selectedNode ? (
               <div className="space-y-2">
                 <div className="text-[11px] text-[var(--muted)]">
-                  类型：{selectedNode.data.kind} · 状态：{selectedNode.data.state || 'QUEUED'}
+                  步骤类型：{NODE_KIND_PALETTE.find((k) => k.kind === selectedNode.data.kind)?.title || selectedNode.data.kind} · 当前状态：{formatNodeStateLabel(selectedNode.data.state)}
                 </div>
                 <input
                   type="text"
@@ -602,7 +656,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
               }}
               className="w-full"
               options={[
-                { value: 'cron', label: '定时触发（Cron 计划）' },
+                { value: 'cron', label: '定时自动执行（每日/周期）' },
                 { value: 'file_watch', label: '文件夹新素材到达触发' },
               ]}
             />

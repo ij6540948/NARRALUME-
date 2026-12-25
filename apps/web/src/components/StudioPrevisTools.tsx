@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Circle, Line, Image as KonvaImage, Text as KonvaText } from 'react-konva';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import maplibregl from 'maplibre-gl';
 import type Konva from 'konva';
 
@@ -101,16 +101,70 @@ const ActorMannequin: React.FC<{
   );
 };
 
-const CameraRig: React.FC<{ position: [number, number, number]; fov: number; targetX?: number }> = ({ position, fov, targetX = 0 }) => {
+const CameraRig: React.FC<{
+  position: [number, number, number];
+  fov: number;
+  targetX?: number;
+  movement?: string;
+  speed?: number;
+  playing?: boolean;
+}> = ({ position, fov, targetX = 0, movement = 'static', speed = 1, playing = true }) => {
   const { camera } = useThree();
+  const phaseRef = useRef(0);
+
   useEffect(() => {
+    phaseRef.current = 0;
     camera.position.set(position[0], position[1], position[2]);
     if ('fov' in camera) {
       (camera as { fov: number; updateProjectionMatrix: () => void }).fov = fov;
       (camera as { fov: number; updateProjectionMatrix: () => void }).updateProjectionMatrix();
     }
     camera.lookAt(targetX, 1.05, 0);
-  }, [camera, position, fov, targetX]);
+  }, [camera, position, fov, targetX, movement]);
+
+  useFrame((_, delta) => {
+    if (!playing || movement === 'static') return;
+    phaseRef.current = (phaseRef.current + Math.min(delta, 0.05) * Math.max(0.3, speed) * 0.65) % (Math.PI * 2);
+    const wave = Math.sin(phaseRef.current); // -1..1 smooth preview cycle
+    const ramp = (Math.sin(phaseRef.current - Math.PI / 2) + 1) * 0.5; // 0..1 smooth push/pull
+    let [x, y, z] = position;
+    let lookX = targetX;
+    let lookY = 1.05;
+
+    if (movement === 'push_in') {
+      const s = 1 - ramp * 0.36;
+      x *= s;
+      z *= s;
+    } else if (movement === 'pull_out') {
+      const s = 1 + ramp * 0.38;
+      x *= s;
+      z *= s;
+    } else if (movement === 'orbit' || movement === 'acw') {
+      const radius = Math.hypot(position[0], position[2]);
+      const baseAngle = Math.atan2(position[0], position[2]);
+      const dir = movement === 'acw' ? -1 : 1;
+      const angle = baseAngle + dir * phaseRef.current;
+      x = Math.sin(angle) * radius;
+      z = Math.cos(angle) * radius;
+    } else if (movement === 'pan_left') {
+      lookX = targetX - ramp * 1.4;
+    } else if (movement === 'pan_right') {
+      lookX = targetX + ramp * 1.4;
+    } else if (movement === 'pan_up') {
+      lookY = 1.05 + ramp * 0.9;
+    } else if (movement === 'pan_down') {
+      lookY = 1.05 - ramp * 0.65;
+    } else if (movement === 'truck_left' || movement === 'tracking') {
+      x = position[0] + wave * 1.35;
+      lookX = targetX + wave * (movement === 'tracking' ? 0.5 : 1.1);
+    } else if (movement === 'pedestal_up') {
+      y = position[1] + ramp * 1.2;
+    }
+
+    camera.position.set(x, y, z);
+    camera.lookAt(lookX, lookY, 0);
+  });
+
   return null;
 };
 
@@ -148,6 +202,7 @@ export const StudioPrevisTools: React.FC<{
   const [lensMm, setLensMm] = useState<number>(35);
   const [dof, setDof] = useState<'shallow' | 'medium' | 'deep'>('medium');
   const [camSpeed, setCamSpeed] = useState<number>(1.0);
+  const [motionPreviewOn, setMotionPreviewOn] = useState<boolean>(true);
   const [actorPose, setActorPose] = useState<'standing' | 'walking' | 'confrontation' | 'seated'>('confrontation');
   const [lightPreset, setLightPreset] = useState<string>('studio_3point');
   const [actorYaw, setActorYaw] = useState<number>(0.25);
@@ -429,8 +484,19 @@ export const StudioPrevisTools: React.FC<{
           <div className="flex items-center gap-2">
             <span>3D 影视导演走位预演 · {active.label} · {lensMm}mm</span>
             <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] text-[var(--accent)]">
-              {mvObj?.structural ? '结构运镜条件精确驱动' : '语义运镜近似驱动'}
+              {mvObj?.structural ? '精确机位驱动' : '语义运镜引导'}
             </span>
+            <button
+              type="button"
+              onClick={() => setMotionPreviewOn((v) => !v)}
+              className={`rounded-full border px-2 py-0.5 text-[10.5px] transition-colors ${
+                motionPreviewOn
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
+              }`}
+            >
+              {motionPreviewOn ? '动态预演中 · 暂停' : '▶ 动态预演运镜'}
+            </button>
           </div>
           <div className="flex flex-wrap gap-1">
             {Object.entries(CAMERA_PRESETS).map(([id, p]) => (
@@ -557,7 +623,7 @@ export const StudioPrevisTools: React.FC<{
             <div />
           </div>
           <Canvas camera={{ position: active.pos, fov }}>
-            <CameraRig position={active.pos} fov={fov} />
+            <CameraRig position={active.pos} fov={fov} movement={movement} speed={camSpeed} playing={motionPreviewOn} />
             <ambientLight intensity={lighting.ambient} />
             <directionalLight position={lighting.keyPos} intensity={lighting.keyIntensity} color={lighting.keyColor} />
             <pointLight position={[-3.5, 3.2, -3]} intensity={0.85} color={lighting.rimColor} />

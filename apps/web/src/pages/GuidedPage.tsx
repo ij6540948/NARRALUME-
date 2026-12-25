@@ -21,6 +21,7 @@ import {
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 
 import { AppShell } from '@/components/AppShell';
+import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { ExportModal } from '@/components/ExportModal';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { MediaPreview } from '@/components/MediaPreview';
@@ -54,8 +55,10 @@ const DraggableShotCard: React.FC<{
   onToggleEdit: () => void;
   onUpdate: (patch: Partial<ShotItem>) => void;
   onOptimizePrompt?: () => void;
+  onOpenCamera?: () => void;
+  onOpenDirector?: () => void;
   onDropReorder: (fromId: string, toId: string) => void;
-}> = ({ shot, index, editing, onToggleEdit, onUpdate, onOptimizePrompt, onDropReorder }) => {
+}> = ({ shot, index, editing, onToggleEdit, onUpdate, onOptimizePrompt, onOpenCamera, onOpenDirector, onDropReorder }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [over, setOver] = useState(false);
 
@@ -180,6 +183,26 @@ const DraggableShotCard: React.FC<{
               <Pencil className="h-3.5 w-3.5" />
               <span>编辑</span>
             </button>
+            {onOpenCamera && (
+              <button
+                type="button"
+                onClick={onOpenCamera}
+                title="进入 3D 运镜工作台调整机位"
+                className="hover:text-[var(--accent)]"
+              >
+                3D运镜
+              </button>
+            )}
+            {onOpenDirector && (
+              <button
+                type="button"
+                onClick={onOpenDirector}
+                title="在 AI 导演模式精细打磨该镜"
+                className="hover:text-[var(--accent)]"
+              >
+                细调
+              </button>
+            )}
             <span
               title="拖拽镜头卡片调整排序"
               className="flex cursor-grab items-center gap-1 hover:text-[var(--text)]"
@@ -209,6 +232,8 @@ export const GuidedPage: React.FC = () => {
     generateAllShots,
     updateScriptOutline,
     updateProjectSettings,
+    openStudioDrawer,
+    setActiveShotId,
     backendOnline,
     videoWorkersOnline,
     setToast,
@@ -380,8 +405,26 @@ export const GuidedPage: React.FC = () => {
     }
   };
 
+  const suggestedTipShot =
+    shots.find((s) => !s.locked && (s.prompt || '').trim().length < 36) ||
+    shots.find((s) => !s.locked && !s.preview_url) ||
+    shots[0];
+  const suggestedTipIdx = suggestedTipShot ? shots.indexOf(suggestedTipShot) : -1;
+
+  const isStepReallyDone = (num: number): boolean => {
+    if (num === 1) return Boolean((ideaText || project.prompt || '').trim());
+    if (num === 2) return scenes.length > 0;
+    if (num === 3) return shots.length > 0;
+    if (num === 4) {
+      return shots.some(
+        (s) => Boolean(s.preview_url) || ['generated', 'ready', 'succeeded'].includes(String(s.status || '').toLowerCase()),
+      );
+    }
+    return false;
+  };
+
   const handleApplyDirectorTip = async () => {
-    const target = shots[2] || shots[0];
+    const target = suggestedTipShot;
     if (target) {
       if (backendOnline) {
         try {
@@ -395,8 +438,8 @@ export const GuidedPage: React.FC = () => {
         }
       }
       updateShot(project.id, target.id, {
-        title: '特写 · 情绪近景仰望',
-        prompt: `${target.prompt} 镜头再推近至肩上特写，放大微表情与眼眶反光。`,
+        title: target.title || '特写 · 情绪近景',
+        prompt: `${target.prompt} 镜头再推近至肩上特写，放大微表情与环境光影层次。`,
       });
     }
     setTipApplied(true);
@@ -474,7 +517,8 @@ export const GuidedPage: React.FC = () => {
         {/* Cinema Production-Slate 5-Step Horizontal Stepper Bar */}
         <div className="surface-card flex items-center justify-between gap-2 overflow-x-auto px-4 py-3.5 md:px-7">
           {STEPS.map((s, idx) => {
-            const done = s.num < step;
+            const done = s.num < step && isStepReallyDone(s.num);
+            const skipped = s.num < step && !isStepReallyDone(s.num);
             const current = s.num === step;
             return (
               <React.Fragment key={s.num}>
@@ -482,12 +526,15 @@ export const GuidedPage: React.FC = () => {
                   type="button"
                   data-testid={`guided-step-${s.num}`}
                   onClick={() => updateGuidedStep(project.id, s.num)}
+                  title={skipped ? `「${s.label}」尚未补齐内容，点击可返回完善` : undefined}
                   className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-all ${
                     current
                       ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-sm'
                       : done
                         ? 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
-                        : 'text-[var(--muted-dim)] hover:text-[var(--muted)]'
+                        : skipped
+                          ? 'text-[var(--warning)] hover:bg-[var(--surface-raised)]'
+                          : 'text-[var(--muted-dim)] hover:text-[var(--muted)]'
                   }`}
                 >
                   <span
@@ -496,7 +543,9 @@ export const GuidedPage: React.FC = () => {
                         ? 'bg-white/20 text-[var(--on-accent)]'
                         : done
                           ? 'bg-[var(--success)] text-white'
-                          : 'border border-[var(--border)] text-[var(--muted-dim)]'
+                          : skipped
+                            ? 'border border-[var(--warning)] bg-[var(--warning)]/15 text-[var(--warning)]'
+                            : 'border border-[var(--border)] text-[var(--muted-dim)]'
                     }`}
                   >
                     {done ? <Check className="h-3 w-3" /> : s.num}
@@ -567,13 +616,18 @@ export const GuidedPage: React.FC = () => {
                       value={durationSec}
                       onValueChange={(v) => updateProjectSettings(project.id, { duration_seconds: Number(v) })}
                       className="w-full"
-                      options={[
-                        { value: '15', label: '15 秒' },
-                        { value: '30', label: '30 秒' },
-                        { value: '60', label: '60 秒' },
-                        { value: '90', label: '90 秒' },
-                        { value: '180', label: '3 分钟' },
-                      ]}
+                      options={(() => {
+                        const base = [
+                          { value: '15', label: '15 秒' },
+                          { value: '30', label: '30 秒' },
+                          { value: '60', label: '60 秒' },
+                          { value: '90', label: '90 秒' },
+                          { value: '180', label: '3 分钟' },
+                        ];
+                        return base.some((o) => o.value === durationSec)
+                          ? base
+                          : [{ value: durationSec, label: `${durationSec} 秒` }, ...base];
+                      })()}
                     />
                   </div>
                 </div>
@@ -646,7 +700,7 @@ export const GuidedPage: React.FC = () => {
               </div>
             </div>
             <aside className="surface-card space-y-4 p-5">
-              <div className="text-[15px] font-semibold text-[var(--text)]">故事圣经与跨集连续性</div>
+              <div className="text-[15px] font-semibold text-[var(--text)]">角色设定与跨集一致性</div>
               <MediaPreview src={project.cover_url} alt="视觉氛围" className="aspect-[16/9] w-full rounded-xl object-cover" />
               <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[12px] text-[var(--muted)]">
                 <div><strong className="text-[var(--text)]">系列：</strong>{seriesTitle}</div>
@@ -890,6 +944,14 @@ export const GuidedPage: React.FC = () => {
                       setToast(`提示词优化提示：${String(err)}`);
                     }
                   }}
+                  onOpenCamera={() => {
+                    setActiveShotId(shot.id);
+                    openStudioDrawer('camera', { shotId: shot.id, previewUrl: shot.preview_url || undefined });
+                  }}
+                  onOpenDirector={() => {
+                    setActiveShotId(shot.id);
+                    navigate(`/projects/${project.id}/assisted`);
+                  }}
                   onDropReorder={handleDropReorder}
                 />
               ))}
@@ -899,8 +961,8 @@ export const GuidedPage: React.FC = () => {
               <h2 className="text-[16px] font-semibold text-[var(--text)]">导演提示</h2>
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-4">
                 <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">
-                  {shots.length > 0
-                    ? `建议强化第 ${Math.min(3, shots.length)} 镜「${(shots[2] || shots[0]).title}」的景别与光影提示词，提升关键情节点的视觉冲击力。`
+                  {suggestedTipShot
+                    ? `建议强化第 ${suggestedTipIdx + 1} 镜「${suggestedTipShot.title}」的景别与光影提示词，提升关键情节点的视觉冲击力。`
                     : '先点击下方「AI 按剧本自动拆解分镜」生成镜头列表，随后即可由 AI 导演逐镜精修构图与景别。'}
                 </p>
                 <button
@@ -989,52 +1051,67 @@ export const GuidedPage: React.FC = () => {
                 </div>
               )}
               {shots.map((shot, idx) => (
-                <div key={shot.id} className="surface-card flex items-center gap-4 p-3.5">
-                  <div className="h-20 w-36 shrink-0 overflow-hidden rounded-xl bg-[#151515]">
-                    <MediaPreview compact src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-semibold text-[var(--text)]">
-                        {idx + 1}. {shot.title}
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                        {shot.locked
-                          ? '已锁定受保护'
-                          : ['generated', 'ready', 'succeeded'].includes(String(shot.status || '').toLowerCase())
-                            ? '已生成'
-                            : ['running', 'generating', 'leased'].includes(String(shot.status || '').toLowerCase())
-                              ? '生成中'
-                              : String(shot.status || '').toLowerCase() === 'queued'
-                                ? '已排队'
-                                : String(shot.status || '').toLowerCase() === 'waiting_device'
-                                  ? '等待算力机上线'
-                                  : String(shot.status || '').toLowerCase() === 'failed'
-                                    ? '生成失败'
-                                    : '待生成'}
-                      </span>
+                <div key={shot.id} className="surface-card space-y-2.5 p-3.5">
+                  <div className="flex items-center gap-4">
+                    <div className="h-20 w-36 shrink-0 overflow-hidden rounded-xl bg-[#151515]">
+                      <MediaPreview compact src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
                     </div>
-                    <p className="line-clamp-1 text-[12px] text-[var(--muted)]">{shot.prompt}</p>
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={shot.locked}
-                        onClick={() => submitShotGenerate(project.id, shot.id, genCapability)}
-                        className="flex items-center gap-1 rounded-lg border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[12px] text-[var(--text)] disabled:opacity-40"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>{String(shot.status || '').toLowerCase() === 'waiting_device' ? '重新入队' : '提交生成'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateShot(project.id, shot.id, { locked: !shot.locked })}
-                        className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
-                      >
-                        {shot.locked ? <Lock className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Unlock className="h-3.5 w-3.5" />}
-                        <span>{shot.locked ? '已锁定' : '锁定镜头'}</span>
-                      </button>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-[var(--text)]">
+                          {idx + 1}. {shot.title}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                          {shot.locked
+                            ? '已锁定受保护'
+                            : ['generated', 'ready', 'succeeded'].includes(String(shot.status || '').toLowerCase())
+                              ? '已生成'
+                              : ['running', 'generating', 'leased'].includes(String(shot.status || '').toLowerCase())
+                                ? '生成中'
+                                : String(shot.status || '').toLowerCase() === 'queued'
+                                  ? '已排队'
+                                  : String(shot.status || '').toLowerCase() === 'waiting_device'
+                                    ? '等待算力机上线'
+                                    : String(shot.status || '').toLowerCase() === 'failed'
+                                      ? '生成失败'
+                                      : '待生成'}
+                        </span>
+                      </div>
+                      <p className="line-clamp-1 text-[12px] text-[var(--muted)]">{shot.prompt}</p>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={shot.locked}
+                          onClick={() => submitShotGenerate(project.id, shot.id, genCapability)}
+                          className="flex items-center gap-1 rounded-lg border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 text-[12px] text-[var(--text)] disabled:opacity-40"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>{String(shot.status || '').toLowerCase() === 'waiting_device' ? '重新入队' : '提交生成'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateShot(project.id, shot.id, { locked: !shot.locked })}
+                          className="flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+                        >
+                          {shot.locked ? <Lock className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Unlock className="h-3.5 w-3.5" />}
+                          <span>{shot.locked ? '已锁定' : '锁定镜头'}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
+                  {shot.preview_url && (
+                    <div className="border-t border-[var(--border-subtle)] pt-2">
+                      <ContextualActionBar
+                        compact
+                        objectType="video"
+                        projectId={project.id}
+                        shotId={shot.id}
+                        previewUrl={shot.preview_url}
+                        label={shot.title}
+                        onExtendShot={() => submitShotGenerate(project.id, shot.id, 'video.extend')}
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1053,7 +1130,9 @@ export const GuidedPage: React.FC = () => {
                   className="h-full w-full object-cover"
                 />
                 <div className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm">
-                  镜头 {previewShotIdx + 1} / {shots.length} · {previewShot?.title}
+                  {shots.length > 0
+                    ? `镜头 ${previewShotIdx + 1} / ${shots.length} · ${previewShot?.title}`
+                    : '尚未生成分镜画面 · 请先返回第 3 步拆镜'}
                 </div>
               </div>
               <div className="flex items-center gap-3 text-[12px] text-[var(--muted)]">
@@ -1077,29 +1156,72 @@ export const GuidedPage: React.FC = () => {
               </div>
             </div>
             <div className="surface-card flex flex-col justify-between gap-4 p-6">
-              <div className="space-y-2">
-                <h2 className="text-[20px] font-semibold text-[var(--text)]">成片预演与多格式商业导出</h2>
-                <p className="text-[13px] leading-relaxed text-[var(--muted)]">
-                  当前工程包含 {shots.length} 个镜头与完整 5 轨时间线（画面、叠加、字幕、对白、配乐），可直接导出 MP4 母版、9:16 竖屏短剧、Premiere/达芬奇 .otio 工程包或双语 .srt 字幕。
-                </p>
-              </div>
-              <div className="flex flex-col gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setExportOpen(true)}
-                  className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>打开商业级导出面板</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/projects/${project.id}/manual`)}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)]"
-                >
-                  <Film className="h-4 w-4" />
-                  <span>进入专业手动多轨精剪</span>
-                </button>
+              {(() => {
+                const renderedCount = shots.filter((s) => Boolean(s.preview_url)).length;
+                return (
+                  <>
+                    <div className="space-y-2.5">
+                      <h2 className="text-[20px] font-semibold text-[var(--text)]">成片预演与多格式商业导出</h2>
+                      {renderedCount === 0 ? (
+                        <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[var(--text)]">
+                          <div className="font-semibold text-[var(--warning)]">
+                            当前尚未生成动态视频画面（0 / {shots.length} 镜已完成）
+                          </div>
+                          <p className="mt-1 text-[var(--muted)]">
+                            请先返回「第 4 步 · 生成」渲染镜头画面，或进入专业多轨导入自有视频素材；目前可先导出剧本/分镜时间线草稿包（.otio）与字幕（.srt）。
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-[13px] leading-relaxed text-[var(--muted)]">
+                          当前工程已生成 {renderedCount}/{shots.length} 个镜头画面并同步完整 6 轨时间线（画面、叠加、字幕、对白、配乐、音效），可直接导出 MP4 母版、9:16 竖屏短剧、Premiere/达芬奇 .otio 工程包或双语 .srt 字幕。
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                      {renderedCount === 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => updateGuidedStep(project.id, 4)}
+                            className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium"
+                          >
+                            <Sparkles className="h-4 w-4" />
+                            <span>返回第 4 步生成镜头画面</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExportOpen(true)}
+                            className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                          >
+                            <Download className="h-4 w-4" />
+                            <span>导出工程草稿 / 字幕包（.otio / .srt）</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setExportOpen(true)}
+                          className="btn-iris flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-medium"
+                        >
+                          <Download className="h-4 w-4" />
+                          <span>打开商业级导出面板</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/projects/${project.id}/manual`)}
+                        className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[14px] text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        <Film className="h-4 w-4" />
+                        <span>进入专业多轨精剪</span>
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+              <div className="border-t border-[var(--border-subtle)] pt-3">
+                <div className="mb-1.5 text-[11.5px] font-medium text-[var(--muted)]">成片之后，还可以继续做什么</div>
+                <ContextualActionBar objectType="export" projectId={project.id} label={project.title} />
               </div>
             </div>
           </div>

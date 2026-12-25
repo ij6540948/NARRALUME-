@@ -22,6 +22,7 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutGrid,
+  Mic,
   Monitor,
   Moon,
   Radar,
@@ -46,6 +47,7 @@ import { AmbientCinemaBackdrop } from './AmbientCinemaBackdrop';
 import { BrandLogo } from './BrandLogo';
 import { ExportModal } from './ExportModal';
 import { MediaCreationDrawer } from './MediaCreationDrawer';
+import { StudioCopilotPanel } from './StudioCopilotPanel';
 import { narralumeApi } from '@/lib/api';
 import { tUi } from '@/lib/i18n';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -76,7 +78,15 @@ export const AppShell: React.FC<AppShellProps> = ({
     projects,
     activeProjectId,
     activeMode,
+    activeShotId,
     setActiveMode,
+    studioDrawerOpen,
+    studioDrawerTab,
+    openStudioDrawer,
+    closeStudioDrawer,
+    openCopilot,
+    liveAvailability,
+    updateShot,
     bootstrap,
     projectHistoryStack,
     rollbackProjectRevision,
@@ -96,8 +106,6 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [lanBoundHost, setLanBoundHost] = useState<string>('127.0.0.1');
   const [lanSessions, setLanSessions] = useState<Array<{ id: string; label: string; role: string; expires_at: string }>>([]);
   const [lanBusy, setLanBusy] = useState(false);
-  const [studioDrawerOpen, setStudioDrawerOpen] = useState(false);
-  const [studioDrawerTab, setStudioDrawerTab] = useState<'image' | 'video' | 'camera'>('image');
   const [cmdQuery, setCmdQuery] = useState('');
   const [liveJobs, setLiveJobs] = useState<Array<Record<string, unknown>>>([]);
   const [serverRevisions, setServerRevisions] = useState<Array<{ id: string; command: string; created_at: string }>>([]);
@@ -106,27 +114,33 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [mainScrolled, setMainScrolled] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
 
-  const openStudioTool = (tab: 'image' | 'video' | 'camera' = 'image') => {
-    setStudioDrawerTab(tab);
-    setStudioDrawerOpen(true);
+  const openStudioTool = (tab: 'image' | 'video' | 'audio' | 'camera' = 'image') => {
+    openStudioDrawer(tab, null);
     setToolsPopoverOpen(false);
   };
 
   useEffect(() => {
     const onOpenStudio = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tab?: 'image' | 'video' | 'camera' }>).detail;
+      const detail = (ev as CustomEvent<{ tab?: 'image' | 'video' | 'audio' | 'camera' }>).detail;
       openStudioTool(detail?.tab || 'image');
     };
     const onOpenAtlas = () => {
       setToolsPopoverOpen(true);
       setLanPopoverOpen(false);
     };
+    const onOpenCopilot = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ query?: string }>).detail;
+      openCopilot(detail?.query || '');
+    };
     window.addEventListener('narralume:open-studio', onOpenStudio);
     window.addEventListener('narralume:open-atlas', onOpenAtlas);
+    window.addEventListener('narralume:open-copilot', onOpenCopilot);
     return () => {
       window.removeEventListener('narralume:open-studio', onOpenStudio);
       window.removeEventListener('narralume:open-atlas', onOpenAtlas);
+      window.removeEventListener('narralume:open-copilot', onOpenCopilot);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -264,12 +278,12 @@ export const AppShell: React.FC<AppShellProps> = ({
       }
       if (!isInput && e.key === '?') {
         e.preventDefault();
-        setHelpOpen((v) => !v);
+        openCopilot('');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentProjectId, navigate, setActiveMode]);
+  }, [currentProjectId, navigate, setActiveMode, openCopilot]);
 
   useEffect(() => {
     if (!historyOpen || !backendOnline || !currentProjectId) return;
@@ -283,9 +297,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       .catch(() => {});
   }, [historyOpen, backendOnline, currentProjectId]);
 
-  // Poll real live task queue + SSE EventSource auto-reconnect with Last-Event-ID replay (A01-08, A21-15, A29-05)
+  // Poll real live task queue so topbar badge is always truthful even before opening drawer
   useEffect(() => {
-    if (!tasksOpen || !backendOnline) return;
+    if (!backendOnline) return;
     let active = true;
     const loadJobs = () => {
       narralumeApi
@@ -296,15 +310,17 @@ export const AppShell: React.FC<AppShellProps> = ({
         .catch(() => {});
     };
     loadJobs();
-    const timer = window.setInterval(loadJobs, 4000);
+    const timer = window.setInterval(loadJobs, tasksOpen ? 4000 : 12000);
     let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/v1/events');
-      es.onmessage = () => {
-        if (active) loadJobs();
-      };
-    } catch {
-      // fallback polling active
+    if (tasksOpen) {
+      try {
+        es = new EventSource('/api/v1/events');
+        es.onmessage = () => {
+          if (active) loadJobs();
+        };
+      } catch {
+        // fallback polling active
+      }
     }
     return () => {
       active = false;
@@ -352,46 +368,50 @@ export const AppShell: React.FC<AppShellProps> = ({
     { key: 'wall', label: '副屏大屏', active: location.pathname === '/wall', run: () => navigate('/wall') },
   ];
 
-  // Categorized Full-Studio Interactive Atlas: EVERY feature in 4 calm studio columns, 1 click from anywhere
-  const atlasGroups = [
+  // Categorized Full-Studio Interactive Atlas: EVERY feature with plain-language keywords + live availability
+  const atlasGroups: Array<{
+    group: string;
+    items: Array<{ label: string; desc: string; keywords?: string; availKey?: string; icon: React.ComponentType<{ className?: string }>; run: () => void }>;
+  }> = [
     {
-      group: '影视制片工作台',
+      group: '影视制片工作台（4 大模式）',
       items: [
-        { label: '引导制作', desc: '5 步轻松从一句话到成片', icon: Layers, run: () => handleModeSwitch('guided') },
-        { label: 'AI 辅助导演', desc: '边聊边拍 · 多 Take · 一键回滚', icon: Sparkles, run: () => handleModeSwitch('assisted') },
-        { label: '专业多轨精剪', desc: '时间线调色 · 配音字幕 · 品牌包装', icon: SlidersHorizontal, run: () => handleModeSwitch('manual') },
-        { label: '全自动批量成片', desc: '可视化节点画布 · 随时暂停接管', icon: Clapperboard, run: () => handleModeSwitch('auto') },
-        { label: '独立全屏监看窗', desc: '无干扰纯净监看当前工程成片', icon: Monitor, run: () => navigate(`/preview/${currentProjectId}`) },
+        { label: '引导制作', desc: '新手首选 · 5 步从一句话到成片', keywords: '新手 引导 向导 剧本 分镜', availKey: 'always_ready', icon: Layers, run: () => handleModeSwitch('guided') },
+        { label: 'AI 辅助导演', desc: '边聊边拍 · 多版对比 · 差异回滚', keywords: '导演 协作 对话 换装 修改 take', availKey: 'always_ready', icon: Sparkles, run: () => handleModeSwitch('assisted') },
+        { label: '专业多轨精剪', desc: '六轨时间线调色 · 配音字幕 · 品牌包装', keywords: '剪辑 时间线 多轨 调色 lut 转场 字幕', availKey: 'always_ready', icon: SlidersHorizontal, run: () => handleModeSwitch('manual') },
+        { label: '全自动生产', desc: '透明可视流水线 · 批量变体 · 随时接管', keywords: '自动 批量 工作流 流水线 节点 排产', availKey: 'always_ready', icon: Clapperboard, run: () => handleModeSwitch('auto') },
+        { label: '独立全屏监看窗', desc: '无干扰副屏审看当前工程成片', keywords: '预览 全屏 审片 监看', availKey: 'always_ready', icon: Monitor, run: () => navigate(`/preview/${currentProjectId}`) },
       ],
     },
     {
-      group: 'AI 视觉与资产工坊',
+      group: '视觉 · 声音 · 角色独立工坊',
       items: [
-        { label: 'AI 绘图与局部改图', desc: '多图参考 · 风格锁定 · 局部重绘', icon: ImageIcon, run: () => openStudioTool('image') },
-        { label: 'AI 视频生成', desc: '首尾帧控制 · 运镜重拍 · 音画同出', icon: Film, run: () => openStudioTool('video') },
-        { label: '3D 虚拟导演运镜', desc: '16 项电影机位 · 焦点与影棚布光', icon: Camera, run: () => openStudioTool('camera') },
-        { label: '参考资产包', desc: '@ 锁定人物形象 · 场景道具与画风', icon: Wand2, run: () => navigate('/media?tab=packs') },
-        { label: '本地素材库', desc: '高速入库 · 智能检索 · 多端上传', icon: FolderOpen, run: () => navigate('/media?tab=assets') },
+        { label: 'AI 生图 / 局部改图与换装', desc: '涂抹重绘 · 服装换装 · 扩图 · 去物', keywords: '生图 改图 换装 衣服 遮罩 局部重绘 去物 背景 扩图 超分', availKey: 'image_generation', icon: ImageIcon, run: () => openStudioTool('image') },
+        { label: 'AI 视频生成与局部精修', desc: '首尾帧 · 音画同出 · 4K 超分 · 60fps 补帧', keywords: '视频 图生视频 续写 延长 换字 动作迁移 超分 补帧', availKey: 'video_generation', icon: Film, run: () => openStudioTool('video') },
+        { label: '配音 · 声音克隆 · 口型同步', desc: '多角色情绪配音 · 口型对齐 · 降噪转字幕', keywords: '声音 配音 声音克隆 克隆 口型 口型同步 字幕 转字幕 降噪 人声分离 配乐 音效 tts asr', availKey: 'audio_studio', icon: Mic, run: () => openStudioTool('audio') },
+        { label: '3D 导演运镜与景别', desc: '推拉摇移环绕动态预演与焦距控制', keywords: '运镜 3d 机位 镜头 推镜 拉镜 环绕 构图', availKey: 'always_ready', icon: Camera, run: () => openStudioTool('camera') },
+        { label: '虚拟演员与参考资产包', desc: '跨镜头锁脸、服装、商品与场景一致', keywords: '角色 人物 演员 锁脸 一致性 参考包 lora', availKey: 'lora_or_ref_pack', icon: Wand2, run: () => navigate('/media?tab=refs') },
+        { label: '本地素材库与去重', desc: '统一管理图片/视频/音频，右键直达精修', keywords: '素材 上传 去重 资产库', availKey: 'always_ready', icon: FolderOpen, run: () => navigate('/media?tab=assets') },
       ],
     },
     {
       group: '爆款出海与全网监察',
       items: [
-        { label: '全球热点雷达', desc: '追踪各国爆款选题与趋势风向', icon: Radar, run: () => navigate('/media?tab=radar') },
-        { label: '双片逐镜拆解', desc: '拉片精析节奏钩子与镜头结构', icon: SplitSquareHorizontal, run: () => navigate('/media?tab=breakdown') },
-        { label: '跨市场多语量产', desc: '一键本土化改写 · 多语共享镜头', icon: Globe2, run: () => navigate('/media?tab=adapt') },
-        { label: '全网浏览量监察', desc: 'YouTube/抖音/TikTok 播放增速与留存', icon: Activity, run: () => navigate('/media?tab=monitor') },
-        { label: '工作室副屏大屏', desc: '独立副屏监看浏览量与 GPU 算力', icon: Monitor, run: () => navigate('/wall') },
+        { label: '全球热点趋势雷达', desc: '追踪各国爆款选题风向并一键立项', keywords: '热点 趋势 选题 爆款', availKey: 'always_ready', icon: Radar, run: () => navigate('/media?tab=radar') },
+        { label: '双片逐镜拆解（拉片）', desc: '拆解节奏钩子、镜头节拍与对白结构', keywords: '拆解 拉片 复刻 节奏 钩子', availKey: 'always_ready', icon: SplitSquareHorizontal, run: () => navigate('/media?tab=breakdown') },
+        { label: '跨市场多语量产', desc: '原创本土化改编 · 英/日/西多语批量变体', keywords: '出海 多语言 英语 日语 本土化 批量 变体', availKey: 'always_ready', icon: Globe2, run: () => navigate('/media?tab=adapt') },
+        { label: '全网浏览量与完播率监察', desc: 'YouTube/抖音/TikTok 播放增速预警与回流', keywords: '监测 监察 播放量 观看率 完播率 回流', availKey: 'always_ready', icon: Activity, run: () => navigate('/media?tab=monitor') },
+        { label: '工作室副屏大屏', desc: '独立副屏实时监看全网播放与 GPU 算力', keywords: '大屏 副屏 监控墙', availKey: 'always_ready', icon: Monitor, run: () => navigate('/wall') },
       ],
     },
     {
-      group: 'AI 团队 · 算力 · 多端',
+      group: 'AI 助手 · 算力 · 系统设置',
       items: [
-        { label: '30 岗位 AI 专家团队', desc: '多账号自动轮切与专家路由分工', icon: Bot, run: () => navigate('/settings?tab=ai') },
-        { label: '开放模型目录', desc: '视频 / 图像 / 语音 / 超分自由热切', icon: Cpu, run: () => navigate('/settings?tab=models') },
-        { label: '本地多卡 GPU 集群', desc: '显存实时监控 · 多机配对扩容', icon: Cpu, run: () => navigate('/settings?tab=cluster') },
-        { label: '画质偏好与皮肤', desc: '画廊纸白 / 电影暗房 · 画幅帧率', icon: Settings, run: () => navigate('/settings?tab=general') },
-        { label: '诊断维护与备份', desc: '系统体检 · 便携备份与预算守护', icon: Settings, run: () => navigate('/settings?tab=system') },
+        { label: 'AI 引导与能力搜索助手', desc: '用大白话提问，查本机可用状态并直达操作', keywords: '帮助 指南 新手 怎么用 不会 助手', availKey: 'always_ready', icon: HelpCircle, run: () => openCopilot('') },
+        { label: '30 岗位 AI 专家团队', desc: '多账号自动轮切与自定义专家提示词', keywords: 'ai 团队 账号 订阅 编剧 轮切', availKey: 'ai_brain', icon: Bot, run: () => navigate('/settings?tab=ai') },
+        { label: '开放模型与能力组合', desc: 'MiniMax H3 / Wan / 超分 / 语音自由热切', keywords: '模型 引擎 minimax wan 切换', availKey: 'always_ready', icon: Cpu, run: () => navigate('/settings?tab=models') },
+        { label: '本地多卡 GPU 集群', desc: '显存监控 · 6 卡配对扩容 · 夜间排产', keywords: '算力 gpu 显卡 集群 配对 夜间', availKey: 'cluster_6gpu', icon: Cpu, run: () => navigate('/settings?tab=cluster') },
+        { label: '画质皮肤与备份维护', desc: '画廊纸白/暗房 · 局域网安全 · 备份恢复', keywords: '皮肤 主题 备份 诊断 局域网', availKey: 'always_ready', icon: Settings, run: () => navigate('/settings?tab=general') },
       ],
     },
   ];
@@ -399,12 +419,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   const filteredAtlasGroups = atlasGroups
     .map((g) => ({
       ...g,
-      items: g.items.filter(
-        (it) =>
-          !atlasQuery.trim() ||
-          it.label.toLowerCase().includes(atlasQuery.trim().toLowerCase()) ||
-          it.desc.toLowerCase().includes(atlasQuery.trim().toLowerCase()),
-      ),
+      items: g.items.filter((it) => {
+        const q = atlasQuery.trim().toLowerCase();
+        if (!q) return true;
+        return `${it.label} ${it.desc} ${it.keywords || ''}`.toLowerCase().includes(q);
+      }),
     }))
     .filter((g) => g.items.length > 0);
 
@@ -464,8 +483,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     {
       num: 3,
       label: '多轨精剪配音',
-      done: timelineClipsCount > 0,
-      meta: timelineClipsCount > 0 ? `${timelineClipsCount} 片段` : '待入轨',
+      done: generatedShotsCount > 0 && timelineClipsCount > 0,
+      meta: generatedShotsCount > 0 ? `${timelineClipsCount} 片段` : '待生成入轨',
       active: currentModeFromPath === 'manual',
       run: () => handleModeSwitch('manual'),
     },
@@ -541,10 +560,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                   aria-selected={isAct}
                   data-testid={tab.testId}
                   onClick={() => handleModeSwitch(tab.id)}
-                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all md:px-3 md:text-[12px] ${
+                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-medium md:px-3 md:text-[12px] ${
                     isAct
                       ? 'btn-iris'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                      : 'text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                   }`}
                 >
                   {tab.icon}
@@ -594,7 +613,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => setHistoryOpen(!historyOpen)}
                 title="查看版本历史与一键回滚"
                 aria-label="版本历史"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text)]/80 transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
               >
                 <History className="h-4 w-4" />
               </button>
@@ -693,8 +712,18 @@ export const AppShell: React.FC<AppShellProps> = ({
                               <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg)] text-[var(--muted)] ring-1 ring-[var(--border-subtle)] transition-colors group-hover:bg-[var(--accent)] group-hover:text-[var(--on-accent)] group-hover:ring-transparent">
                                 <TIcon className="h-3.5 w-3.5" />
                               </div>
-                              <div className="min-w-0">
-                                <div className="truncate text-[12.5px] font-semibold text-[var(--text)]">{tool.label}</div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="truncate text-[12.5px] font-semibold text-[var(--text)]">{tool.label}</span>
+                                  {tool.availKey && liveAvailability[tool.availKey] && (
+                                    <span
+                                      title={liveAvailability[tool.availKey].detail}
+                                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                        liveAvailability[tool.availKey].ready ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                                      }`}
+                                    />
+                                  )}
+                                </div>
                                 <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{tool.desc}</div>
                               </div>
                             </button>
@@ -779,7 +808,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                       : 'text-white/75 hover:bg-white/14 hover:text-white'
                     : lanPopoverOpen
                       ? 'bg-[var(--accent-soft)] text-[var(--text)]'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                      : 'text-[var(--text)]/80 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                 }`}
               >
                 <Smartphone className="h-3.5 w-3.5" />
@@ -909,8 +938,8 @@ export const AppShell: React.FC<AppShellProps> = ({
               aria-label="快捷命令面板"
               className={`hidden h-7 w-7 items-center justify-center rounded-full transition-colors sm:flex ${
                 heroOverlayMode
-                  ? 'text-white/75 hover:bg-white/14 hover:text-white'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                  ? 'text-white/80 hover:bg-white/14 hover:text-white'
+                  : 'text-[var(--text)]/80 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
             >
               <Command className="h-3.5 w-3.5" />
@@ -924,8 +953,8 @@ export const AppShell: React.FC<AppShellProps> = ({
               aria-label="切换中英文界面"
               className={`flex h-7 items-center justify-center rounded-full px-2 text-[11px] font-medium transition-colors ${
                 heroOverlayMode
-                  ? 'text-white/75 hover:bg-white/14 hover:text-white'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                  ? 'text-white/80 hover:bg-white/14 hover:text-white'
+                  : 'text-[var(--text)]/80 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
             >
               <span>{locale === 'zh' ? '中' : 'EN'}</span>
@@ -939,8 +968,8 @@ export const AppShell: React.FC<AppShellProps> = ({
               aria-label="切换深浅主题"
               className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
                 heroOverlayMode
-                  ? 'text-white/75 hover:bg-white/14 hover:text-white'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                  ? 'text-white/80 hover:bg-white/14 hover:text-white'
+                  : 'text-[var(--text)]/80 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
             >
               {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
@@ -956,10 +985,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 heroOverlayMode
                   ? tasksOpen
                     ? 'bg-white/22 text-white'
-                    : 'text-white/75 hover:bg-white/14 hover:text-white'
+                    : 'text-white/80 hover:bg-white/14 hover:text-white'
                   : tasksOpen
                     ? 'bg-[var(--accent-soft)] text-[var(--text)]'
-                    : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                    : 'text-[var(--text)]/80 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
             >
               <Activity className="h-3.5 w-3.5" />
@@ -973,13 +1002,13 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               data-testid="topbar-help-btn"
-              onClick={() => setHelpOpen(true)}
-              title="快捷键与新手引导 (?)"
-              aria-label="快捷键帮助"
+              onClick={() => openCopilot('')}
+              title="AI 引导助手、能力搜索与快捷键 (?)"
+              aria-label="AI 引导与帮助"
               className={`hidden h-7 w-7 items-center justify-center rounded-full transition-colors sm:flex ${
                 heroOverlayMode
-                  ? 'text-white/75 hover:bg-white/14 hover:text-white'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                  ? 'text-white/80 hover:bg-white/14 hover:text-white'
+                  : 'text-[var(--text)]/80 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
             >
               <HelpCircle className="h-3.5 w-3.5" />
@@ -992,10 +1021,10 @@ export const AppShell: React.FC<AppShellProps> = ({
               aria-label="工作室设置"
               className={`hidden h-7 w-7 items-center justify-center rounded-full transition-colors sm:flex ${
                 heroOverlayMode
-                  ? 'text-white/75 hover:bg-white/14 hover:text-white'
+                  ? 'text-white/80 hover:bg-white/14 hover:text-white'
                   : location.pathname === '/settings'
                     ? 'bg-[var(--accent-soft)] text-[var(--text)]'
-                    : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                    : 'text-[var(--text)]/80 hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
             >
               <Settings className="h-3.5 w-3.5" />
@@ -1024,7 +1053,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               data-testid="studio-journey-rail"
               className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--header-bg)] px-4 py-1.5 backdrop-blur-xl md:px-5"
             >
-              <div className="flex items-center gap-1 overflow-x-auto text-[11.5px]">
+              <div className="flex items-center gap-1 overflow-x-auto py-0.5 text-[11.5px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {journeySteps.map((st, idx) => (
                   <React.Fragment key={st.num}>
                     <button
@@ -1066,6 +1095,14 @@ export const AppShell: React.FC<AppShellProps> = ({
                 >
                   <ImageIcon className="h-3 w-3" />
                   <span>生图/改图</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openStudioTool('audio')}
+                  className="hidden items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] md:flex"
+                >
+                  <Mic className="h-3 w-3" />
+                  <span>配音/口型</span>
                 </button>
                 <button
                   type="button"
@@ -1306,10 +1343,25 @@ export const AppShell: React.FC<AppShellProps> = ({
 
           <MediaCreationDrawer
             open={studioDrawerOpen}
-            onOpenChange={setStudioDrawerOpen}
+            onOpenChange={(v) => {
+              if (!v) closeStudioDrawer();
+            }}
             projectId={currentProjectId}
+            activeShot={
+              currentProject?.shots?.find((s) => s.id === activeShotId) || currentProject?.shots?.[0]
+            }
             initialTab={studioDrawerTab}
+            onCameraApplied={(cam) => {
+              const targetShot = currentProject?.shots?.find((s) => s.id === activeShotId) || currentProject?.shots?.[0];
+              if (currentProject && targetShot) {
+                void updateShot(currentProject.id, targetShot.id, {
+                  camera: { ...(targetShot.camera || {}), ...cam },
+                });
+              }
+            }}
           />
+
+          <StudioCopilotPanel />
 
           {/* Global Command Palette (Ctrl+K) (A21-12) */}
           <Dialog.Root open={cmdOpen} onOpenChange={setCmdOpen}>
@@ -1382,7 +1434,6 @@ export const AppShell: React.FC<AppShellProps> = ({
                       ['J / K / L', '快退 / 暂停 / 播放'],
                       ['Ctrl + Z / Y', '时间线撤销 / 重做'],
                       ['@素材名', '在提示词或导演对话中引用素材/参考包'],
-                      ['双击分栏线', '重置自定义工作台分栏宽度'],
                     ].map(([k, desc]) => (
                       <div key={k} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-2">
                         <span className="text-[var(--muted)]">{desc}</span>
@@ -1391,9 +1442,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                     ))}
                   </div>
                   <div className="rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)]/50 p-3 text-[12px] text-[var(--text)]">
-                    <div className="font-semibold">三模式无缝协同流程</div>
+                    <div className="font-semibold">四模式无缝协同流程</div>
                     <p className="mt-1 text-[var(--muted)]">
-                      1. 首页一句话或爆款雷达立项 → 2.「引导制作 / AI 辅助」完成剧本分镜与角色/场景参考包锁定 → 3.「专业手动」多轨精剪配音加字幕 → 4.「自动成片」可视化流程批量调度并导出 1080p/9:16 成片。
+                      1. 首页一句话、教学样板或爆款雷达立项 → 2.「引导制作 / AI 辅助导演」完成剧本分镜与角色/场景锁定 → 3.「专业多轨精剪」完成调色、配音、口型与字幕 → 4.「全自动生产」批量变体排产并导出 1080p/9:16 成片与全网监测。
                     </p>
                   </div>
                 </div>

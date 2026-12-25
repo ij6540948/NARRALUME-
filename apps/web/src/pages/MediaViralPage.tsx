@@ -38,7 +38,7 @@ import { useStudioStore } from '@/store/useStudioStore';
 export const MediaViralPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { projects, backendOnline, createProjectFromPrompt, setToast } = useStudioStore();
+  const { projects, backendOnline, viralCampaign, setViralCampaign, createProjectFromPrompt, setToast } = useStudioStore();
   const validTabs = ['assets', 'packs', 'radar', 'breakdown', 'adapt', 'monitor'] as const;
   const qTab = searchParams.get('tab') as (typeof validTabs)[number] | null;
   const tab: 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor' =
@@ -60,8 +60,8 @@ export const MediaViralPage: React.FC = () => {
   const [candidates, setCandidates] = useState<Array<Record<string, unknown>>>([]);
   const [cohortSummary, setCohortSummary] = useState<Record<string, unknown> | null>(null);
   const [topicSuggestions, setTopicSuggestions] = useState<Array<Record<string, unknown>>>([]);
-  const [refId, setRefId] = useState<string | null>(null);
-  const [analyzedRefIds, setAnalyzedRefIds] = useState<string[]>([]);
+  const [refId, setRefId] = useState<string | null>(() => viralCampaign.refId || null);
+  const [analyzedRefIds, setAnalyzedRefIds] = useState<string[]>(() => (viralCampaign.refId ? [viralCampaign.refId] : []));
   const [refRevision, setRefRevision] = useState(1);
   const [analysisData, setAnalysisData] = useState<Record<string, unknown> | null>(null);
   const [recipeTraits, setRecipeTraits] = useState<Array<Record<string, unknown>>>([]);
@@ -72,24 +72,24 @@ export const MediaViralPage: React.FC = () => {
   const [refPermission, setRefPermission] = useState<'owned' | 'licensed' | 'public_reference_abstract_only'>('owned');
   const [autoDownloadUrl, setAutoDownloadUrl] = useState(true);
   const [breakdownBusy, setBreakdownBusy] = useState(false);
-  const [selectedRefAssetId, setSelectedRefAssetId] = useState<string>('');
+  const [selectedRefAssetId, setSelectedRefAssetId] = useState<string>(() => searchParams.get('assetId') || '');
   const [syncFrame, setSyncFrame] = useState(0);
-  const [recipeId, setRecipeId] = useState<string | null>(null);
-  const [adaptationId, setAdaptationId] = useState<string | null>(null);
+  const [recipeId, setRecipeId] = useState<string | null>(() => viralCampaign.recipeId || null);
+  const [adaptationId, setAdaptationId] = useState<string | null>(() => viralCampaign.adaptationId || null);
   const [adpRevision, setAdpRevision] = useState<number>(1);
   const [adpQaState, setAdpQaState] = useState<string>('');
   const [savingScript, setSavingScript] = useState(false);
   const [referencePacks, setReferencePacks] = useState<ReferencePackOption[]>([]);
-  const [targetMarket, setTargetMarket] = useState('US');
-  const [targetLang, setTargetLang] = useState('en-US');
+  const [targetMarket, setTargetMarket] = useState(() => viralCampaign.targetMarket || 'US');
+  const [targetLang, setTargetLang] = useState(() => viralCampaign.targetLang || 'en-US');
   const [adaptedScript, setAdaptedScript] = useState<Record<string, unknown> | null>(null);
   const [editLogline, setEditLogline] = useState('');
   const [similarityReport, setSimilarityReport] = useState<Record<string, unknown> | null>(null);
   const [variants, setVariants] = useState<Array<Record<string, unknown>>>([]);
   const [selectedVariantIds, setSelectedVariantIds] = useState<string[]>([]);
-  const [prodRunId, setProdRunId] = useState<string | null>(null);
+  const [prodRunId, setProdRunId] = useState<string | null>(() => viralCampaign.prodRunId || null);
   const [prodRunState, setProdRunState] = useState<string>('');
-  const [selectedSourceProjectId, setSelectedSourceProjectId] = useState<string>('');
+  const [selectedSourceProjectId, setSelectedSourceProjectId] = useState<string>(() => viralCampaign.projectId || '');
   const [adaptMode, setAdaptMode] = useState<
     'structure_borrow' | 'theme_swap' | 'deep_rewrite' | 'localize' | 'multi_ref_fusion' | 'creative_upgrade'
   >('localize');
@@ -111,8 +111,8 @@ export const MediaViralPage: React.FC = () => {
   const [selectedMatrixLangs, setSelectedMatrixLangs] = useState<string[]>([]);
   const [feedbackPlatform, setFeedbackPlatform] = useState<'TikTok' | 'Shorts' | 'Reels' | '抖音'>('TikTok');
   const [feedbackVariantId, setFeedbackVariantId] = useState<string>('v001');
-  const [feedbackRetention3s, setFeedbackRetention3s] = useState<number>(68);
-  const [feedbackCompletion, setFeedbackCompletion] = useState(48);
+  const [feedbackRetention3s, setFeedbackRetention3s] = useState<string>('');
+  const [feedbackCompletion, setFeedbackCompletion] = useState<string>('');
   const [topWinningFactors, setTopWinningFactors] = useState<Array<{ factor: string; avg_views: number; count: number }>>([]);
   const [adaptBusy, setAdaptBusy] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
@@ -121,6 +121,27 @@ export const MediaViralPage: React.FC = () => {
 
   const pid = selectedSourceProjectId || projects[0]?.id || 'coast-light';
   const sourceProject = projects.find((p) => p.id === pid) || projects[0];
+
+  // Persist active viral campaign across tab switches & cross-page jumps
+  useEffect(() => {
+    setViralCampaign({
+      refId: refId || '',
+      recipeId: recipeId || '',
+      adaptationId: adaptationId || '',
+      prodRunId: prodRunId || '',
+      projectId: selectedSourceProjectId || '',
+      targetMarket,
+      targetLang,
+    });
+  }, [refId, recipeId, adaptationId, prodRunId, selectedSourceProjectId, targetMarket, targetLang, setViralCampaign]);
+
+  useEffect(() => {
+    const qAsset = searchParams.get('assetId');
+    if (qAsset) {
+      setSelectedRefAssetId(qAsset);
+      setRefKeyframeUrl(`/api/v1/assets/${qAsset}/content`);
+    }
+  }, [searchParams]);
 
   // Ensure library assets & reference packs load immediately
   useEffect(() => {
@@ -222,7 +243,7 @@ export const MediaViralPage: React.FC = () => {
         setCandidates((list.items as Array<Record<string, unknown>>) || []);
         setCohortSummary(cohorts);
         setTrendTitle('');
-        setToast('已导入趋势样本并完成同龄组爆款统计');
+        setToast('已导入趋势样本并完成同题材组爆款统计');
         return;
       } catch (err) {
         setToast(`导入趋势样本失败（主控端报错）：${String(err)}`);
@@ -288,7 +309,7 @@ export const MediaViralPage: React.FC = () => {
       setCandidates((list.items as Array<Record<string, unknown>>) || []);
       setCohortSummary(cohorts);
       if (analytics) setTrendAnalytics(analytics);
-      setToast(`已批量导入 ${rows.length} 条平台数据并完成同龄组校准`);
+      setToast(`已批量导入 ${rows.length} 条平台数据并完成同题材组校准`);
     } catch (err) {
       setToast(`批量导入解析失败：${String(err)}`);
     }
@@ -624,6 +645,8 @@ export const MediaViralPage: React.FC = () => {
       return;
     }
     const viewsNum = Number(feedbackViews) || 0;
+    const ret3Num = feedbackRetention3s.trim() ? Number(feedbackRetention3s) : undefined;
+    const compNum = feedbackCompletion.trim() ? Number(feedbackCompletion) : undefined;
     if (backendOnline) {
       try {
         const res = await narralumeApi.postFeedback(prodRunId, {
@@ -632,13 +655,15 @@ export const MediaViralPage: React.FC = () => {
           variant_id: feedbackVariantId,
           actual_metric_snapshot: {
             views: viewsNum,
-            retention_3s_pct: feedbackRetention3s,
-            completion_rate_pct: feedbackCompletion,
+            ...(ret3Num !== undefined && !Number.isNaN(ret3Num) ? { retention_3s_pct: ret3Num } : {}),
+            ...(compNum !== undefined && !Number.isNaN(compNum) ? { completion_rate_pct: compNum } : {}),
             platform: feedbackPlatform,
           },
           source: 'authorized_creator_studio_export',
         });
-        setFeedbackReceipt(`已回流绑定至变体 ${feedbackVariantId} · 24h 播放 ${viewsNum.toLocaleString()} · 3s留存 ${feedbackRetention3s}% · 完播 ${feedbackCompletion}%`);
+        setFeedbackReceipt(
+          `已回流绑定至变体 ${feedbackVariantId} · 24h 播放 ${viewsNum.toLocaleString()}${ret3Num !== undefined ? ` · 3s留存 ${ret3Num}%` : ''}${compNum !== undefined ? ` · 完播 ${compNum}%` : ''}`,
+        );
         const recLookup = String(res.updated_recipe_id || recipeId || '');
         if (recLookup) {
           const recObj = await narralumeApi.getRecipe(recLookup).catch(() => null);
@@ -692,9 +717,9 @@ export const MediaViralPage: React.FC = () => {
                   type="button"
                   data-testid={`media-tab-${t.id}`}
                   onClick={() => setTab(t.id as 'assets' | 'packs' | 'radar' | 'breakdown' | 'adapt' | 'monitor')}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 font-medium transition-all ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 font-medium transition-colors duration-150 ${
                     tab === t.id
-                      ? 'btn-iris'
+                      ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
                       : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                   }`}
                 >
@@ -747,7 +772,7 @@ export const MediaViralPage: React.FC = () => {
           };
           const confidenceLabel = (raw: unknown, activeMetric: unknown) => {
             const c = String(raw || '');
-            const mTxt = activeMetric === 'search_interest' ? '搜索热度同龄组' : '视频播放同龄组';
+            const mTxt = activeMetric === 'search_interest' ? '搜索热度同题材组' : '视频播放同题材组';
             if (c === 'observed_cohort') return `样本充足 · 已完成${mTxt}校准`;
             if (c === 'small_sample') return `样本偏少 · 建议切换多地区补充参考`;
             if (c === 'no_valid_metric') return `已收录实时榜单（部分来源未公开播放量）`;
@@ -781,7 +806,9 @@ export const MediaViralPage: React.FC = () => {
             const metrics = (c.metrics as Record<string, unknown> | undefined) || {};
             return ['Bilibili', 'YouTube', 'Vimeo精选', 'TikTok/TikHub'].includes(plat) || (typeof metrics.views === 'number' && metrics.views > 0);
           }).length;
+          const searchCount = candidates.filter((c) => String(c.platform || '') === 'GoogleTrends').length;
           const savedCount = candidates.filter((c) => String(c.disposition || '') === 'saved').length;
+          const marketDisplayName: Record<string, string> = { CN: '国内', US: '北美', EU: '欧洲', JP: '日本', KR: '韩国' };
 
           return (
             <div className="space-y-5">
@@ -885,7 +912,7 @@ export const MediaViralPage: React.FC = () => {
                         [
                           { id: 'all', label: `全部 ${candidates.length}` },
                           { id: 'video', label: `视频榜 ${videoCount}` },
-                          { id: 'search', label: '热搜事件' },
+                          { id: 'search', label: `热搜事件 ${searchCount}` },
                           { id: 'saved', label: `已收藏 ${savedCount}` },
                         ] as const
                       ).map((f) => (
@@ -973,7 +1000,7 @@ export const MediaViralPage: React.FC = () => {
                     <div>
                       <div className="text-[var(--muted)]">爆款 vs 平庸对照组</div>
                       <div className="mt-0.5 font-semibold text-[var(--text)]">
-                        {String(((trendAnalytics.hit_vs_flop_contrast as Record<string, unknown> | undefined)?.summary) || '已按同龄组划分头部与尾部样本')}
+                        {String(((trendAnalytics.hit_vs_flop_contrast as Record<string, unknown> | undefined)?.summary) || '已按同题材对比组划分头部与尾部样本')}
                       </div>
                     </div>
                     <div>
@@ -988,11 +1015,29 @@ export const MediaViralPage: React.FC = () => {
                 {topicSuggestions.length > 0 && (
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                     {topicSuggestions.map((ts, idx) => (
-                      <div key={idx} className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 p-3 text-[12px]">
-                        <div className="font-semibold text-[var(--text)]">
-                          推荐题材：{categoryLabel(String(ts.category))}（实测样本 {String(ts.sample_count)} 条）
+                      <div key={idx} className="flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 p-3 text-[12px]">
+                        <div>
+                          <div className="font-semibold text-[var(--text)]">
+                            推荐题材：{categoryLabel(String(ts.category))}（实测样本 {String(ts.sample_count)} 条）
+                          </div>
+                          <p className="mt-1 text-[11.5px] text-[var(--muted)]">{String(ts.attribution_reason)}</p>
                         </div>
-                        <p className="mt-1 text-[11.5px] text-[var(--muted)]">{String(ts.attribution_reason)}</p>
+                        <div className="flex items-center justify-end">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const catLbl = categoryLabel(String(ts.category));
+                              const prompt = `围绕高潜选题「${catLbl}」（${targetMarket}市场）创作一部高完播原创短片：${String(ts.attribution_reason || '')}`;
+                              const created = await createProjectFromPrompt(prompt, 'guided');
+                              setToast(`已用选题「${catLbl}」快速立项，正在进入引导制片`);
+                              navigate(`/projects/${created.id}/guided`);
+                            }}
+                            className="btn-iris flex items-center gap-1 rounded-full px-3 py-1 text-[11.5px] font-medium"
+                          >
+                            <Clapperboard className="h-3 w-3" />
+                            <span>立即立项拍片</span>
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1013,7 +1058,7 @@ export const MediaViralPage: React.FC = () => {
                     onClick={handleCollectLiveTrends}
                     className="btn-iris mt-1 rounded-full px-5 py-2 text-[12.5px] font-medium"
                   >
-                    立即拉取 {targetMarket} 今日热点
+                    立即拉取 {marketDisplayName[targetMarket] || targetMarket} 今日热点
                   </button>
                 </div>
               ) : (
@@ -1213,7 +1258,7 @@ export const MediaViralPage: React.FC = () => {
             libraryAssets={libraryAssets}
             selectedRefAssetId={selectedRefAssetId}
             refKeyframeUrl={refKeyframeUrl}
-            sourcePreviewUrl={projects[0]?.shots?.[0]?.preview_url}
+            sourcePreviewUrl={sourceProject?.shots?.[0]?.preview_url || sourceProject?.cover_url}
             refUrl={refUrl}
             refPermission={refPermission}
             autoDownloadUrl={autoDownloadUrl}
@@ -1781,47 +1826,43 @@ export const MediaViralPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 text-[12px]">
+                  <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
                     <label className="space-y-1">
                       <span className="text-[var(--muted)]">24 小时播放量</span>
                       <input
                         type="number"
+                        min={0}
                         value={feedbackViews}
                         onChange={(e) => setFeedbackViews(e.target.value)}
-                        placeholder="输入真实播放数"
+                        placeholder="如：18400"
                         className="timecode w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px]"
                       />
                     </label>
                     <label className="space-y-1">
-                      <div className="flex items-center justify-between text-[var(--muted)]">
-                        <span>3 秒留存率</span>
-                        <span className="timecode font-semibold text-[var(--text)]">{feedbackRetention3s}%</span>
-                      </div>
+                      <span className="text-[var(--muted)]">3 秒留存率 (%)</span>
                       <input
-                        type="range"
-                        min={5}
+                        type="number"
+                        min={0}
                         max={100}
                         value={feedbackRetention3s}
-                        onChange={(e) => setFeedbackRetention3s(Number(e.target.value))}
-                        className="mt-2.5 w-full accent-[var(--accent)]"
+                        onChange={(e) => setFeedbackRetention3s(e.target.value)}
+                        placeholder="选填（如 68）"
+                        className="timecode w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[var(--muted)]">全片完播率 (%)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={feedbackCompletion}
+                        onChange={(e) => setFeedbackCompletion(e.target.value)}
+                        placeholder="选填（如 48）"
+                        className="timecode w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px]"
                       />
                     </label>
                   </div>
-
-                  <label className="block space-y-1 text-[12px]">
-                    <div className="flex items-center justify-between text-[var(--muted)]">
-                      <span>全片完播率</span>
-                      <span className="timecode font-semibold text-[var(--text)]">{feedbackCompletion}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={5}
-                      max={100}
-                      value={feedbackCompletion}
-                      onChange={(e) => setFeedbackCompletion(Number(e.target.value))}
-                      className="w-full accent-[var(--accent)]"
-                    />
-                  </label>
 
                   <button
                     type="button"

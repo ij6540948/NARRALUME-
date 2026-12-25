@@ -6,15 +6,20 @@ import {
   ChevronRight,
   Film,
   Image as ImageIcon,
+  Mic,
+  Play,
   Save,
   Scissors,
   Sparkles,
+  Volume2,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react';
 
 import { AssetMentionInput } from './AssetMentionInput';
 import { BeforeAfterCompare } from './BeforeAfterCompare';
+import { ContextualActionBar } from './ContextualActionBar';
 import { StudioPrevisTools, type Camera3DConfig } from './StudioPrevisTools';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
 import { VoiceDictationButton } from './VoiceDictationButton';
@@ -27,7 +32,7 @@ interface MediaCreationDrawerProps {
   onOpenChange: (v: boolean) => void;
   projectId: string;
   activeShot?: ShotItem;
-  initialTab?: 'image' | 'video' | 'camera';
+  initialTab?: 'image' | 'video' | 'audio' | 'camera';
   onCameraApplied?: (cam: Camera3DConfig) => void;
 }
 
@@ -76,11 +81,47 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   initialTab,
   onCameraApplied,
 }) => {
-  const { backendOnline, setToast } = useStudioStore();
-  const [studioTab, setStudioTab] = useState<'image' | 'video' | 'camera'>(initialTab || 'image');
+  const { backendOnline, setToast, studioDrawerContext, liveAvailability } = useStudioStore();
+  const [studioTab, setStudioTab] = useState<'image' | 'video' | 'audio' | 'camera'>(initialTab || 'image');
+  const [audioOp, setAudioOp] = useState<'tts' | 'clone' | 'lipsync' | 'music_sfx' | 'asr_clean'>('tts');
+  const [audioLang, setAudioLang] = useState('zh-CN');
+  const [audioEmotion, setAudioEmotion] = useState('neutral');
+  const [cloneVoiceAssetId, setCloneVoiceAssetId] = useState('');
+  const [lipAudioAssetId, setLipAudioAssetId] = useState('');
+  const [recentOutputs, setRecentOutputs] = useState<Array<{ id: string; kind: 'image' | 'video' | 'audio'; label: string; previewUrl?: string; assetId?: string }>>([]);
   useEffect(() => {
     if (open && initialTab) setStudioTab(initialTab);
-  }, [open, initialTab]);
+    if (open && studioDrawerContext) {
+      if (studioDrawerContext.subMode === 'image_edit') {
+        setStudioTab('image');
+        setImageMode('edit');
+        setImageOp('wardrobe');
+      } else if (studioDrawerContext.subMode === 'image_upscale') {
+        setStudioTab('image');
+        setImageMode('edit');
+        setImageOp('upscale');
+      } else if (studioDrawerContext.subMode === 'video_edit' || studioDrawerContext.subMode === 'extract_frame') {
+        setStudioTab('video');
+        setVideoMode('edit');
+      } else if (studioDrawerContext.subMode === 'audio_lipsync') {
+        setStudioTab('audio');
+        setAudioOp('lipsync');
+      } else if (studioDrawerContext.subMode === 'audio_clean') {
+        setStudioTab('audio');
+        setAudioOp('asr_clean');
+      }
+      if (studioDrawerContext.assetId) {
+        if (studioDrawerContext.subMode?.startsWith('image') || initialTab === 'image') {
+          setSourceImageAssetId(studioDrawerContext.assetId);
+        } else if (initialTab === 'video' && studioDrawerContext.subMode !== 'video_edit') {
+          setFirstFrameId(studioDrawerContext.assetId);
+        } else {
+          setSourceVideoAssetId(studioDrawerContext.assetId);
+        }
+      }
+      if (studioDrawerContext.prompt) setPrompt(studioDrawerContext.prompt);
+    }
+  }, [open, initialTab, studioDrawerContext]);
   const [imageMode, setImageMode] = useState<'generate' | 'edit'>('generate');
   const [videoMode, setVideoMode] = useState<'generate' | 'edit'>('generate');
   const [prompt, setPrompt] = useState('');
@@ -167,6 +208,102 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
 
   const imageAssets = projectAssets.filter((a) => String(a.mime || '').startsWith('image/'));
   const videoAssets = projectAssets.filter((a) => String(a.mime || '').startsWith('video/'));
+  const audioAssets = projectAssets.filter((a) => String(a.mime || '').startsWith('audio/'));
+
+  const handleAuditionVoice = () => {
+    const sample = prompt.trim() || '您好，这是叙光智能配音试听效果，可按情感和语种实时微调。';
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(sample);
+        u.lang = audioLang;
+        u.rate = audioEmotion === 'excited' ? 1.15 : audioEmotion === 'tense' ? 0.92 : 1.0;
+        u.pitch = audioEmotion === 'tense' ? 0.85 : audioEmotion === 'excited' ? 1.12 : 1.0;
+        window.speechSynthesis.speak(u);
+        setToast(`正在本地试听（${audioLang} · ${audioEmotion}）`);
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    setToast('当前浏览器未开启本地语音朗读，请直接提交生成试听音频文件');
+  };
+
+  const handleRunAudioAction = async () => {
+    if (!backendOnline) {
+      setToast('启动主控端后即可提交配音、口型同步、配乐或语音转字幕任务');
+      return;
+    }
+    setBusy(true);
+    try {
+      if (audioOp === 'tts' || audioOp === 'clone') {
+        const res = await narralumeApi.createJob(projectId, 'audio.tts', {
+          text: prompt.trim() || activeShot?.title || '欢迎体验叙光电影级多角色配音',
+          language: audioLang,
+          emotion: audioEmotion,
+          voice_clone_ref_asset_id: audioOp === 'clone' ? cloneVoiceAssetId || undefined : undefined,
+          source_asset_id: audioOp === 'clone' ? cloneVoiceAssetId || undefined : undefined,
+          shot_id: activeShot?.id,
+        });
+        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: `${audioOp === 'clone' ? '授权音色克隆配音' : '情绪配音'} (${audioLang})` }, ...prev.slice(0, 5)]);
+        setToast(audioOp === 'clone' ? '已提交授权声音克隆配音任务（神经音色由音频辅助卡执行）' : `已提交角色配音任务（${audioLang}）`);
+      } else if (audioOp === 'lipsync') {
+        const res = await narralumeApi.createJob(projectId, 'audio.lip', {
+          video_asset_id: sourceVideoAssetId || undefined,
+          source_asset_id: sourceVideoAssetId || undefined,
+          audio_asset_id: lipAudioAssetId || undefined,
+          text: prompt.trim() || undefined,
+          shot_id: activeShot?.id,
+        });
+        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'video', label: '人物口型同步任务 (Lip-Sync)', assetId: sourceVideoAssetId || undefined }, ...prev.slice(0, 5)]);
+        setToast('已提交人物口型同步任务至音频辅助算力队列');
+      } else if (audioOp === 'music_sfx') {
+        const res = await narralumeApi.createJob(projectId, sourceVideoAssetId ? 'audio.sfx' : 'audio.music', {
+          prompt: prompt.trim() || '电影氛围配乐与画面同步环境音效',
+          duration_seconds: durationS,
+          source_asset_id: sourceVideoAssetId || undefined,
+          shot_id: activeShot?.id,
+        });
+        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: sourceVideoAssetId ? '画面同步音效 (Foley)' : '原创场景配乐' }, ...prev.slice(0, 5)]);
+        setToast(sourceVideoAssetId ? '已提交视频画面同步音效任务' : '已提交原创背景配乐任务');
+      } else {
+        const targetId = sourceVideoAssetId || lipAudioAssetId;
+        const res = await narralumeApi.createJob(projectId, 'asr.transcribe', {
+          language: audioLang.split('-')[0],
+          source_asset_id: targetId || undefined,
+          shot_id: activeShot?.id,
+        });
+        setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'audio', label: '本机 faster-whisper 语音转字幕' }, ...prev.slice(0, 5)]);
+        setToast('已提交本机语音自动转字幕任务（支持精准时间码回流至 T1 字幕轨）');
+      }
+    } catch (err) {
+      setToast(`声音工坊提示：${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuickEnhanceVideo = async () => {
+    if (!backendOnline) {
+      setToast('启动主控端后即可提交 4K 超分与 60fps 补帧');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await narralumeApi.createJob(projectId, 'enhance.video', {
+        upscale_factor: 2,
+        interpolate_fps: 60,
+        source_asset_id: sourceVideoAssetId || undefined,
+        shot_id: activeShot?.id,
+      });
+      setRecentOutputs((prev) => [{ id: String(res.id || Date.now()), kind: 'video', label: 'SeedVR2 4K 超分 + RIFE 60fps 补帧', assetId: sourceVideoAssetId || undefined }, ...prev.slice(0, 5)]);
+      setToast('已提交 4K 时序超分与 60fps 丝滑补帧任务');
+    } catch (err) {
+      setToast(`画质增强提示：${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleUploadKonvaMask = async (dataUrl: string, bbox: { x: number; y: number; w: number; h: number }) => {
     setCropBox(bbox);
@@ -206,6 +343,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           reference_pack_ids: selectedPackIds,
           shot_id: activeShot?.id,
         });
+        setRecentOutputs((prev) => [{ id: `img-${Date.now()}`, kind: 'image', label: `图像生成（${res.queued_count} 组已入队）` }, ...prev.slice(0, 5)]);
         setToast(`已派发 ${res.queued_count} 组图像生成任务（已绑定 ${res.resolved_refs.length} 项参考素材）`);
       } else {
         if (!sourceImageAssetId) {
@@ -281,6 +419,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           motion_track_coords: motionTrackPts,
           shot_id: activeShot?.id,
         });
+        setRecentOutputs((prev) => [{ id: `vid-${Date.now()}`, kind: 'video', label: `视频生成（${res.engine} · ${res.queued_count} 组已入队）` }, ...prev.slice(0, 5)]);
         setToast(`已向 ${res.engine} 派发 ${res.queued_count} 组视频生成任务`);
       } else {
         if (!sourceVideoAssetId) {
@@ -320,7 +459,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     try {
       const res = await narralumeApi.extractVideoFrame(projectId, sourceVideoAssetId, extractTimeS);
       setCompareAfterUrl(res.preview_url);
-      setToast(`已在 ${extractTimeS.toFixed(2)}s 处精准提取静止帧并入库素材库`);
+      setRecentOutputs((prev) => [{ id: `frm-${Date.now()}`, kind: 'image', label: `视频提取关键帧 (${extractTimeS.toFixed(2)}s)`, previewUrl: res.preview_url, assetId: res.asset_id }, ...prev.slice(0, 5)]);
+      setToast(`已在 ${extractTimeS.toFixed(2)}s 处精准提取静止帧并入库，可直接用作下镜首帧或改图`);
     } catch (err) {
       setToast(`提帧提示：${String(err)}`);
     }
@@ -360,13 +500,14 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             <div className="flex items-center gap-2.5">
               <Sparkles className="h-4 w-4 text-[var(--accent)]" />
               <Dialog.Title className="text-[15.5px] font-semibold text-[var(--text)]">
-                叙光图像 · 视频精修与 3D 运镜工坊
+                叙光全能创作工坊（图像 · 视频 · 声音口型 · 3D 运镜）
               </Dialog.Title>
             </div>
-            <div className="flex items-center gap-1 rounded-full bg-[var(--bg)] p-1 text-[12px]">
+            <div className="flex flex-wrap items-center gap-1 rounded-full bg-[var(--bg)] p-1 text-[12px]">
               {[
-                { id: 'image', label: '图像生成与编辑', icon: ImageIcon },
-                { id: 'video', label: '视频生成与精修', icon: Film },
+                { id: 'image', label: '图像与换装', icon: ImageIcon },
+                { id: 'video', label: '视频与超分', icon: Film },
+                { id: 'audio', label: '配音·克隆·口型', icon: Mic },
                 { id: 'camera', label: '3D 导演运镜', icon: Camera },
               ].map((t) => {
                 const Icon = t.icon;
@@ -375,7 +516,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     key={t.id}
                     type="button"
                     data-testid={`studio-tab-${t.id}`}
-                    onClick={() => setStudioTab(t.id as 'image' | 'video' | 'camera')}
+                    onClick={() => setStudioTab(t.id as 'image' | 'video' | 'audio' | 'camera')}
                     className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-medium ${
                       studioTab === t.id ? 'btn-iris' : 'text-[var(--muted)] hover:text-[var(--text)]'
                     }`}
@@ -635,19 +776,14 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         <span className="text-[11.5px] text-[var(--muted)]">视频生成引擎（自由切换）</span>
                         <select value={videoEngine} onChange={(e) => setVideoEngine(e.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
                           <option value="auto">跟随全局默认组合（可在设置中随时切换）</option>
-                          {videoCapEngines.map((eng) => (
-                            <option key={String(eng.id)} value={String(eng.id)}>
-                              {String(eng.name || eng.id)
-                                .replace(/\s*\[[^\]]*受限[^\]]*\]/g, '')
-                                .replace(/\s*\([^)]*ComfyUI[^)]*\)/gi, '')
-                                .trim()}
-                            </option>
-                          ))}
-                          {liveModels
-                            .filter((m) => String(m.device_pool) === 'video' && !videoCapEngines.some((e) => String(e.id) === String(m.id)))
-                            .map((m) => (
-                              <option key={String(m.id)} value={String(m.id)}>
-                                {String(m.family || m.id)}
+                          {videoCapEngines
+                            .filter((eng) => eng.enabled !== false)
+                            .map((eng) => (
+                              <option key={String(eng.id)} value={String(eng.id)}>
+                                {String(eng.name || eng.id)
+                                  .replace(/\s*\[[^\]]*受限[^\]]*\]/g, '')
+                                  .replace(/\s*\([^)]*ComfyUI[^)]*\)/gi, '')
+                                  .trim()}
                               </option>
                             ))}
                         </select>
@@ -938,6 +1074,198 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               </div>
             )}
 
+            {/* TAB 3: AUDIO · VOICE CLONE · LIP-SYNC · MUSIC · FOLEY · ASR (A12-01..20) */}
+            {studioTab === 'audio' && (
+              <div data-testid="studio-audio-panel" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3.5 py-2.5 text-[11.5px]">
+                  <span className="text-[var(--text)]">
+                    <strong>本机状态：</strong>
+                    {liveAvailability.audio_studio?.label || '本机基础配音与 faster-whisper 语音转字幕就绪'}
+                  </span>
+                  <span className="text-[var(--muted)]">
+                    {liveAvailability.audio_studio?.detail || '神经音色克隆、口型同步与配乐需部署辅助卡权重'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'tts', label: '角色情绪配音' },
+                    { id: 'clone', label: '授权声音克隆' },
+                    { id: 'lipsync', label: '人物口型同步' },
+                    { id: 'music_sfx', label: '原创配乐 / 画面音效' },
+                    { id: 'asr_clean', label: '语音自动转字幕 / 降噪' },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setAudioOp(m.id as 'tts' | 'clone' | 'lipsync' | 'music_sfx' | 'asr_clean')}
+                      className={`rounded-full border px-3 py-1 text-[12px] font-medium transition ${
+                        audioOp === m.id
+                          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {(audioOp === 'tts' || audioOp === 'clone') && (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    <label className="space-y-1">
+                      <span className="text-[11.5px] text-[var(--muted)]">配音语种</span>
+                      <select value={audioLang} onChange={(e) => setAudioLang(e.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+                        <option value="zh-CN">中文普通话</option>
+                        <option value="en-US">美式英语 (English)</option>
+                        <option value="ja-JP">日语 (日本語)</option>
+                        <option value="ko-KR">韩语 (한국어)</option>
+                        <option value="es-ES">西班牙语 (Español)</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11.5px] text-[var(--muted)]">说话情绪与语气</span>
+                      <select value={audioEmotion} onChange={(e) => setAudioEmotion(e.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[12.5px]">
+                        <option value="neutral">自然叙述（平稳克制）</option>
+                        <option value="warm">温暖柔和（情感/品牌故事）</option>
+                        <option value="tense">悬疑低沉（短剧反转）</option>
+                        <option value="excited">高燃有力（3 秒开场/带货）</option>
+                        <option value="sad">克制伤感（回忆/离别）</option>
+                      </select>
+                    </label>
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        onClick={handleAuditionVoice}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        <span>即时试听语气效果</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {audioOp === 'clone' && (
+                  <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
+                    <div className="text-[12px] font-medium text-[var(--text)]">上传或选择 5–15 秒授权人物原声参考（仅限本人或已授权声源）</div>
+                    <VisualAssetPicker
+                      assets={audioAssets as unknown as VisualPickerAsset[]}
+                      selectedIds={cloneVoiceAssetId ? [cloneVoiceAssetId] : []}
+                      onChange={(ids) => setCloneVoiceAssetId(ids[0] || '')}
+                      mode="single"
+                      filterMime="audio/"
+                      compact
+                      maxItems={6}
+                      projectId={projectId}
+                      allowUpload
+                      uploadLabel="上传参考人声"
+                      emptyHint="上传清晰干声 WAV/MP3 以克隆声线"
+                      onUploaded={(created) => {
+                        setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                        setCloneVoiceAssetId(created.id);
+                      }}
+                    />
+                  </div>
+                )}
+
+                {(audioOp === 'lipsync' || audioOp === 'music_sfx' || audioOp === 'asr_clean') && (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
+                      <div className="text-[12px] font-medium text-[var(--text)]">
+                        {audioOp === 'lipsync' ? '1. 选择人物出镜视频' : '选择参考视频（选填）'}
+                      </div>
+                      <VisualAssetPicker
+                        assets={videoAssets as unknown as VisualPickerAsset[]}
+                        selectedIds={sourceVideoAssetId ? [sourceVideoAssetId] : []}
+                        onChange={(ids) => setSourceVideoAssetId(ids[0] || '')}
+                        mode="single"
+                        filterMime="video/"
+                        compact
+                        maxItems={6}
+                        projectId={projectId}
+                        allowUpload
+                        uploadLabel="上传视频"
+                        emptyHint="选择项目或本地视频"
+                        onUploaded={(created) => {
+                          setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                          setSourceVideoAssetId(created.id);
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
+                      <div className="text-[12px] font-medium text-[var(--text)]">
+                        {audioOp === 'lipsync' ? '2. 选择驱动对白音频（留空则按上方文案先合成）' : '选择音频素材（选填）'}
+                      </div>
+                      <VisualAssetPicker
+                        assets={audioAssets as unknown as VisualPickerAsset[]}
+                        selectedIds={lipAudioAssetId ? [lipAudioAssetId] : []}
+                        onChange={(ids) => setLipAudioAssetId(ids[0] || '')}
+                        mode="single"
+                        filterMime="audio/"
+                        compact
+                        maxItems={6}
+                        projectId={projectId}
+                        allowUpload
+                        uploadLabel="上传音频"
+                        emptyHint="选择配音或人声素材"
+                        onUploaded={(created) => {
+                          setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                          setLipAudioAssetId(created.id);
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Inline Extracted Frame / Result Strip + Post-Generation Contextual Action Rail (Solves Black-Hole UX!) */}
+            {(compareAfterUrl || recentOutputs.length > 0) && studioTab !== 'camera' && (
+              <div data-testid="studio-recent-outputs-rail" className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)]/65 p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-semibold text-[var(--text)]">
+                    本次产出与快捷延伸（可直接进入下一步，无需返回首页）
+                  </span>
+                  {studioTab === 'video' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleQuickEnhanceVideo()}
+                      disabled={busy}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      <Zap className="h-3 w-3" />
+                      <span>一键 4K 超分 / 60fps 补帧</span>
+                    </button>
+                  )}
+                </div>
+                {compareAfterUrl && studioTab === 'video' && (
+                  <div className="flex items-center gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2">
+                    <img src={compareAfterUrl} alt="提取帧预览" className="h-14 w-24 rounded object-cover" />
+                    <div className="min-w-0 flex-1 text-[11.5px] text-[var(--muted)]">
+                      已提取清晰静帧，可直接作为下镜首帧、改图换装或存入参考包。
+                    </div>
+                  </div>
+                )}
+                {recentOutputs.slice(0, 2).map((out) => (
+                  <div key={out.id} className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5">
+                    <div className="flex items-center justify-between text-[11.5px]">
+                      <span className="font-medium text-[var(--text)]">{out.label}</span>
+                      <span className="text-[10.5px] text-[var(--muted)]">已接入工作流</span>
+                    </div>
+                    <ContextualActionBar
+                      objectType={out.kind}
+                      projectId={projectId}
+                      assetId={out.assetId}
+                      previewUrl={out.previewUrl}
+                      shotId={activeShot?.id}
+                      label={out.label}
+                      compact
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Progressive Disclosure Advanced Options & Presets (A04-11..13, A06-21, A21-08) */}
             {studioTab !== 'camera' && (
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/40 p-3">
@@ -1006,9 +1334,20 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           {/* Footer CTA */}
           <div className="flex items-center justify-between border-t border-[var(--border-subtle)] px-5 py-3">
             <span className="text-[11.5px] text-[var(--muted)]">
-              所有结果均以不可变资产落库，保留原件与完整参数溯源
+              结果安全保存至素材库，原件受保护，随时可继续精修或加入时间线
             </span>
             <div className="flex items-center gap-2">
+              {studioTab === 'video' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleQuickEnhanceVideo()}
+                  className="hidden items-center gap-1 rounded-full border border-[var(--border)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] sm:flex"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>4K 超分 / 60fps</span>
+                </button>
+              )}
               <button type="button" onClick={() => onOpenChange(false)} className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12.5px] text-[var(--muted)]">
                 关闭
               </button>
@@ -1017,11 +1356,29 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                   type="button"
                   disabled={busy}
                   data-testid="studio-submit-action-btn"
-                  onClick={studioTab === 'image' ? handleRunImageAction : handleRunVideoAction}
+                  onClick={studioTab === 'image' ? handleRunImageAction : studioTab === 'audio' ? handleRunAudioAction : handleRunVideoAction}
                   className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[12.5px] font-medium disabled:opacity-50"
                 >
-                  <Wand2 className="h-3.5 w-3.5" />
-                  <span>{busy ? '提交中…' : studioTab === 'image' ? (imageMode === 'generate' ? '开始生成图像' : '执行图像精修') : videoMode === 'generate' ? '开始生成视频' : '执行视频局部编辑'}</span>
+                  {studioTab === 'audio' ? <Volume2 className="h-3.5 w-3.5" /> : <Wand2 className="h-3.5 w-3.5" />}
+                  <span>
+                    {busy
+                      ? '提交中…'
+                      : studioTab === 'image'
+                        ? imageMode === 'generate'
+                          ? '开始生成图像'
+                          : '执行图像精修'
+                        : studioTab === 'audio'
+                          ? audioOp === 'lipsync'
+                            ? '开始口型同步'
+                            : audioOp === 'asr_clean'
+                              ? '开始语音转字幕'
+                              : audioOp === 'music_sfx'
+                                ? '生成配乐 / 音效'
+                                : '生成角色配音'
+                          : videoMode === 'generate'
+                            ? '开始生成视频'
+                            : '执行视频局部编辑'}
+                  </span>
                 </button>
               ) : (
                 <button

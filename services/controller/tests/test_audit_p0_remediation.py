@@ -1631,6 +1631,36 @@ def test_v38_real_faster_whisper_asr_srt_and_reference_merge_closure(audit_clien
     assert len(merged["shots"][0].get("asr_lines") or []) >= 1
 
 
+def test_commercial_ux_capability_map_and_starter_recipe_clone(audit_client: TestClient):
+    """Verify config-driven 584-to-UX capability map endpoint & safe editable starter recipe cloning."""
+    cap_resp = audit_client.get("/api/v1/ux/capability-map")
+    assert cap_resp.status_code == 200
+    data = cap_resp.json()
+    assert data["schema_version"] == "narralume-ux-map/v1"
+    assert len(data["creation_modes"]) == 4
+    assert len(data["standalone_quick_tasks"]) >= 6
+    assert len(data["starter_recipes"]) >= 3
+    assert len(data["module_ux_presentations"]) == 39
+    assert "video_generation" in data["live_availability"]
+    assert "audio_studio" in data["live_availability"]
+    assert "asr_local" in data["live_availability"]
+
+    # Safely clone starter recipe -> creates editable real project with script, shots, and valid timeline + color_config
+    recipe_id = data["starter_recipes"][0]["id"]
+    clone_resp = audit_client.post(f"/api/v1/ux/starter-recipes/{recipe_id}/clone", json={"mode": "guided"})
+    assert clone_resp.status_code == 200
+    proj = clone_resp.json()
+    assert proj["id"] and proj["title"]
+    assert len(proj.get("shots") or []) >= 3
+    tl = proj.get("timeline_data") or {}
+    assert isinstance(tl.get("color_config"), dict) and "exposure" in tl["color_config"]
+    assert isinstance(tl.get("tracks"), list) and len(tl["tracks"]) >= 5
+    # Verify non-existent recipe returns 404 cleanly
+    bad = audit_client.post("/api/v1/ux/starter-recipes/nonexistent-recipe/clone", json={})
+    assert bad.status_code == 404
+
+
+
 
 
 
