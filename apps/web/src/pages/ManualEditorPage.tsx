@@ -653,17 +653,6 @@ export const ManualEditorPage: React.FC = () => {
                       }}
                       className="h-full w-full object-contain transition-transform duration-100"
                     />
-                    {showSafeArea && (
-                      <div
-                        data-testid="manual-safe-area-guide"
-                        className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-white/65"
-                      >
-                        <div className="absolute inset-[6%] border border-dotted border-white/40" />
-                        <span className="absolute right-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
-                          字幕安全区 90% / 80%
-                        </span>
-                      </div>
-                    )}
                     <div className="pointer-events-none absolute left-3 top-3 max-w-[260px] truncate rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] text-white/90 backdrop-blur-sm">
                       {formatFriendlyAssetName({ original_name: activeVideoClip.label || 'V1 主画面' })}
                     </div>
@@ -734,6 +723,18 @@ export const ManualEditorPage: React.FC = () => {
                       }
                     }}
                   />
+                </div>
+              )}
+
+              {showSafeArea && (
+                <div
+                  data-testid="manual-safe-area-guide"
+                  className="pointer-events-none absolute inset-[8%] rounded-sm border border-dashed border-white/65"
+                >
+                  <div className="absolute inset-[6%] border border-dotted border-white/40" />
+                  <span className="absolute right-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/90">
+                    字幕安全区 90% / 80%
+                  </span>
                 </div>
               )}
 

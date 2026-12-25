@@ -40,13 +40,14 @@ def _make_wav(path: Path, dur_s: float = 2.5) -> bytes:
     return path.read_bytes()
 
 
-def _make_mp4(path: Path, dur_s: float = 2.0, width: int = 480, height: int = 270, color: str | None = None) -> bytes:
+def _make_mp4(path: Path, dur_s: float = 2.0, width: int = 480, height: int = 270, color: str | None = None, audio_src: str | None = None) -> bytes:
     from adapters.media_engine import find_ffmpeg_binary
 
     ffmpeg = find_ffmpeg_binary("ffmpeg") or "ffmpeg"
     src = f"color=c={color}:s={width}x{height}:d={dur_s}:r=24" if color else f"testsrc=duration={dur_s}:size={width}x{height}:rate=24"
+    aud = audio_src or f"sine=frequency=440:duration={dur_s}:sample_rate=48000"
     subprocess.run(
-        [ffmpeg, "-y", "-f", "lavfi", "-i", src, "-f", "lavfi", "-i", f"sine=frequency=440:duration={dur_s}:sample_rate=48000", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(path)],
+        [ffmpeg, "-y", "-f", "lavfi", "-i", src, "-f", "lavfi", "-i", aud, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(path)],
         check=True,
         capture_output=True,
     )
@@ -295,7 +296,7 @@ def test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory(v3_cli
     assert "0–3" not in anl_empty["evidence"][0]["text"] and len(anl_empty["shots"]) == 1 and anl_empty["shots"][0]["end_tick"] == 0
 
     # 2. Real video reference -> observed shots + real keyframe dHashes + real ASR commit 回流
-    ref_vid_id = _upload_bytes(v3_client, pid, _make_mp4(tmp_path / "viral_ref.mp4", dur_s=2.0, width=480, height=270), "video/mp4", "viral_ref.mp4")
+    ref_vid_id = _upload_bytes(v3_client, pid, _make_mp4(tmp_path / "viral_ref.mp4", dur_s=2.0, width=480, height=270, audio_src="aevalsrc=0.4*sin(2*PI*330*t)*(0.5+0.5*sin(2*PI*1.333*t)):s=48000:d=2.0"), "video/mp4", "viral_ref.mp4")
     ref_real = v3_client.post("/api/v3/references", json={"project_id": pid, "permission": "owned", "source_asset_id_or_metadata": {"asset_id": ref_vid_id}}).json()
     anl_resp = v3_client.post(f"/api/v3/references/{ref_real['reference_id']}/analyze", json={"requested_tracks": ["shots", "audio", "asr", "ocr"]}).json()
     anl_real = anl_resp["staged_results"]
@@ -332,7 +333,7 @@ def test_phase3_zero_fake_viral_breakdown_asr_flow_and_true_reuse_factory(v3_cli
     assert m_reuse["measured_reuse_ratio"] == round(2 / 6, 4)
 
     # Complete all unique video + tts jobs -> must render 2 REAL per-variant 12.0s (±1f) master MP4s reusing shared assets!
-    slot_mp4_id = _upload_bytes(v3_client, pid, _make_mp4(tmp_path / "slot_clip.mp4", dur_s=4.0, width=480, height=270), "video/mp4", "slot_clip.mp4")
+    slot_mp4_id = _upload_bytes(v3_client, pid, _make_mp4(tmp_path / "slot_clip.mp4", dur_s=4.0, width=480, height=270, audio_src="aevalsrc=0.4*sin(2*PI*660*t)*(0.5+0.5*sin(2*PI*2.5*t)):s=48000:d=4.0"), "video/mp4", "slot_clip.mp4")
     slot_wav_id = _upload_bytes(v3_client, pid, _make_wav(tmp_path / "slot_tts.wav", dur_s=1.5), "audio/wav", "slot_tts.wav")
     while True:
         lv = v3_client.post("/api/v1/workers/w5070-p1/lease", json={}).json()
