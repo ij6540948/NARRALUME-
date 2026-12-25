@@ -153,7 +153,7 @@ class _TemporalRuntimeManager:
 
     def __init__(self) -> None:
         self._lock, self._loop, self._client = threading.Lock(), None, None
-        self._mode, self._endpoint = "uninitialized", ""
+        self._mode, self._endpoint, self._starting = "uninitialized", "", False
         self._ready, self._error, self._stop_evt, self._done = threading.Event(), None, None, threading.Event()
 
     def shutdown(self) -> None:
@@ -168,9 +168,11 @@ class _TemporalRuntimeManager:
         with self._lock:
             if self._loop and self._client and self._ready.is_set() and not self._error:
                 return self._loop, self._client, self._mode, self._endpoint
-            self._ready.clear()
-            self._error = None
-            threading.Thread(target=self._thread_main, name="narralume-temporal-runtime", daemon=True).start()
+            if not self._starting:
+                self._starting = True
+                self._ready.clear()
+                self._error = None
+                threading.Thread(target=self._thread_main, name="narralume-temporal-runtime", daemon=True).start()
         if not self._ready.wait(timeout=45.0):
             raise RuntimeError("Timed out waiting for Temporal runtime initialization")
         if self._error is not None:
@@ -185,8 +187,10 @@ class _TemporalRuntimeManager:
         try:
             loop.run_until_complete(self._serve_forever())
         except BaseException as exc:
-            self._error = exc
-            self._ready.set()
+            with self._lock:
+                self._error = exc
+                self._starting = False
+                self._ready.set()
 
     async def _serve_forever(self) -> None:
         from adapters.studio_config import load_studio_settings
@@ -210,7 +214,9 @@ class _TemporalRuntimeManager:
         workers = [Worker(client, task_queue=q, workflows=[NarralumeStepWorkflow], activities=[_temporal_execute_step_activity]) for q in _ALL_QUEUES]
         tasks = [asyncio.create_task(w.run()) for w in workers]
         await asyncio.sleep(0.05)
-        self._ready.set()
+        with self._lock:
+            self._starting = False
+            self._ready.set()
         try:
             await self._stop_evt.wait()
         finally:
