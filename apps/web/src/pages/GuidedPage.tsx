@@ -24,9 +24,11 @@ import { AppShell } from '@/components/AppShell';
 import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { ExportModal } from '@/components/ExportModal';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
+import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect } from '@/components/StudioControls';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
+import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -541,9 +543,14 @@ export const GuidedPage: React.FC = () => {
     navigate(`/projects/${project.id}/manual`);
   };
 
+  const hasActiveGuidedJobs = shots.some((s) =>
+    ['running', 'generating', 'leased', 'queued'].includes(String(s.status || '').toLowerCase()),
+  );
+  const livePreview = useLiveJobPreview(project?.id, backendOnline, step === 4 || hasActiveGuidedJobs);
+
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1380px] flex-col gap-5 px-4 py-5 pb-24 md:px-6">
+      <div className="mx-auto flex max-w-[1680px] flex-col gap-5 px-4 py-5 pb-24 md:px-7">
         {/* Cinema Production-Slate 5-Step Horizontal Stepper Bar */}
         <div className="surface-card flex items-center justify-between gap-2 overflow-x-auto px-4 py-3.5 md:px-7">
           {STEPS.map((s, idx) => {
@@ -594,9 +601,10 @@ export const GuidedPage: React.FC = () => {
           })}
         </div>
 
-        {/* Step 1: Idea, Series & Genre Settings */}
+        {/* Step 1: Idea, Series & Living Cinema Treatment Board (Audit §3.2) */}
         {step === 1 && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_340px]">
+          <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_0.85fr]">
             <div className="surface-card space-y-4 p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-[18px] font-semibold text-[var(--text)]">1. 核心创意与系列题材设定</h2>
@@ -779,21 +787,93 @@ export const GuidedPage: React.FC = () => {
               )}
               </div>
             </div>
-            <aside className="surface-card space-y-4 p-5">
-              <div className="text-[15px] font-semibold text-[var(--text)]">角色设定与跨集一致性</div>
-              <MediaPreview src={project.cover_url} alt="视觉氛围" className="aspect-[16/9] w-full rounded-xl object-cover" />
-              <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[12px] text-[var(--muted)]">
-                <div><strong className="text-[var(--text)]">系列：</strong>{seriesTitle}</div>
-                <div><strong className="text-[var(--text)]">基调：</strong>{mood} · {aspect}</div>
-                <div>
-                  <strong className="text-[var(--text)]">角色锁：</strong>
-                  {isCoastProject ? '主角 · 锈棕连帽大衣' : '已启用跨集角色外观与服装一致性锁定'}
+            <aside className="surface-card flex flex-col justify-between gap-4 p-5">
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[15px] font-semibold text-[var(--text)]">实时成片画幅与视觉氛围监看</div>
+                  <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                    {aspect} · {durationSec}s
+                  </span>
+                </div>
+                <div className="cinema-monitor relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#0C0C0B] p-3">
+                  <div
+                    className={`relative overflow-hidden rounded-lg border border-white/15 bg-black shadow-2xl ${
+                      aspect === '9:16' ? 'aspect-[9/16] h-[250px]' : aspect === '1:1' ? 'aspect-square h-[230px]' : 'aspect-[16/9] w-full'
+                    }`}
+                  >
+                    <MediaPreview src={shots[0]?.preview_url || project.cover_url} alt="视觉氛围" className="h-full w-full object-cover" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent p-3 text-white">
+                      <div className="text-[11px] text-white/70">{mood} · 第 {project.episode_number || 1} 集</div>
+                      <div className="mt-0.5 truncate text-[13px] font-semibold">{seriesTitle || project.title}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Director Pacing & Shot Budget Estimate */}
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-2.5 py-2">
+                    <div className="text-[10.5px] text-[var(--muted)]">预估镜头数</div>
+                    <div className="timecode mt-0.5 text-[14px] font-semibold text-[var(--text)]">
+                      {shots.length > 0 ? `${shots.length} 镜` : `~${Math.max(4, Math.round(Number(durationSec || 60) / 4))} 镜`}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-2.5 py-2">
+                    <div className="text-[10.5px] text-[var(--muted)]">单镜节奏</div>
+                    <div className="timecode mt-0.5 text-[14px] font-semibold text-[var(--text)]">3–5 秒</div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-2.5 py-2">
+                    <div className="text-[10.5px] text-[var(--muted)]">分场剧本</div>
+                    <div className="timecode mt-0.5 text-[14px] font-semibold text-[var(--text)]">{scenes.length} 场</div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[12px] text-[var(--muted)]">
+                  <div><strong className="text-[var(--text)]">系列：</strong>{seriesTitle}</div>
+                  <div><strong className="text-[var(--text)]">基调：</strong>{mood} · {aspect}</div>
+                  <div>
+                    <strong className="text-[var(--text)]">角色锁：</strong>
+                    {isCoastProject ? '主角 · 锈棕连帽大衣' : '已启用跨集角色外观与服装一致性锁定'}
+                  </div>
                 </div>
               </div>
               <p className="text-[12px] leading-relaxed text-[var(--muted)]">
                 确定创意后，叙光将全程保留角色服装、光影与美术基调，平滑过渡至剧本、分镜与多轨成片。
               </p>
             </aside>
+          </div>
+
+          {/* Living Project Filmstrip Blueprint below Step 1 so the user sees their actual work at a glance */}
+          {shots.length > 0 && (
+            <section className="surface-card space-y-2.5 p-4">
+              <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                <span className="font-semibold text-[var(--text)]">当前工程已建立分镜蓝图（共 {shots.length} 镜）</span>
+                <button
+                  type="button"
+                  onClick={() => updateGuidedStep(project.id, 3)}
+                  className="text-[12px] font-medium text-[var(--accent)] hover:underline"
+                >
+                  直接进入分镜板精调 →
+                </button>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto pb-1">
+                {shots.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => updateGuidedStep(project.id, 3)}
+                    className="group relative aspect-[16/10] w-[164px] shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[#10100F] text-left hover:border-[var(--accent)]"
+                  >
+                    <MediaPreview compact src={s.preview_url} alt={s.title} className="h-full w-full object-cover opacity-85 group-hover:opacity-100" />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-transparent to-transparent" />
+                    <span className="timecode absolute left-2 top-1.5 rounded bg-black/68 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <div className="absolute inset-x-2 bottom-1.5 truncate text-[11px] font-medium text-white">{s.title}</div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           </div>
         )}
 
@@ -978,6 +1058,27 @@ export const GuidedPage: React.FC = () => {
         {/* Step 3: 1:1 Storyboard matching reference 02_引导制作.png + Per-Shot Lock */}
         {step === 3 && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_270px]">
+            {/* T10 Real-Time Sampling Broadcast Monitor for Step 4 Generation */}
+            {livePreview.activeJobId && (
+              <div className="surface-card grid grid-cols-1 gap-4 p-4 md:grid-cols-[1.15fr_1fr]">
+                <div className="cinema-monitor relative aspect-[16/9] overflow-hidden rounded-xl bg-[#0D0D0C]">
+                  <MediaPreview
+                    src={shots.find((s) => s.id === livePreview.shotId)?.preview_url || shots[0]?.preview_url}
+                    alt="当前渲染镜头"
+                    className="h-full w-full object-cover"
+                  />
+                  <LiveSamplingOverlay preview={livePreview} />
+                </div>
+                <div className="flex flex-col justify-center gap-2 px-1">
+                  <div className="text-[15px] font-semibold text-[var(--text)]">正在实时渲染镜头画面</div>
+                  <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
+                    {livePreview.hasLivePreview
+                      ? `引擎已推回第 ${livePreview.step}/${livePreview.totalSteps || '?'} 步实时采样预览帧，渲染完成后将自动写入当前分镜与时间线。`
+                      : livePreview.engineNote}
+                  </p>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {shots.length === 0 && (
                 <div className="surface-card col-span-full flex flex-col items-center justify-center gap-3 p-10 text-center">
@@ -1120,6 +1221,27 @@ export const GuidedPage: React.FC = () => {
                 </button>
               </div>
             </div>
+            {/* T10 Real-Time Sampling Broadcast Monitor for Step 4 Generation */}
+            {livePreview.activeJobId && (
+              <div className="surface-card grid grid-cols-1 gap-4 p-4 md:grid-cols-[1.15fr_1fr]">
+                <div className="cinema-monitor relative aspect-[16/9] overflow-hidden rounded-xl bg-[#0D0D0C]">
+                  <MediaPreview
+                    src={shots.find((s) => s.id === livePreview.shotId)?.preview_url || shots[0]?.preview_url}
+                    alt="当前渲染镜头"
+                    className="h-full w-full object-cover"
+                  />
+                  <LiveSamplingOverlay preview={livePreview} />
+                </div>
+                <div className="flex flex-col justify-center gap-2 px-1">
+                  <div className="text-[15px] font-semibold text-[var(--text)]">正在实时渲染镜头画面</div>
+                  <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
+                    {livePreview.hasLivePreview
+                      ? `引擎已推回第 ${livePreview.step}/${livePreview.totalSteps || '?'} 步实时采样预览帧，渲染完成后将自动写入当前分镜与时间线。`
+                      : livePreview.engineNote}
+                  </p>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {shots.length === 0 && (
                 <div className="surface-card col-span-full flex flex-col items-center justify-center gap-2.5 p-8 text-center">

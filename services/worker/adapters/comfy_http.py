@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import mimetypes
 import os
+import struct
+import threading
 import time
 import uuid
 from typing import Any, Callable
@@ -131,21 +134,90 @@ def _interrupt_and_delete_prompt(client: httpx.Client, root: str, prompt_id: str
         pass
 
 
+def _start_comfyui_ws_preview_listener(
+    root: str,
+    client_id: str,
+    prompt_id_ref: list[str],
+    on_progress: Callable[[float, str], None] | None,
+    on_preview_frame: Callable[[bytes, int, int, str], None] | None,
+    stop_event: threading.Event,
+) -> threading.Thread | None:
+    """Subscribe to official ComfyUI `/ws?clientId=` stream for real sampling progress & binary intermediate preview frames (T10 / A18-06)."""
+    if on_preview_frame is None and on_progress is None:
+        return None
+    ws_url = root.replace("https://", "wss://", 1).replace("http://", "ws://", 1) + f"/ws?clientId={client_id}"
+
+    def _ws_worker() -> None:
+        try:
+            from websockets.sync.client import connect as ws_connect  # type: ignore
+        except Exception:
+            return
+        cur_step, cur_max, last_frame_ts = 0, 0, -10.0
+        try:
+            with ws_connect(ws_url, open_timeout=3.0, close_timeout=1.5) as ws:
+                while not stop_event.is_set():
+                    try:
+                        msg = ws.recv(timeout=0.5)
+                    except TimeoutError:
+                        continue
+                    except Exception:
+                        break
+                    if isinstance(msg, str):
+                        try:
+                            ev = json.loads(msg)
+                        except Exception:
+                            continue
+                        etype, data = ev.get("type"), ev.get("data") or {}
+                        pid = prompt_id_ref[0] if prompt_id_ref else ""
+                        if pid and data.get("prompt_id") and data.get("prompt_id") != pid:
+                            continue
+                        if etype == "progress" and int(data.get("max") or 0) > 0:
+                            cur_step, cur_max = int(data.get("value") or 0), int(data.get("max") or 1)
+                            if on_progress:
+                                pct = round(0.12 + 0.80 * (cur_step / max(1, cur_max)), 3)
+                                on_progress(pct, f"实时采样中 · 第 {cur_step}/{cur_max} 步")
+                        elif etype == "executing" and data.get("node") is None and pid:
+                            break
+                    elif isinstance(msg, (bytes, bytearray)) and len(msg) > 12 and on_preview_frame is not None:
+                        ev_code, fmt_code = struct.unpack(">II", msg[:8])
+                        if ev_code == 1 and fmt_code in {1, 2}:
+                            now = time.monotonic()
+                            if now - last_frame_ts >= 1.2:
+                                last_frame_ts = now
+                                mime = "image/jpeg" if fmt_code == 1 else "image/png"
+                                try:
+                                    on_preview_frame(bytes(msg[8:]), cur_step, cur_max, mime)
+                                except Exception:
+                                    pass
+        except Exception:
+            return
+
+    th = threading.Thread(target=_ws_worker, daemon=True)
+    th.start()
+    return th
+
+
 def submit_and_wait_comfyui(
     base_url: str,
     workflow: dict[str, Any],
     on_progress: Callable[[float, str], None] | None = None,
     timeout_s: float = 900.0,
     cancel_event: Any | None = None,
+    on_preview_frame: Callable[[bytes, int, int, str], None] | None = None,
 ) -> list[dict[str, Any]]:
-    """Submit workflow to ComfyUI `/prompt`, poll real `/queue` + `/history/{id}`, interrupt on timeout/cancel, and fetch `/view`."""
+    """Submit workflow to ComfyUI `/prompt`, stream WS previews, poll `/queue` + `/history/{id}`, interrupt on timeout/cancel, and fetch `/view`."""
     _assert_no_blocked_cloud_nodes(workflow)
     root, client_id = base_url.rstrip("/"), f"narralume-{uuid.uuid4().hex[:10]}"
-    with httpx.Client(timeout=30.0) as client:
+    ws_stop = threading.Event()
+    prompt_id_ref: list[str] = [""]
+    ws_thread = _start_comfyui_ws_preview_listener(root, client_id, prompt_id_ref, on_progress, on_preview_frame, ws_stop) if on_preview_frame is not None else None
+    try:
+      with httpx.Client(timeout=30.0) as client:
         r = client.post(f"{root}/prompt", json={"prompt": workflow, "client_id": client_id})
         if r.status_code != 200:
             raise RuntimeError(f"ComfyUI /prompt rejected ({r.status_code}): {r.text[:500]}")
         prompt_id = r.json()["prompt_id"]
+        prompt_id_ref[0] = prompt_id
         if on_progress:
             on_progress(0.1, f"ComfyUI 已受理任务 prompt_id={prompt_id}")
         deadline, tick = time.time() + timeout_s, 0
@@ -190,4 +262,8 @@ def submit_and_wait_comfyui(
             time.sleep(1.0)
         # Redline #3: ALWAYS interrupt & purge timed-out prompt so zombie GPU inference never saturates VRAM!
         _interrupt_and_delete_prompt(client, root, prompt_id)
-    raise TimeoutError(f"ComfyUI execution timed out after {timeout_s}s for prompt_id={prompt_id} (interrupted)")
+      raise TimeoutError(f"ComfyUI execution timed out after {timeout_s}s for prompt_id={prompt_id} (interrupted)")
+    finally:
+        ws_stop.set()
+        if ws_thread is not None:
+            ws_thread.join(timeout=1.5)

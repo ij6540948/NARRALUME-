@@ -39,9 +39,12 @@ import { BeforeAfterCompare } from '@/components/BeforeAfterCompare';
 import { FlowingNMark } from '@/components/BrandLogo';
 import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
+import { LiveMiniTrackAssembly } from '@/components/LiveMiniTrackAssembly';
+import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
+import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -474,9 +477,14 @@ export const AssistedPage: React.FC = () => {
     setContinuityLocks((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   };
 
+  const hasActiveAssistedJobs =
+    liveJobs.some((j) => ['running', 'leased', 'queued'].includes(String(j.state || '').toLowerCase())) ||
+    shots.some((s) => ['running', 'generating', 'leased', 'queued'].includes(String(s.status || '').toLowerCase()));
+  const livePreview = useLiveJobPreview(project?.id, backendOnline, hasActiveAssistedJobs);
+
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex min-h-full max-w-[1440px] flex-col gap-3.5 px-6 pb-24 pt-4">
+      <div className="mx-auto flex min-h-[calc(100vh-100px)] max-w-[1840px] flex-col gap-3.5 px-5 pb-24 pt-4 md:px-7">
         {/* Header Bar with Continuity Locks + One-Click Rollback + Manual Handoff */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -529,9 +537,9 @@ export const AssistedPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 3-Column Runway / Frame.io Cinema Director Suite (Responsive for Desktop, iPad & Mobile) */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 lg:grid-cols-[148px_1fr_386px]">
-          {/* Left Shot Filmstrip with Per-Shot Lock */}
+        {/* 3-Column Cinema Director Cockpit (Full-Height Responsive Studio Canvas) */}
+        <div className="grid min-h-[510px] flex-1 grid-cols-1 gap-4 lg:grid-cols-[188px_1fr_410px] xl:min-h-[540px] 2xl:min-h-[620px]">
+          {/* Left Shot Filmstrip with Per-Shot Status & Lock */}
           <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-3 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
             <div className="hidden items-center justify-between text-[12px] font-semibold text-[var(--muted)] lg:flex">
               <span>镜头列表</span>
@@ -539,13 +547,16 @@ export const AssistedPage: React.FC = () => {
             </div>
             {shots.map((shot, idx) => {
               const active = idx === safeIdx;
+              const isSampling = livePreview.shotId === shot.id && Boolean(livePreview.activeJobId);
               return (
                 <div
                   key={shot.id}
-                  className={`relative aspect-[16/10] w-[112px] shrink-0 overflow-hidden rounded-xl border bg-[#0E0E0D] transition-all lg:w-full ${
+                  className={`relative aspect-[16/10] w-[132px] shrink-0 overflow-hidden rounded-xl border bg-[#0E0E0D] transition-all lg:w-full ${
                     active
                       ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/45 shadow-md'
-                      : 'border-[var(--border-subtle)] opacity-80 hover:opacity-100'
+                      : isSampling
+                        ? 'border-emerald-400/70 ring-1 ring-emerald-400/40'
+                        : 'border-[var(--border-subtle)] opacity-85 hover:opacity-100'
                   }`}
                 >
                   <button type="button" onClick={() => jumpToShot(idx)} className="h-full w-full">
@@ -556,8 +567,17 @@ export const AssistedPage: React.FC = () => {
                       className="h-full w-full object-cover"
                     />
                   </button>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 via-black/25 to-transparent px-2 pb-1.5 pt-4 text-[10px] text-white">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate font-medium">{shot.title}</span>
+                      <span className="timecode shrink-0 text-[9.5px] text-white/70">
+                        {((shot.duration_frames || 72) / 24).toFixed(1)}s
+                      </span>
+                    </div>
+                  </div>
                   <span className="timecode pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/72 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-sm">
                     {String(idx + 1).padStart(2, '0')}
+                    {isSampling ? ' · 采样中' : ''}
                   </span>
                   <button
                     type="button"
@@ -586,8 +606,9 @@ export const AssistedPage: React.FC = () => {
           </aside>
 
           {/* Center Broadcast Cinema Preview Monitor + Inline Quick-Edit + Multi-Take Comparison */}
-          <section className="surface-card flex flex-col overflow-hidden p-3">
-            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
+          <section className="surface-card flex flex-col overflow-hidden p-3.5">
+            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[340px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
+              <LiveSamplingOverlay preview={livePreview} shotId={activeShot?.id} />
               {activeShot ? (
                 <MediaPreview
                   src={activeTake?.preview_url || activeShot.preview_url}
@@ -1608,6 +1629,7 @@ export const AssistedPage: React.FC = () => {
         {/* Always-Accessible Live Visual Execution & Human-Intervention Floating Dock (AI Assisted Mode) */}
         <LiveExecutionDock
           visible
+          defaultMinimized={activeJobsList.length === 0}
           modeLabel="AI 辅助导演"
           statusTitle={
             aiPaused
@@ -1625,7 +1647,11 @@ export const AssistedPage: React.FC = () => {
               ? '生成期间可随时暂停、单镜改词或切入专业手动时间轴接管'
               : '点击「开始执行」生成当前镜头，或随时暂停 / 人工接管微调'
           }
-          previewUrl={activeTake?.preview_url || activeShot?.preview_url}
+          previewUrl={
+            livePreview.hasLivePreview && livePreview.previewUrl
+              ? livePreview.previewUrl
+              : activeTake?.preview_url || activeShot?.preview_url
+          }
           progressPct={aiProgressPct}
           isRunning={activeJobsList.length > 0 && !aiPaused}
           isPaused={aiPaused}
@@ -1675,44 +1701,81 @@ export const AssistedPage: React.FC = () => {
             }
           }}
           onPause={async () => {
-            setAiPaused(true);
             if (backendOnline && activeJobsList.length > 0) {
-              await Promise.all(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_paused').catch(() => {})));
+              setToast(`正在向主控发送暂停指令（共 ${activeJobsList.length} 项任务）…`);
+              const results = await Promise.allSettled(
+                activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_paused')),
+              );
+              const okCnt = results.filter((r) => r.status === 'fulfilled').length;
+              const errCnt = results.length - okCnt;
               const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
               if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
+              setAiPaused(true);
+              setToast(
+                errCnt > 0
+                  ? `已确认暂停 ${okCnt} 项，另有 ${errCnt} 项停止请求未获主控确认（请刷新核实队列状态）`
+                  : `主控已确认暂停 AI 辅助生成并撤回 ${okCnt} 项待执行队列，可自由修改台词或切入精剪`,
+              );
+              return;
             }
-            setToast(`已暂停 AI 辅助生成${activeJobsList.length > 0 ? `并撤回 ${activeJobsList.length} 项待执行队列` : ''}，你现在可以自由修改台词或切入精剪`);
+            setAiPaused(true);
+            setToast('已暂停 AI 辅助生成，你现在可以自由修改台词或切入精剪');
           }}
           onTakeover={async () => {
-            setAiPaused(true);
+            let errCnt = 0;
             if (backendOnline && activeJobsList.length > 0) {
-              await Promise.all(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_human_takeover').catch(() => {})));
+              const results = await Promise.allSettled(
+                activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_human_takeover')),
+              );
+              errCnt = results.filter((r) => r.status === 'rejected').length;
               const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
               if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
             }
+            setAiPaused(true);
             setQuickEditOpen(true);
-            setToast('已切换为人工接管并暂停后台队列：可在上方直接改词/换装，或点击顶部切入专业手动精剪');
+            setToast(
+              errCnt > 0
+                ? `已打开人工接管面板，但有 ${errCnt} 项后台任务取消未获确认，请留意队列状态`
+                : '已确认切换为人工接管并暂停后台队列：可在上方直接改词/换装，或点击顶部切入专业手动精剪',
+            );
           }}
           onRetry={async () => {
             if (!backendOnline) return;
-            await Promise.all(failedJobsList.map((j) => narralumeApi.retryJob(String(j.id)).catch(() => {})));
-            setToast('已重新提交失败任务');
+            const results = await Promise.allSettled(failedJobsList.map((j) => narralumeApi.retryJob(String(j.id))));
+            const okCnt = results.filter((r) => r.status === 'fulfilled').length;
+            setToast(okCnt > 0 ? `已重新提交 ${okCnt} 项失败任务` : '暂无可重试的失败任务或主控未响应');
           }}
           onStop={async () => {
             setAiPaused(false);
-            if (backendOnline) {
-              await Promise.all(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id)).catch(() => {})));
+            if (backendOnline && activeJobsList.length > 0) {
+              const results = await Promise.allSettled(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id))));
+              const okCnt = results.filter((r) => r.status === 'fulfilled').length;
+              const errCnt = results.length - okCnt;
+              const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
+              if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
+              setToast(errCnt > 0 ? `已停止 ${okCnt} 项，${errCnt} 项取消失败待同步` : `已确认停止全部 ${okCnt} 项镜头生成任务`);
+              return;
             }
-            setToast('已停止当前队列中的镜头生成任务');
+            setToast('当前无运行中的镜头生成任务');
           }}
           onOpenSettings={() => setStudioDrawerOpen(true)}
           onRetryJob={(jid) => {
-            narralumeApi.retryJob(jid).then(() => setToast('已重新提交该任务')).catch(() => {});
+            narralumeApi.retryJob(jid).then(() => setToast('已重新提交该任务')).catch((err) => setToast(`重试失败：${String(err)}`));
           }}
           onCancelJob={(jid) => {
-            narralumeApi.cancelJob(jid).then(() => setToast('已取消该任务')).catch(() => {});
+            narralumeApi.cancelJob(jid).then(() => setToast('主控已确认取消该任务')).catch((err) => setToast(`取消失败：${String(err)}`));
           }}
         />
+        <LiveMiniTrackAssembly
+          shots={shots}
+          timeline={project.timeline_data}
+          activeShotIdx={safeIdx}
+          activeJobShotId={livePreview.shotId}
+          onSelectShot={(i) => jumpToShot(i)}
+          onOpenManual={() => navigate(`/projects/${project.id}/manual`)}
+          title="导演同步故事板与多轨装配条"
+        />
+        <div className="h-14" />
       </div>
     </AppShell>
   );

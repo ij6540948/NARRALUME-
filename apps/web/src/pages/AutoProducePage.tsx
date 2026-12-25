@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Cpu,
   Download,
   Film,
   FlaskConical,
@@ -31,9 +32,12 @@ import { AppShell } from '@/components/AppShell';
 import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { ExportModal } from '@/components/ExportModal';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
+import { LiveMiniTrackAssembly } from '@/components/LiveMiniTrackAssembly';
+import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaPreview } from '@/components/MediaPreview';
 import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
+import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -76,6 +80,9 @@ export const AutoProducePage: React.FC = () => {
   const [editFrames, setEditFrames] = useState(144);
   const [projectJobs, setProjectJobs] = useState<Array<Record<string, unknown>>>([]);
   const [exportOpen, setExportOpen] = useState(false);
+  const [showClusterTelemetry, setShowClusterTelemetry] = useState(false);
+  const [clusterWorkers, setClusterWorkers] = useState<Array<Record<string, unknown>>>([]);
+  const [manualPausedFallback, setManualPausedFallback] = useState(false);
 
   // Real interactive shot-by-shot preview player (replaces static w-1/4 bar)
   const [previewPlaying, setPreviewPlaying] = useState(false);
@@ -154,6 +161,29 @@ export const AutoProducePage: React.FC = () => {
   }, [backendOnline, project?.id, showLogDrawer, inspectedStageId]);
 
   const activeRun = project ? workflowRuns[project.id] : undefined;
+  const hasActiveAutoJobs = Boolean(
+    (activeRun && ['RUNNING', 'WAITING_DEVICE'].includes(activeRun.state)) ||
+      projectJobs.some((j) => ['running', 'leased', 'queued'].includes(String(j.state || '').toLowerCase())),
+  );
+  const livePreview = useLiveJobPreview(project?.id, backendOnline, hasActiveAutoJobs);
+
+  useEffect(() => {
+    if (!showClusterTelemetry || !backendOnline) return;
+    narralumeApi
+      .getCluster()
+      .then((res) => {
+        const list = (res.workers || res.items || []) as Array<Record<string, unknown>>;
+        setClusterWorkers(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {});
+  }, [showClusterTelemetry, backendOnline]);
+
+  useEffect(() => {
+    if (activeRun && activeRun.state !== 'WAITING_MANUAL') {
+      setManualPausedFallback(false);
+    }
+  }, [activeRun?.id, activeRun?.state]);
+
   useEffect(() => {
     if (!backendOnline || !project?.id || !activeRun) return;
     if (!['RUNNING', 'WAITING_DEVICE'].includes(activeRun.state)) return;
@@ -231,7 +261,7 @@ export const AutoProducePage: React.FC = () => {
   // Honest progress derived strictly from completed pipeline steps (never fabricated by timers)
   const completedSteps = steps.filter((s) => s.state === 'SUCCEEDED').length;
   const realProgressPct = Math.round((completedSteps / Math.max(1, steps.length)) * 100);
-  const isPaused = run?.state === 'WAITING_MANUAL';
+  const isPaused = run?.state === 'WAITING_MANUAL' || manualPausedFallback;
   const isWaitingApproval = run?.state === 'WAITING_APPROVAL';
 
   const aspect = String(project.settings.aspect || '16:9');
@@ -259,22 +289,33 @@ export const AutoProducePage: React.FC = () => {
     if (!run) {
       await startAutoRun(project.id);
     }
-    if (!isPaused) {
+    const latestRun = useStudioStore.getState().workflowRuns[project.id];
+    if (latestRun && latestRun.state !== 'WAITING_MANUAL') {
       await togglePauseAutoRun(project.id);
+    }
+    const afterPause = useStudioStore.getState().workflowRuns[project.id];
+    if (!afterPause || afterPause.state !== 'WAITING_MANUAL') {
+      setManualPausedFallback(true);
     }
     setInspectedStageId(inspectedStageId || 'storyboard');
     setToast('已暂停自动化流水线并展开人工接管面板，调整后可随时继续');
   };
 
   const handleStopAutoRun = async () => {
+    let failedCancels = 0;
     if (backendOnline) {
       const activeJobs = projectJobs.filter((j) => !['succeeded', 'canceled', 'cancelled', 'failed'].includes(String(j.state || '').toLowerCase()));
-      await Promise.all(activeJobs.map((j) => narralumeApi.cancelJob(String(j.id)).catch(() => {})));
+      const results = await Promise.allSettled(activeJobs.map((j) => narralumeApi.cancelJob(String(j.id))));
+      failedCancels = results.filter((r) => r.status === 'rejected').length;
     }
     if (run && !isPaused) {
       await togglePauseAutoRun(project.id);
     }
-    setToast('已停止当前自动化运行并保留全部已完成镜头，随时可继续或人工修改');
+    setToast(
+      failedCancels > 0
+        ? `已暂停流水线，但有 ${failedCancels} 项任务未能确认取消，请在任务队列复核`
+        : '已停止当前自动化运行并保留全部已完成镜头，随时可继续或人工修改',
+    );
   };
 
   const handleRetryFailedAutoJobs = async () => {
@@ -284,9 +325,15 @@ export const AutoProducePage: React.FC = () => {
     }
     const failed = projectJobs.filter((j) => String(j.state || '').toLowerCase() === 'failed');
     if (failed.length > 0) {
-      await Promise.all(failed.map((j) => narralumeApi.retryJob(String(j.id)).catch(() => {})));
-      setToast(`已重新提交 ${failed.length} 项失败镜头任务`);
+      const results = await Promise.allSettled(failed.map((j) => narralumeApi.retryJob(String(j.id))));
+      const okCount = results.filter((r) => r.status === 'fulfilled').length;
+      setToast(
+        okCount === failed.length
+          ? `已重新提交 ${okCount} 项失败镜头任务`
+          : `已重试 ${okCount}/${failed.length} 项失败任务，其余请查看任务队列`,
+      );
     } else if (isPaused) {
+      setManualPausedFallback(false);
       await togglePauseAutoRun(project.id);
     } else {
       await startAutoRun(project.id);
@@ -475,7 +522,7 @@ export const AutoProducePage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-6 pb-36 pt-4">
+      <div className="mx-auto flex max-w-[1840px] flex-col gap-4 px-5 pb-36 pt-4">
         {/* Clean Sub-Tab Bar: 流水线全景 | 批量变体实验 | 质检与数据回流 */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[13px]">
@@ -503,18 +550,83 @@ export const AutoProducePage: React.FC = () => {
               );
             })}
           </div>
-          <span className="text-[12px] text-[var(--muted)]">
-            每一步产物与审批点全可视化 · 随时可暂停接管、锁定满意镜或单镜局部重拍
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="hidden text-[12px] text-[var(--muted)] xl:inline">
+              每一步产物与审批点全可视化 · 随时可暂停接管、锁定满意镜或单镜局部重拍
+            </span>
+            <button
+              type="button"
+              data-testid="auto-cluster-toggle-btn"
+              onClick={() => setShowClusterTelemetry((v) => !v)}
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition ${
+                showClusterTelemetry
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Cpu className="h-3.5 w-3.5" />
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  videoWorkersOnline > 0 ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                }`}
+              />
+              <span>{videoWorkersOnline > 0 ? `机群算力 · ${videoWorkersOnline} 节点在线` : '机群算力状态'}</span>
+            </button>
+          </div>
         </div>
+
+        {/* On-Demand Collapsible GPU Cluster Telemetry Strip (Hidden by default to keep film canvas clean) */}
+        {showClusterTelemetry && (
+          <div
+            data-testid="auto-cluster-telemetry-panel"
+            className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[12px]"
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-semibold text-[var(--text)]">本地机群调度监测</span>
+              {clusterWorkers.length > 0 ? (
+                clusterWorkers.map((w, i) => {
+                  const online = String(w.health || '').toLowerCase() === 'online';
+                  const gpuName = String(w.gpu_name || w.hostname || `算力节点 ${i + 1}`);
+                  const vramMb = Number(w.vram_total_mb || 0);
+                  const vramGb = vramMb > 0 ? `${Math.round(vramMb / 1024)}GB` : '';
+                  const poolLabel = String(w.pool || '') === 'aux' ? '辅助机' : '主力视频池';
+                  return (
+                    <span
+                      key={String(w.id || i)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/70 px-2.5 py-1 text-[11.5px]"
+                    >
+                      <span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-[var(--success)]' : 'bg-[var(--muted-dim)]'}`} />
+                      <span className="font-medium text-[var(--text)]">{gpuName}</span>
+                      {vramGb && <span className="timecode text-[var(--muted)]">{vramGb}</span>}
+                      <span className="text-[var(--muted-dim)]">· {poolLabel}</span>
+                    </span>
+                  );
+                })
+              ) : (
+                <span className="text-[var(--muted)]">
+                  {videoWorkersOnline > 0
+                    ? `当前 ${videoWorkersOnline} 台主力算力在线，按显存自动均衡派发分镜渲染。`
+                    : '暂无在线算力节点（可在「设置 → 本地算力电脑」扫码或配对新增机器）。'}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/settings?tab=cluster')}
+              className="rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+            >
+              管理机群节点 →
+            </button>
+          </div>
+        )}
 
         {/* SUB-TAB 1: PIPELINE PANORAMA */}
         {subTab === 'pipeline' && (
           <>
-            {/* Top Row: Hero Pipeline Status + Production Settings matching 05_自动成片.png */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_312px]">
-              <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.15fr_1fr]">
-                {/* Interactive Shot-by-Shot Broadcast Monitor */}
+            {/* Top Row: Hero Pipeline Status + Production Settings */}
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
+              <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.28fr_1fr]">
+                {/* Interactive Shot-by-Shot Broadcast Monitor + Real Live Sampling Stream (T10) */}
                 <div ref={previewWrapRef} className="cinema-monitor relative overflow-hidden rounded-[14px]">
                   <MediaPreview
                     src={run?.outputs?.download_url || activePreviewShot?.preview_url}
@@ -523,6 +635,7 @@ export const AutoProducePage: React.FC = () => {
                     muted={previewMuted}
                     className="aspect-[16/9] h-full w-full object-cover"
                   />
+                  <LiveSamplingOverlay preview={livePreview} />
                   <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/68 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
                       {run && !isPaused && (
@@ -820,6 +933,24 @@ export const AutoProducePage: React.FC = () => {
                 </button>
               </aside>
             </div>
+
+            {/* Synchronized Filmstrip & Multi-Track Assembly Strip (Visual Factory Hero) */}
+            <LiveMiniTrackAssembly
+              shots={shots}
+              timeline={project.timeline_data}
+              activeShotIdx={activePreviewIdx}
+              activeJobShotId={livePreview.shotId}
+              onSelectShot={(idx) => {
+                let startFrame = 0;
+                for (let i = 0; i < idx; i += 1) {
+                  startFrame += shots[i]?.duration_frames || 144;
+                }
+                setPreviewFrame(startFrame);
+                setPreviewPlaying(false);
+              }}
+              onOpenManual={() => navigate(`/projects/${project.id}/manual`)}
+              title="全自动工厂实时装配轨（画面 · 对白 · 配乐 · 字幕）"
+            />
 
             {/* Middle 5/6-Stage Pipeline Cards (Click ANY stage to expand inline workspace without leaving page) */}
             <div className={`grid grid-cols-2 items-stretch gap-3 ${steps.length >= 6 ? 'lg:grid-cols-6' : 'md:grid-cols-5'}`}>
@@ -1713,7 +1844,11 @@ export const AutoProducePage: React.FC = () => {
                 ? `本地 ${videoWorkersOnline} 台主力算力在线 · 运行期间可随时暂停、接管或停止`
                 : '运行期间支持随时暂停、随时人工接管单镜修改、失败重试或安全停止'
           }
-          previewUrl={run?.outputs?.download_url || activePreviewShot?.preview_url}
+          previewUrl={
+            livePreview.hasLivePreview && livePreview.previewUrl
+              ? livePreview.previewUrl
+              : run?.outputs?.download_url || activePreviewShot?.preview_url
+          }
           progressPct={run ? realProgressPct : null}
           isRunning={
             Boolean(run) &&
@@ -1778,10 +1913,16 @@ export const AutoProducePage: React.FC = () => {
           onStop={handleStopAutoRun}
           onOpenSettings={() => setSubTab('pipeline')}
           onRetryJob={(jid) => {
-            narralumeApi.retryJob(jid).then(() => setToast('已重新提交该任务')).catch(() => {});
+            narralumeApi
+              .retryJob(jid)
+              .then(() => setToast('已重新提交该任务'))
+              .catch((err) => setToast(`重试任务失败：${String(err)}`));
           }}
           onCancelJob={(jid) => {
-            narralumeApi.cancelJob(jid).then(() => setToast('已取消该任务')).catch(() => {});
+            narralumeApi
+              .cancelJob(jid)
+              .then(() => setToast('已取消该任务'))
+              .catch((err) => setToast(`取消任务失败：${String(err)}`));
           }}
         />
         <div className="h-32" />

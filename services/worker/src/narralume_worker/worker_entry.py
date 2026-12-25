@@ -322,6 +322,24 @@ class NarralumeWorkerAgent:
                     seq += 1
                     self._emit_event(client, lease, seq, "running", pct, msg)
 
+                live_preview_enabled = bool(params.get("enable_live_preview", True))
+
+                def _push_preview(img_bytes: bytes, step: int, total_steps: int, mime: str) -> None:
+                    if not live_preview_enabled or not img_bytes:
+                        return
+                    try:
+                        hdrs = {"Content-Type": mime}
+                        if self.worker_token:
+                            hdrs["Authorization"] = f"Bearer {self.worker_token}"
+                        with httpx.Client(timeout=4.0, headers=hdrs) as pcli:
+                            pcli.post(
+                                f"{self.controller_url}/api/v1/jobs/{lease['job_id']}/preview-frame",
+                                params={"step": step, "total_steps": total_steps},
+                                content=img_bytes,
+                            )
+                    except Exception:
+                        pass
+
                 # Honest OOM & engine-capability bookkeeping
                 oom_downscale: dict = {}
                 capability_notices: list[str] = []
@@ -469,7 +487,13 @@ class NarralumeWorkerAgent:
                             raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing_nodes)}")
                         t0_gen = time.time()
                         try:
-                            artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
+                            artifacts = submit_and_wait_comfyui(
+                                comfy["url"],
+                                wf,
+                                on_progress=_progress,
+                                cancel_event=cancelled_flag,
+                                on_preview_frame=_push_preview if live_preview_enabled else None,
+                            )
                         except RuntimeError as oom_exc:
                             if any(tok in str(oom_exc).lower() for tok in ("out of memory", "oom", "allocation on device")):
                                 interrupt_and_free_comfyui(comfy["url"])
@@ -487,7 +511,13 @@ class NarralumeWorkerAgent:
                                     negative_prompt=str(params.get("negative_prompt") or "blurry, distorted, low quality, watermark, text"),
                                     model_override=params.get("model_override"),
                                 )
-                                artifacts = submit_and_wait_comfyui(comfy["url"], wf_retry, on_progress=_progress)
+                                artifacts = submit_and_wait_comfyui(
+                                    comfy["url"],
+                                    wf_retry,
+                                    on_progress=_progress,
+                                    cancel_event=cancelled_flag,
+                                    on_preview_frame=_push_preview if live_preview_enabled else None,
+                                )
                                 oom_downscale = {"width": safe_w, "height": safe_h}
                                 model_used = f"{model_used}:oom_recovered({safe_w}x{safe_h})"
                             else:
@@ -641,7 +671,13 @@ class NarralumeWorkerAgent:
                             raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing_nodes)}")
                         t0_gen = time.time()
                         try:
-                            artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=_progress)
+                            artifacts = submit_and_wait_comfyui(
+                                comfy["url"],
+                                wf,
+                                on_progress=_progress,
+                                cancel_event=cancelled_flag,
+                                on_preview_frame=_push_preview if live_preview_enabled else None,
+                            )
                         except RuntimeError as oom_exc:
                             if any(tok in str(oom_exc).lower() for tok in ("out of memory", "oom", "allocation on device")):
                                 # Honest OOM Recovery: SAME model family, SAME LoRA/camera, SAME frame count; only spatial resolution steps down
@@ -667,7 +703,13 @@ class NarralumeWorkerAgent:
                                     negative_prompt=params.get("negative_prompt"),
                                     model_override=params.get("model_override"),
                                 )
-                                artifacts = submit_and_wait_comfyui(comfy["url"], wf_retry, on_progress=_progress)
+                                artifacts = submit_and_wait_comfyui(
+                                    comfy["url"],
+                                    wf_retry,
+                                    on_progress=_progress,
+                                    cancel_event=cancelled_flag,
+                                    on_preview_frame=_push_preview if live_preview_enabled else None,
+                                )
                                 oom_downscale = {"width": safe_w, "height": safe_h, "frames": keep_f}
                                 model_used = f"{model_used}:oom_recovered({safe_w}x{safe_h})"
                             else:

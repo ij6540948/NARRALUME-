@@ -1227,6 +1227,22 @@ export const narralumeApi = {
       body: JSON.stringify({ mode: mode || null }),
     }),
 
+  // T10: Real ComfyUI WebSocket Intermediate Sampling Preview (Zero 404 console spam)
+  getProjectLivePreview: (projectId: string) =>
+    apiFetch<{
+      has_live_preview: boolean;
+      active_job_id: string | null;
+      active_job_kind: string | null;
+      active_job_state: string | null;
+      shot_id: string | null;
+      step: number;
+      total_steps: number;
+      progress: number;
+      preview_url: string | null;
+      updated_at: string | null;
+      engine_note: string;
+    }>(`/api/v1/projects/${encodeURIComponent(projectId)}/live-preview`),
+
   // Voice Dictation (Dual-engine: Browser Web Speech + Local faster-whisper / Connected Cloud AI)
   getDictationStatus: () =>
     apiFetch<{

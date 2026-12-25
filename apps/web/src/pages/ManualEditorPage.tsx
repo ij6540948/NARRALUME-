@@ -611,11 +611,103 @@ export const ManualEditorPage: React.FC = () => {
     return best;
   };
 
+  const [layoutPreset, setLayoutPreset] = useState<'standard' | 'review' | 'timeline' | 'color'>(() => {
+    try {
+      const saved = localStorage.getItem('narralume_nle_layout_v1');
+      if (saved === 'review' || saved === 'timeline' || saved === 'color') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'standard';
+  });
+  const [timelineHeightPx, setTimelineHeightPx] = useState<number>(() => {
+    try {
+      const n = Number(localStorage.getItem('narralume_nle_tl_h_v1'));
+      if (n >= 180 && n <= 520) return n;
+    } catch {
+      // ignore
+    }
+    return 264;
+  });
+
+  const applyLayoutPreset = (preset: 'standard' | 'review' | 'timeline' | 'color') => {
+    setLayoutPreset(preset);
+    const nextH = preset === 'timeline' ? 400 : preset === 'review' ? 190 : preset === 'color' ? 236 : 264;
+    setTimelineHeightPx(nextH);
+    try {
+      localStorage.setItem('narralume_nle_layout_v1', preset);
+      localStorage.setItem('narralume_nle_tl_h_v1', String(nextH));
+    } catch {
+      // ignore
+    }
+  };
+
+  const startTimelineSplitterDrag = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = timelineHeightPx;
+    let latestH = startH;
+    const onMove = (mv: MouseEvent) => {
+      latestH = Math.max(180, Math.min(500, Math.round(startH - (mv.clientY - startY))));
+      setTimelineHeightPx(latestH);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      try {
+        localStorage.setItem('narralume_nle_tl_h_v1', String(latestH));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const gridColsClass =
+    layoutPreset === 'review'
+      ? 'lg:grid-cols-[216px_1fr_268px]'
+      : layoutPreset === 'color'
+        ? 'lg:grid-cols-[216px_1fr_360px]'
+        : 'lg:grid-cols-[248px_1fr_304px]';
+
   return (
     <AppShell inWorkspace>
-      <div className="flex min-h-[calc(100vh-96px)] flex-col gap-2.5 px-3.5 py-2.5 lg:h-[calc(100vh-92px)] lg:overflow-hidden lg:px-4">
-        {/* Top Half: DaVinci / Final Cut Pro 3-Column NLE Workspace */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[244px_1fr_290px]">
+      <div className="flex min-h-[calc(100vh-96px)] flex-col gap-2 px-3.5 py-2 lg:h-[calc(100vh-92px)] lg:overflow-hidden lg:px-4">
+        {/* Commercial NLE Workspace Layout Presets Bar (Audit §3.4: DaVinci / Premiere adaptable workspace) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11.5px]">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[var(--muted)]">工作区布局：</span>
+            {(
+              [
+                ['standard', '标准精剪'],
+                ['review', '大屏审片'],
+                ['timeline', '多轨时间线'],
+                ['color', '调色 · 音画'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                data-testid={`manual-layout-${id}`}
+                onClick={() => applyLayoutPreset(id)}
+                className={`rounded-full px-2.5 py-0.5 font-medium transition ${
+                  layoutPreset === id
+                    ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                    : 'border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="hidden text-[11px] text-[var(--muted-dim)] sm:inline">
+            可拖动下方分隔条自由拉伸时间线高度（当前 {timelineHeightPx}px）
+          </span>
+        </div>
+
+        {/* Top Half: DaVinci / Final Cut Pro Adaptable 3-Column NLE Workspace */}
+        <div className={`grid min-h-0 flex-1 grid-cols-1 gap-2.5 ${gridColsClass}`}>
           {/* Left Media Bin (素材 / 镜头 / 音乐 with distinct real items + real upload) */}
           <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
             <div className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
@@ -1700,8 +1792,23 @@ export const ManualEditorPage: React.FC = () => {
           </aside>
         </div>
 
+        {/* Interactive Draggable Workspace Splitter (Audit §3.4) */}
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="上下拖动调整监看画布与时间线比例"
+          data-testid="manual-timeline-splitter"
+          onMouseDown={startTimelineSplitterDrag}
+          className="group hidden h-2 shrink-0 cursor-row-resize items-center justify-center lg:flex"
+        >
+          <span className="h-1 w-14 rounded-full bg-[var(--border)] transition-colors group-hover:bg-[var(--accent)]" />
+        </div>
+
         {/* Bottom Half: Full-Width Multi-Track NLE Timeline powered by @openreel/core & wavesurfer.js */}
-        <section className="surface-card flex h-[250px] shrink-0 flex-col overflow-hidden">
+        <section
+          style={{ height: `${timelineHeightPx}px` }}
+          className="surface-card flex shrink-0 flex-col overflow-hidden"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2 text-[12px]">
             <div className="flex flex-wrap items-center gap-1.5">
               <button type="button" title="撤销 (Ctrl+Z)" onClick={() => undoTimeline(project.id)} className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">

@@ -345,3 +345,55 @@ def test_t09_pluggable_executor_rejects_corrupt_media_and_isolates_runs(tmp_path
     }
     with pytest.raises(RuntimeError, match="未产出目标文件"):
         execute_pluggable_engine(noop_spec, "video.generate", {}, [], shared_dir)
+
+
+def test_t10_comfyui_ws_preview_listener_parses_progress_and_binary_frames():
+    """T10: Official ComfyUI /ws?clientId= listener decodes JSON progress + binary event=1 PNG/JPEG frames & throttles bursts."""
+    import json
+    import struct
+    import threading
+    import time
+    from websockets.sync.server import serve as ws_serve
+    from adapters.comfy_http import _start_comfyui_ws_preview_listener
+
+    png_bytes = _make_valid_png_bytes()
+    progress_events: list[tuple[float, str]] = []
+    preview_events: list[tuple[bytes, int, int, str]] = []
+    done_ev = threading.Event()
+    prompt_ref = ["prompt-t10-001"]
+
+    def _ws_handler(ws):
+        ws.send(json.dumps({"type": "progress", "data": {"prompt_id": "prompt-t10-001", "value": 4, "max": 20}}))
+        # Binary preview frame: event=1 (PREVIEW_IMAGE), fmt=2 (PNG)
+        ws.send(struct.pack(">II", 1, 2) + png_bytes)
+        # Immediate burst frame (<1.2s) MUST be throttled
+        ws.send(struct.pack(">II", 1, 1) + b"\xff\xd8\xff\xe0burst")
+        time.sleep(0.15)
+        ws.send(json.dumps({"type": "executing", "data": {"prompt_id": "prompt-t10-001", "node": None}}))
+        done_ev.wait(timeout=3.0)
+
+    stop_ev = threading.Event()
+    with ws_serve(_ws_handler, "127.0.0.1", 0) as server:
+        port = server.socket.getsockname()[1]
+        srv_th = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_th.start()
+        try:
+            th = _start_comfyui_ws_preview_listener(
+                f"http://127.0.0.1:{port}",
+                "cid-t10",
+                prompt_ref,
+                lambda pct, msg: progress_events.append((pct, msg)),
+                lambda raw, step, total, mime: preview_events.append((raw, step, total, mime)),
+                stop_ev,
+            )
+            assert th is not None
+            th.join(timeout=4.0)
+        finally:
+            done_ev.set()
+            stop_ev.set()
+            server.shutdown()
+
+    assert any("4/20" in msg for _, msg in progress_events), f"missing progress 4/20: {progress_events}"
+    assert len(preview_events) == 1, f"expected 1 throttled preview frame, got {len(preview_events)}"
+    raw, step, total, mime = preview_events[0]
+    assert raw == png_bytes and step == 4 and total == 20 and mime == "image/png"

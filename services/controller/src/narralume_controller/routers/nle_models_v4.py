@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
@@ -221,7 +221,17 @@ def control_model_vram_and_cache(req: VramControlReq, db: Session = Depends(get_
     return policy
 
 
-# --- 3. Live Intermediate Step-Preview Frame Streaming for Running Jobs (A18-06) ---
+# --- 3. Live Intermediate Step-Preview Frame Streaming for Running Jobs (T10 / A18-06) ---
+def _detect_preview_image_mime(raw: bytes) -> str | None:
+    if len(raw) >= 8 and raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if len(raw) >= 3 and raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(raw) >= 12 and raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 @router.post("/jobs/{job_id}/preview-frame")
 async def push_job_preview_frame(job_id: str, request: Request, step: int = 0, total_steps: int = 0, db: Session = Depends(get_db)):
     job = db.get(JobModel, job_id)
@@ -230,22 +240,105 @@ async def push_job_preview_frame(job_id: str, request: Request, step: int = 0, t
     raw = await request.body()
     if not raw:
         raise HTTPException(status_code=400, detail={"code": "empty_preview", "message": "预览图像内容为空"})
+    img_mime = _detect_preview_image_mime(raw)
+    if not img_mime:
+        raise HTTPException(status_code=400, detail={"code": "invalid_preview_image", "message": "实时预览帧必须是合法 PNG/JPEG/WEBP 图像字节"})
     prev_dir = ctrl_config.settings.resolved_data_dir() / "live_previews"
     prev_dir.mkdir(parents=True, exist_ok=True)
     out_p = prev_dir / f"{job_id}.png"
     out_p.write_bytes(raw)
+    ts_iso = datetime.now(timezone.utc).isoformat()
+    meta = {
+        "job_id": job_id,
+        "project_id": job.project_id,
+        "shot_id": (job.params or {}).get("shot_id"),
+        "step": int(step),
+        "total_steps": int(total_steps),
+        "mime": img_mime,
+        "bytes": len(raw),
+        "updated_at": ts_iso,
+    }
+    (prev_dir / f"{job_id}.meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     if total_steps > 0:
         job.progress = max(float(job.progress or 0.0), min(0.95, step / total_steps))
     db.commit()
-    return {"job_id": job_id, "step": step, "total_steps": total_steps, "bytes": len(raw), "preview_url": f"/api/v1/jobs/{job_id}/preview-frame"}
+    return {**meta, "preview_url": f"/api/v1/jobs/{job_id}/preview-frame"}
 
 
 @router.get("/jobs/{job_id}/preview-frame")
 def get_job_preview_frame(job_id: str):
-    p = ctrl_config.settings.resolved_data_dir() / "live_previews" / f"{job_id}.png"
+    prev_dir = ctrl_config.settings.resolved_data_dir() / "live_previews"
+    p = prev_dir / f"{job_id}.png"
     if not p.is_file():
         raise HTTPException(status_code=404, detail={"code": "no_preview", "message": "该任务暂无实时推理预览帧"})
-    return Response(content=p.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
+    meta_p = prev_dir / f"{job_id}.meta.json"
+    meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+    raw = p.read_bytes()
+    mime = str(meta.get("mime") or _detect_preview_image_mime(raw) or "image/png")
+    headers = {
+        "Cache-Control": "no-store",
+        "X-Preview-Step": str(meta.get("step", 0)),
+        "X-Preview-Total-Steps": str(meta.get("total_steps", 0)),
+    }
+    return Response(content=raw, media_type=mime, headers=headers)
+
+
+@router.get("/projects/{project_id}/live-preview")
+def get_project_live_preview(project_id: str, db: Session = Depends(get_db)):
+    """Honest active-job sampling preview metadata for Assisted / Guided / Auto Studio monitors (zero 404 console spam when idle)."""
+    active_jobs = db.scalars(
+        select(JobModel)
+        .where(JobModel.project_id == project_id, JobModel.state.in_(["running", "leased", "queued"]))
+        .order_by(desc(JobModel.updated_at))
+    ).all()
+    prev_dir = ctrl_config.settings.resolved_data_dir() / "live_previews"
+    for jb in active_jobs:
+        p = prev_dir / f"{jb.id}.png"
+        if p.is_file():
+            meta_p = prev_dir / f"{jb.id}.meta.json"
+            meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+            upd = str(meta.get("updated_at") or (jb.updated_at.isoformat() if jb.updated_at else ""))
+            return {
+                "has_live_preview": True,
+                "active_job_id": jb.id,
+                "active_job_kind": jb.kind,
+                "active_job_state": jb.state,
+                "shot_id": (jb.params or {}).get("shot_id"),
+                "step": int(meta.get("step", 0)),
+                "total_steps": int(meta.get("total_steps", 0)),
+                "progress": float(jb.progress or 0.0),
+                "preview_url": f"/api/v1/jobs/{jb.id}/preview-frame?t={upd}",
+                "updated_at": upd,
+                "engine_note": "实时本地渲染采样预览流",
+            }
+    if active_jobs:
+        top = active_jobs[0]
+        return {
+            "has_live_preview": False,
+            "active_job_id": top.id,
+            "active_job_kind": top.kind,
+            "active_job_state": top.state,
+            "shot_id": (top.params or {}).get("shot_id"),
+            "step": 0,
+            "total_steps": 0,
+            "progress": float(top.progress or 0.0),
+            "preview_url": None,
+            "updated_at": top.updated_at.isoformat() if top.updated_at else None,
+            "engine_note": "任务已进入推理队列，当前阶段暂无引擎中间预览帧（完成后自动展示成片）",
+        }
+    return {
+        "has_live_preview": False,
+        "active_job_id": None,
+        "active_job_kind": None,
+        "active_job_state": None,
+        "shot_id": None,
+        "step": 0,
+        "total_steps": 0,
+        "progress": 0.0,
+        "preview_url": None,
+        "updated_at": None,
+        "engine_note": "当前无运行中推理任务",
+    }
 
 
 # --- 4. Unattended Overnight Batch Queue Strategy (A18-14, A20-29) ---

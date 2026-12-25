@@ -339,3 +339,53 @@ def test_t13_t14_dag_empty_qc_offline_ai_honesty_and_rea_no_monkeypatch(rel_clie
     assert "rmedia.ffprobe =" not in src and "rmedia.require_tools =" not in src
     val = rvb._validate_videomd_with_upstream("# fake header only", None)
     assert val["validated"] is False
+
+
+def test_t10_live_preview_api_validates_magic_bytes_and_reports_idle_or_active_honestly(rel_client: TestClient):
+    """T10: /projects/{id}/live-preview always returns HTTP 200 (zero 404 console spam) & /jobs/{id}/preview-frame rejects non-images."""
+    import base64
+
+    proj = rel_client.post("/api/v1/projects", json={"title": "T10实况采样测试", "prompt": "测试"}).json()
+    pid = proj["id"]
+
+    # 1. Idle project -> HTTP 200 with has_live_preview=False
+    idle = rel_client.get(f"/api/v1/projects/{pid}/live-preview")
+    assert idle.status_code == 200
+    assert idle.json()["has_live_preview"] is False
+    assert idle.json()["active_job_id"] is None
+
+    # 2. Register online worker so job queues cleanly, then create a job
+    rel_client.post(
+        "/api/v1/workers/register",
+        json={"worker_id": "w-t10-gpu", "pool": "video", "gpu_name": "RTX 5070 Ti", "vram_total_mb": 16384, "capabilities": ["image.generate", "video.generate"]},
+    )
+    job = rel_client.post("/api/v1/jobs", json={"project_id": pid, "capability": "image.generate", "params": {"prompt": "rainy neon harbor", "shot_id": "shot-t10-1"}}).json()
+    jid = job["id"]
+
+    before_frame = rel_client.get(f"/api/v1/projects/{pid}/live-preview").json()
+    assert before_frame["has_live_preview"] is False
+    assert before_frame["active_job_id"] == jid
+
+    # 3. Invalid bytes MUST be rejected with HTTP 400
+    bad = rel_client.post(f"/api/v1/jobs/{jid}/preview-frame?step=3&total_steps=20", content=b"NOT_AN_IMAGE", headers={"Content-Type": "image/png"})
+    assert bad.status_code == 400
+    assert bad.json()["detail"]["code"] == "invalid_preview_image"
+
+    # 4. Valid 1x1 PNG bytes accepted + returned with exact headers & zero tech jargon in engine_note
+    tiny_png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    ok = rel_client.post(f"/api/v1/jobs/{jid}/preview-frame?step=7&total_steps=20", content=tiny_png, headers={"Content-Type": "image/png"})
+    assert ok.status_code == 200
+    assert ok.json()["step"] == 7 and ok.json()["total_steps"] == 20
+
+    frame_res = rel_client.get(f"/api/v1/jobs/{jid}/preview-frame")
+    assert frame_res.status_code == 200
+    assert frame_res.headers["content-type"].startswith("image/png")
+    assert frame_res.headers["x-preview-step"] == "7"
+    assert frame_res.headers["x-preview-total-steps"] == "20"
+    assert frame_res.content == tiny_png
+
+    active = rel_client.get(f"/api/v1/projects/{pid}/live-preview").json()
+    assert active["has_live_preview"] is True
+    assert active["step"] == 7 and active["total_steps"] == 20
+    assert active["shot_id"] == "shot-t10-1"
+    assert "ComfyUI" not in active["engine_note"]

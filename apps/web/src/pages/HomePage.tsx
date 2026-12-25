@@ -525,7 +525,7 @@ export const HomePage: React.FC = () => {
           />
 
           {/* Top Quiet Cinema Telemetry Whisper Bar (Clickable to inspect live local capability readiness) */}
-          <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-center justify-between gap-4 px-5 pt-3 md:px-10">
+          <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-center justify-between gap-4 px-5 pt-3 md:px-10 2xl:max-w-[1720px]">
             <button
               type="button"
               onClick={() => openCopilot('')}
@@ -557,7 +557,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* Center-Lower Editorial Cinema Headline + Iconic Floating Darkroom Glass Composer */}
-          <div className="relative z-10 mx-auto flex w-full max-w-[920px] flex-1 flex-col items-center justify-center px-4 pb-8 pt-10 md:px-8">
+          <div className="relative z-10 mx-auto flex w-full max-w-[960px] flex-1 flex-col items-center justify-center px-4 pb-6 pt-8 md:px-8 xl:max-w-[1080px] 2xl:max-w-[1180px]">
             <div className="mb-7 text-center">
               <h1 className="text-[32px] font-semibold tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.55)] sm:text-[42px] md:text-[50px]">
                 把脑海里的光影，拍成一部电影
@@ -977,10 +977,58 @@ export const HomePage: React.FC = () => {
                 </div>
               </div>
             </div>
+            {/* Above-the-Fold Active Film Quick-Resume Strip (Audit §3.1: instant return to ongoing production on 1080p/2K/4K) */}
+            {projects.length > 0 && !projects[0].id.startsWith('blank-') && (
+              <div
+                data-testid="home-continue-strip"
+                className="mt-4 flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/14 bg-black/48 px-4 py-2.5 text-white backdrop-blur-xl"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="h-10 w-16 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#121211]">
+                    <MediaPreview compact src={projects[0].cover_url || projects[0].shots?.[0]?.preview_url} alt={projects[0].title} className="h-full w-full object-cover" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-white/14 px-2 py-0.5 text-[10px] font-medium text-white/85">继续制作</span>
+                      <span className="truncate text-[13px] font-semibold text-white">{projects[0].title}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-white/60">
+                      {(projects[0].shots || []).length} 个分镜 · {projects[0].settings?.aspect || '16:9'} · 同一工程四模式随时切换
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                  {(
+                    [
+                      ['guided', '引导制作'],
+                      ['assisted', 'AI 导演'],
+                      ['manual', '专业精剪'],
+                      ['auto', '自动工厂'],
+                    ] as const
+                  ).map(([slug, lbl]) => (
+                    <button
+                      key={slug}
+                      type="button"
+                      onClick={() => {
+                        void selectProject(projects[0].id);
+                        navigate(`/projects/${projects[0].id}/${slug}`);
+                      }}
+                      className={`rounded-full px-3 py-1 font-medium transition ${
+                        (projects[0].active_mode || 'guided') === slug
+                          ? 'bg-white text-[#111110]'
+                          : 'border border-white/16 bg-white/[0.06] text-white/85 hover:border-white/40 hover:bg-white/15'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Bottom Cinema Footer Whisper Bar: Interactive Reel Switcher (Left) + Airy Direct Creation Triggers (Right) */}
-          <div className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 pb-6 md:px-10">
+          <div className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 pb-6 md:px-10 2xl:max-w-[1720px]">
             <div className="flex flex-wrap items-center gap-1.5">
               {HERO_REELS.map((reel, idx) => (
                 <button
@@ -1062,7 +1110,7 @@ export const HomePage: React.FC = () => {
         <div className="relative overflow-hidden">
           <AmbientCinemaBackdrop variant="hero" />
 
-          <div className="relative z-10 mx-auto max-w-[1440px] px-5 pb-20 pt-12 md:px-10">
+          <div className="relative z-10 mx-auto max-w-[1440px] px-5 pb-20 pt-12 md:px-10 2xl:max-w-[1720px]">
             {/* Section 1: Interactive 4-Pillar Studio Explorer (Serene 4-Card Showcase, ALL Capabilities 1 Click Away) */}
             <section className="mb-14">
               <div className="mb-5 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
