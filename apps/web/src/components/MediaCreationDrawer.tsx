@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Camera,
@@ -20,7 +20,7 @@ import {
 import { AssetMentionInput } from './AssetMentionInput';
 import { BeforeAfterCompare } from './BeforeAfterCompare';
 import { ContextualActionBar } from './ContextualActionBar';
-import { StudioPrevisTools, type Camera3DConfig } from './StudioPrevisTools';
+import { StudioPrevisTools, type Camera3DConfig, type CropBoxPayload } from './StudioPrevisTools';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import { formatApiError, narralumeApi } from '@/lib/api';
@@ -91,48 +91,6 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [lipAudioAssetId, setLipAudioAssetId] = useState('');
   const [recentOutputs, setRecentOutputs] = useState<Array<{ id: string; kind: 'image' | 'video' | 'audio'; label: string; previewUrl?: string; assetId?: string }>>([]);
   const [cameraSubView, setCameraSubView] = useState<'3d' | 'track'>('3d');
-  useEffect(() => {
-    if (!open) {
-      setCompareAfterUrl(null);
-      setMaskAssetId(null);
-      setMotionRanking([]);
-      return;
-    }
-    setAspect(projectAspect || '16:9');
-    if (initialTab) setStudioTab(initialTab);
-    if (studioDrawerContext) {
-      if (studioDrawerContext.subMode === 'image_edit') {
-        setStudioTab('image');
-        setImageMode('edit');
-        setImageOp('wardrobe');
-      } else if (studioDrawerContext.subMode === 'image_upscale') {
-        setStudioTab('image');
-        setImageMode('edit');
-        setImageOp('upscale');
-      } else if (studioDrawerContext.subMode === 'video_edit' || studioDrawerContext.subMode === 'extract_frame') {
-        setStudioTab('video');
-        setVideoMode('edit');
-      } else if (studioDrawerContext.subMode === 'audio_lipsync') {
-        setStudioTab('audio');
-        setAudioOp('lipsync');
-      } else if (studioDrawerContext.subMode === 'audio_clean') {
-        setStudioTab('audio');
-        setAudioOp('asr_clean');
-      }
-      if (studioDrawerContext.assetId) {
-        if (studioDrawerContext.subMode?.startsWith('image') || initialTab === 'image') {
-          setSourceImageAssetId(studioDrawerContext.assetId);
-        } else if (studioDrawerContext.subMode === 'audio_lipsync' || studioDrawerContext.subMode === 'audio_clean' || initialTab === 'audio') {
-          setLipAudioAssetId(studioDrawerContext.assetId);
-        } else if (initialTab === 'video' && studioDrawerContext.subMode !== 'video_edit') {
-          setFirstFrameId(studioDrawerContext.assetId);
-        } else {
-          setSourceVideoAssetId(studioDrawerContext.assetId);
-        }
-      }
-      if (studioDrawerContext.prompt) setPrompt(studioDrawerContext.prompt);
-    }
-  }, [open, initialTab, studioDrawerContext, projectAspect]);
   const [imageMode, setImageMode] = useState<'generate' | 'edit'>('generate');
   const [videoMode, setVideoMode] = useState<'generate' | 'edit'>('generate');
   const [prompt, setPrompt] = useState('');
@@ -156,7 +114,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [imageOp, setImageOp] = useState('natural_edit');
   const [sourceImageAssetId, setSourceImageAssetId] = useState('');
   const [maskAssetId, setMaskAssetId] = useState<string | null>(null);
-  const [cropBox, setCropBox] = useState<{ x: number; y: number; w: number; h: number }>({ x: 80, y: 40, w: 320, h: 180 });
+  const [cropBox, setCropBox] = useState<CropBoxPayload>({ x: 80, y: 40, w: 320, h: 180, canvas_w: 960, canvas_h: 540 });
   const [outpaintDir, setOutpaintDir] = useState({ left: 128, right: 128, top: 0, bottom: 0 });
   const [compareAfterUrl, setCompareAfterUrl] = useState<string | null>(null);
   const [batchImageIds, setBatchImageIds] = useState<string[]>([]);
@@ -191,6 +149,92 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     structural_engine: 'wan_camera_embedding',
   });
   const [busy, setBusy] = useState(false);
+  const prevProjectIdRef = useRef(projectId);
+
+  useEffect(() => {
+    if (prevProjectIdRef.current === projectId) return;
+    prevProjectIdRef.current = projectId;
+    setSourceImageAssetId('');
+    setSourceVideoAssetId('');
+    setFirstFrameId('');
+    setLastFrameId('');
+    setLipAudioAssetId('');
+    setCloneVoiceAssetId('');
+    setEditSessionId(null);
+    setEditTurnHistory([]);
+    setBatchImageIds([]);
+    setBatchVideoIds([]);
+    setMultiKeyframes([]);
+    setSelectedPackIds([]);
+    setProjectAssets([]);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!open) {
+      setCompareAfterUrl(null);
+      setMaskAssetId(null);
+      setMotionRanking([]);
+      return;
+    }
+    setAspect(projectAspect || '16:9');
+    if (initialTab) setStudioTab(initialTab);
+    if (studioDrawerContext) {
+      const sub = studioDrawerContext.subMode;
+      const ctxAid = studioDrawerContext.assetId;
+      if (sub === 'image_edit') {
+        setStudioTab('image');
+        setImageMode('edit');
+        setImageOp('wardrobe');
+      } else if (sub === 'image_upscale') {
+        setStudioTab('image');
+        setImageMode('edit');
+        setImageOp('upscale');
+      } else if (sub === 'video_edit' || sub === 'extract_frame') {
+        setStudioTab('video');
+        setVideoMode('edit');
+      } else if (sub === 'video') {
+        setStudioTab('video');
+        setVideoMode('generate');
+      } else if (sub === 'audio_lipsync') {
+        setStudioTab('audio');
+        setAudioOp('lipsync');
+      } else if (sub === 'audio_clean') {
+        setStudioTab('audio');
+        setAudioOp('asr_clean');
+      } else if (sub === 'audio') {
+        setStudioTab('audio');
+        if (ctxAid) setAudioOp('lipsync');
+      }
+      if (ctxAid) {
+        const matched = projectAssets.find((a) => String(a.id) === ctxAid);
+        const mime = String(matched?.mime || '');
+        if (sub?.startsWith('image') || initialTab === 'image') {
+          setSourceImageAssetId(ctxAid);
+        } else if (sub === 'video_edit' || sub === 'extract_frame' || sub === 'extend') {
+          setSourceVideoAssetId(ctxAid);
+        } else if (sub === 'audio' || sub === 'audio_lipsync' || sub === 'audio_clean' || initialTab === 'audio') {
+          const isVideoForAudio = mime.startsWith('video/') || (!mime && sub === 'audio');
+          if (isVideoForAudio) {
+            setSourceVideoAssetId(ctxAid);
+            setLipAudioAssetId((prev) => (prev === ctxAid ? '' : prev));
+          } else {
+            setLipAudioAssetId(ctxAid);
+          }
+        } else if (initialTab === 'video') {
+          if (mime.startsWith('video/')) {
+            setSourceVideoAssetId(ctxAid);
+          } else {
+            setVideoMode('generate');
+            setFirstFrameId(ctxAid);
+          }
+        } else {
+          setSourceVideoAssetId(ctxAid);
+        }
+      }
+      if (studioDrawerContext.prompt) setPrompt(studioDrawerContext.prompt);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialTab, studioDrawerContext, projectAspect]);
 
   useEffect(() => {
     if (!open) return;
@@ -210,10 +254,29 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       setRefPacks(pks.items || []);
       const aItems = asts.items || [];
       setProjectAssets(aItems);
+      const ctxAid = studioDrawerContext?.assetId;
+      const ctxAsset = ctxAid ? aItems.find((a) => String(a.id) === ctxAid) : undefined;
+      const ctxMime = String(ctxAsset?.mime || '');
+      const isAudioCtx =
+        studioDrawerContext?.subMode === 'audio' ||
+        studioDrawerContext?.subMode === 'audio_lipsync' ||
+        studioDrawerContext?.subMode === 'audio_clean' ||
+        initialTab === 'audio';
+      if (ctxAid && isAudioCtx && ctxMime) {
+        if (ctxMime.startsWith('video/')) {
+          setSourceVideoAssetId(ctxAid);
+          setLipAudioAssetId((prev) => (prev === ctxAid ? '' : prev));
+        } else if (ctxMime.startsWith('audio/')) {
+          setLipAudioAssetId(ctxAid);
+          setSourceVideoAssetId((prev) => (prev === ctxAid ? '' : prev));
+        }
+      }
       const firstImg = aItems.find((a) => String(a.mime || '').startsWith('image/'));
       const firstVid = aItems.find((a) => String(a.mime || '').startsWith('video/'));
-      if (firstImg && !sourceImageAssetId) setSourceImageAssetId(String(firstImg.id));
-      if (firstVid && !sourceVideoAssetId) setSourceVideoAssetId(String(firstVid.id));
+      if (firstImg) setSourceImageAssetId((prev) => prev || String(firstImg.id));
+      if (firstVid && !(ctxAid && isAudioCtx && ctxMime.startsWith('video/'))) {
+        setSourceVideoAssetId((prev) => prev || String(firstVid.id));
+      }
       setPresets(prs.items || []);
       setLiveModels(mods.items || []);
       setVideoCapEngines(caps?.engines_by_capability?.['video.generate'] || []);
@@ -320,7 +383,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     }
   };
 
-  const handleUploadKonvaMask = async (dataUrl: string, bbox: { x: number; y: number; w: number; h: number }) => {
+  const handleUploadKonvaMask = async (dataUrl: string, bbox: CropBoxPayload) => {
     setCropBox(bbox);
     if (!backendOnline) {
       setMaskAssetId(`local-mask-${Date.now()}`);
@@ -721,7 +784,13 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       onCropBoxChange={(box) => {
                         setCropBox(box);
                         setImageOp('crop');
-                        setToast(`已锁定裁剪框 ${box.w}×${box.h}，点击下方执行裁剪`);
+                        const pctW = box.nw != null ? Math.round(box.nw * 100) : box.canvas_w ? Math.round((box.w / box.canvas_w) * 100) : null;
+                        const pctH = box.nh != null ? Math.round(box.nh * 100) : box.canvas_h ? Math.round((box.h / box.canvas_h) * 100) : null;
+                        setToast(
+                          pctW !== null && pctH !== null
+                            ? `已锁定裁剪框（${pctW}%×${pctH}% · 将按原图分辨率等比裁剪），点击下方执行裁剪`
+                            : `已锁定裁剪框 ${box.w}×${box.h}，点击下方执行裁剪`,
+                        );
                       }}
                     />
                     {maskAssetId && (
@@ -1012,7 +1081,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const pt = { time_s: editStartS + maskKeyframes.length * 0.5, ...cropBox };
+                          const pt = { time_s: editStartS + maskKeyframes.length * 0.5, x: cropBox.x, y: cropBox.y, w: cropBox.w, h: cropBox.h };
                           setMaskKeyframes((prev) => [...prev, pt]);
                           setToast(`已记录第 ${maskKeyframes.length + 1} 处区域跟踪点`);
                         }}

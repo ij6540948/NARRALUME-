@@ -120,6 +120,43 @@ def _serialize_project(p: ProjectModel, shots: list[ShotModel] | None = None) ->
 
 
 def _serialize_shot(s: ShotModel) -> dict[str, Any]:
+    import re
+    from sqlalchemy.orm import object_session
+
+    asset_id: str | None = None
+    sess = object_session(s)
+    if sess is not None:
+        try:
+            if s.selected_take_id:
+                tk = sess.get(TakeModel, s.selected_take_id)
+                if tk:
+                    if tk.output_asset_ids:
+                        asset_id = str(tk.output_asset_ids[0])
+                    elif tk.job_id:
+                        job = sess.get(JobModel, tk.job_id)
+                        if job and job.outputs:
+                            asset_id = str(job.outputs[0])
+            if not asset_id:
+                takes = sess.scalars(
+                    select(TakeModel)
+                    .where(TakeModel.shot_id == s.id)
+                    .order_by(desc(TakeModel.created_at))
+                ).all()
+                for cand in takes:
+                    if cand.output_asset_ids:
+                        asset_id = str(cand.output_asset_ids[0])
+                        break
+                    if cand.job_id:
+                        job = sess.get(JobModel, cand.job_id)
+                        if job and job.outputs:
+                            asset_id = str(job.outputs[0])
+                            break
+        except Exception:
+            pass
+    if not asset_id and s.preview_url:
+        m = re.search(r"/api/v1/assets/([^/?#]+)/content", str(s.preview_url))
+        if m:
+            asset_id = m.group(1)
     return {
         "id": s.id,
         "project_id": s.project_id,
@@ -133,6 +170,7 @@ def _serialize_shot(s: ShotModel) -> dict[str, Any]:
         "character_states": s.character_states,
         "camera": s.camera,
         "selected_take_id": s.selected_take_id,
+        "asset_id": asset_id,
         "locked": s.locked,
         "sound_cues": s.sound_cues,
         "preview_url": s.preview_url,

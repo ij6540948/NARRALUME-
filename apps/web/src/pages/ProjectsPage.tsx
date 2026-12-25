@@ -82,25 +82,27 @@ export const ProjectsPage: React.FC = () => {
 
   const handleAddSeries = async () => {
     if (!newSeriesTitle.trim()) return;
-    const item = { title: newSeriesTitle.trim(), logline: '多集短剧系列（共享角色圣经与跨集伏笔）', genre: 'short_drama' };
-    if (backendOnline) {
-      try {
-        const res = await narralumeApi.createSeries(item);
-        setSeriesList((prev) => [res, ...prev]);
-        setNewSeriesTitle('');
-        setToast(`已创建短剧系列《${item.title}》`);
-        return;
-      } catch {
-        // fallback
-      }
+    if (!backendOnline) {
+      setToast('主控端未连接，启动主控服务后即可创建短剧系列');
+      return;
     }
-    setSeriesList((prev) => [{ id: `ser-${Date.now()}`, ...item }, ...prev]);
-    setNewSeriesTitle('');
-    setToast(`已创建短剧系列《${item.title}》`);
+    const item = { title: newSeriesTitle.trim(), logline: '多集短剧系列（共享角色圣经与跨集伏笔）', genre: 'short_drama' };
+    try {
+      const res = await narralumeApi.createSeries(item);
+      setSeriesList((prev) => [res, ...prev]);
+      setNewSeriesTitle('');
+      setToast(`已创建短剧系列《${item.title}》`);
+    } catch (err) {
+      setToast(`创建短剧系列失败：${formatApiError(err)}`);
+    }
   };
 
   const handleAddChar = async () => {
     if (!newCharName.trim()) return;
+    if (!backendOnline) {
+      setToast('主控端未连接，启动主控服务后即可登记角色圣经');
+      return;
+    }
     const item = {
       project_id: projects[0]?.id,
       name: newCharName.trim(),
@@ -108,21 +110,15 @@ export const ProjectsPage: React.FC = () => {
       appearance: '电影级自然人像质感',
       costume: newCharCostume.trim() || '系列锁定主服装',
     };
-    if (backendOnline) {
-      try {
-        const res = await narralumeApi.createCharacter(item);
-        setCharacters((prev) => [res, ...prev]);
-        setNewCharName('');
-        setNewCharCostume('');
-        setToast(`已登记角色圣经：${item.name}`);
-        return;
-      } catch {
-        // fallback
-      }
+    try {
+      const res = await narralumeApi.createCharacter(item);
+      setCharacters((prev) => [res, ...prev]);
+      setNewCharName('');
+      setNewCharCostume('');
+      setToast(`已登记角色圣经：${item.name}`);
+    } catch (err) {
+      setToast(`登记角色圣经失败：${formatApiError(err)}`);
     }
-    setCharacters((prev) => [{ id: `ch-${Date.now()}`, ...item }, ...prev]);
-    setNewCharName('');
-    setNewCharCostume('');
   };
 
   const openInstructionsModal = (p: ProjectRecord) => {

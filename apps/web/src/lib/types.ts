@@ -14,6 +14,7 @@ export interface ShotItem {
   character_states: Array<Record<string, unknown>>;
   camera: Record<string, unknown>;
   selected_take_id?: string | null;
+  asset_id?: string | null;
   locked: boolean;
   sound_cues: Array<Record<string, unknown>>;
   preview_url?: string | null;
@@ -68,6 +69,13 @@ export interface ColorConfig {
   highlights: number;
   shadows: number;
   saturation: number;
+  lut_id?: string | null;
+  lut_name?: string | null;
+  lut_path?: string | null;
+  lut_preset?: string | null;
+  working_space?: string;
+  output_space?: string;
+  transfer_function?: string;
 }
 
 export interface AudioMixConfig {

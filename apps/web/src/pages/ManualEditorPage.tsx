@@ -50,6 +50,8 @@ import type { TimelineTrack } from '@/lib/types';
 
 interface BinItem {
   id: string;
+  asset_id?: string | null;
+  shot_id?: string;
   label: string;
   meta: string;
   tc: string;
@@ -57,6 +59,12 @@ interface BinItem {
   frames: number;
   thumb?: string;
   targetTrack: 'V1' | 'A1' | 'A2';
+}
+
+function extractAssetIdFromPreviewUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const m = url.match(/\/api\/v1\/assets\/([^/?#]+)\/content/i);
+  return m ? m[1] : null;
 }
 
 const DraggableBinClip: React.FC<{
@@ -71,7 +79,8 @@ const DraggableBinClip: React.FC<{
       element: el,
       getInitialData: () => ({
         kind: 'bin-clip',
-        asset_id: clip.id,
+        asset_id: clip.shot_id ? (clip.asset_id || '') : clip.id,
+        shot_id: clip.shot_id,
         label: clip.label,
         duration_frames: clip.frames,
         preview_url: clip.thumb,
@@ -372,6 +381,50 @@ export const ManualEditorPage: React.FC = () => {
       .catch(() => {});
   }, [backendOnline, project?.id]);
 
+  useEffect(() => {
+    const cc = project?.timeline_data?.color_config;
+    if (!cc) {
+      setActiveLut('none');
+      setActiveColorSpace('Rec.709');
+      return;
+    }
+    if (!cc.lut_id && !cc.lut_path && !cc.lut_name) {
+      setActiveLut('none');
+    } else {
+      const savedLuts = Array.isArray(project?.settings?.luts)
+        ? (project.settings.luts as Array<Record<string, unknown>>)
+        : [];
+      const matched = cc.lut_id ? savedLuts.find((l) => String(l.id) === String(cc.lut_id)) : undefined;
+      const rawKey = String(matched?.preset || cc.lut_preset || cc.lut_name || '');
+      if (rawKey === 'cinema_teal_orange' || rawKey.includes('青橙')) {
+        setActiveLut('cinema_teal_orange');
+      } else if (rawKey === 'cold_noir' || rawKey.includes('冷调') || rawKey.includes('悬疑')) {
+        setActiveLut('cold_noir');
+      } else if (rawKey === 'warm_film' || rawKey.includes('暖调') || rawKey.includes('胶片')) {
+        setActiveLut('warm_film');
+      } else {
+        setActiveLut('none');
+      }
+    }
+    const rawCs = String(cc.output_space || cc.ocio_profile || '');
+    if (rawCs.includes('Rec.2020')) {
+      setActiveColorSpace('Rec.2020');
+    } else if (rawCs.includes('Display-P3')) {
+      setActiveColorSpace('Display-P3');
+    } else {
+      setActiveColorSpace('Rec.709');
+    }
+  }, [
+    project?.id,
+    project?.settings?.luts,
+    project?.timeline_data?.color_config?.lut_id,
+    project?.timeline_data?.color_config?.lut_name,
+    project?.timeline_data?.color_config?.lut_path,
+    project?.timeline_data?.color_config?.lut_preset,
+    project?.timeline_data?.color_config?.output_space,
+    project?.timeline_data?.color_config?.ocio_profile,
+  ]);
+
   const tl = project?.timeline_data;
   const safeTracks: TimelineTrack[] = Array.isArray(tl?.tracks) ? tl.tracks : [];
   const totalFrames = tl
@@ -646,16 +699,27 @@ export const ManualEditorPage: React.FC = () => {
   const previewFilter = `brightness(${combinedBrightness.toFixed(2)}) contrast(${combinedContrast.toFixed(2)}) saturate(${Math.max(0, 1 + color.saturation * 0.5).toFixed(2)}) ${lutCssFilter} ${fxCssFilter}`.trim();
 
   // Distinct real content per Media Bin tab (online = ONLY real project vault assets; offline static preview = demo starter items)
-  const shotBinItems: BinItem[] = (project.shots ?? []).map((s, idx) => ({
-    id: s.id,
-    label: s.title.startsWith('镜 ') ? s.title : `镜 ${String(idx + 1).padStart(2, '0')} · ${s.title}`,
-    meta: s.locked ? '已锁定满意镜 · 24fps' : '项目分镜 · 24fps',
-    tc: formatTimecode(idx * 144),
-    dur: formatShortDuration(s.duration_frames),
-    frames: s.duration_frames || 144,
-    thumb: s.preview_url || undefined,
-    targetTrack: 'V1',
-  }));
+  const shotBinItems: BinItem[] = (project.shots ?? []).map((s, idx) => {
+    const realAssetId = s.asset_id || extractAssetIdFromPreviewUrl(s.preview_url);
+    return {
+      id: s.id,
+      asset_id: realAssetId,
+      shot_id: s.id,
+      label: s.title.startsWith('镜 ') ? s.title : `镜 ${String(idx + 1).padStart(2, '0')} · ${s.title}`,
+      meta: realAssetId
+        ? s.locked
+          ? '已锁定满意镜 · 24fps'
+          : '已出片分镜 · 24fps'
+        : s.locked
+          ? '已锁定（待生成画面）· 24fps'
+          : '待生成画面 · 24fps',
+      tc: formatTimecode(idx * 144),
+      dur: formatShortDuration(s.duration_frames),
+      frames: s.duration_frames || 144,
+      thumb: s.preview_url || undefined,
+      targetTrack: 'V1',
+    };
+  });
 
   const realAudioAssets = uploadedAssets.filter((a) => a.targetTrack === 'A1' || a.targetTrack === 'A2');
   const realVisualAssets = uploadedAssets.filter((a) => a.targetTrack === 'V1');
@@ -730,6 +794,8 @@ export const ManualEditorPage: React.FC = () => {
       loudness_lufs: Number(loudnessTarget),
       denoise: denoiseEnabled,
       stem_split: stemSplitEnabled,
+      language: audioLang,
+      emotion: audioEmotion,
       shot_id: activeVideoClip?.shot_id,
       timeline_start_frame: playheadFrame,
       text: resolvedDialogue,
@@ -1017,14 +1083,22 @@ export const ManualEditorPage: React.FC = () => {
                   <DraggableBinClip
                     key={clip.id}
                     clip={clip}
-                    onQuickAdd={() =>
+                    onQuickAdd={() => {
+                      const resolvedAssetId = clip.shot_id
+                        ? clip.asset_id || extractAssetIdFromPreviewUrl(clip.thumb) || ''
+                        : clip.id;
+                      if (clip.shot_id && !resolvedAssetId) {
+                        setToast(`分镜「${clip.label}」尚未生成可用画面资产，请先生成分镜画面后再插入轨道`);
+                        return;
+                      }
                       appendClipToTrack(project.id, clip.targetTrack, {
-                        asset_id: clip.id,
+                        asset_id: resolvedAssetId,
+                        shot_id: clip.shot_id,
                         label: clip.label,
                         duration_frames: clip.frames,
                         preview_url: clip.thumb,
-                      })
-                    }
+                      });
+                    }}
                   />
                 ))
               )}
@@ -1301,16 +1375,32 @@ export const ManualEditorPage: React.FC = () => {
                       {shotBinItems.length > 0 && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            for (const sb of shotBinItems) {
-                              await appendClipToTrack(project.id, 'V1', {
-                                asset_id: sb.id,
+                          onClick={() => {
+                            const readyShots = shotBinItems
+                              .map((sb) => ({
+                                sb,
+                                resolvedAssetId: sb.asset_id || extractAssetIdFromPreviewUrl(sb.thumb) || '',
+                              }))
+                              .filter((x) => Boolean(x.resolvedAssetId));
+                            if (readyShots.length === 0) {
+                              setToast('当前项目分镜均尚未生成可用画面资产，请先生成画面或导入本地素材后再载入时间线');
+                              return;
+                            }
+                            for (const { sb, resolvedAssetId } of readyShots) {
+                              appendClipToTrack(project.id, 'V1', {
+                                asset_id: resolvedAssetId,
+                                shot_id: sb.shot_id || sb.id,
                                 label: sb.label,
                                 duration_frames: sb.frames,
                                 preview_url: sb.thumb,
                               });
                             }
-                            setToast(`已将全部 ${shotBinItems.length} 个项目分镜依次载入 V1 轨道`);
+                            const skipped = shotBinItems.length - readyShots.length;
+                            setToast(
+                              skipped > 0
+                                ? `已将 ${readyShots.length} 个已出片分镜载入 V1 轨道（跳过 ${skipped} 个尚未生成画面的分镜）`
+                                : `已将全部 ${readyShots.length} 个项目分镜依次载入 V1 轨道`,
+                            );
                           }}
                           className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-[12px] text-white hover:bg-white/20"
                         >
@@ -1817,10 +1907,14 @@ export const ManualEditorPage: React.FC = () => {
                   <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11.5px] font-medium text-[var(--text)]">风格调色预设 (3D LUT)</span>
-                      {activeLut !== 'none' && (
+                      {(activeLut !== 'none' || Boolean(tl?.color_config?.lut_id || tl?.color_config?.lut_path)) && (
                         <button
                           type="button"
-                          onClick={() => setActiveLut('none')}
+                          onClick={() => {
+                            setActiveLut('none');
+                            updateColorConfig(project.id, { lut_id: null, lut_name: null, lut_path: null });
+                            setToast('已还原原色并清除当前 3D LUT');
+                          }}
                           className="text-[10.5px] text-[var(--muted)] hover:text-[var(--accent)]"
                         >
                           还原原色
@@ -1846,6 +1940,7 @@ export const ManualEditorPage: React.FC = () => {
                             }
                             try {
                               await narralumeApi.createProjectLut(project.id, lbl, pidLut);
+                              await selectProject(project.id);
                               setToast(`已实时预览并挂载 ${lbl} 3D LUT（渲染成片时同步生效）`);
                             } catch (err) {
                               setToast(`挂载 3D LUT 失败：${formatApiError(err)}`);
@@ -1873,6 +1968,7 @@ export const ManualEditorPage: React.FC = () => {
                             if (backendOnline) {
                               try {
                                 await narralumeApi.updateColorSpace(project.id, cs);
+                                await selectProject(project.id);
                               } catch (err) {
                                 setToast(`切换色彩空间失败：${formatApiError(err)}`);
                                 return;
@@ -1901,9 +1997,13 @@ export const ManualEditorPage: React.FC = () => {
                           }
                           const v1 = safeTracks.find((t) => t.id === 'V1');
                           const ids = (v1?.clips || []).slice(0, 2).map((c) => c.id);
-                          if (ids.length === 0) return;
+                          if (ids.length === 0) {
+                            setToast('当前 V1 轨道暂无片段可合并为复合序列');
+                            return;
+                          }
                           try {
                             await narralumeApi.createCompoundClip(project.id, '主线复合序列', ids);
+                            await selectProject(project.id);
                             setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染');
                           } catch (err) {
                             setToast(`创建复合序列失败：${formatApiError(err)}`);
@@ -2081,15 +2181,22 @@ export const ManualEditorPage: React.FC = () => {
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[11px] text-[var(--muted)]">配乐 / 画面音效描述</span>
+                    <span className="text-[11px] text-[var(--muted)]">原创配乐描述</span>
                     <input
                       type="text"
                       value={audioMusicPrompt}
-                      onChange={(e) => {
-                        setAudioMusicPrompt(e.target.value);
-                        setAudioSfxPrompt(e.target.value);
-                      }}
-                      placeholder="输入配乐情绪或画面音效描述…"
+                      onChange={(e) => setAudioMusicPrompt(e.target.value)}
+                      placeholder="输入原创场景配乐的乐器、节奏与情绪…"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-[var(--muted)]">画面同步音效描述 (SFX)</span>
+                    <input
+                      type="text"
+                      value={audioSfxPrompt}
+                      onChange={(e) => setAudioSfxPrompt(e.target.value)}
+                      placeholder="输入环境声、脚步、风声等同步音效描述…"
                       className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
                     />
                   </label>
@@ -2498,8 +2605,13 @@ export const ManualEditorPage: React.FC = () => {
                     onSelectClip={(cid) => {
                       setSelectedClipId(cid);
                       if (tool === 'trim') {
-                        const target = allClips.find((e) => e.clip.id === cid)?.clip;
+                        const entry = allClips.find((e) => e.clip.id === cid);
+                        const target = entry?.clip;
                         if (target) {
+                          if (entry.track.locked) {
+                            setToast('当前轨道已锁定，请先解锁后再编辑');
+                            return;
+                          }
                           const insideOffset =
                             playheadFrame > target.timeline_start_frame + 12 &&
                             playheadFrame < target.timeline_start_frame + target.timeline_duration_frames
@@ -2510,14 +2622,23 @@ export const ManualEditorPage: React.FC = () => {
                         }
                       }
                     }}
-                    onDropBinClip={(tid, data) =>
+                    onDropBinClip={(tid, data) => {
+                      const isShot = Boolean(data.shot_id);
+                      const rawAssetId = typeof data.asset_id === 'string' ? data.asset_id.trim() : '';
+                      const previewUrl = data.preview_url ? String(data.preview_url) : undefined;
+                      const resolvedAssetId = rawAssetId || extractAssetIdFromPreviewUrl(previewUrl) || (isShot ? '' : 'clip');
+                      if (isShot && !resolvedAssetId) {
+                        setToast(`分镜「${String(data.label || '未命名分镜')}」尚未生成可用画面资产，请先生成画面后再拖入轨道`);
+                        return;
+                      }
                       appendClipToTrack(project.id, tid, {
-                        asset_id: String(data.asset_id || 'clip'),
+                        asset_id: resolvedAssetId,
+                        shot_id: isShot ? String(data.shot_id) : undefined,
                         label: String(data.label || '新素材'),
                         duration_frames: Number(data.duration_frames || 120),
-                        preview_url: data.preview_url ? String(data.preview_url) : undefined,
-                      })
-                    }
+                        preview_url: previewUrl,
+                      });
+                    }}
                   />
                 </div>
               ))}

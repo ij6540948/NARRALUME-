@@ -52,31 +52,42 @@ def _resolve_pack_assets(db: Session, pack_ids: list[str]) -> tuple[list[str], l
 
 
 def _dims_from_aspect(aspect: str, resolution: str = "hd") -> tuple[int, int]:
-    low = (resolution or "draft").lower()
+    from adapters.studio_config import load_studio_settings
+
+    cfg = load_studio_settings()
+    presets = cfg.get("resolution_presets") or {}
+    low = (resolution or "draft").strip().lower()
+
+    def _pair_from_tier(tier_key: str, fallback: tuple[int, int]) -> tuple[int, int]:
+        tier = presets.get(tier_key)
+        if isinstance(tier, dict):
+            pair = tier.get(aspect) or tier.get("16:9")
+            if isinstance(pair, (list, tuple)) and len(pair) >= 2:
+                return int(pair[0]), int(pair[1])
+        return fallback
+
+    if low in presets and isinstance(presets[low], dict):
+        return _pair_from_tier(low, (1280, 720))
+
     if low in {"draft", "fast_draft", "fast_draft_then_upscale", "lowres_fast", "low"}:
-        if aspect == "9:16":
-            return (384, 640)
-        if aspect == "1:1":
-            return (512, 512)
-        if aspect == "4:3":
-            return (640, 480)
-        return (640, 384)
-    if low in {"1080p", "2k", "high", "quality", "direct_hd", "hd_direct"}:
-        if aspect == "9:16":
-            return (720, 1280)
-        if aspect == "1:1":
-            return (1024, 1024)
-        if aspect == "4:3":
-            return (1024, 768)
-        return (1280, 720)
-    # Standard 480p / balanced HD keyframe resolution
-    if aspect == "9:16":
-        return (480, 832)
-    if aspect == "1:1":
-        return (640, 640)
-    if aspect == "4:3":
-        return (768, 576)
-    return (832, 480)
+        return _pair_from_tier("fast_draft_then_upscale", (640, 384))
+
+    if low in {"4k", "uhd", "ultra_hd", "ultra", "2k", "qhd"}:
+        for custom_key in (low, "ultra_hd", "4k", "2k"):
+            if isinstance(presets.get(custom_key), dict):
+                return _pair_from_tier(custom_key, (2048, 1152))
+        base_w, base_h = _pair_from_tier("direct_hd", (1280, 720))
+        long_edge = max(base_w, base_h, 1)
+        scale = max(1.0, 2048.0 / float(long_edge))
+        w = max(64, int(round((base_w * scale) / 64.0)) * 64)
+        h = max(64, int(round((base_h * scale) / 64.0)) * 64)
+        return (w, h)
+
+    if low in {"hd", "720p", "1080p", "fhd", "high", "quality", "direct_hd", "hd_direct"}:
+        return _pair_from_tier("direct_hd", (1280, 720))
+
+    # Standard 480p / balanced resolution
+    return _pair_from_tier("standard_480p", (832, 480))
 
 
 # 1. Unified Image Studio Generation (A04-01..14, A27-07)
@@ -181,7 +192,7 @@ class ImageStudioEditReq(BaseModel):
     negative_prompt: str = "blurry, distorted, artifacts, watermark"
     denoise: float = 0.72
     seed: int | None = None
-    crop_box: dict[str, int] | None = None  # {x, y, w, h}
+    crop_box: dict[str, float | int] | None = None  # {x, y, w, h, canvas_w?, canvas_h?, nx?, ny?, nw?, nh?}
     outpaint_pad: dict[str, int] | None = None  # {left, top, right, bottom, feathering}
     batch_asset_ids: list[str] = Field(default_factory=list)
     conversation_turn: int = 1
@@ -210,10 +221,36 @@ def studio_edit_image(project_id: str, req: ImageStudioEditReq, db: Session = De
 
         with Image.open(src_path) as im:
             iw, ih = im.size
-            x = max(0, min(iw - 16, int(box.get("x", 0))))
-            y = max(0, min(ih - 16, int(box.get("y", 0))))
-            cw = max(16, min(iw - x, int(box.get("w", iw - x))))
-            ch = max(16, min(ih - y, int(box.get("h", ih - y))))
+            has_norm = all(box.get(k) is not None for k in ("nx", "ny", "nw", "nh"))
+            canvas_w = float(box.get("canvas_w") or 0)
+            canvas_h = float(box.get("canvas_h") or 0)
+            if has_norm:
+                nx = max(0.0, min(1.0, float(box["nx"])))
+                ny = max(0.0, min(1.0, float(box["ny"])))
+                nw = max(0.0, min(1.0 - nx, float(box["nw"])))
+                nh = max(0.0, min(1.0 - ny, float(box["nh"])))
+                raw_x = int(round(nx * iw))
+                raw_y = int(round(ny * ih))
+                raw_w = int(round(nw * iw))
+                raw_h = int(round(nh * ih))
+            elif canvas_w > 0 and canvas_h > 0:
+                scale_x = iw / canvas_w
+                scale_y = ih / canvas_h
+                raw_x = int(round(float(box.get("x", 0)) * scale_x))
+                raw_y = int(round(float(box.get("y", 0)) * scale_y))
+                raw_w = int(round(float(box.get("w", canvas_w)) * scale_x))
+                raw_h = int(round(float(box.get("h", canvas_h)) * scale_y))
+            else:
+                raw_x = int(round(float(box.get("x", 0))))
+                raw_y = int(round(float(box.get("y", 0))))
+                raw_w = int(round(float(box.get("w", iw - raw_x))))
+                raw_h = int(round(float(box.get("h", ih - raw_y))))
+            min_edge_x = min(16, iw)
+            min_edge_y = min(16, ih)
+            x = max(0, min(iw - min_edge_x, raw_x))
+            y = max(0, min(ih - min_edge_y, raw_y))
+            cw = max(min_edge_x, min(iw - x, raw_w))
+            ch = max(min_edge_y, min(ih - y, raw_h))
             cropped = im.crop((x, y, x + cw, y + ch))
             buf = io.BytesIO()
             cropped.save(buf, format="PNG")
@@ -418,7 +455,7 @@ class VideoStudioEditReq(BaseModel):
     replacement_text: str | None = None
     edit_start_s: float = 0.0
     edit_end_s: float = 2.0
-    bbox: dict[str, int] | None = None
+    bbox: dict[str, float | int] | None = None
     mask_keyframes: list[dict[str, Any]] = Field(default_factory=list)  # per-timestamp occlusion corrections (A28-06)
     feather_sigma: int = 8
     batch_video_asset_ids: list[str] = Field(default_factory=list)

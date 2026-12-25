@@ -77,6 +77,8 @@ export const SettingsComputePage: React.FC = () => {
   const [loadFailures, setLoadFailures] = useState<string[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
   const [lanUrls, setLanUrls] = useState<string[]>([]);
+  const [lanEnabled, setLanEnabled] = useState<boolean>(false);
+  const [lanBindHost, setLanBindHost] = useState<string>('127.0.0.1');
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
   const [activeProvider, setActiveProvider] = useState<Record<string, unknown> | null>(null);
   const [probedCognition, setProbedCognition] = useState<Record<string, unknown> | null>(null);
@@ -136,8 +138,18 @@ export const SettingsComputePage: React.FC = () => {
     narralumeApi.getClusterPools().then((r) => setPools((r.pools as Array<Record<string, unknown>>) || [])).catch(fail('算力池'));
     narralumeApi.getCluster().then((r) => setLiveWorkers((r.workers as Array<Record<string, unknown>>) || [])).catch(fail('在线算力节点'));
     narralumeApi.getHealth().then((h) => {
-      const urls = (h?.lan_access as { urls?: string[] } | undefined)?.urls;
-      if (Array.isArray(urls)) setLanUrls(urls);
+      const lanObj = h?.lan_access as {
+        urls?: string[];
+        lan_enabled?: boolean;
+        enabled?: boolean;
+        bind_host?: string;
+        bound_host?: string;
+      } | undefined;
+      if (Array.isArray(lanObj?.urls)) setLanUrls(lanObj.urls);
+      const resolvedEnabled = lanObj?.lan_enabled ?? lanObj?.enabled;
+      if (typeof resolvedEnabled === 'boolean') setLanEnabled(resolvedEnabled);
+      const resolvedHost = lanObj?.bind_host ?? lanObj?.bound_host;
+      if (typeof resolvedHost === 'string') setLanBindHost(resolvedHost);
     }).catch(fail('主控健康与局域网地址'));
     narralumeApi.listModels().then((r) => setModels(r.items || [])).catch(fail('模型目录'));
     narralumeApi
@@ -160,12 +172,13 @@ export const SettingsComputePage: React.FC = () => {
         ];
         const byVal = new Map(defaults.map((d) => [d.value, d]));
         Object.entries(vendors).forEach(([vid, v]) => {
+          if (vid === 'google_cloud_gpu') return;
           const value =
-            vid === 'google'
+            vid === 'google_gemini' || vid === 'google'
               ? 'google-ai-ultra-cli'
-              : vid === 'claude'
+              : vid === 'anthropic_claude' || vid === 'claude'
                 ? 'anthropic-claude-cli'
-                : vid === 'openai'
+                : vid === 'openai_codex' || vid === 'openai'
                   ? 'openai-official-sdk'
                   : `${vid}-official-cli`;
           byVal.set(value, { value, label: `${String(v.name || vid)} 官方订阅` });
@@ -767,8 +780,16 @@ export const SettingsComputePage: React.FC = () => {
                   <Smartphone className="h-4 w-4 text-[var(--accent)]" />
                   <span className="font-semibold text-[var(--text)]">局域网多端访问（iPad / 手机 / 电脑浏览器直连控制）</span>
                 </div>
-                <span className="rounded-full bg-[var(--success)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
-                  已监听 0.0.0.0 全网卡
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    lanEnabled
+                      ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                      : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                  }`}
+                >
+                  {lanEnabled
+                    ? `已监听 ${lanBindHost || '0.0.0.0'} 全网卡`
+                    : `仅本机回环 (${lanBindHost || '127.0.0.1'})`}
                 </span>
               </div>
               <p className="text-[12px] text-[var(--muted)]">

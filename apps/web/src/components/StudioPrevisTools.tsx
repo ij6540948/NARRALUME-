@@ -6,6 +6,19 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type Konva from 'konva';
 
+export interface CropBoxPayload {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  canvas_w?: number;
+  canvas_h?: number;
+  nx?: number;
+  ny?: number;
+  nw?: number;
+  nh?: number;
+}
+
 export interface Camera3DConfig {
   shot_size: string;
   movement: string;
@@ -348,8 +361,8 @@ export const StudioPrevisTools: React.FC<{
   aspectRatio?: number;
   onAnchorChange?: (anchor: { x: number; y: number }) => void;
   onCameraPresetChange?: (preset: string, config?: Camera3DConfig) => void;
-  onExportMaskPng?: (dataUrl: string, bbox: { x: number; y: number; w: number; h: number }) => void;
-  onCropBoxChange?: (box: { x: number; y: number; w: number; h: number }) => void;
+  onExportMaskPng?: (dataUrl: string, bbox: CropBoxPayload) => void;
+  onCropBoxChange?: (box: CropBoxPayload) => void;
   onMotionTrackChange?: (points: Array<{ x: number; y: number }>) => void;
 }> = ({
   activeTool,
@@ -589,6 +602,27 @@ export const StudioPrevisTools: React.FC<{
     };
   };
 
+  const buildCropPayload = (box: { x: number; y: number; w: number; h: number }): CropBoxPayload => {
+    const safeW = Math.max(1, logicalW);
+    const safeH = Math.max(1, logicalH);
+    const cx = Math.max(0, Math.min(safeW - 1, Math.round(box.x)));
+    const cy = Math.max(0, Math.min(safeH - 1, Math.round(box.y)));
+    const cw = Math.max(1, Math.min(safeW - cx, Math.round(box.w)));
+    const ch = Math.max(1, Math.min(safeH - cy, Math.round(box.h)));
+    return {
+      x: cx,
+      y: cy,
+      w: cw,
+      h: ch,
+      canvas_w: logicalW,
+      canvas_h: logicalH,
+      nx: Number((cx / safeW).toFixed(6)),
+      ny: Number((cy / safeH).toFixed(6)),
+      nw: Number((cw / safeW).toFixed(6)),
+      nh: Number((ch / safeH).toFixed(6)),
+    };
+  };
+
   const handleExportMask = () => {
     const canvas = document.createElement('canvas');
     canvas.width = logicalW;
@@ -627,7 +661,7 @@ export const StudioPrevisTools: React.FC<{
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(rectBox.x, rectBox.y, rectBox.w, rectBox.h);
     }
-    onExportMaskPng?.(canvas.toDataURL('image/png'), rectBox);
+    onExportMaskPng?.(canvas.toDataURL('image/png'), buildCropPayload(rectBox));
   };
 
   if (activeTool === '2d') {
@@ -747,7 +781,7 @@ export const StudioPrevisTools: React.FC<{
               <button
                 type="button"
                 data-testid="konva-apply-crop-btn"
-                onClick={() => onCropBoxChange(rectBox)}
+                onClick={() => onCropBoxChange(buildCropPayload(rectBox))}
                 className="rounded-full bg-white px-3 py-0.5 text-[11px] font-semibold text-[#111318] transition hover:bg-white/90"
               >
                 确认裁剪区域
@@ -827,11 +861,13 @@ export const StudioPrevisTools: React.FC<{
             } else if ((drawMode === 'rect' || drawMode === 'crop') && rectStartRef.current) {
               const sx = rectStartRef.current.x;
               const sy = rectStartRef.current.y;
+              const rx = Math.max(0, Math.min(logicalW - 16, Math.round(Math.min(sx, pos.x))));
+              const ry = Math.max(0, Math.min(logicalH - 16, Math.round(Math.min(sy, pos.y))));
               setRectBox({
-                x: Math.round(Math.min(sx, pos.x)),
-                y: Math.round(Math.min(sy, pos.y)),
-                w: Math.max(16, Math.round(Math.abs(pos.x - sx))),
-                h: Math.max(16, Math.round(Math.abs(pos.y - sy))),
+                x: rx,
+                y: ry,
+                w: Math.max(16, Math.min(logicalW - rx, Math.round(Math.abs(pos.x - sx)))),
+                h: Math.max(16, Math.min(logicalH - ry, Math.round(Math.abs(pos.y - sy)))),
               });
             }
           }}

@@ -35,7 +35,7 @@ import { AppShell } from '@/components/AppShell';
 import { MediaPreview } from '@/components/MediaPreview';
 import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
-import { narralumeApi } from '@/lib/api';
+import { formatApiError, narralumeApi } from '@/lib/api';
 import { tUi } from '@/lib/i18n';
 import { useStudioStore } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
@@ -156,6 +156,7 @@ export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const {
     projects,
+    activeProjectId,
     createProjectFromPrompt,
     cloneStarterRecipe,
     selectProject,
@@ -188,6 +189,7 @@ export const HomePage: React.FC = () => {
   const [attachedFrameName, setAttachedFrameName] = useState<string>('');
   const [attachedFrameFile, setAttachedFrameFile] = useState<File | null>(null);
   const [attachedMediaKind, setAttachedMediaKind] = useState<'image' | 'video' | 'audio' | null>(null);
+  const [uploadingAttached, setUploadingAttached] = useState(false);
   const [cloningRecipeId, setCloningRecipeId] = useState<string | null>(null);
   const [projectFilter, setProjectFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
   const [search, setSearch] = useState('');
@@ -280,6 +282,59 @@ export const HomePage: React.FC = () => {
     openStudioDrawer(tab, ctx || (prompt.trim() ? { prompt: prompt.trim() } : null));
   };
 
+  const ensureAttachedAssetId = async (): Promise<string | undefined> => {
+    if (selectedVaultAssetId) return selectedVaultAssetId;
+    if (!attachedFrameFile) return undefined;
+    if (!backendOnline) {
+      setToast('主控端未连接，启动主控服务后即可自动上传本地素材');
+      return undefined;
+    }
+    setUploadingAttached(true);
+    try {
+      const targetProjectId = activeProjectId || projects[0]?.id || undefined;
+      const uploaded = await narralumeApi.uploadAssetFile(attachedFrameFile, targetProjectId);
+      const newId = uploaded?.id ? String(uploaded.id) : undefined;
+      if (newId) {
+        setSelectedVaultAssetId(newId);
+        return newId;
+      }
+      return undefined;
+    } catch (err) {
+      setToast(`本地素材上传失败：${formatApiError(err)}`);
+      return undefined;
+    } finally {
+      setUploadingAttached(false);
+    }
+  };
+
+  const openStudioWithAttached = async (
+    tab: 'image' | 'video' | 'audio' | 'camera',
+    extra?: { subMode?: string },
+  ) => {
+    if (uploadingAttached) return;
+    let assetId = selectedVaultAssetId || undefined;
+    if (!assetId && attachedFrameFile) {
+      assetId = await ensureAttachedAssetId();
+      if (!assetId) return;
+    }
+    openGlobalStudio(tab, {
+      assetId,
+      previewUrl: assetId ? `/api/v1/assets/${assetId}/content` : attachedFramePreview || undefined,
+      prompt: prompt.trim() || undefined,
+      ...extra,
+    });
+  };
+
+  const openBreakdownWithAttached = async () => {
+    if (uploadingAttached) return;
+    let assetId = selectedVaultAssetId || undefined;
+    if (!assetId && attachedFrameFile) {
+      assetId = await ensureAttachedAssetId();
+      if (!assetId) return;
+    }
+    navigate(`/media?tab=breakdown${assetId ? `&assetId=${encodeURIComponent(assetId)}` : ''}`);
+  };
+
   const openFullAtlas = () => {
     window.dispatchEvent(new CustomEvent('narralume:open-atlas'));
   };
@@ -306,25 +361,35 @@ export const HomePage: React.FC = () => {
         aspect,
         duration_seconds: durationS,
       });
-      if (attachedFrameFile && backendOnline) {
+      if (selectedVaultAssetId && backendOnline) {
+        await narralumeApi.setProjectCover(proj.id, selectedVaultAssetId).catch(() => {});
+        if (attachedMediaKind === 'video') {
+          useStudioStore.getState().appendClipToTrack(proj.id, 'V1', {
+            asset_id: selectedVaultAssetId,
+            label: attachedFrameName || '上传视频',
+            duration_frames: 120,
+            preview_url: `/api/v1/assets/${selectedVaultAssetId}/content`,
+          });
+        }
+      } else if (attachedFrameFile && backendOnline) {
         try {
           const uploaded = await narralumeApi.uploadAssetFile(attachedFrameFile, proj.id);
           if (uploaded?.id) {
-            await narralumeApi.setProjectCover(proj.id, String(uploaded.id)).catch(() => {});
+            const uploadedId = String(uploaded.id);
+            setSelectedVaultAssetId(uploadedId);
+            await narralumeApi.setProjectCover(proj.id, uploadedId).catch(() => {});
             if (attachedMediaKind === 'video') {
               useStudioStore.getState().appendClipToTrack(proj.id, 'V1', {
-                asset_id: String(uploaded.id),
+                asset_id: uploadedId,
                 label: attachedFrameName || '上传视频',
                 duration_frames: 120,
-                preview_url: `/api/v1/assets/${uploaded.id}/content`,
+                preview_url: `/api/v1/assets/${uploadedId}/content`,
               });
             }
           }
         } catch {
           // non-blocking
         }
-      } else if (selectedVaultAssetId && backendOnline) {
-        await narralumeApi.setProjectCover(proj.id, selectedVaultAssetId).catch(() => {});
       }
       navigate(`/projects/${proj.id}/${targetMode}`);
     } finally {
@@ -696,34 +761,36 @@ export const HomePage: React.FC = () => {
               {/* Smart Media-Attached Contextual Bar (Zero Dead-End Upload!) */}
               {(attachedFramePreview || selectedVaultAssetId) && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-white/14 bg-white/[0.06] px-3 py-1.5 text-[11px] text-white/85">
-                  <span className="text-white/60">已载入《{attachedFrameName || '素材'}》· 你可以直接：</span>
+                  <span className="text-white/60">
+                    {uploadingAttached ? `正在上传《${attachedFrameName || '素材'}》…` : `已载入《${attachedFrameName || '素材'}》· 你可以直接：`}
+                  </span>
                   {attachedMediaKind === 'video' ? (
                     <>
-                      <button type="button" onClick={() => void handleStart('manual')} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                      <button type="button" disabled={uploadingAttached || busy} onClick={() => void handleStart('manual')} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         直接进多轨精剪
                       </button>
-                      <button type="button" onClick={() => openGlobalStudio('video', { assetId: selectedVaultAssetId || undefined, subMode: 'video_edit' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                      <button type="button" disabled={uploadingAttached} onClick={() => void openStudioWithAttached('video', { subMode: 'video_edit' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         视频局部去物/精修
                       </button>
-                      <button type="button" onClick={() => navigate(`/media?tab=breakdown${selectedVaultAssetId ? `&assetId=${encodeURIComponent(selectedVaultAssetId)}` : ''}`)} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                      <button type="button" disabled={uploadingAttached} onClick={() => void openBreakdownWithAttached()} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         爆款逐镜拆解
                       </button>
                     </>
                   ) : attachedMediaKind === 'audio' ? (
                     <>
-                      <button type="button" onClick={() => openGlobalStudio('audio', { assetId: selectedVaultAssetId || undefined, subMode: 'audio_clean' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                      <button type="button" disabled={uploadingAttached} onClick={() => void openStudioWithAttached('audio', { subMode: 'audio_clean' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         自动转字幕 / 降噪
                       </button>
-                      <button type="button" onClick={() => openGlobalStudio('audio', { assetId: selectedVaultAssetId || undefined, subMode: 'audio_lipsync' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                      <button type="button" disabled={uploadingAttached} onClick={() => void openStudioWithAttached('audio', { subMode: 'audio_lipsync' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         驱动人物口型同步
                       </button>
                     </>
                   ) : (
                     <>
-                      <button type="button" onClick={() => openGlobalStudio('video', { assetId: selectedVaultAssetId || undefined })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                      <button type="button" disabled={uploadingAttached} onClick={() => void openStudioWithAttached('video')} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         直接图生视频
                       </button>
-                      <button type="button" onClick={() => openGlobalStudio('image', { assetId: selectedVaultAssetId || undefined, subMode: 'image_edit' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28">
+                      <button type="button" disabled={uploadingAttached} onClick={() => void openStudioWithAttached('image', { subMode: 'image_edit' })} className="rounded-full bg-white/16 px-2.5 py-0.5 hover:bg-white/28 disabled:opacity-50">
                         局部改图 / 换装
                       </button>
                     </>

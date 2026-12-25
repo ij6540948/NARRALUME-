@@ -205,10 +205,18 @@ export const AppShell: React.FC<AppShellProps> = ({
     narralumeApi
       .getHealth()
       .then((h) => {
-        const lanObj = h?.lan_access as { urls?: string[]; enabled?: boolean; bound_host?: string } | undefined;
+        const lanObj = h?.lan_access as {
+          urls?: string[];
+          lan_enabled?: boolean;
+          enabled?: boolean;
+          bind_host?: string;
+          bound_host?: string;
+        } | undefined;
         if (Array.isArray(lanObj?.urls) && lanObj.urls.length > 0) setLanUrls(lanObj.urls);
-        if (typeof lanObj?.enabled === 'boolean') setLanEnabled(lanObj.enabled);
-        if (typeof lanObj?.bound_host === 'string') setLanBoundHost(lanObj.bound_host);
+        const resolvedLanEnabled = lanObj?.lan_enabled ?? lanObj?.enabled;
+        if (typeof resolvedLanEnabled === 'boolean') setLanEnabled(resolvedLanEnabled);
+        const resolvedBindHost = lanObj?.bind_host ?? lanObj?.bound_host;
+        if (typeof resolvedBindHost === 'string') setLanBoundHost(resolvedBindHost);
       })
       .catch(() => {});
   }, [backendOnline]);
@@ -1030,7 +1038,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-2 text-[11.5px]">
               <div>
                 <div className="font-medium text-[var(--text)]">
-                  监听状态：{lanBoundHost === '0.0.0.0' ? '已开放局域网 (0.0.0.0)' : '仅本机回环 (127.0.0.1)'}
+                  监听状态：{lanBoundHost === '0.0.0.0' || lanBoundHost === '::' ? `已开放局域网 (${lanBoundHost})` : `仅本机回环 (${lanBoundHost || '127.0.0.1'})`}
                 </div>
                 <div className="text-[10.5px] text-[var(--muted)]">
                   远端设备需凭下方签发的一次性授权链接登录，防止未授权操控

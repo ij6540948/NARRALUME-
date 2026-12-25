@@ -55,6 +55,7 @@ interface TakeCandidate {
   label: string;
   note: string;
   preview_url: string;
+  mime?: string | null;
 }
 
 interface CharacterBibleItem {
@@ -64,6 +65,7 @@ interface CharacterBibleItem {
   appearance: string;
   costume: string;
   voice: string;
+  packType?: 'character' | 'scene' | 'product' | 'style';
 }
 
 const DEFAULT_CHARACTERS: CharacterBibleItem[] = [];
@@ -135,6 +137,15 @@ export const AssistedPage: React.FC = () => {
     if (projectId) selectProject(projectId);
   }, [projectId, backendOnline, selectProject]);
 
+  // Reset continuity locks cleanly whenever switching to a different project
+  useEffect(() => {
+    if (!project?.id) return;
+    const coast = project.id === 'coast-light' || project.title.includes('海岸');
+    setContinuityLocks(
+      coast ? ['主角 · 锈棕连帽大衣', '冷调海岸暮色'] : [`风格锁 · ${project.title || '本片视觉一致'}`, '跨镜人物与服装锁定'],
+    );
+  }, [project?.id]);
+
   // Hydrate Character & Visual Bible dynamically by merging BOTH Reference Packs and Characters (no clobber!)
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
@@ -155,6 +166,7 @@ export const AssistedPage: React.FC = () => {
           appearance: String(c.appearance || '保持人物特征一致'),
           costume: String(c.costume || '保持服装一致'),
           voice: '锁定音色模板',
+          packType: 'character',
         });
       }
       for (const pk of pkRes.items || []) {
@@ -162,20 +174,25 @@ export const AssistedPage: React.FC = () => {
         if (!key || seen.has(key)) continue;
         seen.add(key);
         const attrs = (pk.attributes as Record<string, unknown> | undefined) || {};
+        const pType =
+          pk.pack_type === 'character' || pk.pack_type === 'scene' || pk.pack_type === 'product' || pk.pack_type === 'style'
+            ? pk.pack_type
+            : 'style';
         merged.push({
           id: String(pk.id),
           name: String(pk.name || '未命名设定'),
           role:
-            pk.pack_type === 'character'
+            pType === 'character'
               ? '角色参考包'
-              : pk.pack_type === 'scene'
+              : pType === 'scene'
                 ? '场景参考包'
-                : pk.pack_type === 'product'
+                : pType === 'product'
                   ? '道具参考包'
                   : '风格预设',
           appearance: String(pk.description || '已在参考资产包锁定视觉特征'),
           costume: String(attrs.costume || pk.description || '随参考包保持一致'),
           voice: '跟随项目配音设定',
+          packType: pType,
         });
       }
       setCharacters(merged);
@@ -252,6 +269,18 @@ export const AssistedPage: React.FC = () => {
     if (obj.message) parts.push(String(obj.message));
     return parts.join(' · ') || '已同步更新当前工程状态';
   };
+
+  // Always load server revisions on project mount / revision change so top "撤销回滚" works after page reload
+  useEffect(() => {
+    if (!backendOnline || !project?.id) {
+      setServerRevisions([]);
+      return;
+    }
+    narralumeApi
+      .listRevisions(project.id)
+      .then((res) => setServerRevisions(res.items ?? []))
+      .catch(() => {});
+  }, [backendOnline, project?.id, project?.current_revision]);
 
   useEffect(() => {
     if (!backendOnline || !project?.id) return;
@@ -354,7 +383,8 @@ export const AssistedPage: React.FC = () => {
   const chosenProposal =
     latestDirectorMsg?.proposals?.find((p) => p.option_id === selectedOption) || latestDirectorMsg?.proposals?.[0];
   const historyItems = projectHistoryStack[project.id] ?? [];
-  const canRollback = historyItems.length > 0 || serverRevisions.length > 0;
+  const fallbackServerRevisionId = serverRevisions[1]?.id;
+  const canRollback = historyItems.length > 0 || Boolean(fallbackServerRevisionId);
 
   const formatTakeStateLabel = (raw?: string): string => {
     const low = String(raw || '').toLowerCase();
@@ -380,6 +410,7 @@ export const AssistedPage: React.FC = () => {
           label: `${t.label} · ${formatTakeStateLabel(t.job_state)}`,
           note: t.wait_reason || (t.model_lock_ids?.length ? `引擎：${t.model_lock_ids[0]}` : '实测候选版本'),
           preview_url: t.preview_url || activeShot?.preview_url || '',
+          mime: t.mime ?? null,
         }))
       : activeShot
         ? [
@@ -388,6 +419,7 @@ export const AssistedPage: React.FC = () => {
               label: 'Take 1 · 当前版本',
               note: '当前镜头预览（点击右上角「+ 拍新候选 Take」生成更多真实版本）',
               preview_url: activeShot.preview_url || '',
+              mime: null,
             },
           ]
         : [];
@@ -430,8 +462,18 @@ export const AssistedPage: React.FC = () => {
 
   const handleConfirmApply = async () => {
     setDiffOpen(false);
+    const prevCount = shots.length;
     await applyDirectorProposal(project.id, latestDirectorMsg?.plan_id, selectedOption);
-    jumpToShot(shots.length);
+    const updatedProj = useStudioStore.getState().projects.find((p) => p.id === project.id);
+    const nextShots = updatedProj?.shots ?? [];
+    if (nextShots.length > prevCount) {
+      const targetIdx = Math.min(prevCount, nextShots.length - 1);
+      setSelectedShotIdx(targetIdx);
+      if (nextShots[targetIdx]?.id) setActiveShotId(nextShots[targetIdx].id);
+      let start = 0;
+      for (let i = 0; i < targetIdx; i++) start += nextShots[i]?.duration_frames || 144;
+      setPlayheadFrame(start);
+    }
   };
 
   const handleSelectTake = async (take: TakeCandidate) => {
@@ -487,7 +529,7 @@ export const AssistedPage: React.FC = () => {
         return;
       }
     }
-    const item: CharacterBibleItem = { id: resolvedId, ...baseItem };
+    const item: CharacterBibleItem = { id: resolvedId, ...baseItem, packType: 'character' };
     setCharacters((prev) => [...prev, item]);
     setContinuityLocks((prev) => [...prev, `${item.name} · ${item.costume}`]);
     setNewCharName('');
@@ -535,7 +577,7 @@ export const AssistedPage: React.FC = () => {
               type="button"
               data-testid="ai-rollback-btn"
               disabled={!canRollback}
-              onClick={() => rollbackProjectRevision(project.id)}
+              onClick={() => rollbackProjectRevision(project.id, historyItems.length === 0 ? fallbackServerRevisionId : undefined)}
               title="撤销上一次 AI 方案采纳，恢复改前镜头序列"
               className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
             >
@@ -629,6 +671,7 @@ export const AssistedPage: React.FC = () => {
               {activeShot ? (
                 <MediaPreview
                   src={activeTake?.preview_url || activeShot.preview_url}
+                  mime={activeTake?.mime}
                   alt={activeShot.title}
                   playing={playing}
                   muted={previewMuted}
@@ -980,13 +1023,25 @@ export const AssistedPage: React.FC = () => {
                   </div>
                 </div>
                 {takesCompareMode && shotTakes.length >= 2 && shotTakes[0]?.preview_url && (activeTake?.preview_url || shotTakes[1]?.preview_url) ? (
-                  <BeforeAfterCompare
-                    beforeUrl={shotTakes[0].preview_url}
-                    afterUrl={(activeTake && activeTake.id !== shotTakes[0].id ? activeTake.preview_url : shotTakes[1].preview_url) || shotTakes[0].preview_url}
-                    beforeLabel={shotTakes[0].label}
-                    afterLabel={activeTake && activeTake.id !== shotTakes[0].id ? activeTake.label : shotTakes[1].label}
-                    mediaType={shotTakes[0].preview_url.endsWith('.mp4') ? 'video' : 'image'}
-                  />
+                  (() => {
+                    const beforeTake = shotTakes[0];
+                    const afterTake = activeTake && activeTake.id !== beforeTake.id ? activeTake : shotTakes[1];
+                    const isVideo = Boolean(
+                      beforeTake.mime?.startsWith('video/') ||
+                        afterTake?.mime?.startsWith('video/') ||
+                        /\.mp4$/i.test(beforeTake.preview_url || '') ||
+                        /\.mp4$/i.test(afterTake?.preview_url || ''),
+                    );
+                    return (
+                      <BeforeAfterCompare
+                        beforeUrl={beforeTake.preview_url}
+                        afterUrl={afterTake?.preview_url || beforeTake.preview_url}
+                        beforeLabel={beforeTake.label}
+                        afterLabel={afterTake?.label || beforeTake.label}
+                        mediaType={isVideo ? 'video' : 'image'}
+                      />
+                    );
+                  })()
                 ) : (
                   <div className="grid grid-cols-2 gap-2.5">
                     {shotTakes.map((tk) => {
@@ -1000,7 +1055,7 @@ export const AssistedPage: React.FC = () => {
                             picked ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg)]/60'
                           }`}
                         >
-                          <MediaPreview src={tk.preview_url} alt={tk.label} className="h-12 w-20 shrink-0 rounded-lg object-cover" />
+                          <MediaPreview src={tk.preview_url} mime={tk.mime} alt={tk.label} className="h-12 w-20 shrink-0 rounded-lg object-cover" />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1 font-medium text-[var(--text)]">
                               <span className="truncate">{tk.label}</span>
@@ -1393,26 +1448,28 @@ export const AssistedPage: React.FC = () => {
                     <div className="text-[11.5px] text-[var(--muted)]">形象：{ch.appearance}</div>
                     <div className="text-[11.5px] text-[var(--muted)]">服装：{ch.costume}</div>
                     <div className="text-[11.5px] text-[var(--muted)]">音色：{ch.voice}</div>
-                    <div className="pt-1.5">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!backendOnline) {
-                            setToast(`已登记角色「${ch.name}」专属形象模型训练请求（连接主控端后执行）`);
-                            return;
-                          }
-                          try {
-                            const res = await narralumeApi.trainCharacterLora(ch.id, 500);
-                            setToast(`已为角色「${ch.name}」派发专属身份模型训练任务（状态：${String(res.state || 'queued')}）`);
-                          } catch (err) {
-                            setToast(`专属模型训练提示：${formatApiError(err)}`);
-                          }
-                        }}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
-                      >
-                        训练角色专属身份模型
-                      </button>
-                    </div>
+                    {(!ch.packType || ch.packType === 'character') && (
+                      <div className="pt-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!backendOnline) {
+                              setToast(`已登记角色「${ch.name}」专属形象模型训练请求（连接主控端后执行）`);
+                              return;
+                            }
+                            try {
+                              const res = await narralumeApi.trainCharacterLora(ch.id, 500);
+                              setToast(`已为角色「${ch.name}」派发专属身份模型训练任务（状态：${String(res.state || 'queued')}）`);
+                            } catch (err) {
+                              setToast(`专属模型训练提示：${formatApiError(err)}`);
+                            }
+                          }}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
+                        >
+                          训练角色专属身份模型
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
                 <div className="mt-auto space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">

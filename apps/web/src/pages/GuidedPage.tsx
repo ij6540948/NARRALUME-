@@ -284,6 +284,12 @@ export const GuidedPage: React.FC = () => {
   const ideaDirtyRef = useRef(false);
   const titleDirtyRef = useRef(false);
   const scenesDirtyRef = useRef(false);
+  const ideaTextRef = useRef(ideaText);
+  ideaTextRef.current = ideaText;
+  const seriesTitleRef = useRef(seriesTitle);
+  seriesTitleRef.current = seriesTitle;
+  const voiceDictationWrapRef = useRef<HTMLDivElement | null>(null);
+  const dictationFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
@@ -372,25 +378,110 @@ export const GuidedPage: React.FC = () => {
     if (mainEl) mainEl.scrollTop = 0;
   }, [step, project?.id]);
 
+  useEffect(() => {
+    return () => {
+      if (dictationFlushTimerRef.current) {
+        clearTimeout(dictationFlushTimerRef.current);
+        dictationFlushTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Flush voice-dictated ideaText immediately when VoiceDictationButton stops recording/listening or finishes transcribing
+  useEffect(() => {
+    if (step !== 1 || !project?.id) return;
+    const wrap = voiceDictationWrapRef.current;
+    const btn = wrap?.querySelector('button');
+    if (!btn || typeof MutationObserver === 'undefined') return;
+    let wasPressed = btn.getAttribute('aria-pressed') === 'true';
+    let wasDisabled = btn.hasAttribute('disabled');
+    const flushDictatedIdea = () => {
+      if (!ideaDirtyRef.current) return;
+      if (dictationFlushTimerRef.current) {
+        clearTimeout(dictationFlushTimerRef.current);
+        dictationFlushTimerRef.current = null;
+      }
+      const snapshot = ideaTextRef.current;
+      void updateProjectSettings(project.id, { prompt: snapshot }).then(() => {
+        if (ideaTextRef.current === snapshot) ideaDirtyRef.current = false;
+      });
+    };
+    const obs = new MutationObserver(() => {
+      const nowPressed = btn.getAttribute('aria-pressed') === 'true';
+      const nowDisabled = btn.hasAttribute('disabled');
+      if ((wasPressed && !nowPressed) || (wasDisabled && !nowDisabled)) {
+        flushDictatedIdea();
+      }
+      wasPressed = nowPressed;
+      wasDisabled = nowDisabled;
+    });
+    obs.observe(btn, { attributes: true, attributeFilter: ['aria-pressed', 'disabled'] });
+    return () => obs.disconnect();
+  }, [step, project?.id, updateProjectSettings]);
+
   if (!project) return null;
 
   const isCoastProject = project.id === 'coast-light' || project.title.includes('海岸');
   const aspect = String(project.settings.aspect || '16:9');
   const durationSec = String(project.settings.duration_seconds || 60);
 
-  // Resolve current preview shot in Step 5 from previewFrame
+  // Resolve current preview shot & in-shot seek offset in Step 5 from previewFrame
   let accF = 0;
   let previewShot = shots[0];
   let previewShotIdx = 0;
+  let previewShotStartFrame = 0;
   for (let i = 0; i < shots.length; i++) {
     const dur = shots[i].duration_frames || 144;
-    if (previewFrame >= accF && previewFrame < accF + dur) {
+    const isLast = i === shots.length - 1;
+    if ((previewFrame >= accF && previewFrame < accF + dur) || (isLast && previewFrame >= accF)) {
       previewShot = shots[i];
       previewShotIdx = i;
+      previewShotStartFrame = accF;
       break;
     }
     accF += dur;
   }
+  const previewSeekSec = Math.max(0, (previewFrame - previewShotStartFrame) / 24);
+
+  const flushCurrentStepEdits = async () => {
+    if (dictationFlushTimerRef.current) {
+      clearTimeout(dictationFlushTimerRef.current);
+      dictationFlushTimerRef.current = null;
+    }
+    if (step === 1 && (ideaDirtyRef.current || titleDirtyRef.current)) {
+      const latestIdea = ideaTextRef.current;
+      const latestTitle = seriesTitleRef.current;
+      ideaDirtyRef.current = false;
+      titleDirtyRef.current = false;
+      await updateProjectSettings(project.id, {
+        style_mood: mood,
+        genre,
+        series_title: latestTitle,
+        title: latestTitle,
+        prompt: latestIdea,
+      });
+    } else if (step === 2 && scenesDirtyRef.current && scenes.length > 0) {
+      scenesDirtyRef.current = false;
+      await updateScriptOutline(
+        project.id,
+        ideaTextRef.current || project.title,
+        scenes.map((sc, idx) => ({
+          scene_no: idx + 1,
+          scene_id: sc.scene_id,
+          title: sc.title,
+          location: sc.location,
+          summary: sc.summary,
+          dialogues: sc.dialogues,
+        })),
+      );
+    }
+  };
+
+  const handleGoToStep = async (targetStep: number) => {
+    if (targetStep === step) return;
+    await flushCurrentStepEdits();
+    await updateGuidedStep(project.id, targetStep);
+  };
 
   const handleDropReorder = (fromId: string, toId: string) => {
     const ids = shots.map((s) => s.id);
@@ -512,6 +603,10 @@ export const GuidedPage: React.FC = () => {
 
   const handleConfirmNext = async () => {
     if (step === 1) {
+      if (dictationFlushTimerRef.current) {
+        clearTimeout(dictationFlushTimerRef.current);
+        dictationFlushTimerRef.current = null;
+      }
       ideaDirtyRef.current = false;
       titleDirtyRef.current = false;
       await updateProjectSettings(project.id, { style_mood: mood, genre, series_title: seriesTitle, title: seriesTitle, prompt: ideaText });
@@ -596,7 +691,7 @@ export const GuidedPage: React.FC = () => {
                 <button
                   type="button"
                   data-testid={`guided-step-${s.num}`}
-                  onClick={() => updateGuidedStep(project.id, s.num)}
+                  onClick={() => void handleGoToStep(s.num)}
                   title={skipped ? `「${s.label}」尚未补齐内容，点击可返回完善` : undefined}
                   className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-all ${
                     current
@@ -659,7 +754,10 @@ export const GuidedPage: React.FC = () => {
                     }}
                     onBlur={() => {
                       if (titleDirtyRef.current) {
-                        void updateProjectSettings(project.id, { title: seriesTitle, series_title: seriesTitle });
+                        const snapshot = seriesTitleRef.current;
+                        void updateProjectSettings(project.id, { title: snapshot, series_title: snapshot }).then(() => {
+                          if (seriesTitleRef.current === snapshot) titleDirtyRef.current = false;
+                        });
                       }
                     }}
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)]"
@@ -747,7 +845,10 @@ export const GuidedPage: React.FC = () => {
                 }}
                 onBlur={() => {
                   if (ideaDirtyRef.current) {
-                    void updateProjectSettings(project.id, { prompt: ideaText });
+                    const snapshot = ideaTextRef.current;
+                    void updateProjectSettings(project.id, { prompt: snapshot }).then(() => {
+                      if (ideaTextRef.current === snapshot) ideaDirtyRef.current = false;
+                    });
                   }
                 }}
                 placeholder="用自然语言描述你想拍的故事、情绪与核心画面……"
@@ -776,17 +877,29 @@ export const GuidedPage: React.FC = () => {
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <VoiceDictationButton
-                    value={ideaText}
-                    onChange={(nextText) => {
-                      ideaDirtyRef.current = true;
-                      setIdeaText(nextText);
-                    }}
-                    variant="pill"
-                    tone="surface"
-                    label="麦克风口述创意"
-                    testId="guided-voice-dictation-btn"
-                  />
+                  <div ref={voiceDictationWrapRef} className="inline-flex">
+                    <VoiceDictationButton
+                      value={ideaText}
+                      onChange={(nextText) => {
+                        ideaDirtyRef.current = true;
+                        ideaTextRef.current = nextText;
+                        setIdeaText(nextText);
+                        if (dictationFlushTimerRef.current) clearTimeout(dictationFlushTimerRef.current);
+                        dictationFlushTimerRef.current = setTimeout(() => {
+                          dictationFlushTimerRef.current = null;
+                          if (!ideaDirtyRef.current) return;
+                          const snapshot = ideaTextRef.current;
+                          void updateProjectSettings(project.id, { prompt: snapshot }).then(() => {
+                            if (ideaTextRef.current === snapshot) ideaDirtyRef.current = false;
+                          });
+                        }, 550);
+                      }}
+                      variant="pill"
+                      tone="surface"
+                      label="麦克风口述创意"
+                      testId="guided-voice-dictation-btn"
+                    />
+                  </div>
                   <button
                     type="button"
                     disabled={aiBusy}
@@ -883,7 +996,7 @@ export const GuidedPage: React.FC = () => {
                 <span className="font-semibold text-[var(--text)]">当前工程已建立分镜蓝图（共 {shots.length} 镜）</span>
                 <button
                   type="button"
-                  onClick={() => updateGuidedStep(project.id, 3)}
+                  onClick={() => void handleGoToStep(3)}
                   className="text-[12px] font-medium text-[var(--accent)] hover:underline"
                 >
                   直接进入分镜板精调 →
@@ -894,7 +1007,7 @@ export const GuidedPage: React.FC = () => {
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => updateGuidedStep(project.id, 3)}
+                    onClick={() => void handleGoToStep(3)}
                     className="group relative aspect-[16/10] w-[164px] shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[#10100F] text-left hover:border-[var(--accent)]"
                   >
                     <MediaPreview compact src={s.preview_url} alt={s.title} className="h-full w-full object-cover opacity-85 group-hover:opacity-100" />
@@ -1395,6 +1508,7 @@ export const GuidedPage: React.FC = () => {
                   src={previewShot?.preview_url}
                   alt={previewShot?.title || '成片预览'}
                   playing={previewPlaying}
+                  seekTimeSec={previewSeekSec}
                   className="h-full w-full object-cover"
                 />
                 <div className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11.5px] text-white backdrop-blur-sm">
@@ -1499,7 +1613,14 @@ export const GuidedPage: React.FC = () => {
         <div className="flex items-center justify-between pt-1">
           <button
             type="button"
-            onClick={() => (step > 1 ? updateGuidedStep(project.id, step - 1) : navigate('/'))}
+            onClick={async () => {
+              await flushCurrentStepEdits();
+              if (step > 1) {
+                await updateGuidedStep(project.id, step - 1);
+              } else {
+                navigate('/');
+              }
+            }}
             className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 py-2 text-[13.5px] font-medium text-[var(--text)] hover:bg-[var(--surface-raised)]"
           >
             <ArrowLeft className="h-4 w-4" />

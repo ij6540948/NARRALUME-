@@ -32,7 +32,7 @@ const RES_MODE_DESCRIPTIONS: Record<string, string> = {
 };
 
 export const StudioSettingsTemplatesPanel: React.FC = () => {
-  const { setToast } = useStudioStore();
+  const { backendOnline, setToast } = useStudioStore();
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [templates, setTemplates] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
@@ -85,7 +85,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
     setCharThreshold(String(qc.character_consistency_threshold ?? ''));
   };
 
-  const loadAll = async () => {
+  const loadAll = async (preferTplId?: string) => {
     setLoading(true);
     try {
       const [sRes, tRes] = await Promise.all([
@@ -96,7 +96,8 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
       const items = tRes.items || [];
       setTemplates(items);
       if (items.length > 0) {
-        const keep = items.find((x) => String(x.id) === selectedTplId) || items[0];
+        const targetId = preferTplId ?? selectedTplId;
+        const keep = items.find((x) => String(x.id) === targetId) || items[0];
         setSelectedTplId(String(keep.id));
         setTplJsonDraft(JSON.stringify(keep, null, 2));
       } else {
@@ -113,7 +114,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
   useEffect(() => {
     void loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [backendOnline]);
 
   const resolutionPresetEntries = useMemo(() => {
     const raw = (settings.resolution_presets as Record<string, Record<string, unknown>>) || {};
@@ -191,7 +192,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
     try {
       const parsed = JSON.parse(tplJsonDraft) as Record<string, unknown>;
       await narralumeApi.saveWorkflowTemplate(selectedTplId, parsed);
-      await loadAll();
+      await loadAll(selectedTplId);
       setToast(`自定义工作流「${selectedTplId}」已保存，下次生成立即生效`);
     } catch (err) {
       setToast(`保存工作流失败：${err instanceof Error ? err.message : String(err)}`);
@@ -212,7 +213,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
       await narralumeApi.saveWorkflowTemplate(tid, skeleton);
       setNewTplId('');
       setSelectedTplId(tid);
-      await loadAll();
+      await loadAll(tid);
       setToast(`已新建工作流模板：${tid}`);
     } catch (err) {
       setToast(`新建模板失败：${err instanceof Error ? err.message : String(err)}`);
@@ -227,7 +228,7 @@ export const StudioSettingsTemplatesPanel: React.FC = () => {
     try {
       await narralumeApi.deleteWorkflowTemplate(selectedTplId);
       setSelectedTplId('');
-      await loadAll();
+      await loadAll('');
       setToast(`已删除工作流模板：${selectedTplId}`);
     } catch (err) {
       setToast(`删除模板失败：${err instanceof Error ? err.message : String(err)}`);

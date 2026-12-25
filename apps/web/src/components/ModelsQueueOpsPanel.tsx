@@ -872,7 +872,7 @@ export const ModelsQueueOpsPanel: React.FC<ModelsQueueOpsPanelProps> = ({ sectio
                 {modelDownloads.map((d, i) => (
                   <div key={String(d.id || i)} className="flex items-center justify-between gap-2 text-[var(--muted)]">
                     <span className="truncate text-[var(--text)]">{String(d.filename || d.model_id || '模型权重')}</span>
-                    <span className="timecode shrink-0">{String(d.status || 'queued')}</span>
+                    <span className="timecode shrink-0">{String(d.state || d.status || 'queued')}</span>
                   </div>
                 ))}
               </div>
