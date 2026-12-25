@@ -149,8 +149,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   const mainRef = useRef<HTMLElement | null>(null);
   const sseCursorRef = useRef<number>(0);
 
-  const openStudioTool = (tab: 'image' | 'video' | 'audio' | 'camera' = 'image') => {
-    openStudioDrawer(tab, null);
+  const openStudioTool = (tab: 'image' | 'video' | 'audio' | 'camera' = 'image', subMode?: string) => {
+    openStudioDrawer(tab, subMode ? { subMode } : null);
     setToolsPopoverOpen(false);
   };
 
@@ -500,7 +500,8 @@ export const AppShell: React.FC<AppShellProps> = ({
       group: '视觉 · 声音 · 角色独立工坊',
       items: [
         { label: 'AI 生图 / 局部改图与换装', desc: '涂抹重绘 · 服装换装 · 扩图 · 去物', keywords: '生图 改图 换装 衣服 遮罩 局部重绘 去物 背景 扩图 超分', availKey: 'image_generation', icon: ImageIcon, run: () => openStudioTool('image') },
-        { label: 'AI 视频生成与局部精修', desc: '首尾帧 · 音画同出 · 4K 超分 · 60fps 补帧', keywords: '视频 图生视频 续写 延长 换字 动作迁移 超分 补帧', availKey: 'video_generation', icon: Film, run: () => openStudioTool('video') },
+        { label: 'AI 视频生成与局部精修', desc: '首尾帧 · 音画同出 · 去物换字 · 动作迁移', keywords: '视频 图生视频 续写 延长 换字 动作迁移 首尾帧', availKey: 'video_generation', icon: Film, run: () => openStudioTool('video') },
+        { label: '视频 4K 超分与 60fps 补帧', desc: '直接上传已有视频变高清或补成流畅 60 帧（无需首尾帧）', keywords: '视频超分 超分 放大 变清晰 补帧 60fps 4k 画质增强', availKey: 'video_enhance', icon: Sparkles, run: () => openStudioTool('video', 'video_enhance') },
         { label: '配音 · 声音克隆 · 口型同步', desc: '多角色情绪配音 · 口型对齐 · 降噪转字幕', keywords: '声音 配音 声音克隆 克隆 口型 口型同步 字幕 转字幕 降噪 人声分离 配乐 音效 tts asr', availKey: 'audio_studio', icon: Mic, run: () => openStudioTool('audio') },
         { label: '3D 导演运镜与景别', desc: '推拉摇移环绕动态预演与焦距控制', keywords: '运镜 3d 机位 镜头 推镜 拉镜 环绕 构图', availKey: 'always_ready', icon: Camera, run: () => openStudioTool('camera') },
         { label: '虚拟演员与参考资产包', desc: '跨镜头锁脸、服装、商品与场景一致', keywords: '角色 人物 演员 锁脸 一致性 参考包 lora', availKey: 'lora_or_ref_pack', icon: Wand2, run: () => navigate('/media?tab=packs') },

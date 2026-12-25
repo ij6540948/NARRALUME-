@@ -1106,7 +1106,7 @@ export const SettingsComputePage: React.FC = () => {
                               ? 'CPU 编解码与整理辅助组'
                               : `辅助算力组：${String(pool.pool_id)}`}
                     </span>
-                    <span className="text-[11.5px] text-[var(--warning)]">{pool.hold_reason ? '待接入' : '已就绪'}</span>
+                    <span className={`text-[11.5px] ${pool.hold_reason ? 'text-[var(--muted)]' : 'text-[var(--success)]'}`}>{pool.hold_reason ? '待接入' : '已就绪'}</span>
                   </div>
                   <div className="mt-1.5 text-[12px] text-[var(--muted)]">
                     规划设备：{Array.isArray(pool.devices_spec) ? pool.devices_spec.join(' / ') : ''}
@@ -1401,7 +1401,7 @@ export const SettingsComputePage: React.FC = () => {
                       <div key={prof.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 text-[12px]">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-[var(--text)]">{prof.label}</span>
-                          <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
+                          <span className="timecode shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
                             {matched.length} 台匹配
                           </span>
                         </div>

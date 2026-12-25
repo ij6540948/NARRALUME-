@@ -1431,19 +1431,21 @@ export const HomePage: React.FC = () => {
                         subtitle: string;
                         action_type: string;
                         drawer_tab?: 'image' | 'video' | 'audio' | 'camera';
+                        drawer_sub_mode?: string;
                         route?: string;
                         mode?: CreationMode;
                         availability_key: string;
                       }> | undefined) || [
                         { id: 'qt-image-outfit', title: '生图 / 局部改图与换装', subtitle: '涂抹重绘、服装换装、扩图超分', action_type: 'drawer', drawer_tab: 'image' as const, availability_key: 'image_generation' },
-                        { id: 'qt-video-retake', title: '视频生成 / 局部修改', subtitle: '首尾帧、去物换字、4K 超分补帧', action_type: 'drawer', drawer_tab: 'video' as const, availability_key: 'video_generation' },
+                        { id: 'qt-video-retake', title: '视频生成 / 局部修改', subtitle: '首尾帧、去物换字、动作迁移', action_type: 'drawer', drawer_tab: 'video' as const, availability_key: 'video_generation' },
+                        { id: 'qt-video-enhance', title: '视频 4K 超分与 60fps 补帧', subtitle: '直传模糊/低帧率视频变高清（无需首尾帧）', action_type: 'drawer', drawer_tab: 'video' as const, drawer_sub_mode: 'video_enhance', availability_key: 'video_enhance' },
                         { id: 'qt-voice-lipsync', title: '配音 / 声音克隆 / 口型', subtitle: '情绪配音、克隆音色、口型与字幕', action_type: 'drawer', drawer_tab: 'audio' as const, availability_key: 'audio_studio' },
                         { id: 'qt-camera-3d', title: '3D 导演运镜与景别', subtitle: '拖拽机位、推拉摇移环绕动态预演', action_type: 'drawer', drawer_tab: 'camera' as const, availability_key: 'always_ready' },
                         { id: 'qt-character-pack', title: '虚拟演员锁脸参考包', subtitle: '跨作品保持人物、服装与场景一致', action_type: 'route', route: '/media?tab=packs', availability_key: 'lora_or_ref_pack' },
                         { id: 'qt-viral-localize', title: '爆款拆解与多语出海', subtitle: '逐镜拉片、本土化改编、批量变体', action_type: 'route', route: '/viral?view=breakdown', availability_key: 'always_ready' },
                       ]
                     )
-                      .slice(0, 6)
+                      .slice(0, 8)
                       .map((qt) => {
                         const av = liveAvailability[qt.availability_key];
                         const isReady = av ? av.ready : true;
@@ -1453,7 +1455,7 @@ export const HomePage: React.FC = () => {
                             type="button"
                             onClick={() => {
                               if (qt.action_type === 'drawer' && qt.drawer_tab) {
-                                openGlobalStudio(qt.drawer_tab);
+                                openGlobalStudio(qt.drawer_tab, qt.drawer_sub_mode ? { subMode: qt.drawer_sub_mode } : undefined);
                               } else if (qt.action_type === 'route' && qt.route) {
                                 navigate(qt.route);
                               } else if (qt.action_type === 'mode' && qt.mode) {
@@ -1465,7 +1467,7 @@ export const HomePage: React.FC = () => {
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--text)]">
-                                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isReady ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'}`} />
+                                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isReady ? 'bg-[var(--success)]' : 'bg-[var(--muted)]'}`} />
                                 <span className="truncate">{qt.title}</span>
                               </div>
                               <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--muted)]">{qt.subtitle}</div>

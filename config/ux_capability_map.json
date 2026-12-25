@@ -90,6 +90,17 @@
       "category": "视频创作"
     },
     {
+      "id": "qt-video-enhance",
+      "title": "视频 4K 超分与 60fps 补帧",
+      "subtitle": "直接上传模糊/低帧率视频变高清或补成流畅 60 帧（无需首尾帧）",
+      "keywords": ["视频超分", "超分", "4k", "4K 超分", "变清晰", "放大", "补帧", "60fps", "画质增强", "去模糊"],
+      "action_type": "drawer",
+      "drawer_tab": "video",
+      "drawer_sub_mode": "video_enhance",
+      "availability_key": "video_enhance",
+      "category": "画质增强"
+    },
+    {
       "id": "qt-voice-lipsync",
       "title": "配音 / 声音克隆 / 口型同步 / 字幕",
       "subtitle": "多角色情绪配音、授权音色克隆、口型同步、配乐音效与语音转字幕",

@@ -92,7 +92,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [recentOutputs, setRecentOutputs] = useState<Array<{ id: string; kind: 'image' | 'video' | 'audio'; label: string; previewUrl?: string; assetId?: string }>>([]);
   const [cameraSubView, setCameraSubView] = useState<'3d' | 'track'>('3d');
   const [imageMode, setImageMode] = useState<'generate' | 'edit'>('generate');
-  const [videoMode, setVideoMode] = useState<'generate' | 'edit'>('generate');
+  const [videoMode, setVideoMode] = useState<'generate' | 'edit' | 'enhance'>('generate');
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [aspect, setAspect] = useState('16:9');
@@ -141,6 +141,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [replacementText, setReplacementText] = useState('');
   const [extractTimeS, setExtractTimeS] = useState(0.5);
   const [enhanceMode, setEnhanceMode] = useState<'upscale' | 'interpolate' | 'both'>('upscale');
+  const [enhanceScale, setEnhanceScale] = useState<2 | 4>(2);
+  const [enhanceFps, setEnhanceFps] = useState<48 | 60>(60);
   const [cameraConfig, setCameraConfig] = useState<Camera3DConfig>({
     shot_size: 'medium',
     movement: 'push_in',
@@ -190,6 +192,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         setStudioTab('image');
         setImageMode('edit');
         setImageOp('upscale');
+      } else if (sub === 'video_enhance' || sub === 'enhance_video' || sub === 'video_upscale') {
+        setStudioTab('video');
+        setVideoMode('enhance');
       } else if (sub === 'video_edit' || sub === 'extract_frame') {
         setStudioTab('video');
         setVideoMode('edit');
@@ -211,7 +216,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         const mime = String(matched?.mime || '');
         if (sub?.startsWith('image') || initialTab === 'image') {
           setSourceImageAssetId(ctxAid);
-        } else if (sub === 'video_edit' || sub === 'extract_frame' || sub === 'extend') {
+        } else if (sub === 'video_edit' || sub === 'video_enhance' || sub === 'enhance_video' || sub === 'video_upscale' || sub === 'extract_frame' || sub === 'extend') {
           setSourceVideoAssetId(ctxAid);
         } else if (sub === 'audio' || sub === 'audio_lipsync' || sub === 'audio_clean' || initialTab === 'audio') {
           const isVideoForAudio = mime.startsWith('video/') || (!mime && sub === 'audio');
@@ -420,24 +425,24 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           'enhance.video',
           {
             mode: 'upscale',
-            scale_factor: 2,
+            scale_factor: enhanceScale,
             source_asset_id: targetVideoId,
             shot_id: activeShot?.id,
           },
           [targetVideoId],
         );
         setRecentOutputs((prev) => [
-          { id: String(res.id || Date.now()), kind: 'video', label: '4K 超清画质放大 (2×)', assetId: targetVideoId },
+          { id: String(res.id || Date.now()), kind: 'video', label: `4K 超清画质放大 (${enhanceScale}×)`, assetId: targetVideoId },
           ...prev.slice(0, 5),
         ]);
-        setToast('已提交 4K 超清画质放大任务至主力算力队列');
+        setToast(`已提交 ${enhanceScale}× 超清画质放大任务至主力算力队列`);
       } else if (modeChoice === 'interpolate') {
         const res = await narralumeApi.createJob(
           projectId,
           'enhance.video',
           {
             mode: 'interpolate',
-            target_fps: 60,
+            target_fps: enhanceFps,
             multiplier: 2,
             source_asset_id: targetVideoId,
             shot_id: activeShot?.id,
@@ -445,10 +450,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           [targetVideoId],
         );
         setRecentOutputs((prev) => [
-          { id: String(res.id || Date.now()), kind: 'video', label: '60fps 丝滑运动补帧', assetId: targetVideoId },
+          { id: String(res.id || Date.now()), kind: 'video', label: `${enhanceFps}fps 丝滑运动补帧`, assetId: targetVideoId },
           ...prev.slice(0, 5),
         ]);
-        setToast('已提交 60fps 丝滑补帧任务至算力队列');
+        setToast(`已提交 ${enhanceFps}fps 丝滑补帧任务至算力队列`);
       } else {
         const [upRes, interpRes] = await Promise.all([
           narralumeApi.createJob(
@@ -456,7 +461,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             'enhance.video',
             {
               mode: 'upscale',
-              scale_factor: 2,
+              scale_factor: enhanceScale,
               source_asset_id: targetVideoId,
               shot_id: activeShot?.id,
             },
@@ -467,7 +472,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             'enhance.video',
             {
               mode: 'interpolate',
-              target_fps: 60,
+              target_fps: enhanceFps,
               multiplier: 2,
               source_asset_id: targetVideoId,
               shot_id: activeShot?.id,
@@ -476,11 +481,11 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           ),
         ]);
         setRecentOutputs((prev) => [
-          { id: String(interpRes.id || `${Date.now()}-fps`), kind: 'video', label: '60fps 丝滑运动补帧', assetId: targetVideoId },
-          { id: String(upRes.id || Date.now()), kind: 'video', label: '4K 超清画质放大 (2×)', assetId: targetVideoId },
+          { id: String(interpRes.id || `${Date.now()}-fps`), kind: 'video', label: `${enhanceFps}fps 丝滑运动补帧`, assetId: targetVideoId },
+          { id: String(upRes.id || Date.now()), kind: 'video', label: `4K 超清画质放大 (${enhanceScale}×)`, assetId: targetVideoId },
           ...prev.slice(0, 4),
         ]);
-        setToast('已分别提交 4K 超清放大与 60fps 丝滑补帧两项画质增强任务');
+        setToast(`已分别提交 ${enhanceScale}× 超清放大与 ${enhanceFps}fps 丝滑补帧两项画质增强任务`);
       }
     } catch (err) {
       setToast(`画质增强提示：${formatApiError(err)}`);
@@ -956,10 +961,103 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                     >
                       视频局部编辑（去物 / 换字 / 动作迁移 / 提帧）
                     </button>
+                    <button
+                      type="button"
+                      data-testid="video-tab-enhance"
+                      onClick={() => setVideoMode('enhance')}
+                      className={`rounded-full px-3 py-1 ${videoMode === 'enhance' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
+                    >
+                      4K 超分 / 60fps 补帧（直传视频）
+                    </button>
                   </div>
                 </div>
 
-                {videoMode === 'generate' ? (
+                {videoMode === 'enhance' ? (
+                  <div className="space-y-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-4">
+                    <div className="space-y-1">
+                      <div className="text-[13px] font-semibold text-[var(--text)]">上传或选择已有视频，一键变高清 / 变流畅</div>
+                      <p className="text-[11.5px] leading-relaxed text-[var(--muted)]">
+                        视频超分用于把低分辨率、偏糊或压缩噪点明显的视频 AI 放大重绘成高清成片；补帧用于把低帧率视频补成丝滑 48/60fps。直接上传原视频即可，不需要首尾帧图片。
+                      </p>
+                    </div>
+                    <VisualAssetPicker
+                      assets={videoAssets as unknown as VisualPickerAsset[]}
+                      selectedIds={sourceVideoAssetId ? [sourceVideoAssetId] : []}
+                      onChange={(ids) => setSourceVideoAssetId(ids[0] || '')}
+                      mode="single"
+                      filterMime="video/"
+                      compact
+                      maxItems={8}
+                      projectId={projectId}
+                      allowUpload
+                      uploadLabel="上传待超分/补帧的视频"
+                      emptyHint="点此上传电脑里的 MP4 / MOV 视频，或直接点选当前素材库中的视频"
+                      onUploaded={(created) => {
+                        setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                        setSourceVideoAssetId(created.id);
+                      }}
+                    />
+                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                      {[
+                        { id: 'upscale' as const, title: 'AI 4K 高清超分', desc: '提高画面清晰度、修复发糊与压缩噪点（主力 GPU 执行）' },
+                        { id: 'interpolate' as const, title: 'AI 60fps 丝滑补帧', desc: '提高运动流畅度、消除低帧率卡顿（主力卡 / AMD 辅助卡）' },
+                        { id: 'both' as const, title: '超分 + 补帧一步到位', desc: '同时提交高清放大与高帧率补帧两项画质增强任务' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setEnhanceMode(opt.id)}
+                          className={`rounded-xl border p-3 text-left transition ${
+                            enhanceMode === opt.id
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border)]'
+                          }`}
+                        >
+                          <div className={`text-[12.5px] font-semibold ${enhanceMode === opt.id ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
+                            {opt.title}
+                          </div>
+                          <div className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">{opt.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-[12px]">
+                      {(enhanceMode === 'upscale' || enhanceMode === 'both') && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[var(--muted)]">放大倍率：</span>
+                          {([2, 4] as const).map((sc) => (
+                            <button
+                              key={sc}
+                              type="button"
+                              onClick={() => setEnhanceScale(sc)}
+                              className={`rounded-full px-2.5 py-0.5 transition ${
+                                enhanceScale === sc ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'bg-[var(--surface)] text-[var(--muted)]'
+                              }`}
+                            >
+                              {sc}× 超清
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {(enhanceMode === 'interpolate' || enhanceMode === 'both') && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[var(--muted)]">目标帧率：</span>
+                          {([48, 60] as const).map((fps) => (
+                            <button
+                              key={fps}
+                              type="button"
+                              onClick={() => setEnhanceFps(fps)}
+                              className={`rounded-full px-2.5 py-0.5 transition ${
+                                enhanceFps === fps ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'bg-[var(--surface)] text-[var(--muted)]'
+                              }`}
+                            >
+                              {fps}fps
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : videoMode === 'generate' ? (
                   <div className="space-y-3.5">
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <label className="space-y-1">
@@ -1561,7 +1659,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
               结果安全保存至素材库，原件受保护，随时可继续精修或加入时间线
             </span>
             <div className="flex items-center gap-2">
-              {studioTab === 'video' && (
+              {studioTab === 'video' && videoMode !== 'enhance' && (
                 <div className="hidden items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] p-0.5 sm:flex">
                   <select
                     aria-label="画质增强模式"
@@ -1593,10 +1691,18 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                   type="button"
                   disabled={busy}
                   data-testid="studio-submit-action-btn"
-                  onClick={studioTab === 'image' ? handleRunImageAction : studioTab === 'audio' ? handleRunAudioAction : handleRunVideoAction}
+                  onClick={
+                    studioTab === 'image'
+                      ? handleRunImageAction
+                      : studioTab === 'audio'
+                        ? handleRunAudioAction
+                        : videoMode === 'enhance'
+                          ? () => void handleQuickEnhanceVideo()
+                          : handleRunVideoAction
+                  }
                   className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[12.5px] font-medium disabled:opacity-50"
                 >
-                  {studioTab === 'audio' ? <Volume2 className="h-3.5 w-3.5" /> : <Wand2 className="h-3.5 w-3.5" />}
+                  {studioTab === 'audio' ? <Volume2 className="h-3.5 w-3.5" /> : videoMode === 'enhance' && studioTab === 'video' ? <Zap className="h-3.5 w-3.5" /> : <Wand2 className="h-3.5 w-3.5" />}
                   <span>
                     {busy
                       ? '提交中…'
@@ -1612,9 +1718,15 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                               : audioOp === 'music_sfx'
                                 ? '生成配乐 / 音效'
                                 : '生成角色配音'
-                          : videoMode === 'generate'
-                            ? '开始生成视频'
-                            : '执行视频局部编辑'}
+                          : videoMode === 'enhance'
+                            ? enhanceMode === 'upscale'
+                              ? `开始 ${enhanceScale}× 4K 超分`
+                              : enhanceMode === 'interpolate'
+                                ? `开始 ${enhanceFps}fps 补帧`
+                                : '开始超分 + 补帧'
+                            : videoMode === 'generate'
+                              ? '开始生成视频'
+                              : '执行视频局部编辑'}
                   </span>
                 </button>
               ) : (

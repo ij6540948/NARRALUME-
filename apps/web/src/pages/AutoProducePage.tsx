@@ -676,7 +676,7 @@ export const AutoProducePage: React.FC = () => {
               <Cpu className="h-3.5 w-3.5" />
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  videoWorkersOnline > 0 ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                  videoWorkersOnline > 0 ? 'bg-[var(--success)]' : 'bg-[var(--muted)]'
                 }`}
               />
               <span>{videoWorkersOnline > 0 ? `机群算力 · ${videoWorkersOnline} 节点在线` : '机群算力状态'}</span>

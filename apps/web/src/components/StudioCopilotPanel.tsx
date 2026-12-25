@@ -22,6 +22,7 @@ interface QuickTaskSpec {
   keywords: string[];
   action_type: 'drawer' | 'route' | 'mode';
   drawer_tab?: 'image' | 'video' | 'audio' | 'camera';
+  drawer_sub_mode?: string;
   route?: string;
   mode?: 'guided' | 'assisted' | 'manual' | 'auto';
   availability_key: string;
@@ -40,6 +41,7 @@ interface ModulePresSpec {
 const FALLBACK_TASKS: QuickTaskSpec[] = [
   { id: 'qt-image-outfit', title: '生图 / 局部改图与换装', subtitle: '文生图、涂抹重绘、服装换装、扩图与 4K 超分', keywords: ['生图', '改图', '换装', '衣服', '重绘', '去物', '背景', '扩图'], action_type: 'drawer', drawer_tab: 'image', availability_key: 'image_generation', category: '视觉精修' },
   { id: 'qt-video-retake', title: '视频生成 / 局部修改与延长', subtitle: '首尾帧生视频、去物换字、动作迁移与末帧续写', keywords: ['视频', '图生视频', '去物', '换字', '延长', '续写', '动作迁移'], action_type: 'drawer', drawer_tab: 'video', availability_key: 'video_generation', category: '视频创作' },
+  { id: 'qt-video-enhance', title: '视频 4K 超分与 60fps 补帧', subtitle: '直接上传模糊/低帧率视频变高清或补成流畅 60 帧（无需首尾帧）', keywords: ['视频超分', '超分', '4k', '4K 超分', '变清晰', '放大', '补帧', '60fps', '画质增强'], action_type: 'drawer', drawer_tab: 'video', drawer_sub_mode: 'video_enhance', availability_key: 'video_enhance', category: '画质增强' },
   { id: 'qt-voice-lipsync', title: '配音 / 声音克隆 / 口型同步 / 字幕', subtitle: '多角色情绪配音、授权音色克隆、口型同步、配乐音效与语音转字幕', keywords: ['声音', '配音', '克隆', '声音克隆', '口型', '口型同步', '字幕', '转字幕', '降噪', '人声分离', '配乐', '音效'], action_type: 'drawer', drawer_tab: 'audio', availability_key: 'audio_studio', category: '声音与口型' },
   { id: 'qt-camera-3d', title: '3D 导演运镜与景别构图', subtitle: '直观拖拽 3D 机位、推拉摇移环绕动态预演并写入镜头', keywords: ['运镜', '3d', '机位', '推镜', '拉镜', '环绕', '景别'], action_type: 'drawer', drawer_tab: 'camera', availability_key: 'always_ready', category: '导演摄影' },
   { id: 'qt-character-pack', title: '虚拟演员与角色一致性定妆', subtitle: '绑定人物多角度参考图、服装与场景包，跨作品锁脸', keywords: ['角色', '人物', '演员', '锁脸', '一致性', '参考包', 'lora'], action_type: 'route', route: '/media?tab=packs', availability_key: 'always_ready', category: '角色与资产' },
@@ -249,7 +251,7 @@ export const StudioCopilotPanel: React.FC = () => {
   const executeTask = (t: QuickTaskSpec) => {
     closeCopilot();
     if (t.action_type === 'drawer' && t.drawer_tab) {
-      openStudioDrawer(t.drawer_tab, null);
+      openStudioDrawer(t.drawer_tab, t.drawer_sub_mode ? { subMode: t.drawer_sub_mode } : null);
       return;
     }
     if (t.action_type === 'route' && t.route) {

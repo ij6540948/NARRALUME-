@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+import os
+from pathlib import Path
+import tempfile
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -13,8 +16,25 @@ class Base(DeclarativeBase):
     pass
 
 
-def build_engine(db_url: str | None = None):
+def _safe_effective_db_url(db_url: str | None = None) -> str:
     url = db_url or settings.resolved_db_url()
+    # Hard safety lock: pytest / NARRALUME_TEST_MODE must NEVER bind to the user's real ~/.narralume/data/narralume.db
+    if (os.getenv("PYTEST_CURRENT_TEST") or os.getenv("NARRALUME_TEST_MODE") == "1") and not db_url and not os.getenv("NARRALUME_DB_URL"):
+        if url.startswith("sqlite:///"):
+            try:
+                target = Path(url[len("sqlite:///"):]).resolve()
+                real_home = (Path.home() / ".narralume").resolve()
+                if target == real_home or real_home in target.parents:
+                    iso_dir = Path(tempfile.gettempdir()) / f"narralume_pytest_iso_{os.getpid()}"
+                    iso_dir.mkdir(parents=True, exist_ok=True)
+                    return f"sqlite:///{(iso_dir / 'narralume_test.db').as_posix()}"
+            except Exception:
+                pass
+    return url
+
+
+def build_engine(db_url: str | None = None):
+    url = _safe_effective_db_url(db_url)
     connect_args = {"check_same_thread": False, "timeout": 30} if url.startswith("sqlite") else {}
     engine = create_engine(url, future=True, pool_pre_ping=True, connect_args=connect_args)
 

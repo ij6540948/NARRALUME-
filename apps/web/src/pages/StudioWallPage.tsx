@@ -248,7 +248,7 @@ export const StudioWallPage: React.FC = () => {
           <div
             role="alert"
             data-testid="wall-source-failure"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-5 py-3 text-[13px] text-amber-100"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-400/40 bg-rose-500/10 px-5 py-3 text-[13px] text-rose-100"
           >
             <span>
               数据源连接失败：{failedSources.join('、')}。下方对应区域为上次成功刷新的数据{lastOkAt ? `（${lastOkAt}）` : '（尚无成功记录）'}，并非“全部正常/0 任务”。
@@ -256,7 +256,7 @@ export const StudioWallPage: React.FC = () => {
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="rounded-full border border-amber-300/50 px-3 py-1 text-[12px] font-medium text-amber-50 hover:bg-amber-400/20"
+              className="rounded-full border border-rose-300/50 px-3 py-1 text-[12px] font-medium text-rose-50 hover:bg-rose-400/20"
             >
               立即重试
             </button>
@@ -317,7 +317,7 @@ export const StudioWallPage: React.FC = () => {
             <div className="timecode mt-2 flex items-baseline gap-3 text-[34px] font-semibold leading-none">
               <span className="text-[#E05A3F]">{monitorSummary.breakout_count || 0}</span>
               <span className="text-[13px] font-normal text-white/45">起量爆款</span>
-              <span className="text-amber-400">{monitorSummary.stalled_count || 0}</span>
+              <span className="text-sky-300">{monitorSummary.stalled_count || 0}</span>
               <span className="text-[13px] font-normal text-white/45">停滞预警</span>
             </div>
             <div className="mt-2 text-[12px] text-white/55">多国主流视频平台实测观看率持续监看</div>
@@ -363,7 +363,7 @@ export const StudioWallPage: React.FC = () => {
                           isBreakout
                             ? 'border-[#E05A3F]/50 bg-[#E05A3F]/10'
                             : isStalled
-                              ? 'border-amber-400/35 bg-amber-400/[0.06]'
+                              ? 'border-sky-400/35 bg-sky-400/[0.06]'
                               : 'border-white/10 bg-white/[0.03]'
                         }`}
                       >
@@ -381,7 +381,7 @@ export const StudioWallPage: React.FC = () => {
                               </span>
                             )}
                             {isStalled && (
-                              <span className="rounded-full bg-amber-400/25 px-2.5 py-0.5 text-[10.5px] font-medium text-amber-200">
+                              <span className="rounded-full bg-sky-400/20 px-2.5 py-0.5 text-[10.5px] font-medium text-sky-200">
                                 停滞预警
                               </span>
                             )}

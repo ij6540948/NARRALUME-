@@ -347,6 +347,15 @@ class NarralumeWorkerAgent:
             json={"version": "3.0.0", "active_attempt": active_attempt, "attempt_fence": attempt_fence, "metrics": telem, "available_models": []},
             timeout=10.0,
         )
+        if r.status_code == 404 and active_attempt is None:
+            # Controller DB was restored or reset; immediately re-register & republish hardware qualifications
+            self.register(client)
+            self.publish_qualifications(client)
+            r = client.post(
+                f"{self.controller_url}/api/v1/workers/{self.worker_id}/heartbeat",
+                json={"version": "3.0.0", "active_attempt": None, "attempt_fence": None, "metrics": telem, "available_models": []},
+                timeout=10.0,
+            )
         return list((r.json() or {}).get("commands") or []) if r.status_code == 200 else []
 
     def poll_once(self, client: httpx.Client) -> dict[str, Any] | None:
