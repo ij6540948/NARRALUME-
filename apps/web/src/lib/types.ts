@@ -1297,3 +1297,4 @@ export interface FeedbackOverview {
 
 export * from './governanceTypes';
 export * from './upstreamTypes';
+export * from './studioExtTypes';

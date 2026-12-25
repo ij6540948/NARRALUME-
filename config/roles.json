@@ -1,0 +1,83 @@
+{
+  "说明": "纯配置驱动的导演/编剧/分镜/连续性/审片/总导演/市场分析岗位定义（提11）。新增或调整岗位只改本配置或 preferences/roles.json，无需修改任何代码。",
+  "version": "1.0.0",
+  "roles": [
+    {
+      "id": "director",
+      "name": "导演",
+      "prompt_template": "根据故事创意、目标受众与已定风格，把控全片叙事节奏、情绪弧线、视听调度与镜头衔接。",
+      "skill_ref": "vendor/shuohao-skills/skills/novel-storyboard/SKILL.md",
+      "workflow_ref": "director.plan",
+      "model_slot": "external_director",
+      "input_docs": ["request.json", "story.txt", "outline.json", "script.json"],
+      "output_schema": "ShotList",
+      "enabled": true
+    },
+    {
+      "id": "screenwriter",
+      "name": "编剧",
+      "prompt_template": "按照戏剧结构与对白规范将创意扩展为完整故事、分集大纲与可拍摄剧本。",
+      "skill_ref": "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-story-structure/SKILL.md",
+      "workflow_ref": "script.adapt",
+      "model_slot": "external_writer",
+      "input_docs": ["request.json", "story.txt", "outline.json", "cast.json"],
+      "output_schema": "Script",
+      "enabled": true
+    },
+    {
+      "id": "storyboard_artist",
+      "name": "分镜师",
+      "prompt_template": "把剧本拆解为逐镜分镜表，写清景别、运镜、构图、主体动作、参考图绑定与时长。",
+      "skill_ref": "vendor/drama-skills/skills/short-drama-storyboard/references/blocking-playbooks.md",
+      "workflow_ref": "director.plan",
+      "model_slot": "external_storyboard",
+      "input_docs": ["request.json", "outline.json", "cast.json", "art.json", "script.json"],
+      "output_schema": "ShotList",
+      "enabled": true
+    },
+    {
+      "id": "continuity_supervisor",
+      "name": "连续性场记",
+      "prompt_template": "逐镜核对人物外观、体态、服装、道具、光线、多人物同场站位与对白归属，标出前后冲突与待确认项。",
+      "skill_ref": "config/director.json#continuity",
+      "workflow_ref": "continuity.check",
+      "model_slot": "external_continuity",
+      "input_docs": ["cast.json", "art.json", "storyboard.json"],
+      "output_schema": "QualityReport",
+      "enabled": true
+    },
+    {
+      "id": "reviewer",
+      "name": "审片员",
+      "prompt_template": "结合客观技术探针事实与画面帧，从语义一致性、节奏、口型与情绪传达维度给出放行或返修意见。",
+      "skill_ref": "config/director.json#review",
+      "workflow_ref": "quality.semantic",
+      "model_slot": "external_reviewer",
+      "input_docs": ["storyboard.json", "technical_facts.json", "keyframes"],
+      "output_schema": "QualityReport",
+      "enabled": true
+    },
+    {
+      "id": "chief_director",
+      "name": "总导演",
+      "prompt_template": "在剧本、分镜与成片交付关键闸门进行终审把关，综合艺术完成度与客观质检事实决定放行或返工。",
+      "skill_ref": "config/director.json#chief",
+      "workflow_ref": "quality.semantic",
+      "model_slot": "external_chief",
+      "input_docs": ["request.json", "script.json", "storyboard.json", "film_review.json"],
+      "output_schema": "QualityReport",
+      "enabled": true
+    },
+    {
+      "id": "market_analyst",
+      "name": "市场分析",
+      "prompt_template": "基于真实采集与入库的平台热度与爆款拆解数据，提炼目标市场受众偏好、钩子节奏与本土化选题建议。",
+      "skill_ref": "vendor/drama-skills/skills/short-drama-develop/references/genre-and-hook-playbook.md",
+      "workflow_ref": "market.interpret",
+      "model_slot": "external_market",
+      "input_docs": ["trends.json", "reference.md", "recipe.json"],
+      "output_schema": "MarketBrief",
+      "enabled": true
+    }
+  ]
+}

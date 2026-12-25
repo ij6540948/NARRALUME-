@@ -4,6 +4,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, Clapperboard, MessageSquareShare, RotateCcw, Sparkles, Trash2, Volume2, WandSparkles } from 'lucide-react';
 
+import { AvatarConsentCard } from '@/components/AvatarConsentCard';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { NowWriting } from '@/components/LiveStage';
@@ -380,6 +381,10 @@ export const CastStudio: React.FC<{ id: string; options: CastOptions; onClose: (
                       </div>
                     ))}
                   </section>
+                )}
+
+                {item.kind === 'character' && (
+                  <AvatarConsentCard castId={item.id} castName={item.name} sampleCandidates={castPhotoIds} />
                 )}
 
                 <section className="space-y-3">

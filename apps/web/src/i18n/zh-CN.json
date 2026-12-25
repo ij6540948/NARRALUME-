@@ -100,6 +100,7 @@
     "needPromptToast": "先写一句想法，或者添加素材、文档",
     "recentProjects": "最近项目",
     "recentSetupWhy": "一键沿用你上一部作品的画幅、目标时长与创作模式",
+    "setupWizard": "分步配好再自动做",
     "voiceInput": "口述"
   },
   "projects": {
@@ -263,6 +264,10 @@
     "models": "模型",
     "defaults": "新项目默认",
     "backup": "备份和恢复",
+    "directorRoles": "岗位与职责配置",
+    "directorRolesHint": "导演、编剧、分镜师、连续性场记、审片员、总导演与市场分析均由纯配置驱动，支持在线修改或新增自定义岗位。",
+    "agentCapabilities": "智能调度与安全边界",
+    "agentCapabilitiesHint": "统一管控素材事实理解、场景参考、智能选模与画质红线内调参、默认关闭的联网检索与只读沙箱、以及单订阅会话角色路由与额度保护。",
     "governance": "审计与基准",
     "governanceHint": "查看脱敏后的助手日志、各环节耗时统计、视觉模型与人工盲评分离台账、精度与显卡预检、项目外发授权和发行前全项自检。"
   },
@@ -368,7 +373,10 @@
     "fitFailed": "对齐时长失败",
     "overTolerance": "超出 1 帧容差：比目标{{direction}}了 {{frames}} 帧（约 {{seconds}} 秒）",
     "tweakInEditor": "进剪辑台微调",
-    "withinTolerance": "总时长对齐（误差 ≤ 1 帧）"
+    "withinTolerance": "总时长对齐（误差 ≤ 1 帧）",
+    "multiCheckHint": "一键核查角色多角度体态比例覆盖，以及多人同场镜头的身份、对白归属、站位与景别记录。",
+    "multiCheckBtn": "体态与多人同场核查",
+    "multiCheckDone": "已核查 {{shots}} 个镜头，发现 {{issues}} 项体态或多人同场风险"
   },
   "editor": {
     "assetScope": "素材范围",
@@ -422,7 +430,8 @@
     "seedLabel": "随机种子",
     "seedPlaceholder": "留空自动随机",
     "seedWhy": "填写固定数字可在相同设置下尽量复现结果，留空则每次随机变化",
-    "startMake": "开始做"
+    "startMake": "开始做",
+    "visualPickerBtn": "运镜与风格选单"
   },
   "floor": {
     "title": "制作现场",
@@ -648,5 +657,131 @@
   "flowAdv": {
     "title": "自动化高级控制",
     "subtitle": "质量门槛分支、并发上限批处理、局部修改依赖失效计算与定时冲突策略。"
+  },
+  "cameraStyle": {
+    "cameraHeading": "点选运镜方式（动态轨迹示意）",
+    "styleHeading": "点选视觉风格样片（色卡直选）",
+    "clearPick": "清除已选",
+    "motion": {
+      "dolly_in": "推镜头",
+      "dolly_out": "拉镜头",
+      "pan": "摇镜头",
+      "truck": "移镜头",
+      "orbit": "环绕",
+      "follow": "跟拍",
+      "overhead": "俯拍",
+      "static": "固定"
+    },
+    "hint": {
+      "dolly_in": "镜头前推聚焦情绪",
+      "dolly_out": "缓缓后拉展开环境",
+      "pan": "定点横摇扫视景别",
+      "truck": "平行横移丝滑运镜",
+      "orbit": "弧线环绕立体呈现",
+      "follow": "贴身随行动态节奏",
+      "overhead": "高空俯瞰交代格局",
+      "static": "稳重构图专注表演"
+    },
+    "style": {
+      "cinematic_realism": "写实电影",
+      "urban_night": "都市夜色",
+      "ink_wash": "水墨国风",
+      "warm_film": "暖光胶片",
+      "cyber_neon": "清冷霓虹",
+      "fresh_daylight": "清透日光",
+      "doc_cool": "纪实冷调",
+      "stylized_anime": "精致动画"
+    },
+    "styleHint": {
+      "cinematic_realism": "自然景深与克制影调",
+      "urban_night": "深蓝夜幕与冷暖街灯",
+      "ink_wash": "留白意境与墨韵层次",
+      "warm_film": "怀旧颗粒与柔和逆光",
+      "cyber_neon": "高反差青蓝未来感",
+      "fresh_daylight": "明快通透空气感",
+      "doc_cool": "真实克制纪录片味",
+      "stylized_anime": "清晰线条与通透赛璐珞"
+    }
+  },
+  "wizard": {
+    "title": "分步配好再自动做",
+    "subtitle": "四步选清目标、运镜风格、画幅素材与预算上限，系统自动推进成片。",
+    "stepsNav": "成片设置步骤",
+    "step1": "创意与目标",
+    "step2": "运镜与风格",
+    "step3": "画幅与素材",
+    "step4": "预算与把关",
+    "ideaLabel": "你想拍什么故事或主题？",
+    "titleLabel": "作品名称（可选，留空自动起名）",
+    "goalLabel": "成片目标 / 给谁看（可选）",
+    "typeLabel": "成片类型",
+    "aspectLabel": "输出画幅",
+    "durationLabel": "目标成片时长",
+    "assetsLabel": "初始参考素材（可选）",
+    "budgetLabel": "单部成片预算上限（防失控预算帽）",
+    "confirmOnceLabel": "仅在分镜处确认一次",
+    "submit": "一键直通成片",
+    "needIdea": "请先在第 1 步写一句创意或添加初始素材",
+    "started": "已按你的配置启动一键成片流程",
+    "failed": "一键成片启动失败"
+  },
+  "directorConsole": {
+    "trigger": "多镜重拍与方法库",
+    "title": "导演控制台：多镜头重拍与方法库",
+    "subtitle": "跨镜头勾选局部重拍（保持前后连贯），或调用与沉淀你的专属导演编剧方法。",
+    "tabsLabel": "导演台功能切换",
+    "tabReshoot": "多镜头勾选重拍",
+    "tabMethods": "导演与编剧方法库",
+    "keepContinuity": "保持前后镜头连续衔接",
+    "keepContinuityHint": "自动继承相邻镜头的人物状态与道具锁，已锁定镜头将安全跳过。",
+    "reshootNotePlaceholder": "统一重拍补充要求（可选），例如：改为微雨冷调光影",
+    "selectedSummary": "已勾选 {{selected}} / {{total}} 个镜头",
+    "selectAllUnlocked": "全选未锁镜头",
+    "clearSelection": "清空勾选",
+    "noShots": "当前项目还没有分镜，先生成分镜后再勾选重拍。",
+    "submitReshoot": "提交勾选重拍（{{count}} 个镜头）",
+    "reshootQueued": "已提交 {{created}} 个镜头重拍（跳过 {{skipped}} 个已锁定镜头）",
+    "methodsIntro": "内置短剧、广告、纪录、动画四大方法，支持沉淀与删除你的自定义导演风格。",
+    "addCustomMethod": "保存自定义风格",
+    "saveMethodBtn": "保存到方法库",
+    "methodSaved": "已保存自定义导演方法「{{name}}」",
+    "methodDeleted": "自定义导演方法已删除",
+    "deleteTitle": "删除自定义导演方法",
+    "deleteDesc": "确定删除自定义导演方法「{{name}}」？删除后不可恢复。",
+    "deleteConfirm": "删除",
+    "activeShotUnavailable": "当前未选中可编辑镜头或镜头已锁定",
+    "appliedToShot": "已将「{{name}}」写入当前镜头描述",
+    "appliedToReshoot": "已将「{{name}}」带入多镜重拍要求"
+  },
+  "directorRoles": {
+    "bannerTitle": "全岗位纯配置驱动，调整即生效",
+    "bannerHint": "随时修改各岗位职责模板、技能参考、模型槽位与输入资料，或新增自定义岗位。",
+    "addRole": "新增自定义岗位",
+    "listHeading": "已配置岗位（{{count}}）",
+    "createTitle": "新建自定义岗位",
+    "createHint": "填入唯一编号与岗位职责，保存即可生效。",
+    "createSubmit": "创建岗位",
+    "saveSubmit": "保存岗位配置",
+    "saved": "岗位配置「{{name}}」已保存并生效"
+  },
+  "avatarConsent": {
+    "title": "数字分身授权与样片审查",
+    "desc": "仅限本人或已签书面授权的合作演员出镜；启用前必须补齐证明、样片与人工审看确认。",
+    "subjectType": "出镜主体类别",
+    "proofLabel": "1. 授权证明素材",
+    "samplesLabel": "2. 可审查分身样片（已选 {{count}} 份）",
+    "saveBtn": "保存分身授权",
+    "savedAuthorized": "已保存并启用数字分身出镜授权",
+    "savedDraft": "数字分身授权草稿已保存",
+    "proofUploaded": "授权证明文件已上传",
+    "sampleUploaded": "已上传 {{count}} 份审看样片"
+  },
+  "agentCaps": {
+    "tabsLabel": "智能调度与安全边界分区",
+    "tabMediaScene": "素材理解与场景参考",
+    "tabModelTune": "智能选模与可审计调参",
+    "tabWebSandbox": "联网检索与命令沙箱",
+    "tabCognitionQuota": "角色路由与会话额度",
+    "sandboxConfirmTitle": "沙箱执行人工二次确认"
   }
 }

@@ -9,7 +9,9 @@ import { Backup } from '@/components/Backup';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { ModelShelf } from '@/components/ModelShelf';
 import { PlainHint } from '@/components/PlainHint';
+import { AgentCapabilitiesPanel } from '@/components/settings/AgentCapabilitiesPanel';
 import { ClusterProvidersPanel } from '@/components/settings/ClusterProvidersPanel';
+import { DirectorRolesPanel } from '@/components/settings/DirectorRolesPanel';
 import { GovernanceAuditPanel } from '@/components/settings/GovernanceAuditPanel';
 import { ModelCachePanel } from '@/components/settings/ModelCachePanel';
 import { OpsStoragePanel } from '@/components/settings/OpsStoragePanel';
@@ -41,6 +43,8 @@ const ENGINE_LABELS: Record<string, string> = {
 };
 const PLACES = [
   ['ai', 'settings.ai', '写内容的 AI'],
+  ['roles', 'settings.directorRoles', '岗位与职责配置'],
+  ['agent-tools', 'settings.agentCapabilities', '智能调度与安全边界'],
   ['stages', 'settings.stages', '各环节的模型和方法'],
   ['machines', 'settings.machines', '电脑和显卡'],
   ['cluster', 'settings.cluster', '算力与集群'],
@@ -356,6 +360,24 @@ export const SettingsComputePage: React.FC = () => {
         <Section title="写内容的 AI" hint="剧本、分镜和建议由你自己订阅的 AI 来写，同时只用一家，随时可以换。">
           {prefs.data && <AiChoice prefs={prefs.data} save={(c) => save.mutate(c)} />}
         </Section>
+        )}
+
+        {at === 'roles' && (
+          <Section
+            title={t('settings.directorRoles', { defaultValue: '岗位与职责配置' })}
+            hint={t('settings.directorRolesHint', { defaultValue: '导演、编剧、分镜师、连续性场记、审片员、总导演与市场分析均由纯配置驱动，支持在线修改或新增自定义岗位。' })}
+          >
+            <DirectorRolesPanel />
+          </Section>
+        )}
+
+        {at === 'agent-tools' && (
+          <Section
+            title={t('settings.agentCapabilities', { defaultValue: '智能调度与安全边界' })}
+            hint={t('settings.agentCapabilitiesHint', { defaultValue: '统一管控素材事实理解、场景参考、智能选模与画质红线内调参、默认关闭的联网检索与只读沙箱、以及单订阅会话角色路由与额度保护。' })}
+          >
+            <AgentCapabilitiesPanel />
+          </Section>
         )}
 
         {at === 'stages' && (

@@ -1,0 +1,100 @@
+{
+  "说明": "AI 能力边界工具配置（A14-03/05/21/22/23、A20-14、X02-05/06）：所有默认开关、检索源、沙箱白名单、选模权重与认知角色路由表均外置在此，代码零硬编码。",
+  "version": "1.0.0",
+  "web_search": {
+    "enabled": false,
+    "provider_url": "https://api.duckduckgo.com/",
+    "timeout_s": 10,
+    "max_results": 8
+  },
+  "sandbox": {
+    "timeout_s": 10,
+    "readonly_whitelist": [
+      "ffprobe",
+      "python-ast-check",
+      "sha256sum"
+    ],
+    "dangerous_flags": [
+      "-o",
+      "--output",
+      "-w",
+      "--write",
+      "--in-place",
+      "-i",
+      "-y",
+      "--delete",
+      "rm",
+      "del",
+      "mv"
+    ],
+    "forbidden_shell_tokens": [
+      ";",
+      "|",
+      "&&",
+      "||",
+      ">",
+      "<",
+      "`",
+      "$("
+    ]
+  },
+  "auto_select": {
+    "default_min_quality_score": 70.0,
+    "quant_preference_order": [
+      "nvfp4",
+      "w6a8",
+      "fp8",
+      "bf16",
+      "fp16",
+      "int8",
+      "int4",
+      "gguf"
+    ],
+    "speed_weight": 0.45,
+    "quality_weight": 0.55,
+    "preference_bonus": 8.0,
+    "baseline_quality_without_benchmark": 75.0,
+    "baseline_total_s_without_benchmark": 20.0
+  },
+  "cognition_routing": {
+    "high_order_roles": [
+      "director.plan",
+      "script.adapt",
+      "vision.deep",
+      "market.interpret",
+      "quality.semantic",
+      "agent.plan",
+      "agent.review",
+      "director",
+      "screenwriter",
+      "storyboard_artist",
+      "continuity_supervisor",
+      "reviewer",
+      "chief_director",
+      "market_analyst"
+    ],
+    "light_repetitive_tasks": [
+      "asr.transcribe",
+      "asr.diarize",
+      "ocr.extract",
+      "scene.detect",
+      "embedding.light",
+      "llm.light",
+      "quality.technical",
+      "media.proxy",
+      "media.ingest",
+      "subtitle.align",
+      "label_assets",
+      "trend.normalize"
+    ],
+    "aux_pool_priority": [
+      "aux_cuda",
+      "aux_amd",
+      "cpu"
+    ],
+    "forbidden_pools": [
+      "video"
+    ],
+    "max_summary_history": 50
+  }
+}

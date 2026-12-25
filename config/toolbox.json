@@ -161,6 +161,10 @@
           "name": "场景多角度"
         },
         {
+          "id": "image.keyframe",
+          "name": "首尾关键帧"
+        },
+        {
           "id": "better_image",
           "name": "把图片描述写专业",
           "path": "better_image"
@@ -187,6 +191,18 @@
         {
           "id": "video.retake",
           "name": "重拍一段"
+        },
+        {
+          "id": "video.condition",
+          "name": "运镜与动作控制"
+        },
+        {
+          "id": "video.inpaint",
+          "name": "视频局部修补"
+        },
+        {
+          "id": "video.replace_element",
+          "name": "元素替换复刻"
         },
         {
           "id": "enhance.video",

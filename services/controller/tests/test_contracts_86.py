@@ -1352,7 +1352,7 @@ def test_project_wall_and_search(client: TestClient):
 
 def test_make_things_without_a_project(client: TestClient):
     """工作台直接做：给了参考图就走改图，一次几份随机数各不相同，画幅换算成宽高。"""
-    assert [k["id"] for k in client.get("/api/v1/make/options").json()["kinds"]] == ["image", "video", "keys", "talk", "voice", "music", "sfx", "cover"]
+    assert [k["id"] for k in client.get("/api/v1/make/options").json()["kinds"]] == ["image", "video", "keys", "talk", "voice", "music", "sfx", "cover", "condition", "inpaint", "keyframe", "replace_element"]
     jobs = client.post("/api/v1/make", json={"kind": "image", "text": "雨夜老街", "ratio": NAMES["tall"], "size": "高清", "count": 3, "negative": "文字"}).json()["items"]
     assert len({j["params"]["seed"] for j in jobs}) == 3 and jobs[0]["kind"] == "image.generate" and jobs[0]["params"]["height"] > jobs[0]["params"]["width"]
     assert client.post("/api/v1/make", json={"kind": "voice", "text": "你好", "say": "低沉"}).json()["items"][0]["params"]["control"] == "低沉"

@@ -3,9 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ImagePlus, Search, Sparkles, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 
+import { AvatarConsentCard } from '@/components/AvatarConsentCard';
 import { Frame } from '@/components/Frame';
 import { StageKit } from '@/components/StageKit';
-import { StudioSlider } from '@/components/StudioControls';
+import { StudioSelect, StudioSlider } from '@/components/StudioControls';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import type { CastKind, CastOptions } from '@/lib/types';
@@ -122,9 +123,11 @@ export const CastRoom: React.FC<{ kind: CastKind; first?: string; onKind: (kind:
   const list = useQuery({ queryKey: ['cast', kind], queryFn: () => narralumeApi.listCast(kind) });
   const [open, setOpen] = useState(first);
   const [query, setQuery] = useState('');
+  const [consentCastId, setConsentCastId] = useState('');
   if (error) return <p role="alert">{(error as Error).message}</p>;
   if (!options) return <Spin className="mx-auto h-5 w-5" />;
   const all = list.data?.items ?? [];
+  const activeConsentCast = kind === 'character' ? (all.find((c) => c.id === consentCastId) ?? all[0] ?? null) : null;
   const shown = all.filter((c) => [c.name, ...c.tags].some((x) => x.includes(query.trim())));
   const shape = kind === 'character' ? 'aspect-[3/4]' : kind === 'scene' ? 'aspect-video' : 'aspect-square';
   return (
@@ -158,6 +161,33 @@ export const CastRoom: React.FC<{ kind: CastKind; first?: string; onKind: (kind:
             ))}
           </ul>
         </section>
+      )}
+      {kind === 'character' && activeConsentCast && (
+        <details data-testid="castroom-avatar-consent" className="mx-auto max-w-[920px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <summary className="cursor-pointer select-none text-[14px] font-semibold text-[var(--text)]">
+            数字分身授权与样片审查（按角色单独登记）
+          </summary>
+          <div className="mt-4 space-y-3">
+            {all.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                <span className="text-[var(--muted)]">选择角色</span>
+                <StudioSelect
+                  ariaLabel="选择数字分身角色"
+                  testId="castroom-consent-select"
+                  value={activeConsentCast.id}
+                  onValueChange={setConsentCastId}
+                  options={all.map((c) => ({ value: c.id, label: c.name || '未命名角色' }))}
+                  className="min-w-[180px]"
+                />
+              </div>
+            )}
+            <AvatarConsentCard
+              castId={activeConsentCast.id}
+              castName={activeConsentCast.name}
+              sampleCandidates={activeConsentCast.cover ? [activeConsentCast.cover] : []}
+            />
+          </div>
+        </details>
       )}
       {open && (
         <CastStudio

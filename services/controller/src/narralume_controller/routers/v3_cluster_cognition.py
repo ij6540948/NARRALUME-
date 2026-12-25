@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from adapters.ai_director import build_handoff_envelope
 from adapters.route_admission import load_route_policy
@@ -20,6 +20,7 @@ from ..helpers import (
     check_idempotency,
     emit_event,
     enforce_idempotent_human_action,
+    load_config,
     record_human_action_result,
     save_idempotency,
     save_preference,
@@ -476,3 +477,135 @@ def get_network_bench():
     hist_file = _bench_history_file()
     items = json.loads(hist_file.read_text(encoding="utf-8")) if hist_file.is_file() else []
     return {"items": items}
+
+
+_VALID_SESSION_STATUSES = ("ok", "rate_limited_429", "quota_exhausted", "timeout", "canceled")
+
+
+def _session_quota_view(db: Session, proj: ProjectModel) -> dict[str, Any]:
+    limits = load_config("platform.json").get("studio_limits") or {}
+    raw = dict((proj.settings or {}).get("cognition_session") or {})
+    calls_budget = int(raw.get("calls_budget") or limits.get("cognition_session_default_budget_calls") or 200)
+    tokens_budget = int(raw.get("tokens_budget") or limits.get("cognition_session_default_budget_tokens") or 500_000)
+    calls_used = int(raw.get("calls_used") or 0)
+    tokens_used = int(raw.get("tokens_used") or 0)
+    summaries = list(raw.get("incremental_summaries") or [])
+    status = str(raw.get("status") or "ok")
+    if status not in _VALID_SESSION_STATUSES:
+        status = "ok"
+    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
+    return {
+        "project_id": proj.id,
+        "context_summary_version": int(raw.get("context_summary_version") or len(summaries)),
+        "incremental_summary_entries": len(summaries),
+        "active_provider": active_conn.provider_id if active_conn else None,
+        "calls_used": calls_used,
+        "calls_budget": calls_budget,
+        "tokens_used": tokens_used,
+        "tokens_budget": tokens_budget,
+        "remaining_calls": max(0, calls_budget - calls_used),
+        "remaining_tokens": max(0, tokens_budget - tokens_used),
+        "status": status,
+        "auto_switch_paid": False,
+        "last_event": raw.get("last_event"),
+    }
+
+
+@router.get("/cognition/sessions/{project_id}/quota")
+def get_cognition_session_quota(project_id: str, db: Session = Depends(get_db)):
+    """Inspect per-project centralized cognition context summary, single-subscription quota & real status (X02-06)."""
+    proj = db.get(ProjectModel, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    return _session_quota_view(db, proj)
+
+
+class CognitionSessionRouteReq(BaseModel):
+    role: str = Field(min_length=1, max_length=80)
+    task_kind: str = Field(default="", max_length=80)
+    estimated_tokens: int = Field(default=1000, ge=0, le=10_000_000)
+    summary_delta: str = Field(default="", max_length=4000)
+    simulated_status: Literal["ok", "rate_limited_429", "quota_exhausted", "timeout", "canceled"] | None = None
+
+
+@router.post("/cognition/sessions/{project_id}/route")
+def route_cognition_session(project_id: str, req: CognitionSessionRouteReq, db: Session = Depends(get_db)):
+    """Route cognitive role vs light task while enforcing single-subscription budget, no video-pool abuse & no auto paid switch (X02-05 / X02-06)."""
+    proj = db.get(ProjectModel, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
+    cfg = load_config("agent_tools.json").get("cognition_routing") or {}
+    high_roles = set(cfg.get("high_order_roles") or [])
+    light_tasks = set(cfg.get("light_repetitive_tasks") or [])
+    aux_priority = [p for p in (cfg.get("aux_pool_priority") or ["aux_cuda", "aux_amd", "cpu"]) if p != "video"]
+    max_hist = int(cfg.get("max_summary_history") or 50)
+    raw = dict((proj.settings or {}).get("cognition_session") or {})
+    limits = load_config("platform.json").get("studio_limits") or {}
+    calls_budget = int(raw.get("calls_budget") or limits.get("cognition_session_default_budget_calls") or 200)
+    tokens_budget = int(raw.get("tokens_budget") or limits.get("cognition_session_default_budget_tokens") or 500_000)
+    calls_used = int(raw.get("calls_used") or 0)
+    tokens_used = int(raw.get("tokens_used") or 0)
+    summaries = list(raw.get("incremental_summaries") or [])
+    ctx_ver = int(raw.get("context_summary_version") or len(summaries)) + 1
+    summaries.append({"version": ctx_ver, "role": req.role, "task_kind": req.task_kind, "delta": req.summary_delta or f"{req.role}:{req.task_kind or 'step'}", "at": datetime.now(UTC).isoformat()})
+    summaries = summaries[-max_hist:]
+
+    is_light = (req.task_kind in light_tasks or req.role in light_tasks) and req.role not in high_roles
+    active_conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
+    status = req.simulated_status or "ok"
+    if not is_light and status == "ok" and (calls_used + 1 > calls_budget or tokens_used + req.estimated_tokens > tokens_budget):
+        status = "quota_exhausted"
+
+    if is_light:
+        online_aux = [w.pool for w in db.scalars(select(WorkerModel)) if production.is_online(w) and w.pool in aux_priority]
+        target_pool = next((p for p in aux_priority if p in online_aux), aux_priority[0])
+        route = "aux_pool"
+        reason = f"轻量/重复任务交由辅助池 `{target_pool}` 处理，严禁占用主力视频生成池"
+    else:
+        if status != "ok":
+            route = "manual_handoff"
+            target_pool = "manual"
+            reason = f"单订阅会话真实状态为 `{status}`，已保持在人工交接/等待模式，绝不自动切换付费渠道"
+        elif active_conn is not None and not settings.is_offline_mode():
+            route = "external_single_subscription"
+            target_pool = "external"
+            reason = f"高阶认知角色 `{req.role}` 路由至唯一激活单订阅 `{active_conn.provider_id}`，不占用主力视频池"
+            calls_used += 1
+            tokens_used += req.estimated_tokens
+        else:
+            route = "manual_handoff"
+            target_pool = "manual"
+            reason = f"高阶认知角色 `{req.role}` 无可用在线单订阅，按合规红线转入人工交接（handoff_envelope.v1），不占用主力视频池且不自动切换付费渠道"
+            calls_used += 1
+            tokens_used += req.estimated_tokens
+
+    last_event = {"version": ctx_ver, "role": req.role, "task_kind": req.task_kind, "route": route, "target_pool": target_pool, "status": status, "at": datetime.now(UTC).isoformat()}
+    proj.settings = {
+        **(proj.settings or {}),
+        "cognition_session": {
+            "context_summary_version": ctx_ver,
+            "incremental_summaries": summaries,
+            "calls_used": calls_used,
+            "calls_budget": calls_budget,
+            "tokens_used": tokens_used,
+            "tokens_budget": tokens_budget,
+            "status": status,
+            "auto_switch_paid": False,
+            "last_event": last_event,
+        },
+    }
+    emit_event(db, "cognition.session.routed", {"project_id": project_id, "role": req.role, "task_kind": req.task_kind, "route": route, "target_pool": target_pool, "status": status, "uses_video_pool": False, "auto_switch_paid": False}, project_id=project_id)
+    db.commit()
+    quota = _session_quota_view(db, proj)
+    return {
+        "project_id": project_id,
+        "role": req.role,
+        "task_kind": req.task_kind,
+        "route": route,
+        "target_pool": target_pool,
+        "uses_video_pool": False,
+        "auto_switch_paid": False,
+        "status": status,
+        "reason": reason,
+        "quota": quota,
+    }

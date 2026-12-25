@@ -53,7 +53,13 @@ def _kinds() -> list[dict[str, Any]]:
 
 @router.get("/make/options")
 def make_options():
-    return {"kinds": _kinds(), "looks": [{"id": x["id"], "name": x["name"]} for x in casting.looks()]}
+    quick = load_config("quick.json")
+    return {
+        "kinds": _kinds(),
+        "looks": [{"id": x["id"], "name": x["name"]} for x in casting.looks()],
+        "camera_presets": list(quick.get("camera_presets") or []),
+        "style_presets": list(quick.get("style_presets") or []),
+    }
 
 
 class MakeReq(BaseModel):
@@ -65,11 +71,16 @@ class MakeReq(BaseModel):
     ratio: str = Field(default="", pattern=r"^(\d{1,2}:\d{1,2})?$")  # 不写就用设置里的默认画幅
     size: str = ""
     fps: int | None = Field(default=None, ge=1, le=240)
-    seconds: float | None = Field(default=None, gt=0, le=36000)
+    seconds: float | None = Field(default=None, gt=0)
     length: str = ""  # 多图连片每一段的长短，选的是哪一档
-    count: int = Field(default=1, ge=1, le=500)
-    asset_ids: list[str] = Field(default_factory=list, max_length=500)
+    count: int = Field(default=1, ge=1)
+    asset_ids: list[str] = Field(default_factory=list)
     look: str = ""  # 画风
+    camera_preset: str = ""
+    style_preset: str = ""
+    replace_target: str = ""
+    mask_subject: str = ""
+    keyframe_role: str = ""
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
     choice: dict[str, Any] | None = None  # 照以前存下来的模型和工作流做；不写就用现在选的
 
@@ -104,8 +115,12 @@ def _now_picked(db: Session, capability: str) -> dict[str, Any]:
 @router.post("/make")
 async def make(req: MakeReq, db: DbSession):
     """不用先建项目，直接做一张图、一段视频、一句配音或一首音乐。每一份的随机数不同，做好进我的素材。"""
+    quick_cfg = load_config("quick.json")
+    limits = load_config("platform.json").get("studio_limits") or {}
     kind = next((k for k in _kinds() if k["id"] == req.kind), None)
-    if kind is None or req.count > kind["max_count"] or len(req.asset_ids) > kind.get("max_files", 0):
+    max_count = min(int(kind["max_count"]), int(limits.get("max_batch_count", kind["max_count"]))) if kind else 0
+    max_dur = float(limits.get("max_duration_seconds") or 36000)
+    if kind is None or req.count > max_count or len(req.asset_ids) > kind.get("max_files", 0) or (req.seconds is not None and req.seconds > max_dur):
         raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这种做法，或者一次要的太多"})
     if kind.get("needs") and not req.asset_ids:
         raise HTTPException(status_code=422, detail={"code": "need_file", "message": kind["needs"]})
@@ -118,11 +133,38 @@ async def make(req: MakeReq, db: DbSession):
     look = next((x for x in casting.looks() if x["id"] == req.look), None) if kind.get("looks") else None
     if req.look and look is None:
         raise HTTPException(status_code=422, detail={"code": "unknown_look", "message": "没有这种画风"})
+    cam_preset = next((c for c in (quick_cfg.get("camera_presets") or []) if c["id"] == req.camera_preset), None) if req.camera_preset else None
+    if req.camera_preset and cam_preset is None:
+        raise HTTPException(status_code=422, detail={"code": "unknown_camera_preset", "message": f"没有这种运镜预设：{req.camera_preset}"})
+    sty_preset = next((s for s in (quick_cfg.get("style_presets") or []) if s["id"] == req.style_preset), None) if req.style_preset else None
+    if req.style_preset and sty_preset is None:
+        raise HTTPException(status_code=422, detail={"code": "unknown_style_preset", "message": f"没有这种视觉风格预设：{req.style_preset}"})
+    if req.replace_target and kind.get("replace_targets") and req.replace_target not in kind["replace_targets"]:
+        raise HTTPException(status_code=422, detail={"code": "unknown_replace_target", "message": f"不支持的替换目标：{req.replace_target}"})
     params: dict[str, Any] = {"text": req.text} if kind["capability"] == "audio.tts" else {"prompt": req.text}
-    extra = {"negative_prompt": req.negative if kind.get("negative") else "", "control": req.say, "lyrics": req.lyrics, "duration_s": req.seconds if "seconds" in kind else None}
+    extra = {
+        "negative_prompt": req.negative if kind.get("negative") else "",
+        "control": req.say,
+        "lyrics": req.lyrics,
+        "duration_s": req.seconds if "seconds" in kind else None,
+        "subject": req.mask_subject or None,
+        "keyframe_role": req.keyframe_role or None,
+        "replace_target": (req.replace_target or (kind["replace_targets"][0] if kind.get("replace_targets") else "")) or None,
+    }
     params |= {k: v for k, v in extra.items() if v}
+    prompt_clauses: list[str] = []
     if look:
-        params |= {"original_prompt": req.text, "prompt": f"{req.text}\n\n{look['scene']}"}
+        prompt_clauses.append(look["scene"])
+    if cam_preset:
+        params |= {"camera_preset": cam_preset["id"], "camera_motion": cam_preset["motion"]}
+        if cam_preset.get("prompt_clause"):
+            prompt_clauses.append(cam_preset["prompt_clause"])
+    if sty_preset:
+        params["style_preset"] = sty_preset["id"]
+        if sty_preset.get("prompt_clause"):
+            prompt_clauses.append(sty_preset["prompt_clause"])
+    if prompt_clauses and "prompt" in params:
+        params |= {"original_prompt": req.text, "prompt": "\n\n".join([req.text, *prompt_clauses])}
     if "lengths" in kind:
         if req.length not in kind["lengths"]:
             raise HTTPException(status_code=422, detail={"code": "unknown_choice", "message": "没有这一档长短"})
@@ -130,6 +172,9 @@ async def make(req: MakeReq, db: DbSession):
     if "sizes" in kind:
         params |= production.frame(req.ratio or production.load_config("platform.json")["project_defaults"]["aspect"], kind["sizes"].get(req.size) or next(iter(kind["sizes"].values())))
     capability, files = _used(kind, req.asset_ids), req.asset_ids
+    wf_entries = toolbox.flows(capability)
+    if wf_entries and wf_entries[0].get("custom_nodes"):
+        params["custom_nodes"] = list(wf_entries[0]["custom_nodes"])
     if req.fps is not None:
         valid_fps = {round(o["num"] / o["den"]) for o in load_config("platform.json").get("fps_options") or []}
         if valid_fps and req.fps not in valid_fps:

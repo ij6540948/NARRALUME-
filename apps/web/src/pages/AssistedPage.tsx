@@ -16,6 +16,7 @@ import { Blind } from '@/components/Blind';
 import { Compare, Differences, type Side } from '@/components/Compare';
 import { Continuity } from '@/components/Continuity';
 import { Director } from '@/components/Director';
+import { DirectorConsoleButton } from '@/components/DirectorConsolePanel';
 import { NeedsYou, ShotLive } from '@/components/LiveStage';
 import { Frame } from '@/components/Frame';
 import { PlainHint } from '@/components/PlainHint';
@@ -396,7 +397,8 @@ export const AssistedPage: React.FC = () => {
             <h1 className="text-[22px] font-semibold text-[var(--text)]">{t('assisted.title', { defaultValue: 'AI 导演，对话式创作' })}</h1>
             <p className="mt-0.5 text-[13px] text-[var(--muted)]">基于项目《{project.title}》，与 AI 导演协作，延续故事并生成下一镜头。</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <DirectorConsoleButton project={project} activeShot={shot} />
             <button type="button" data-testid="toggle-left-panel" onClick={() => togglePanel(leftPanelRef, setLeftCollapsed)} className={PILL}>
               {leftCollapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
               <span>{leftCollapsed ? t('assisted.showShots', { defaultValue: '显示镜头栏' }) : t('assisted.hideShots', { defaultValue: '收起镜头栏' })}</span>

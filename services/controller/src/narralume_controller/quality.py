@@ -30,6 +30,18 @@ LOOK, SCORE, LIPS, MATCH, SAID = "quality.technical", "quality.score", "quality.
 FILMS = {"render.final", "variant.build"}
 
 
+def quality_policy() -> dict[str, Any]:
+    """Load quality policy & objective-fact boundaries from config/quality_policy.json (提13)."""
+    try:
+        return load_config("quality_policy.json")
+    except FileNotFoundError:
+        return {
+            "decision_authority": "ai_or_human",
+            "tools_report_facts_only": True,
+            "technical_fact_thresholds": {"whole_ratio": 0.95, "frame_tolerance": 1, "short_of": 0.95, "default_auto_redo": 1},
+        }
+
+
 def _spans(text: str, key: str, length: float) -> list[tuple[float, float]]:
     """FFmpeg 写的开始、结束时间配成一段一段；到片尾还没结束的，算到片尾。"""
     marks = [(m[1], float(m[2])) for m in re.finditer(rf"^{re.escape(key)}_(start|end)=([\d.]+)", text, re.M)]
@@ -48,7 +60,11 @@ def look(
     target_frames: int | None = None,
     fps: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
-    cfg, out = load_config("quality.json"), []
+    cfg, policy, out = load_config("quality.json"), quality_policy(), []
+    fact_cfg = policy.get("technical_fact_thresholds") or {}
+    whole_ratio = float(fact_cfg.get("whole_ratio", 0.95))
+    frame_tol = int(fact_cfg.get("frame_tolerance", 1))
+    short_of = float(fact_cfg.get("short_of", cfg["short_of"]))
     for c in cfg["checks"]:
         if c.get("when") == "lines" and not lines or film and "film" not in c or c.get("film_only") and not film:
             continue
@@ -57,12 +73,12 @@ def look(
         if c["file"] not in files:  # 根本没有声音
             longest = (0.0, length)
         took = longest[1] - longest[0]
-        bad = took >= length * 0.95 if c.get("whole") else took > c["film" if film else "more_than_s"]
+        bad = took >= length * whole_ratio if c.get("whole") else took > c["film" if film else "more_than_s"]
         out.append({"id": c["id"], "name": c["name"], "ok": not bad, "detail": f"第 {longest[0]:.1f} 秒起，{took:.1f} 秒" if bad and not c.get("whole") else "", **{k: True for k in ("soft", "ask_user") if c.get(k)}})
     if film and target_frames is not None and fps is not None:
         actual = media_frames(length, fps)
         diff = actual - int(target_frames)
-        matched = abs(diff) <= 1
+        matched = abs(diff) <= frame_tol
         out.append({
             "id": "duration_match",
             "name": "成片总时长与目标不符",
@@ -74,7 +90,7 @@ def look(
         jumps = re.findall(rf"^{re.escape(cfg['jump']['key'])}=([\d.]+)", files.get(cfg["jump"]["file"], ""), re.M)
         out.append({"id": "jump", "name": cfg["jump"]["name"], "ok": not jumps, "detail": f"第 {float(jumps[0]):.1f} 秒" if jumps else ""})
         if wanted:
-            out.append({"id": "short", "name": "比要的短", "ok": length >= wanted * cfg["short_of"], "detail": f"要 {wanted:.1f} 秒，出了 {length:.1f} 秒"})
+            out.append({"id": "short", "name": "比要的短", "ok": length >= wanted * short_of, "detail": f"要 {wanted:.1f} 秒，出了 {length:.1f} 秒"})
     return out
 
 
@@ -266,7 +282,8 @@ def _keep_best(db: Session, shot: ShotModel) -> None:
 
 def chances(project: ProjectModel) -> int:
     """一个镜头最多自动重拍几次。"""
-    return int(project.settings.get("auto_redo", load_config("quality.json")["redo"]["default"]))
+    default_redo = int((quality_policy().get("technical_fact_thresholds") or {}).get("default_auto_redo", load_config("quality.json")["redo"]["default"]))
+    return int(project.settings.get("auto_redo", default_redo))
 
 
 def next_round(db: Session, project: ProjectModel, run_id: str, existing: dict[str, JobModel], remake: Any = None, by_ai: bool = False) -> list[JobModel]:
@@ -343,7 +360,15 @@ def delivery(db: Session, project: ProjectModel) -> dict[str, Any] | None:
         missing.append(f"AI 没有审成片：{why}")
     seen_ok = bool(film.get("seen")) and film.get("seen_asset_id", film["asset_id"]) == film["asset_id"] and not hard_missing
     state = "checking" if busy else "wrong" if hard_missing else "seen" if seen_ok else "wrong" if wrong else "unchecked" if missing else "ok"
-    return {"asset_id": film["asset_id"], "state": state, "reasons": [*wrong, *missing], "said": (project.settings.get("review") or {}).get("overall", "")}
+    pol = quality_policy()
+    return {
+        "asset_id": film["asset_id"],
+        "state": state,
+        "reasons": [*wrong, *missing],
+        "said": (project.settings.get("review") or {}).get("overall", ""),
+        "decision_authority": pol.get("decision_authority", "ai_or_human"),
+        "tools_report_facts_only": bool(pol.get("tools_report_facts_only", True)),
+    }
 
 
 def _locate_media_tool(name: str) -> str | None:
@@ -454,6 +479,7 @@ def check_film(
     freeze_spans = _spans(filter_files.get("video.txt", ""), "lavfi.freezedetect.freeze", duration_s)
     frac = Fraction(fps_rational) if "/" in fps_rational else Fraction(fps_float).limit_denominator(1001)
     checks = look(filter_files, duration_s, None, False, film=True, target_frames=target_frames, fps=fps or {"num": frac.numerator, "den": frac.denominator}) if decode_ok else []
+    pol = quality_policy()
     out: dict[str, Any] = {
         "ok": decode_ok and all(c["ok"] or c.get("soft") or c.get("ask_user") for c in checks),
         "decode_ok": decode_ok, "fps": fps_float, "fps_rational": fps_rational,
@@ -461,6 +487,8 @@ def check_film(
         "black_frames": int(round(sum(max(0.0, b - a) for a, b in black_spans) * fps_float)),
         "freeze_frames": int(round(sum(max(0.0, b - a) for a, b in freeze_spans) * fps_float)),
         "black_spans": black_spans, "freeze_spans": freeze_spans, "probe_tool": probe_tool, "checks": checks,
+        "decision_authority": pol.get("decision_authority", "ai_or_human"),
+        "tools_report_facts_only": bool(pol.get("tools_report_facts_only", True)),
     }
     if decode_error:
         out["error"] = decode_error

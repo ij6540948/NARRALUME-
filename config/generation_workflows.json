@@ -164,7 +164,8 @@
     "video2x-smooth": "RIFE 快速补帧",
     "flux3-klein": "FLUX.3 小模型（AMD 也能画）",
     "redo-part": "首尾两帧之间重演",
-    "wan-keyframes": "Wan 2.2 多图连片"
+    "wan-keyframes": "Wan 2.2 多图连片",
+    "wan-animate-replace": "WanAnimate 元素替换复刻"
   },
   "capabilities": {
     "video.generate": [
@@ -1410,6 +1411,214 @@
         },
         "slots": {}
       }
+    ],
+    "video.condition": [
+      {
+        "model": "minimax-h3-control",
+        "template": "video_minimax_h3_fun_controlnet_union",
+        "custom_nodes": [
+          "comfyui_controlnet_aux"
+        ],
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
+        "inputs": {
+          "video": [
+            "174.file"
+          ]
+        },
+        "slots": {
+          "prompt": "136.prompt",
+          "length": "136.length",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "camera-path",
+        "template": "uni3c",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
+        "inputs": {
+          "image": [
+            "image_start"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt",
+          "camera": "model_mode",
+          "fps": "force_fps"
+        },
+        "set": {
+          "image_prompt_type": "S"
+        },
+        "forms": {
+          "resolution": "{width}x{height}"
+        }
+      }
+    ],
+    "video.inpaint": [
+      {
+        "model": "void",
+        "template": "utility_void_video_inpainting",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
+        "inputs": {
+          "video": [
+            "4.file"
+          ]
+        },
+        "slots": {
+          "subject": "167.sam3_text_prompt",
+          "prompt": "167.positive_prompt",
+          "duration_s": "167.duration_seconds",
+          "seed": "167.noise_seed"
+        }
+      },
+      {
+        "model": "ltx-clean-text",
+        "template": "template_ltx2_3_lora_remove_subtitles_from_video",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
+        "inputs": {
+          "video": [
+            "5160.file"
+          ]
+        },
+        "slots": {
+          "seed": "5161.noise_seed"
+        }
+      }
+    ],
+    "image.keyframe": [
+      {
+        "model": "minimax-h3-image",
+        "template": "image_minimax_h3_t2i",
+        "min_vram_gb": 12,
+        "max_megapixels": 4.19,
+        "inputs": {},
+        "slots": {
+          "prompt": "58.text",
+          "seed": "58.noise_seed",
+          "aspect_ratio": "79.aspect_ratio",
+          "megapixels": "79.megapixels"
+        }
+      },
+      {
+        "model": "qwen-image-2.1",
+        "template": "image_qwen_image_2_1_image_edit",
+        "min_vram_gb": 12,
+        "max_megapixels": 4.19,
+        "inputs": {
+          "image": [
+            "470.image"
+          ]
+        },
+        "slots": {
+          "prompt": "459.prompt",
+          "negative_prompt": "459.negative_prompt",
+          "seed": "459.seed",
+          "width": "459.width",
+          "height": "459.height"
+        }
+      },
+      {
+        "model": "z-image-turbo",
+        "template": "image_z_image_turbo",
+        "min_vram_gb": 6,
+        "max_megapixels": 4.19,
+        "inputs": {},
+        "slots": {
+          "prompt": "57.text",
+          "width": "57.width",
+          "height": "57.height",
+          "seed": "57.seed"
+        }
+      }
+    ],
+    "video.replace_element": [
+      {
+        "model": "wan-animate-replace",
+        "template": "video_wan2_2_animate_replace",
+        "custom_nodes": [
+          "ComfyUI-WanAnimatePreprocess",
+          "ComfyUI-WanVideoWrapper"
+        ],
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
+        "inputs": {
+          "video": [
+            "139.file"
+          ],
+          "image": [
+            "137.image"
+          ]
+        },
+        "slots": {
+          "prompt": "138.value",
+          "replace_target": "138.replace_target",
+          "duration_s": "132.value",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "model": "minimax-h3-swap",
+        "template": "video_minimax_h3_character_swap",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
+        "inputs": {
+          "video": [
+            "139.file"
+          ],
+          "image": [
+            "137.image"
+          ]
+        },
+        "slots": {
+          "prompt": "138.value",
+          "duration_s": "132.value",
+          "seed": "129.noise_seed",
+          "aspect_ratio": "115.aspect_ratio",
+          "megapixels": "115.megapixels"
+        }
+      },
+      {
+        "engine": "wangp",
+        "model": "say-edit-ref",
+        "template": "edit_video/Kiwi Edit Instruct-Reference 5B",
+        "native_fps": 24,
+        "min_vram_gb": 15,
+        "max_megapixels": 2.07,
+        "inputs": {
+          "video": [
+            "video_guide"
+          ],
+          "image": [
+            "image_refs[]"
+          ]
+        },
+        "slots": {
+          "prompt": "prompt",
+          "seed": "seed",
+          "negative_prompt": "negative_prompt",
+          "fps": "force_fps"
+        },
+        "forms": {
+          "video_length": "{duration_s}s",
+          "resolution": "{width}x{height}"
+        }
+      }
     ]
   },
   "loras": {
@@ -1540,6 +1749,20 @@
         "视频编辑",
         "视频转视频",
         "角色替换"
+      ],
+      "video.condition": [
+        "运动控制"
+      ],
+      "video.inpaint": [
+        "视频编辑"
+      ],
+      "video.replace_element": [
+        "角色替换",
+        "视频编辑"
+      ],
+      "image.keyframe": [
+        "文生图",
+        "图片编辑"
       ],
       "enhance.video": [
         "视频超分辨率"

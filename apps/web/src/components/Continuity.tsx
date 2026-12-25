@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Loader2, Plus, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, Plus, Users, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { formatSeconds, fpsOf } from '@/lib/time';
-import type { ContinuityRecord, LengthPlan, ProjectRecord, ShotState } from '@/lib/types';
+import { sanitizeVisibleText, type ContinuityRecord, type LengthPlan, type MultiCharContinuityResponse, type ProjectRecord, type ShotState } from '@/lib/types';
 import { useStudioStore } from '@/store/useStudioStore';
 
 const PILL = 'flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40';
@@ -169,8 +169,10 @@ const Length: React.FC<{ project: ProjectRecord; length: ContinuityRecord['lengt
 
 /** 场记：前后接不接得上、每个镜头谁是什么样子、总时长对不对。 */
 export const Continuity: React.FC<{ project: ProjectRecord }> = ({ project }) => {
+  const { t } = useTranslation();
   const { updateShot, selectProject, setToast } = useStudioStore();
   const cache = useQueryClient();
+  const [multiCheck, setMultiCheck] = useState<MultiCharContinuityResponse | null>(null);
   const queryKey = ['continuity', project.id, project.current_revision];
   const { data, error } = useQuery({ queryKey, queryFn: () => narralumeApi.continuity(project.id) });
   const act = useMutation({
@@ -181,11 +183,102 @@ export const Continuity: React.FC<{ project: ProjectRecord }> = ({ project }) =>
     },
     onError: (err) => setToast(err.message),
   });
+  const multiCharAct = useMutation({
+    mutationFn: () => narralumeApi.checkMultiCharContinuity(project.id),
+    onSuccess: (res) => {
+      setMultiCheck(res);
+      setToast(
+        t('continuity.multiCheckDone', {
+          shots: res.shots_checked,
+          issues: res.issues.length,
+          defaultValue: '已核查 {{shots}} 个镜头，发现 {{issues}} 项体态或多人同场风险',
+        }),
+      );
+    },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
+  });
   if (error) return <p role="alert" className="text-[12.5px]">{error.message}</p>;
   if (!data) return null;
   return (
     <div data-testid="continuity" className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
       <Length project={project} length={data.length} />
+      <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">
+            {t('continuity.multiCheckHint', { defaultValue: '一键核查角色多角度体态比例覆盖，以及多人同场镜头的身份、对白归属、站位与景别记录。' })}
+          </p>
+          <button
+            type="button"
+            data-testid="multi-char-check-btn"
+            disabled={multiCharAct.isPending || !data.shots.length}
+            onClick={() => multiCharAct.mutate()}
+            className={`${PILL} shrink-0`}
+          >
+            {multiCharAct.isPending ? <Spin /> : <Users className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />}
+            <span>{t('continuity.multiCheckBtn', { defaultValue: '体态与多人同场核查' })}</span>
+          </button>
+        </div>
+        {multiCheck && (
+          <div data-testid="multi-char-check-result" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-3 text-[12px]">
+            <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+              <span className="metric-num rounded-md bg-[var(--surface)] px-2 py-0.5 text-[var(--text)]">核查 {multiCheck.shots_checked} 镜</span>
+              <span className="metric-num rounded-md bg-[var(--surface)] px-2 py-0.5 text-[var(--text)]">角色 {multiCheck.body_checks.length} 位</span>
+              <span className="metric-num rounded-md bg-[var(--surface)] px-2 py-0.5 text-[var(--text)]">多人同场 {multiCheck.multi_char_shots.length} 镜</span>
+              <span className={`metric-num rounded-md px-2 py-0.5 font-medium ${multiCheck.issues.length ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 'bg-[var(--success-soft)] text-[var(--success)]'}`}>
+                {multiCheck.issues.length ? `风险 ${multiCheck.issues.length} 项` : '全部核验通过'}
+              </span>
+            </div>
+            {multiCheck.body_checks.length > 0 && (
+              <ul className="space-y-1">
+                {multiCheck.body_checks.map((b) => (
+                  <li key={b.character} className="rounded-lg bg-[var(--surface)] px-2.5 py-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-[var(--text)]">{sanitizeVisibleText(b.character)}</span>
+                      <span className={b.ok ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>
+                        {b.ok ? `体态与视角完整（${b.angle_count} 视角）` : `待补全（${b.angle_count} 视角）`}
+                      </span>
+                    </div>
+                    {b.issues.map((msg, i) => (
+                      <p key={i} className="mt-0.5 text-[11.5px] text-[var(--muted)]">{sanitizeVisibleText(msg)}</p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {multiCheck.multi_char_shots.length > 0 && (
+              <ul className="space-y-1">
+                {multiCheck.multi_char_shots.map((ms) => (
+                  <li key={ms.shot_id} className="space-y-1 rounded-lg bg-[var(--surface)] px-2.5 py-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-medium text-[var(--text)]">第 {ms.order} 镜 {sanitizeVisibleText(ms.title)}</span>
+                      <span className="text-[11px] text-[var(--muted)]">{ms.characters.join('、')}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      <span className={`rounded px-1.5 py-0.5 ${ms.identity_ok ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>身份绑定</span>
+                      <span className={`rounded px-1.5 py-0.5 ${ms.dialogue_attribution_ok ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>对白归属</span>
+                      <span className={`rounded px-1.5 py-0.5 ${ms.blocking_recorded ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>站位记录</span>
+                      <span className={`rounded px-1.5 py-0.5 ${ms.framing_recorded ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>景别机位</span>
+                    </div>
+                    {ms.issues.map((msg, i) => (
+                      <p key={i} className="text-[11.5px] text-[var(--muted)]">{sanitizeVisibleText(msg)}</p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {multiCheck.uncertain_items.length > 0 && (
+              <div className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-2.5 py-2 text-[11.5px] text-[var(--warning)]">
+                <p className="font-medium">不确定项（需人工复核）：</p>
+                <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+                  {multiCheck.uncertain_items.map((u, i) => (
+                    <li key={i}>{u.name ? `${u.name}：` : u.order ? `第 ${u.order} 镜：` : ''}{sanitizeVisibleText(u.reason)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <div className="flex items-center justify-between gap-3">
         <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">衣服、伤、道具、站位这些要前后接上的，记在每个镜头上，出片时照着画。</p>
         <button type="button" data-testid="continuity-ask" disabled={act.isPending || !data.shots.length} onClick={() => act.mutate(() => narralumeApi.checkContinuity(project.id, ''))} className={`${PILL} shrink-0`}>

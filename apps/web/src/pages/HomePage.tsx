@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, FileText, History, Paperclip, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowRight, FileText, History, Paperclip, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useTranslation } from 'react-i18next';
 
@@ -9,6 +9,7 @@ import { AppShell } from '@/components/AppShell';
 import { Frame } from '@/components/Frame';
 import { OpticalModeArt } from '@/components/OpticalModeIcons';
 import { PlainHint } from '@/components/PlainHint';
+import { ProductionSetupWizard } from '@/components/ProductionSetupWizard';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
@@ -32,6 +33,7 @@ export const HomePage: React.FC = () => {
   const [usingRecent, setUsingRecent] = useState(false);
   const [draftSettings, setDraftSettings] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const mediaRef = useRef<HTMLInputElement>(null);
@@ -262,16 +264,28 @@ export const HomePage: React.FC = () => {
                 <Mic label={t('home.voiceInput', { defaultValue: '口述' })} />
               </div>
 
-              <button
-                type="button"
-                data-testid="home-start-button"
-                disabled={busy}
-                onClick={() => void handleStart()}
-                className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium"
-              >
-                <span>{busy ? t('home.creating', { defaultValue: '正在创建…' }) : t('home.startCreating', { defaultValue: '开始创作' })}</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  data-testid="home-wizard-button"
+                  disabled={busy}
+                  onClick={() => setWizardOpen(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-raised)]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>{t('home.setupWizard', { defaultValue: '分步配好再自动做' })}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="home-start-button"
+                  disabled={busy}
+                  onClick={() => void handleStart()}
+                  className="btn-iris flex items-center gap-2 rounded-full px-6 py-2 text-[14px] font-medium"
+                >
+                  <span>{busy ? t('home.creating', { defaultValue: '正在创建…' }) : t('home.startCreating', { defaultValue: '开始创作' })}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -371,6 +385,7 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </div>
+      <ProductionSetupWizard open={wizardOpen} onOpenChange={setWizardOpen} initialPrompt={prompt} initialFiles={files} />
     </AppShell>
   );
 };

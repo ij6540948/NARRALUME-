@@ -1,0 +1,50 @@
+{
+  "说明": "内置导演与编剧方法库（补05）：涵盖短剧、广告、纪录、动画四大类型；用户自定义导演风格保存在 preferences/director_methods.json。",
+  "version": "1.0.0",
+  "methods": [
+    {
+      "id": "short_drama",
+      "name": "短剧强冲突快节奏",
+      "genre": "short_drama",
+      "description": "黄金三秒强钩子、高密度情绪反转与卡点留悬念，适合竖屏/横屏快节奏多集剧情短剧。",
+      "pacing": "2-4 秒一镜，开场 3 秒亮矛盾，每 15-20 秒推进一次局势反转，结尾留强钩子",
+      "camera_language": "大量近景/特写抓微表情与眼神，过肩正反打推进对手戏，情绪爆发前推镜加压",
+      "story_structure": "钩子开场 → 冲突升级 → 信息差反转 → 爽点兑现 → 下集悬念",
+      "prompt_guidelines": "强调人物视线方向、服化道连贯与情绪递进，台词短促有力不解释背景。",
+      "builtin": true
+    },
+    {
+      "id": "commercial",
+      "name": "广告与品牌大片",
+      "genre": "commercial",
+      "description": "围绕核心卖点打造高记忆度视觉锤、质感打光与节奏化卡点转场，适合产品片与品牌形象片。",
+      "pacing": "前 2 秒视觉吸睛，中段 3 组卖点快速证明，尾段定格品牌标识与行动号召",
+      "camera_language": "微距特写表现材质与工艺，平滑环绕/推拉镜头突出产品主体，高对比质感布光",
+      "story_structure": "痛点/氛围引入 → 主体惊艳亮相 → 场景化价值验证 → 记忆点收尾",
+      "prompt_guidelines": "精准锁定产品外观与配色一致性，镜头运动丝滑克制，画质优先。",
+      "builtin": true
+    },
+    {
+      "id": "documentary",
+      "name": "纪录与纪实叙事",
+      "genre": "documentary",
+      "description": "以真实人物观察、环境细节与访谈/旁白交织推进故事，克制运镜保留现场呼吸感。",
+      "pacing": "4-8 秒中长镜头留足观察空间，空镜与环境音承上启下，避免过度花哨剪辑",
+      "camera_language": "自然光与实景空间交代，肩扛轻跟拍贴近人物，固定机位记录真实停顿",
+      "story_structure": "现场切入 → 人物困境与日常 → 关键事件见证 → 留白余韵",
+      "prompt_guidelines": "坚持真实质感、自然肤色与环境细节，不虚构未查证事实或数字。",
+      "builtin": true
+    },
+    {
+      "id": "animation",
+      "name": "动画与风格化演艺",
+      "genre": "animation",
+      "description": "发挥夸张表演张力、高识别度配色与自由机位调度，适合二维番剧、国风三维与角色动画。",
+      "pacing": "动静结合：文戏稳守构图与氛围，动作戏采用紧紧松（连串特写接大景释放）",
+      "camera_language": "大透视广角与流畅跟拍，清晰剪影与色块分层，关键动作帧强化预备与缓冲",
+      "story_structure": "世界观速立 → 角色目标受阻 → 动作/情绪高潮 → 风格化收束",
+      "prompt_guidelines": "严格锁死角色造型三视图与色板风格，动作路径清晰不穿模。",
+      "builtin": true
+    }
+  ]
+}

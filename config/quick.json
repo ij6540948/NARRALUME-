@@ -140,6 +140,219 @@
       "hint": "想唱成什么样？比如：女声，民谣，木吉他，慢",
       "lyrics": "歌词，一行一句",
       "max_count": 100
+    },
+    {
+      "id": "condition",
+      "name": "运镜与动作控制",
+      "capability": "video.condition",
+      "with_files": "video.condition",
+      "accept": "video/*,image/*",
+      "min_files": 1,
+      "max_files": 4,
+      "needs": "先放一段参考动作/深度视频或首帧图",
+      "hint": "按参考视频的运镜、姿势或深度结构生成新画面",
+      "shot_sizes": [
+        "480p",
+        "720p",
+        "1080p"
+      ],
+      "seconds": [
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ],
+      "negative": false,
+      "max_count": 100,
+      "looks": true,
+      "supports_camera": true
+    },
+    {
+      "id": "inpaint",
+      "name": "视频局部修补",
+      "capability": "video.inpaint",
+      "with_files": "video.inpaint",
+      "accept": "video/*,image/*",
+      "min_files": 1,
+      "max_files": 2,
+      "needs": "先放一段需要局部修补的视频（可附遮罩图）",
+      "hint": "说明要消除或局部重绘的区域与内容，其余画面保持原样",
+      "shot_sizes": [
+        "480p",
+        "720p",
+        "1080p"
+      ],
+      "seconds": [
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ],
+      "negative": true,
+      "max_count": 100,
+      "looks": false
+    },
+    {
+      "id": "keyframe",
+      "name": "首尾关键帧",
+      "capability": "image.keyframe",
+      "with_files": "image.keyframe",
+      "accept": "image/*",
+      "max_files": 4,
+      "hint": "生成首帧、尾帧或动作锚点关键帧图，供视频连贯过渡",
+      "sizes": {
+        "标准": 1.05,
+        "高清": 2.07,
+        "超清": 4.19
+      },
+      "negative": true,
+      "max_count": 100,
+      "looks": true
+    },
+    {
+      "id": "replace_element",
+      "name": "元素替换复刻",
+      "capability": "video.replace_element",
+      "with_files": "video.replace_element",
+      "accept": "video/*,image/*",
+      "min_files": 2,
+      "max_files": 4,
+      "ordered": true,
+      "needs": "按顺序放 1 段原片视频和至少 1 张替换人物/商品/场景参考图",
+      "hint": "保留原片动作与镜头运动，只换人、换商品或换场景",
+      "shot_sizes": [
+        "480p",
+        "720p",
+        "1080p"
+      ],
+      "seconds": [
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ],
+      "replace_targets": [
+        "character",
+        "product",
+        "scene"
+      ],
+      "negative": false,
+      "max_count": 100,
+      "looks": true
+    }
+  ],
+  "camera_presets": [
+    {
+      "id": "push",
+      "label": "缓推（Push In）",
+      "motion": "dolly_in",
+      "preview_hint": "镜头平稳向前推进，逐步放大主体情绪与细节",
+      "prompt_clause": "smooth slow dolly push-in toward the subject, building emotional focus"
+    },
+    {
+      "id": "pull",
+      "label": "拉远（Pull Out）",
+      "motion": "dolly_out",
+      "preview_hint": "镜头向后匀速拉远，交代人物与周遭空间关系",
+      "prompt_clause": "steady dolly pull-out revealing the surrounding environment and scale"
+    },
+    {
+      "id": "pan",
+      "label": "横摇（Pan）",
+      "motion": "pan_horizontal",
+      "preview_hint": "机位固定不动，镜头水平摇移扫视空间或视线落点",
+      "prompt_clause": "controlled horizontal camera pan across the scene from a locked tripod"
+    },
+    {
+      "id": "truck",
+      "label": "侧移（Truck）",
+      "motion": "truck_lateral",
+      "preview_hint": "机位沿滑轨平行横移，产生前景与背景视差层次",
+      "prompt_clause": "smooth lateral tracking shot along a slider with rich foreground parallax"
+    },
+    {
+      "id": "orbit",
+      "label": "环绕（Orbit）",
+      "motion": "arc_orbit",
+      "preview_hint": "镜头围绕主体弧线环绕，突出戏剧张力与立体轮廓",
+      "prompt_clause": "cinematic arc orbit smoothly circling around the central subject"
+    },
+    {
+      "id": "follow",
+      "label": "跟拍（Follow）",
+      "motion": "tracking_follow",
+      "preview_hint": "机位紧随人物奔跑或行走节奏同步移动，增强临场感",
+      "prompt_clause": "dynamic gimbal follow tracking shot matching the subject movement"
+    },
+    {
+      "id": "overhead",
+      "label": "俯拍（Overhead）",
+      "motion": "top_down_crane",
+      "preview_hint": "高位垂直俯视或摇臂升俯，呈现全局构图与压迫感",
+      "prompt_clause": "high-angle overhead crane view looking down with clear geometric framing"
+    },
+    {
+      "id": "static",
+      "label": "固定（Static）",
+      "motion": "locked_off",
+      "preview_hint": "三脚架完全固定机位，靠内部表演与光线变化推进画面",
+      "prompt_clause": "rock-steady locked-off static camera frame with natural internal motion"
+    }
+  ],
+  "style_presets": [
+    {
+      "id": "short_drama_noir",
+      "label": "短剧冷峻",
+      "category": "drama",
+      "preview_hint": "冷青暗调、强明暗反差、锋利轮廓光，适合悬疑与强冲突短剧",
+      "prompt_clause": "high-contrast cool cinematic lighting, crisp rim light, tense modern short-drama look"
+    },
+    {
+      "id": "commercial_gloss",
+      "label": "广告质感",
+      "category": "commercial",
+      "preview_hint": "通透棚拍质感、纯净高光与细腻材质反射，适合品牌与产品片",
+      "prompt_clause": "polished commercial studio lighting, ultra-clean highlights, rich tactile material detail"
+    },
+    {
+      "id": "documentary_real",
+      "label": "纪录写实",
+      "category": "documentary",
+      "preview_hint": "自然现场光、真实肤色与轻微呼吸感，呈现纪实可信度",
+      "prompt_clause": "naturalistic available light, authentic skin texture, candid documentary cinematography"
+    },
+    {
+      "id": "anime_cel",
+      "label": "动画赛璐珞",
+      "category": "animation",
+      "preview_hint": "利落手绘线条、明快赛璐珞色块与透亮光斑，适合二次元番剧",
+      "prompt_clause": "crisp anime cel shading, clean hand-drawn line art, luminous stylized palette"
+    },
+    {
+      "id": "film_grain",
+      "label": "胶片颗粒",
+      "category": "cinematic",
+      "preview_hint": "35mm 胶片温润肤色、柔和暗部过渡与有机细颗粒质感",
+      "prompt_clause": "35mm celluloid film texture, gentle highlight roll-off, subtle organic film grain"
+    },
+    {
+      "id": "guofeng_cinematic",
+      "label": "国风质感",
+      "category": "stylized",
+      "preview_hint": "东方水墨留白与温润矿石色板，适合古风与国漫影视",
+      "prompt_clause": "oriental cinematic color palette, atmospheric mist, refined traditional Chinese aesthetics"
     }
   ]
 }

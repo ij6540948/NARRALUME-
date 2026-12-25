@@ -1,6 +1,9 @@
 /** 每种任务给人看的名字。 */
 export const JOB_NAMES: Record<string, string> = {
   'video.generate': '出镜头',
+  'video.condition': '运镜与动作控制',
+  'video.inpaint': '局部画面修补',
+  'video.replace_element': '换人换品换景',
   'video.extend': '接着往下拍',
   'video.retake': '重拍一段',
   'enhance.video': '放大变清晰',
@@ -8,6 +11,7 @@ export const JOB_NAMES: Record<string, string> = {
   'video.depth': '测远近',
   'video.pose': '认动作',
   'image.generate': '画图',
+  'image.keyframe': '首尾关键帧',
   'image.edit': '改图',
   'image.angles': '画各个角度',
   'image.layered': '拆图层',

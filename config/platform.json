@@ -279,5 +279,15 @@
         "minimax-h3@wangp"
       ]
     }
+  },
+  "studio_limits": {
+    "max_batch_count": 500,
+    "max_duration_seconds": 36000,
+    "max_shots_per_episode": 500,
+    "max_episodes_per_series": 200,
+    "max_batch_reshoot_shots": 200,
+    "max_reference_assets": 500,
+    "cognition_session_default_budget_calls": 200,
+    "cognition_session_default_budget_tokens": 500000
   }
 }

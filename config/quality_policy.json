@@ -1,0 +1,37 @@
+{
+  "说明": "质量底线与客观事实尺度配置（提13 / A20-15）：工具只负责客观测量与红线兜底，最终艺术与交付判定交由外接 AI 或人类审核。",
+  "version": "1.0.0",
+  "decision_authority": "ai_or_human",
+  "tools_report_facts_only": true,
+  "fallback_note": "工具只测量客观事实（黑屏、卡帧、静音、帧数偏差、解码状态等），合不合格由 AI 审片或人类拍板；仅当 AI 不可用或自动调参触及质量底线时启用本配置红线。",
+  "technical_fact_thresholds": {
+    "whole_ratio": 0.95,
+    "frame_tolerance": 1,
+    "short_of": 0.95,
+    "default_auto_redo": 1
+  },
+  "auto_tune": {
+    "allow_drop_below_floor": false,
+    "min_steps": 12,
+    "max_steps": 60,
+    "default_steps": 24,
+    "min_cfg": 2.5,
+    "max_cfg": 12.0,
+    "default_cfg": 5.5,
+    "min_megapixels": 0.41,
+    "max_megapixels": 4.19,
+    "vram_fit_megapixels_floor": 0.41,
+    "min_quality_floor": 75.0,
+    "estimated_quality_per_step": 2.5,
+    "step_deltas": {
+      "speed": -4,
+      "quality": 6,
+      "vram_fit": -2
+    },
+    "cfg_deltas": {
+      "speed": 0.0,
+      "quality": 0.5,
+      "vram_fit": 0.0
+    }
+  }
+}

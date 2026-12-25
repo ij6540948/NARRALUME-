@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowLeft, Box, ImagePlus, Info, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, Trash2, WandSparkles, Workflow, X } from 'lucide-react';
+import { ArrowLeft, Box, Camera, ImagePlus, Info, Paperclip, RotateCcw, SlidersHorizontal, Sparkles, Square, Trash2, WandSparkles, Workflow, X } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
@@ -10,20 +10,42 @@ import { Link, useNavigate } from 'react-router-dom';
 import { RightClick } from '@/components/Actions';
 import { AppShell } from '@/components/AppShell';
 import { Better } from '@/components/Better';
+import { CameraStylePicker, CAMERA_MOTION_PRESETS, VISUAL_STYLE_SWATCHES, type CameraMotionId } from '@/components/CameraStylePicker';
 import { Frame } from '@/components/Frame';
 import { HowMade } from '@/components/HowMade';
 import { PlainHint } from '@/components/PlainHint';
 import { StageKit } from '@/components/StageKit';
+import { StudioSelect } from '@/components/StudioControls';
 import { Waveform } from '@/components/WaveformTrack';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { Mic } from '@/components/Voice';
 import { narralumeApi } from '@/lib/api';
-import type { JobRecord, MakeAsk, MakeKind } from '@/lib/types';
+import { sanitizeVisibleText, type JobRecord, type MakeAsk, type MakeKind } from '@/lib/types';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
 import { Amount, Choice, HoverVideo, Option, PILL, PRIMARY, Ring, Spin } from './media/ui';
 
 const MADE_VIRTUAL_THRESHOLD = 24;
+const EXTENDED_STUDIO_KINDS: MakeKind[] = [
+  { id: 'condition', name: '运镜与动作', capability: 'video.condition', with_files: 'video.condition', accept: 'image/*', max_files: 4, hint: '描述主体动作与镜头运动，或直接点选下方运镜轨迹与风格样片', sizes: { '480p': 0.4, '720p': 0.92, '1080p': 2.07 }, seconds: [4, 5, 6, 8, 10], negative: false, max_count: 20, looks: true },
+  { id: 'inpaint', name: '局部修补', capability: 'video.inpaint', with_files: 'video.inpaint', accept: 'video/*,image/*', max_files: 3, needs: '先放需要修补的视频或参考图', hint: '说明局部要擦除、补全或替换的画面细节，其余区域保持一致', sizes: { '480p': 0.4, '720p': 0.92, '1080p': 2.07 }, seconds: [4, 5, 6, 8], negative: false, max_count: 20, looks: true },
+  { id: 'keyframe', name: '首尾关键帧', capability: 'image.keyframe', with_files: 'image.keyframe', accept: 'image/*', max_files: 4, ordered: true, hint: '描述首帧到尾帧的构图、光影与主体姿态，输出连贯关键帧', sizes: { 标准: 1.05, 高清: 2.07, 超清: 4.19 }, negative: true, max_count: 20, looks: true },
+  { id: 'replace_element', name: '换人换品换景', capability: 'video.replace_element', with_files: 'video.replace_element', accept: 'video/*,image/*', max_files: 4, needs: '放原片与要换进去的人物/商品/场景参考图', hint: '保留原片动作与运镜，说明要替换的人物、商品或场景细节', sizes: { '480p': 0.4, '720p': 0.92, '1080p': 2.07 }, seconds: [4, 5, 6, 8, 10], negative: false, max_count: 20, looks: true },
+];
+const REPLACE_TARGETS = [
+  { value: 'character', label: '换人物（保留动作）' },
+  { value: 'product', label: '换商品（保留镜头）' },
+  { value: 'scene', label: '换场景（保留前景）' },
+];
+const MOTION_TO_BACKEND: Record<string, string> = {
+  dolly_in: 'push', dolly_out: 'pull', pan: 'pan', truck: 'truck',
+  orbit: 'orbit', follow: 'follow', overhead: 'overhead', static: 'static',
+};
+const SWATCH_TO_BACKEND: Record<string, string> = {
+  cinematic_realism: 'commercial_gloss', urban_night: 'short_drama_noir', ink_wash: 'guofeng_cinematic',
+  warm_film: 'film_grain', cyber_neon: 'short_drama_noir', fresh_daylight: 'commercial_gloss',
+  doc_cool: 'documentary_real', stylized_anime: 'anime_cel',
+};
 
 /** 不用先建项目：直接做一张图、一段视频、一句配音或一首音乐。 */
 const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: string }>; start?: Partial<MakeAsk>; onMade: () => void; onFill: (asked: MakeAsk) => void }> = ({ kinds, looks, start: filled, onMade, onFill }) => {
@@ -32,12 +54,18 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
   const platform = usePlatformOptions().data;
   const aspects = platform?.aspects ?? [];
   const fpsOptions = platform?.fps_options ?? [];
-  const [id, setId] = useState<MakeKind['id']>(filled?.kind ?? 'image');
-  const kind = kinds.find((k) => k.id === id)!;
+  const allKinds = [...kinds, ...EXTENDED_STUDIO_KINDS.filter((ex) => !kinds.some((k) => k.id === ex.id || k.capability === ex.capability))];
+  const [id, setId] = useState<MakeKind['id']>(filled?.kind ?? allKinds[0]?.id ?? 'image');
+  const kind = allKinds.find((k) => k.id === id) ?? allKinds[0];
+  const isBackendMakeKind = kinds.some((k) => k.id === kind.id);
   const [text, setText] = useState(filled?.text ?? '');
   const [more, setMore] = useState(filled?.say || filled?.lyrics || filled?.negative || '');
   const [picked, setRatio] = useState(filled?.ratio ?? '');
   const [look, setLook] = useState(filled?.look ?? '');
+  const [cameraMotion, setCameraMotion] = useState<CameraMotionId | ''>('');
+  const [styleSwatch, setStyleSwatch] = useState('');
+  const [showVisualPicker, setShowVisualPicker] = useState(false);
+  const [replaceTarget, setReplaceTarget] = useState('character');
   const [choice, setChoice] = useState(filled?.choice ?? null); // 照以前存下来的模型和工作流做
   const [seedInput, setSeedInput] = useState('');
   const [fpsValue, setFpsValue] = useState('');
@@ -99,24 +127,56 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
       }
       const parsedFps = fpsValue ? Number(fpsValue) : undefined;
       const extra = kind.say ? { say: more } : kind.lyrics ? { lyrics: more } : { negative: more };
-      await narralumeApi.make({
-        kind: kind.id,
-        text,
-        ratio,
-        size: level,
-        seconds: kind.seconds ? long : null,
-        length: part,
-        count: many,
-        asset_ids: files,
-        look: kind.looks ? look : '',
-        choice,
-        ...(parsedSeed !== undefined ? { seed: parsedSeed } : {}),
-        ...(parsedFps ? { fps: parsedFps } : {}),
-        ...extra,
-      });
+      const motionDef = CAMERA_MOTION_PRESETS.find((m) => m.id === cameraMotion);
+      const swatchDef = VISUAL_STYLE_SWATCHES.find((s) => s.id === styleSwatch);
+      const decoratedText = [text.trim(), motionDef?.promptPhrase, !look && swatchDef ? swatchDef.promptPhrase : ''].filter(Boolean).join('，');
+      if (isBackendMakeKind) {
+        await narralumeApi.make({
+          kind: kind.id,
+          text: decoratedText || text,
+          ratio,
+          size: level,
+          seconds: kind.seconds ? long : null,
+          length: part,
+          count: many,
+          asset_ids: files,
+          look: kind.looks ? look : '',
+          choice,
+          ...(cameraMotion ? { camera_preset: MOTION_TO_BACKEND[cameraMotion] ?? cameraMotion } : {}),
+          ...(styleSwatch ? { style_preset: SWATCH_TO_BACKEND[styleSwatch] ?? styleSwatch } : {}),
+          ...(kind.capability === 'video.replace_element' ? { replace_target: replaceTarget } : {}),
+          ...(parsedSeed !== undefined ? { seed: parsedSeed } : {}),
+          ...(parsedFps ? { fps: parsedFps } : {}),
+          ...extra,
+        });
+      } else {
+        for (let i = 0; i < many; i += 1) {
+          await narralumeApi.createJob(
+            'desk',
+            kind.capability,
+            {
+              made: kind.id,
+              original_prompt: text.trim(),
+              prompt: decoratedText || text.trim(),
+              ratio,
+              size: level,
+              ...(kind.seconds ? { duration_s: long } : {}),
+              ...(cameraMotion ? { camera_motion: cameraMotion } : {}),
+              ...(styleSwatch ? { style_preset: styleSwatch } : {}),
+              ...(kind.capability === 'video.replace_element' ? { replace_target: replaceTarget } : {}),
+              ...(parsedSeed !== undefined ? { seed: parsedSeed + i } : {}),
+              ...(parsedFps ? { fps: parsedFps } : {}),
+              ...extra,
+            },
+            files,
+          );
+        }
+      }
       onMade();
     });
   const directExtra = kind.say ?? kind.lyrics ?? '';
+  const isVisualKind = !kind.capability.startsWith('audio.');
+  const pickerVisible = isVisualKind && (showVisualPicker || kind.capability === 'video.condition' || kind.capability === 'video.replace_element');
   return (
     <form
       {...drop.getRootProps()}
@@ -130,8 +190,8 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
     >
       <input {...drop.getInputProps()} />
       <Tabs.Root value={id} onValueChange={(next) => (setId(next as MakeKind['id']), setFiles([]), setMore(''), setChoice(null))}>
-        <Tabs.List aria-label="做什么" className="mb-3.5 flex flex-wrap gap-5 border-b border-[var(--border-subtle)] text-[14.5px]">
-          {kinds.map((k) => (
+        <Tabs.List aria-label="做什么" className="mb-3.5 flex flex-wrap gap-4 border-b border-[var(--border-subtle)] text-[14px]">
+          {allKinds.map((k) => (
             <Tabs.Trigger
               key={k.id}
               value={k.id}
@@ -142,12 +202,34 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
             </Tabs.Trigger>
           ))}
         </Tabs.List>
-        {kinds.map((k) => (
+        {allKinds.map((k) => (
           <Tabs.Content key={k.id} value={k.id} className="sr-only" />
         ))}
       </Tabs.Root>
       <textarea data-testid="make-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label={kind.hint} placeholder={kind.hint} className="w-full resize-none bg-transparent text-[15.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
       {(kind.id === 'video' || kind.id === 'image') && <Better key={kind.id} kind={kind.id === 'video' ? 'video' : files.length ? 'edit' : 'image'} text={text} onChange={setText} />}
+      {kind.capability === 'video.replace_element' && (
+        <div className="mb-3 flex flex-wrap items-center gap-2.5 border-t border-[var(--border-subtle)] pt-3 text-[12.5px]">
+          <span className="text-[var(--muted)]">元素替换模式</span>
+          <StudioSelect ariaLabel="元素替换模式" testId="studio-replace-target" value={replaceTarget} onValueChange={setReplaceTarget} options={REPLACE_TARGETS} className="min-w-[176px]" />
+        </div>
+      )}
+      {pickerVisible && (
+        <div className="mb-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]/55 p-3.5">
+          <CameraStylePicker
+            cameraMotion={cameraMotion}
+            onCameraMotionChange={setCameraMotion}
+            styleId={styleSwatch}
+            onStyleChange={(swId, matchedLook) => {
+              setStyleSwatch(swId);
+              if (matchedLook !== undefined && kind.looks) setLook(matchedLook);
+            }}
+            looks={looks}
+            showCamera={isVideoKind || kind.capability === 'image.keyframe'}
+            showStyle
+          />
+        </div>
+      )}
       {directExtra && <input value={more} onChange={(e) => setMore(e.target.value)} aria-label={directExtra} placeholder={directExtra} className="mb-3 w-full border-t border-[var(--border-subtle)] bg-transparent pt-3 text-[13.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />}
       {files.length > 0 && (
         <ul className="mb-3 flex flex-wrap gap-2.5">
@@ -205,6 +287,23 @@ const Maker: React.FC<{ kinds: MakeKind[]; looks: Array<{ id: string; name: stri
           <Choice label="画风" value={looks.find((x) => x.id === look)?.name ?? '照描述来'}>
             {(close) => [{ id: '', name: '照描述来' }, ...looks].map((x) => <Option key={x.id} on={x.id === look} onClick={() => (setLook(x.id), close())}>{x.name}</Option>)}
           </Choice>
+        )}
+        {isVisualKind && (
+          <button
+            type="button"
+            data-testid="studio-toggle-camera-style"
+            aria-pressed={pickerVisible}
+            onClick={() => setShowVisualPicker((v) => !v)}
+            className={`${PILL} ${pickerVisible || cameraMotion || styleSwatch ? 'border-[var(--accent)] text-[var(--text)]' : ''}`}
+          >
+            <Camera className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>{t('studio.visualPickerBtn', { defaultValue: '运镜与风格选单' })}</span>
+            {(cameraMotion || styleSwatch) && (
+              <span className="rounded-full bg-[var(--accent-soft)] px-1.5 text-[11px] text-[var(--accent)]">
+                {[CAMERA_MOTION_PRESETS.find((m) => m.id === cameraMotion)?.label, VISUAL_STYLE_SWATCHES.find((s) => s.id === styleSwatch)?.label].filter(Boolean).join('/')}
+              </span>
+            )}
+          </button>
         )}
         <Presets onPick={onFill} />
         {choice && (
@@ -295,6 +394,47 @@ const Presets: React.FC<{ onPick: (asked: MakeAsk) => void }> = ({ onPick }) => 
   );
 };
 
+/** 无阻塞生成实时预览卡片（A18-06）：轮询 /api/v1/jobs/:id/preview，有中间帧立即显示，无则诚实说明进度。 */
+const LiveJobPreview: React.FC<{ job: JobRecord; sound: boolean; shape: React.CSSProperties; onRetry: () => void }> = ({ job, sound, shape, onRetry }) => {
+  const active = !JOB_ENDED.includes(job.state);
+  const { data: preview } = useQuery({
+    queryKey: ['job-preview', job.id],
+    queryFn: () => narralumeApi.getJobPreview(job.id),
+    enabled: active && !sound,
+    refetchInterval: active ? 2500 : false,
+    retry: false,
+  });
+  const frameSrc = preview?.has_preview && preview.preview_url ? preview.preview_url : '';
+  const pct = typeof preview?.progress === 'number' ? Math.round(preview.progress * 100) : job.progress ? Math.round(job.progress * 100) : null;
+  const note = sanitizeVisibleText(preview?.note || job.wait_reason || '');
+
+  if (job.state === 'failed') {
+    return (
+      <div style={sound ? { height: 110 } : shape} className="flex w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-center text-[12.5px] text-[var(--muted)]">
+        <span className="line-clamp-3">没做成：{sanitizeVisibleText(job.wait_reason)}</span>
+        <button type="button" onClick={onRetry} className={PILL}>再试一次</button>
+      </div>
+    );
+  }
+  if (frameSrc) {
+    return (
+      <div data-testid="live-job-preview" style={shape} className="relative w-full overflow-hidden rounded-2xl border border-[var(--accent)]/60 bg-[var(--preview)]">
+        <img src={frameSrc} alt="实时生成预览" className="h-full w-full object-cover" />
+        <span className="metric-num absolute bottom-2 left-2 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium text-white">
+          实时预览{preview?.frame_index != null ? ` · 第 ${preview.frame_index + 1} 帧` : pct !== null ? ` ${pct}%` : ''}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="live-job-preview-pending" style={sound ? { height: 110 } : shape} className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-center text-[12.5px] text-[var(--muted)]">
+      {job.state !== 'WAITING_DEVICE' && <Ring value={pct} label="做到哪了" />}
+      <span>{job.state === 'WAITING_DEVICE' ? '等能做这件事的电脑上线' : job.state === 'queued' ? '排队中，出帧后自动预览' : '正在生成，等待实时预览帧'}</span>
+      {note && <span className="line-clamp-2 text-[11.5px] opacity-80">{note}</span>}
+    </div>
+  );
+};
+
 /** 做出来的一份：能看能听，右键能接着改、再来一份、停掉。 */
 const Made: React.FC<{ job: JobRecord; onChange: () => void; onLook: () => void; onRefer: () => void }> = ({ job, onChange, onLook, onRefer }) => {
   const navigate = useNavigate();
@@ -328,21 +468,7 @@ const Made: React.FC<{ job: JobRecord; onChange: () => void; onLook: () => void;
         ) : out ? (
           job.kind.startsWith('video.') ? <HoverVideo assetId={out} className="w-full rounded-2xl" /> : <img src={`/api/v1/assets/${out}/content`} alt={said} loading="lazy" style={shape} className="w-full rounded-2xl object-cover" />
         ) : (
-          <div style={sound ? { height: 110 } : shape} className="flex w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-center text-[12.5px] text-[var(--muted)]">
-            {job.state === 'failed' ? (
-              <>
-                <span className="line-clamp-3">没做成：{job.wait_reason}</span>
-                <button type="button" onClick={() => act(() => narralumeApi.retryJob(job.id))} className={PILL}>
-                  再试一次
-                </button>
-              </>
-            ) : (
-              <>
-                {job.state !== 'WAITING_DEVICE' && <Ring value={job.progress ? Math.round(job.progress * 100) : null} label="做到哪了" />}
-                {job.state === 'WAITING_DEVICE' ? '等能做这件事的电脑上线' : job.state === 'queued' ? '排队中' : '正在做'}
-              </>
-            )}
-          </div>
+          <LiveJobPreview job={job} sound={sound} shape={shape} onRetry={() => act(() => narralumeApi.retryJob(job.id))} />
         )}
         <button type="button" onClick={onLook} title="看是怎么做的" className="mt-2 line-clamp-2 text-left text-[12.5px] leading-relaxed text-[var(--muted)] hover:text-[var(--text)]">{said}</button>
       </li>

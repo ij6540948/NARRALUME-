@@ -7,8 +7,16 @@ import type {
   AgentLogAuditResponse,
   AgentLogsResponse,
   AgentPlanPreviewResponse,
+  AgentSandboxExecRequest,
+  AgentSandboxExecResponse,
   AssetDependenciesResponse,
   AssetRecord,
+  AutoSelectModelRequest,
+  AutoSelectModelResponse,
+  AutoTuneModelRequest,
+  AutoTuneModelResponse,
+  AvatarConsentRecord,
+  AvatarConsentUpdateRequest,
   BackupState,
   BackupVerifyLog,
   Batch,
@@ -16,6 +24,8 @@ import type {
   BatchCost,
   BatchExportItemReq,
   BatchExportResponse,
+  BatchReshootRequest,
+  BatchReshootResponse,
   BatchShot,
   BenchmarkCreateRequest,
   BenchmarksResponse,
@@ -27,11 +37,17 @@ import type {
   ClusterPoolsResponse,
   ClusterWorker,
   Chapter,
+  CognitionQuotaResponse,
+  CognitionRouteRequest,
+  CognitionRouteResponse,
   ColorPipelineConfig,
   ColorPipelineUpdate,
   ContinuityRecord,
   Delivery,
   DeliveryItem,
+  DirectorMethodItem,
+  DirectorRoleConfig,
+  DirectorRolePayload,
   DirectorScript,
   DirectorTalk,
   DirectorTip,
@@ -54,6 +70,7 @@ import type {
   Handoff,
   HighlightClip,
   HowItWasMade,
+  JobPreviewResponse,
   JobRecord,
   KitChoice,
   KitItem,
@@ -76,8 +93,11 @@ import type {
   ModelEntry,
   MotionGraphicRequest,
   MotionGraphicResponse,
+  MultiCharContinuityResponse,
   OfflineBundlePlanResponse,
   OldDraft,
+  OneClickProjectRequest,
+  OneClickProjectResponse,
   OpenverseImportRequest,
   OpenverseImportResponse,
   OpenverseSearchResponse,
@@ -104,6 +124,9 @@ import type {
   RsshubTrendsRequest,
   RsshubTrendsResponse,
   RunOverview,
+  SaveDirectorMethodRequest,
+  SceneReferenceRequest,
+  SceneReferenceResponse,
   ScriptStudy,
   SearchHits,
   SeriesRecord,
@@ -122,10 +145,15 @@ import type {
   TrendNarrow,
   TrendRanking,
   TrendWatch,
+  UnderstandAssetRequest,
+  UnderstandAssetResponse,
   UploadAssetOptions,
   Variant,
   VariantDraft,
   ViralOptions,
+  WebSearchConfig,
+  WebSearchRequest,
+  WebSearchResponse,
   WordLine,
   WorkflowDefRecord,
   WorkflowRunState,
@@ -837,4 +865,50 @@ export const narralumeApi = {
     apiFetch<{ deleted: boolean | string; id?: string }>(`/api/v1/flows/schedules/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+
+  // C2-A Studio capabilities, one-click production, director roles & methods, avatar consent, multi-char continuity & AI boundaries
+  getJobPreview: (jobId: string) =>
+    apiFetch<JobPreviewResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}/preview`),
+  oneClickProject: (body: OneClickProjectRequest) =>
+    apiFetch<OneClickProjectResponse>('/api/v1/projects/one-click', { method: 'POST', body: JSON.stringify(body) }),
+  listDirectorRoles: () =>
+    apiFetch<{ items: DirectorRoleConfig[] }>('/api/v1/director/roles'),
+  createDirectorRole: (body: DirectorRolePayload) =>
+    apiFetch<DirectorRoleConfig>('/api/v1/director/roles', { method: 'POST', body: JSON.stringify(body) }),
+  updateDirectorRole: (roleId: string, body: DirectorRolePayload) =>
+    apiFetch<DirectorRoleConfig>(`/api/v1/director/roles/${encodeURIComponent(roleId)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  listDirectorMethods: () =>
+    apiFetch<{ items: DirectorMethodItem[] }>('/api/v1/director/methods'),
+  saveDirectorMethod: (body: SaveDirectorMethodRequest) =>
+    apiFetch<DirectorMethodItem>('/api/v1/director/methods', { method: 'POST', body: JSON.stringify(body) }),
+  deleteDirectorMethod: (methodId: string) =>
+    apiFetch<{ deleted: boolean | string; id?: string }>(`/api/v1/director/methods/${encodeURIComponent(methodId)}`, { method: 'DELETE' }),
+  batchReshootShots: (projectId: string, body: BatchReshootRequest) =>
+    apiFetch<BatchReshootResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/shots/batch-reshoot`, { method: 'POST', body: JSON.stringify(body) }),
+  getAvatarConsent: (castId: string) =>
+    apiFetch<AvatarConsentRecord>(`/api/v1/cast/${encodeURIComponent(castId)}/avatar-consent`),
+  updateAvatarConsent: (castId: string, body: AvatarConsentUpdateRequest) =>
+    apiFetch<AvatarConsentRecord>(`/api/v1/cast/${encodeURIComponent(castId)}/avatar-consent`, { method: 'PUT', body: JSON.stringify(body) }),
+  checkMultiCharContinuity: (projectId: string) =>
+    apiFetch<MultiCharContinuityResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/continuity/multi-char-check`, { method: 'POST', body: '{}' }),
+  understandAsset: (body: UnderstandAssetRequest) =>
+    apiFetch<UnderstandAssetResponse>('/api/v1/agent/understand', { method: 'POST', body: JSON.stringify(body) }),
+  autoSelectModel: (body: AutoSelectModelRequest) =>
+    apiFetch<AutoSelectModelResponse>('/api/v1/models/auto-select', { method: 'POST', body: JSON.stringify(body) }),
+  autoTuneModel: (body: AutoTuneModelRequest) =>
+    apiFetch<AutoTuneModelResponse>('/api/v1/models/auto-tune', { method: 'POST', body: JSON.stringify(body) }),
+  getWebSearchConfig: () =>
+    apiFetch<WebSearchConfig>('/api/v1/agent/web-search/config'),
+  updateWebSearchConfig: (body: Partial<WebSearchConfig>) =>
+    apiFetch<WebSearchConfig>('/api/v1/agent/web-search/config', { method: 'PUT', body: JSON.stringify(body) }),
+  runWebSearch: (body: WebSearchRequest) =>
+    apiFetch<WebSearchResponse>('/api/v1/agent/web-search', { method: 'POST', body: JSON.stringify(body) }),
+  addSceneReference: (projectId: string, body: SceneReferenceRequest) =>
+    apiFetch<SceneReferenceResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/scene-references`, { method: 'POST', body: JSON.stringify(body) }),
+  execAgentSandbox: (body: AgentSandboxExecRequest) =>
+    apiFetch<AgentSandboxExecResponse>('/api/v1/agent/sandbox/exec', { method: 'POST', body: JSON.stringify(body) }),
+  getCognitionQuota: (projectId: string) =>
+    apiFetch<CognitionQuotaResponse>(`/api/v3/cognition/sessions/${encodeURIComponent(projectId)}/quota`),
+  routeCognitionSession: (projectId: string, body: CognitionRouteRequest) =>
+    apiFetch<CognitionRouteResponse>(`/api/v3/cognition/sessions/${encodeURIComponent(projectId)}/route`, { method: 'POST', body: JSON.stringify(body) }),
 };

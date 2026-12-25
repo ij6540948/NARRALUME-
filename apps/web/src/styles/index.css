@@ -60,6 +60,22 @@
   --optical-highlight: #F2F4F8;
   --optical-accent-fill: rgba(130, 149, 232, 0.34);
   --optical-accent-stroke: #8295E8;
+  --swatch-cinema-a: #24304A;
+  --swatch-cinema-b: #5C72D8;
+  --swatch-night-a: #1A233A;
+  --swatch-night-b: #3A5E9E;
+  --swatch-ink-a: #262A32;
+  --swatch-ink-b: #7F8AA0;
+  --swatch-warm-a: #3D2E2A;
+  --swatch-warm-b: #9A6E56;
+  --swatch-neon-a: #1E2844;
+  --swatch-neon-b: #4E96B8;
+  --swatch-fresh-a: #263A46;
+  --swatch-fresh-b: #68A8B6;
+  --swatch-doc-a: #283036;
+  --swatch-doc-b: #647C88;
+  --swatch-anime-a: #2B3452;
+  --swatch-anime-b: #738CE0;
   --font-sans: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   color-scheme: dark;
 }
@@ -116,6 +132,22 @@
   --optical-highlight: #3749A3;
   --optical-accent-fill: rgba(68, 88, 184, 0.24);
   --optical-accent-stroke: #4458B8;
+  --swatch-cinema-a: #DCE4F5;
+  --swatch-cinema-b: #4458B8;
+  --swatch-night-a: #CED8EE;
+  --swatch-night-b: #2E4B88;
+  --swatch-ink-a: #DFE3EA;
+  --swatch-ink-b: #535C6E;
+  --swatch-warm-a: #EFE3DA;
+  --swatch-warm-b: #8F6148;
+  --swatch-neon-a: #D6E7F2;
+  --swatch-neon-b: #2B789C;
+  --swatch-fresh-a: #DCEEF2;
+  --swatch-fresh-b: #3B8396;
+  --swatch-doc-a: #DFE6EA;
+  --swatch-doc-b: #4B6472;
+  --swatch-anime-a: #DDE4F8;
+  --swatch-anime-b: #4F66C8;
   --font-sans: "Inter", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   color-scheme: light;
 }

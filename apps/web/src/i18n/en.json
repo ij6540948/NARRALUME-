@@ -100,6 +100,7 @@
     "needPromptToast": "Enter an idea or attach media/documents first",
     "recentProjects": "Recent projects",
     "recentSetupWhy": "Reuse aspect ratio, duration, and mode from your last project",
+    "setupWizard": "Step-by-Step Auto Setup",
     "voiceInput": "Voice input"
   },
   "projects": {
@@ -263,6 +264,10 @@
     "models": "Models",
     "defaults": "Project Defaults",
     "backup": "Backup & Restore",
+    "directorRoles": "Roles & Responsibilities",
+    "directorRolesHint": "Director, writer, storyboard artist, continuity supervisor, reviewer, chief director, and market analyst are pure config-driven and editable online.",
+    "agentCapabilities": "Smart Routing & Safety Boundaries",
+    "agentCapabilitiesHint": "Manage grounded asset inspection, scene references, transparent model selection and auditable tuning, opt-in web search and read-only sandbox, plus single-subscription role routing and quota guards.",
     "governance": "Audit & Benchmarks",
     "governanceHint": "Inspect redacted assistant logs, stage timing P50/P95 metrics, separated visual-model and human blind review ledgers, precision compatibility checks, project egress consent, and release verification."
   },
@@ -368,7 +373,10 @@
     "fitFailed": "Failed to align duration",
     "overTolerance": "Exceeds ±1 frame tolerance: {{frames}} frames ({{seconds}}s) off target",
     "tweakInEditor": "Fine-tune in editor",
-    "withinTolerance": "Total length aligned (±1 frame)"
+    "withinTolerance": "Total length aligned (±1 frame)",
+    "multiCheckHint": "Verify multi-angle character body coverage plus identity binding, dialogue attribution, blocking, and framing for multi-character shots.",
+    "multiCheckBtn": "Body & Multi-Char Check",
+    "multiCheckDone": "Checked {{shots}} shot(s); found {{issues}} body or multi-character risk(s)"
   },
   "editor": {
     "assetScope": "Asset scope",
@@ -422,7 +430,8 @@
     "seedLabel": "Random seed",
     "seedPlaceholder": "Blank for random",
     "seedWhy": "Enter a fixed number to reproduce outputs; leave blank for random",
-    "startMake": "Generate"
+    "startMake": "Generate",
+    "visualPickerBtn": "Camera & Style Picker"
   },
   "floor": {
     "title": "Production Floor",
@@ -648,5 +657,131 @@
   "flowAdv": {
     "title": "Advanced Automation Controls",
     "subtitle": "Quality-gate branching, bounded concurrency batches, partial invalidation impact, and cron overlap schedules."
+  },
+  "cameraStyle": {
+    "cameraHeading": "Camera Motion (Animated Trajectory)",
+    "styleHeading": "Visual Style Swatches",
+    "clearPick": "Clear selection",
+    "motion": {
+      "dolly_in": "Dolly In",
+      "dolly_out": "Dolly Out",
+      "pan": "Pan",
+      "truck": "Truck",
+      "orbit": "Orbit",
+      "follow": "Follow",
+      "overhead": "Overhead",
+      "static": "Static"
+    },
+    "hint": {
+      "dolly_in": "Push forward to focus emotion",
+      "dolly_out": "Pull back to reveal space",
+      "pan": "Steady horizontal sweep",
+      "truck": "Smooth lateral track move",
+      "orbit": "Arc around the subject",
+      "follow": "Dynamic tracking movement",
+      "overhead": "High top-down layout shot",
+      "static": "Locked frame for performance"
+    },
+    "style": {
+      "cinematic_realism": "Cinematic Realism",
+      "urban_night": "Urban Night",
+      "ink_wash": "Ink Wash",
+      "warm_film": "Warm Film",
+      "cyber_neon": "Cool Neon",
+      "fresh_daylight": "Fresh Daylight",
+      "doc_cool": "Documentary Cool",
+      "stylized_anime": "Stylized Anime"
+    },
+    "styleHint": {
+      "cinematic_realism": "Natural depth and restrained tone",
+      "urban_night": "Deep blue night and warm lamps",
+      "ink_wash": "Negative space and ink washes",
+      "warm_film": "Nostalgic grain and soft backlight",
+      "cyber_neon": "Crisp cyan-blue contrast",
+      "fresh_daylight": "Bright airy daylight tone",
+      "doc_cool": "Authentic restrained documentary feel",
+      "stylized_anime": "Clean line art and cel shading"
+    }
+  },
+  "wizard": {
+    "title": "Step-by-Step Auto Setup",
+    "subtitle": "Configure goal, camera style, aspect and media, and budget cap in four steps for automated production.",
+    "stepsNav": "Production setup steps",
+    "step1": "Idea & Goal",
+    "step2": "Camera & Style",
+    "step3": "Aspect & Media",
+    "step4": "Budget & Review",
+    "ideaLabel": "What story or topic do you want to film?",
+    "titleLabel": "Project title (optional)",
+    "goalLabel": "Goal / target audience (optional)",
+    "typeLabel": "Production type",
+    "aspectLabel": "Output aspect ratio",
+    "durationLabel": "Target duration",
+    "assetsLabel": "Initial reference media (optional)",
+    "budgetLabel": "Per-project generation budget cap",
+    "confirmOnceLabel": "Confirm once at storyboard",
+    "submit": "Start One-Click Production",
+    "needIdea": "Please enter an idea or attach media in Step 1 first",
+    "started": "One-click production started with your setup",
+    "failed": "Failed to start one-click production"
+  },
+  "directorConsole": {
+    "trigger": "Batch Reshoot & Methods",
+    "title": "Director Console: Batch Reshoot & Method Library",
+    "subtitle": "Reshoot selected shots while preserving continuity, or apply and save custom directing styles.",
+    "tabsLabel": "Director console tabs",
+    "tabReshoot": "Selective Batch Reshoot",
+    "tabMethods": "Director & Writing Methods",
+    "keepContinuity": "Preserve neighbor shot continuity",
+    "keepContinuityHint": "Automatically inherits adjacent character states and prop locks; locked shots are skipped safely.",
+    "reshootNotePlaceholder": "Optional reshoot direction, e.g. cooler rainy lighting",
+    "selectedSummary": "Selected {{selected}} / {{total}} shot(s)",
+    "selectAllUnlocked": "Select unlocked",
+    "clearSelection": "Clear selection",
+    "noShots": "No shots in this project yet. Generate a storyboard first.",
+    "submitReshoot": "Queue Batch Reshoot ({{count}})",
+    "reshootQueued": "Queued {{created}} reshoot job(s) (skipped {{skipped}} locked)",
+    "methodsIntro": "Built-in short-drama, commercial, documentary, and animation methods plus your custom saved styles.",
+    "addCustomMethod": "Save Custom Style",
+    "saveMethodBtn": "Save to Library",
+    "methodSaved": "Saved custom director method \"{{name}}\"",
+    "methodDeleted": "Custom director method deleted",
+    "deleteTitle": "Delete Custom Director Method",
+    "deleteDesc": "Delete custom director method \"{{name}}\"? This cannot be undone.",
+    "deleteConfirm": "Delete",
+    "activeShotUnavailable": "No unlocked shot is currently selected",
+    "appliedToShot": "Applied \"{{name}}\" to the current shot prompt",
+    "appliedToReshoot": "Loaded \"{{name}}\" into batch reshoot direction"
+  },
+  "directorRoles": {
+    "bannerTitle": "100% config-driven roles, live immediately",
+    "bannerHint": "Edit prompt templates, skill references, model slots, and input docs or add custom roles without touching code.",
+    "addRole": "Add Custom Role",
+    "listHeading": "Configured Roles ({{count}})",
+    "createTitle": "Create Custom Role",
+    "createHint": "Set a unique identifier and responsibility template to register a new role.",
+    "createSubmit": "Create Role",
+    "saveSubmit": "Save Role Config",
+    "saved": "Role configuration \"{{name}}\" saved"
+  },
+  "avatarConsent": {
+    "title": "Digital Avatar Consent & Sample Review",
+    "desc": "Restricted to creator self or licensed talent; requires proof asset, reviewable samples, and human sign-off before enabling.",
+    "subjectType": "Subject category",
+    "proofLabel": "1. Authorization proof asset",
+    "samplesLabel": "2. Reviewable avatar samples ({{count}} selected)",
+    "saveBtn": "Save Consent",
+    "savedAuthorized": "Digital avatar authorization saved and enabled",
+    "savedDraft": "Digital avatar consent draft saved",
+    "proofUploaded": "Authorization proof uploaded",
+    "sampleUploaded": "Uploaded {{count}} review sample(s)"
+  },
+  "agentCaps": {
+    "tabsLabel": "AI routing and safety boundary tabs",
+    "tabMediaScene": "Asset Inspection & Scene Refs",
+    "tabModelTune": "Model Selection & Auditable Tuning",
+    "tabWebSandbox": "Web Search & Read-Only Sandbox",
+    "tabCognitionQuota": "Role Routing & Session Quota",
+    "sandboxConfirmTitle": "Confirm Sandbox Execution"
   }
 }
