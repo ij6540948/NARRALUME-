@@ -228,7 +228,11 @@ export const ExportModal: React.FC<{
   defaultFormat?: ExportFormatId;
 }> = ({ open, onOpenChange, project, defaultFormat = 'mp4_1080p' }) => {
   const { backendOnline, setToast } = useStudioStore();
-  const [format, setFormat] = useState<ExportFormatId>(defaultFormat);
+  const resolvedDefaultFormat: ExportFormatId =
+    defaultFormat === 'mp4_1080p' && String(project.settings?.aspect || '') === '9:16'
+      ? 'mp4_9x16'
+      : defaultFormat;
+  const [format, setFormat] = useState<ExportFormatId>(resolvedDefaultFormat);
   const [colorSpace, setColorSpace] = useState('Rec.709');
   const [loudness, setLoudness] = useState(String(project.timeline_data?.audio_config?.loudness_lufs ?? '-14'));
   const [burnSubtitles, setBurnSubtitles] = useState(false);
@@ -247,8 +251,8 @@ export const ExportModal: React.FC<{
 
   useEffect(() => {
     if (open) {
-      setFormat(defaultFormat);
-      setShowProParams(PRO_FORMAT_ID_SET.has(defaultFormat));
+      setFormat(resolvedDefaultFormat);
+      setShowProParams(PRO_FORMAT_ID_SET.has(resolvedDefaultFormat));
       setLastResult(null);
       setInlineError(null);
     }

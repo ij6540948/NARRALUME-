@@ -757,7 +757,7 @@ export const AutoProducePage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/settings?tab=system')}
-              className="shrink-0 rounded-full border border-rose-500/40 bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
+              className="shrink-0 rounded-full bg-rose-500 px-3.5 py-1.5 text-[12px] font-medium text-white shadow-xs transition hover:bg-rose-600"
             >
               前往设置一键部署 / 启动
             </button>

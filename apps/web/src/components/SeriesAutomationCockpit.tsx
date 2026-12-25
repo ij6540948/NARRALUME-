@@ -566,14 +566,14 @@ export const SeriesAutomationCockpit: React.FC<SeriesAutomationCockpitProps> = (
         authorization_receipt: authReceipt.trim() || DEFAULT_AUTH_RECEIPT_LABEL,
         strategy: buildCurrentStrategyPayload(),
         budget_cap: { max_gpu_minutes: budgetMinutes, max_gpu_seconds: budgetMinutes * 60 },
-        launch_relay_now: true,
+        launch_relay_now: false,
       });
       await refreshQueue();
       setActiveTab('queue');
       setToast(
         res.relay_started
           ? `已将《${targetTitle}》加入多剧目接力队列并启动编排`
-          : `已将《${targetTitle}》加入多剧目接力队列（状态：${EP_STATE_LABEL[res.state] || res.state}）`,
+          : `已将《${targetTitle}》加入多剧目接力队列（可在接力队列中调整优先级或一键启动）`,
         'success',
       );
     } catch (err) {

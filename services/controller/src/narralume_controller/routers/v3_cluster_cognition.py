@@ -679,6 +679,20 @@ def workstation_specialist_assist(req: WorkstationAssistReq, db: Session = Depen
             "route_source": route_source or "offline_playbook_synthesis",
             "context_applied": safe_ctx,
         }
+        if req.role == "prompt_engineer":
+            from adapters.script_storyboard import optimize_shot_prompt
+
+            raw_subject = clean_user_prompt.split("\n", 1)[-1].strip() if "\n" in clean_user_prompt else clean_user_prompt
+            raw_subject = raw_subject or display_title
+            opt_fb = optimize_shot_prompt(
+                raw_subject,
+                mood=str((proj.settings or {}).get("style_mood") or "电影质感") if proj is not None else "电影质感",
+                style_bible=(proj.settings or {}).get("shooting_style_bible") if proj is not None else None,
+                active_provider=None,
+            )
+            structured_data["optimized_prompt"] = opt_fb["optimized_prompt"]
+            structured_data["negative_prompt"] = opt_fb.get("negative_prompt") or ""
+            suggestions = [opt_fb["optimized_prompt"], *(opt_fb.get("highlights") or [])][:4]
         provider_id = "local_template"
         model_name = "local_playbook_fallback"
         handoff_hint = "当前为本地岗位规则托底建议；如需启用实时深度 AI 协作，请前往「设置 → AI 大脑与账号」连接您的外部 AI 订阅或配置本地 Ollama 托底模型。"

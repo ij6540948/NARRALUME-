@@ -99,7 +99,7 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
         type="button"
         data-testid="live-execution-dock"
         onClick={() => setMinimized(false)}
-        className="fixed bottom-[70px] right-4 z-40 flex items-center gap-2 rounded-full border border-white/16 bg-[#141413]/92 px-3.5 py-1.5 text-[11.5px] font-medium text-white shadow-[var(--shadow-float)] backdrop-blur-2xl transition hover:border-white/35 md:bottom-3.5 md:right-5"
+        className="fixed bottom-[70px] left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/16 bg-[#141413]/92 px-3.5 py-1.5 text-[11.5px] font-medium text-white shadow-[var(--shadow-float)] backdrop-blur-2xl transition hover:border-white/35 md:bottom-3.5"
       >
         <span className="relative flex h-2 w-2">
           {isRunning && !isPaused && (

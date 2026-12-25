@@ -33,19 +33,31 @@ function formatCleanAssetTitle(asset: { original_name?: string; mime?: string; i
   const raw = String(asset.original_name || '').trim();
   const mime = String(asset.mime || '');
   const noExt = raw.replace(/\.[a-zA-Z0-9]{2,5}$/, '');
-  const internalPrefixed = noExt.match(/^(?:wfd|wf|prun|run|job|plan|art|ref)[\s_-]+([0-9a-f]{4,})/i);
+  const internalPrefixed = noExt.match(/^(?:wfd|wf|prun|run|job|plan|art|ref|dag|variant)[\s_-]+([0-9a-z]{4,})/i);
   if (internalPrefixed) {
+    const pfx = noExt.split(/[\s_-]+/)[0].toLowerCase();
     const tag = internalPrefixed[1].slice(0, 4).toUpperCase();
+    if (pfx === 'variant') return `批量变体成片 #${tag}`;
+    if (pfx === 'dag') return `流程节点产物 #${tag}`;
     if (mime.startsWith('video/')) return `自动生成视频 #${tag}`;
     if (mime.startsWith('audio/')) return `自动生成音频 #${tag}`;
     return `自动生成图片 #${tag}`;
   }
+  if (/^narralume[\s_-]+localized/i.test(noExt)) {
+    return mime.startsWith('audio/') ? '多语本土化配音' : '多语本土化素材';
+  }
   const friendly = formatFriendlyAssetName(asset);
-  if (/^(?:wfd|wf|prun|run|job|plan|art|ref)\s+[0-9a-f]{4,}/i.test(friendly)) {
+  if (/^(?:wfd|wf|prun|run|job|plan|art|ref|dag|variant)\s+[0-9a-z]{4,}/i.test(friendly)) {
+    const pfx = friendly.split(/\s+/)[0].toLowerCase();
     const tag = friendly.replace(/^[a-z]+\s+/i, '').slice(0, 4).toUpperCase();
+    if (pfx === 'variant') return `批量变体成片 #${tag}`;
+    if (pfx === 'dag') return `流程节点产物 #${tag}`;
     if (mime.startsWith('video/')) return `自动生成视频 #${tag}`;
     if (mime.startsWith('audio/')) return `自动生成音频 #${tag}`;
     return `自动生成图片 #${tag}`;
+  }
+  if (/^narralume\s+localized/i.test(friendly)) {
+    return mime.startsWith('audio/') ? '多语本土化配音' : '多语本土化素材';
   }
   return friendly;
 }

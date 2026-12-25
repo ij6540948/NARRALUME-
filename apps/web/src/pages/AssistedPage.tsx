@@ -728,7 +728,7 @@ export const AssistedPage: React.FC = () => {
         {/* 3-Column Cinema Director Cockpit (1440×900 Above-the-Fold Chat Input Guaranteed) */}
         <div className="grid min-h-[440px] flex-1 grid-cols-1 gap-3.5 lg:grid-cols-[188px_1fr_410px]">
           {/* Left Shot Filmstrip with Per-Shot Status & Lock */}
-          <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-3 lg:max-h-[calc(100vh-220px)] lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
+          <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-3 lg:max-h-[calc(100vh-252px)] lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
             <div className="hidden items-center justify-between text-[12px] font-semibold text-[var(--muted)] lg:flex">
               <span>镜头列表</span>
               <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">{shots.length}</span>
@@ -794,7 +794,7 @@ export const AssistedPage: React.FC = () => {
           </aside>
 
           {/* Center Broadcast Cinema Preview Monitor + Inline Quick-Edit + Multi-Take Comparison */}
-          <section className="surface-card flex flex-col overflow-hidden p-3.5 lg:max-h-[calc(100vh-220px)]">
+          <section className="surface-card flex flex-col overflow-hidden p-3.5 lg:max-h-[calc(100vh-252px)]">
             <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
               {hasActiveAssistedJobs && livePreview.activeJobId && livePreview.activeJobId !== 'preview-paused' && (
                 <LiveSamplingOverlay preview={livePreview} shotId={activeShot?.id} />
@@ -1324,7 +1324,7 @@ export const AssistedPage: React.FC = () => {
           </section>
 
           {/* Right 3-Tab Panel: AI 导演对话 | 角色与世界观 | 版本历史 */}
-          <aside className="surface-card flex max-h-[calc(100vh-220px)] min-h-[440px] flex-col overflow-hidden p-3.5">
+          <aside className="surface-card flex max-h-[calc(100vh-252px)] min-h-[360px] flex-col overflow-hidden p-3.5">
             <div className="mb-2.5 flex shrink-0 items-center gap-1 rounded-xl bg-[var(--bg)] p-1 text-[12px]">
               {[
                 { id: 'chat', label: 'AI 导演', icon: Sparkles },
