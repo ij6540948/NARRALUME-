@@ -1,12 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, FolderPlus, Layers, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { BookOpen, FolderPlus, Layers, Plus, RefreshCw, Rocket, Sparkles, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { StudioSelect } from '@/components/StudioControls';
 import { narralumeApi } from '@/lib/api';
 import { sanitizeVisibleText } from '@/lib/studioExtTypes';
-import type { ReferenceAnalysisDepth, SeriesRecord, SeriesRefEpisodeInput, SeriesReferenceBible, SeriesReferenceItem } from '@/lib/types';
+import type { ReferenceAnalysisDepth, SeriesAdaptPlanResponse, SeriesRecord, SeriesRefEpisodeInput, SeriesReferenceBible, SeriesReferenceItem } from '@/lib/types';
 import { PILL, PRIMARY, Spin } from '@/pages/media/ui';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -73,15 +74,44 @@ const renderBibleList = (bible: SeriesReferenceBible | undefined, key: 'characte
 
 /** Full-series reference batch import (default full_deep) and merged cross-episode reference bible. */
 export const SeriesRefImportPanel: React.FC = () => {
+  const navigate = useNavigate();
   const cache = useQueryClient();
   const { backendOnline, setToast } = useStudioStore();
   const seriesList = useQuery({ queryKey: ['series'], queryFn: narralumeApi.listSeries, enabled: backendOnline }).data?.items ?? [];
+  const viralOpts = useQuery({ queryKey: ['viral-options'], queryFn: narralumeApi.viralOptions, enabled: backendOnline, staleTime: Infinity }).data;
   const videoAssets = (useQuery({ queryKey: ['assets', 'series-ref'], queryFn: () => narralumeApi.listAssets(), enabled: backendOnline }).data?.items ?? []).filter((a) => a.mime.startsWith('video/'));
 
   const [seriesId, setSeriesId] = useState('');
   const [quickTitle, setQuickTitle] = useState('');
+  const [adaptGenre, setAdaptGenre] = useState('__auto__');
+  const [worldPremise, setWorldPremise] = useState('');
+  const [adaptPlan, setAdaptPlan] = useState<SeriesAdaptPlanResponse | null>(null);
   const activeSeriesId = seriesId && seriesList.some((s) => s.id === seriesId) ? seriesId : seriesList[0]?.id ?? '';
   useEffect(() => { if (!seriesId && seriesList[0]?.id) setSeriesId(seriesList[0].id); }, [seriesId, seriesList]);
+  useEffect(() => { setAdaptPlan(null); }, [activeSeriesId]);
+
+  const genreOptions = useMemo(
+    () => [
+      { value: '__auto__', label: '跟随新世界观自动定题材' },
+      ...(viralOpts?.adaptation_genres ?? []).map((g) => (typeof g === 'string' ? { value: g, label: g } : { value: g.id, label: g.name })),
+    ],
+    [viralOpts?.adaptation_genres],
+  );
+
+  const adaptPlanMut = useMutation({
+    mutationFn: () => {
+      if (!activeSeriesId) throw new Error('请先选择或新建一部归属剧集');
+      return narralumeApi.createSeriesAdaptPlan(activeSeriesId, {
+        ...(adaptGenre !== '__auto__' ? { target_genre: adaptGenre } : {}),
+        ...(worldPremise.trim() ? { request: worldPremise.trim(), new_world_premise: worldPremise.trim() } : {}),
+      });
+    },
+    onSuccess: (res) => {
+      setAdaptPlan(res);
+      toast('已生成全剧跨集改编蓝图，可直接带入开工台连拍');
+    },
+    onError: (err: Error) => setToast(sanitizeVisibleText(err.message)),
+  });
 
   const [permission, setPermission] = useState('public_reference_abstract_only');
   const [proofHash, setProofHash] = useState('');
@@ -331,6 +361,92 @@ export const SeriesRefImportPanel: React.FC = () => {
               </ul>
             </div>
           )}
+        </section>
+
+        <section data-testid="series-ref-adapt-plan-card" className="surface-card space-y-3.5 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-2 text-[15px] font-semibold text-[var(--text)]"><Sparkles className="h-4 w-4 text-[var(--accent)]" />全剧跨集深度改编蓝图</h3>
+              <p className="mt-0.5 text-[12px] text-[var(--muted)]">保留参考剧跨集节奏骨架，一键重造全新世界观、主角团与逐集改编卡。</p>
+            </div>
+            {activeSeriesId && (
+              <button type="button" data-testid="series-ref-jump-launch-btn" onClick={() => navigate(`/viral?tab=launch&series=${encodeURIComponent(activeSeriesId)}`)} className={PILL}>
+                <Rocket className="h-3.5 w-3.5 text-[var(--accent)]" />前往开工台
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <StudioSelect testId="series-ref-adapt-genre" ariaLabel="全剧移植目标题材" value={adaptGenre} onValueChange={setAdaptGenre} options={genreOptions} className="w-full" />
+            <input data-testid="series-ref-adapt-premise" value={worldPremise} onChange={(e) => setWorldPremise(e.target.value)} aria-label="新世界观前提" placeholder="新世界观前提（可选，如：明代海运押镖商战）" className={`${FIELD} py-1.5`} />
+          </div>
+          <div className="flex justify-end">
+            <button type="button" data-testid="series-ref-adapt-plan-btn" disabled={adaptPlanMut.isPending || !activeSeriesId} onClick={() => adaptPlanMut.mutate()} className={PRIMARY}>
+              {adaptPlanMut.isPending ? <Spin /> : <Sparkles className="h-4 w-4" />}
+              <span>{adaptPlanMut.isPending ? '正在重造全剧蓝图…' : '生成全剧跨集改编蓝图'}</span>
+            </button>
+          </div>
+          {adaptPlan && (() => {
+            const ab = adaptPlan.adapted_series_bible;
+            const dna = adaptPlan.series_dna;
+            const worldText = [
+              ab?.world_premise,
+              typeof ab?.series_engine === 'string' ? ab.series_engine : ab?.series_engine ? fmtBibleItem(ab.series_engine) : '',
+              typeof adaptPlan.new_world === 'string' ? adaptPlan.new_world : adaptPlan.new_world ? fmtBibleItem(adaptPlan.new_world) : '',
+              adaptPlan.world_premise,
+              adaptPlan.story_core,
+              adaptPlan.logline,
+              adaptPlan.world_rules,
+              adaptPlan.summary,
+              dna?.core_hook_formula && `核心钩子公式：${dna.core_hook_formula}`,
+            ].filter(Boolean).map((x) => sanitizeVisibleText(String(x))).join('；');
+            const rawCast = ab?.core_characters?.length ? ab.core_characters : adaptPlan.core_cast?.length ? adaptPlan.core_cast : adaptPlan.characters ?? [];
+            const eps = ab?.episode_cards?.length ? ab.episode_cards : adaptPlan.episodes?.length ? adaptPlan.episodes : adaptPlan.episode_plans ?? [];
+            return (
+              <div data-testid="series-ref-adapt-plan-result" className="space-y-3 border-t border-[var(--border-subtle)] pt-3 text-[12.5px]">
+                {worldText && (
+                  <div className="rounded-xl bg-[var(--bg)] p-3">
+                    <span className="block text-[11.5px] font-medium text-[var(--accent)]">重造全剧新世界观</span>
+                    <p className="mt-1 leading-relaxed text-[var(--text)]">{worldText}</p>
+                  </div>
+                )}
+                {rawCast.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl bg-[var(--bg)] p-3">
+                    <span className="block text-[11.5px] font-medium text-[var(--muted)]">核心主角团（{rawCast.length} 人）</span>
+                    <ul className="space-y-1">
+                      {rawCast.slice(0, 6).map((item, idx) => {
+                        if (typeof item === 'string') return <li key={idx} className="text-[var(--text)]">{sanitizeVisibleText(item)}</li>;
+                        const c = item as Record<string, unknown>;
+                        const desc = [c.motivation, c.desire, c.flaw, c.arc, c.relationship].filter(Boolean).map((x) => sanitizeVisibleText(String(x))).join('；');
+                        return (
+                          <li key={idx} className="text-[var(--text)]">
+                            <strong>{sanitizeVisibleText(String(c.name || c.who || `角色 ${idx + 1}`))}</strong>{c.role ? `（${sanitizeVisibleText(String(c.role))}）` : ''}{desc ? `：${desc}` : ''}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+                {eps.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl bg-[var(--bg)] p-3">
+                    <span className="block text-[11.5px] font-medium text-[var(--muted)]">分集改编卡（{eps.length} 集）</span>
+                    <ul className="space-y-1.5">
+                      {eps.slice(0, 8).map((ep) => {
+                        const rec = ep as Record<string, unknown>;
+                        const mainLine = rec.new_meat || rec.conflict || rec.core_conflict || rec.goal || rec.summary;
+                        const tailHook = rec.ending_hook || rec.cliffhanger;
+                        return (
+                          <li key={ep.episode_number} className="border-b border-[var(--border-subtle)] pb-1.5 last:border-b-0 last:pb-0">
+                            <span className="metric-num font-semibold text-[var(--text)]">第 {ep.episode_number} 集{ep.title ? ` ${sanitizeVisibleText(ep.title)}` : ''}</span>
+                            <p className="text-[var(--muted)]">{[ep.hook && `钩子：${sanitizeVisibleText(ep.hook)}`, mainLine && `主线：${sanitizeVisibleText(String(mainLine))}`, rec.turn && `转折：${sanitizeVisibleText(String(rec.turn))}`, tailHook && `集尾悬念：${sanitizeVisibleText(String(tailHook))}`].filter(Boolean).join('；')}</p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </section>
 
         <section data-testid="series-ref-list" className="surface-card overflow-hidden">

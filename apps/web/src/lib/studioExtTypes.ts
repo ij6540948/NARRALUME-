@@ -23,7 +23,22 @@ export function sanitizeVisibleText(raw: string | null | undefined): string {
     .replace(/\bPostgreSQL\b/gi, '主数据库')
     .replace(/\bSQLite\b/gi, '本地数据库')
     .replace(/\bOpenReel\b/gi, '独立时间线')
-    .replace(/\bHypit\b/gi, '原生脚本引擎');
+    .replace(/\bHypit\b/gi, '原生脚本引擎')
+    .replace(/\baux_amd\b/gi, '可选辅助池（AMD）');
+}
+
+const POOL_LABELS: Record<string, string> = {
+  video: '主力出片显卡池',
+  aux_cuda: '辅助显卡池',
+  aux_amd: '可选辅助池（AMD）',
+  cpu: '辅助剪辑与处理池',
+};
+
+/** Translate compute pool codes into creator-friendly Chinese labels. */
+export function translatePoolName(pool?: string | null): string {
+  if (!pool) return '通用算力节点';
+  const trimmed = String(pool).trim();
+  return POOL_LABELS[trimmed] ?? sanitizeVisibleText(trimmed);
 }
 
 const WAIT_REASON_LABELS: Record<string, string> = {

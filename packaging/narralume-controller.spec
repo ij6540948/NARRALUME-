@@ -89,6 +89,7 @@ hiddenimports = [
     "narralume_controller.toolbox",
     "narralume_controller.variants",
     "narralume_controller.viral",
+    "narralume_controller.viral_adaptation",
     "narralume_controller.worker_auth",
     # Controller API routers (complete inventory)
     "narralume_controller.routers.assist",

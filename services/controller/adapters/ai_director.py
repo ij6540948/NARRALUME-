@@ -82,9 +82,10 @@ class Director(DirectorOutput):
     def _tool(self, skill: str, args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run([script_runner(), str(self.skills / skill / "scripts" / f"{skill}.mjs"), *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=120)
 
-    def _methods(self, spec: dict[str, Any]) -> str:
+    def _methods(self, spec: dict[str, Any], extra_skills: list[str] | None = None) -> str:
         root = self.montage / "skills" if "artifact" in spec else self.skills / spec.get("skill", "")
-        own = [] if spec.get("only_mine") else [f"【方法 {name}】\n{(root / name).read_text(encoding='utf-8')}" for name in spec["methods"]]
+        names = list(dict.fromkeys([*spec["methods"], *(extra_skills or [])]))
+        own = [] if spec.get("only_mine") else [f"【方法 {name}】\n{(root / name).read_text(encoding='utf-8')}" for name in names]
         return "\n\n".join([*own, *(f"【用户自己的技能 {name}】\n{body}" for name, body in spec.get("my_skills", []))])
 
     def methods_of(self, path: str) -> list[dict[str, str]]:
@@ -174,12 +175,14 @@ class Director(DirectorOutput):
         """用户点“试一下”时，真问一句，看登录和额度是不是正常。"""
         return self._ask(self.cfg["check"], cwd).strip()[:200]
 
-    def prompt(self, name: str, cwd: Path) -> str:
+    def prompt(self, name: str, cwd: Path, extra_skills: list[str] | None = None) -> str:
         """这一步要交给 AI 的全部内容；自动跑和用户自己拿去别处问，用的是同一份。"""
         stage = self.stages(cwd)[name]
-        parts = [self.cfg["common"], *(f"【{f}】\n{(cwd / f).read_text(encoding='utf-8')}" for f in stage["inputs"]), self._methods(stage)]
+        parts = [self.cfg["common"], *(f"【{f}】\n{(cwd / f).read_text(encoding='utf-8')}" for f in stage["inputs"]), self._methods(stage, extra_skills)]
         if (cwd / "series_bible.json").is_file():
             parts.append(f"【剧集设定与状态账本】\n{(cwd / 'series_bible.json').read_text(encoding='utf-8')}")
+        if (cwd / "adaptation_contract.json").is_file():
+            parts.append(f"【改编契约与反回流约束】\n{(cwd / 'adaptation_contract.json').read_text(encoding='utf-8')}")
         if (cwd / "reference.md").is_file():
             parts.append(f"【参考片】\n{self.cfg['reference_guide']}\n\n{(cwd / 'reference.md').read_text(encoding='utf-8')}")
         if stage.get("choices"):
@@ -229,6 +232,7 @@ class Director(DirectorOutput):
         context = {
             "request": json.loads(read("request.json")), "gate": self.cfg["chief"]["gates"][step], "positions": {n: stages[n]["title"] for n in stages if n in wrote},
             "work": {s["title"]: read(s["output"]) for s in stages.values() if (cwd / s["output"]).is_file()}, "earlier": said, "found_by_tools": facts or [],
+            **({"adaptation_contract": json.loads(read("adaptation_contract.json"))} if (cwd / "adaptation_contract.json").is_file() else {}),
         }
         return self.consult("chief", self.question("chief", context, ""), cwd, pictures, stop)
 
@@ -244,12 +248,12 @@ class Director(DirectorOutput):
             (cwd / stages[n]["output"]).unlink()
         return after
 
-    def question(self, name: str, context: dict[str, Any], message: str, **fields: str) -> str:
+    def question(self, name: str, context: dict[str, Any], message: str, *, extra_skills: list[str] | None = None, **fields: str) -> str:
         """要问 AI 的完整内容。交给主控上的客户端和让用户自己拿去问，用的是同一份。"""
         spec = self.cfg[name]
         values = {**fields, "context": json.dumps(context, ensure_ascii=False), "message": message}
         task = re.sub(r"\{(\w+)\}", lambda m: values.get(m[1], m[0]), spec["prompt"])
-        return "\n\n".join([self.cfg["common"], self._methods(spec), task, self.cfg["json_rule"], json.dumps(spec["schema"], ensure_ascii=False)])
+        return "\n\n".join([self.cfg["common"], self._methods(spec, extra_skills), task, self.cfg["json_rule"], json.dumps(spec["schema"], ensure_ascii=False)])
 
     def read_answer(self, name: str, text: str) -> dict[str, Any]:
         answer = json.loads(_json_part(text))

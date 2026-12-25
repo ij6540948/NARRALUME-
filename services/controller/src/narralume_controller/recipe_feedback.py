@@ -4,8 +4,10 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import uuid
 from datetime import UTC, datetime
+from statistics import mean
 from typing import Any
 
 from fastapi import HTTPException
@@ -66,6 +68,58 @@ def _match_publish_job(pubs: list[JobModel], post_id: str, url: str, run_id: str
     return None
 
 
+def _recipe_for_run(db: Session, run: ProductionRunModel) -> RecipeModel | None:
+    if not run.plan_id:
+        return None
+    plan = db.get(ProductionPlanModel, run.plan_id)
+    if plan is None or not plan.workflow_draft_id:
+        return None
+    adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
+    return db.get(RecipeModel, adapt.recipe_id) if adapt else None
+
+
+def recompute_recipe_score(db: Session, recipe: RecipeModel) -> dict[str, Any] | None:
+    """Aggregate real feedback metrics across all runs of a RecipeModel and write back score & metrics_summary."""
+    adapts = list(db.scalars(select(AdaptationModel).where(AdaptationModel.recipe_id == recipe.id)))
+    wf_ids = [a.workflow_draft_id for a in adapts if a.workflow_draft_id]
+    plan_ids = list(db.scalars(select(ProductionPlanModel.id).where(ProductionPlanModel.workflow_draft_id.in_(wf_ids)))) if wf_ids else []
+    runs = list(db.scalars(select(ProductionRunModel).where(ProductionRunModel.plan_id.in_(plan_ids)))) if plan_ids else []
+    rows = [r for run in runs for r in (run.feedback_records or []) if isinstance(r, dict) and r.get("permission_scope") != "unavailable" and isinstance(r.get("metrics"), dict) and r["metrics"]]
+    if not rows:
+        return None
+    total_views = 0
+    comp_rates: list[float] = []
+    eng_rates: list[float] = []
+    for rec in rows:
+        m = rec["metrics"]
+        views = float(m["views"]) if m.get("views") is not None else 0.0
+        total_views += int(views)
+        if m.get("completion_rate") is not None:
+            comp_rates.append(float(m["completion_rate"]))
+        if views > 0:
+            inter = sum(float(m.get(k) or 0.0) for k in ("likes", "comments", "shares", "saves", "reposts", "favorites"))
+            eng_rates.append(inter / views)
+    avg_comp = round(mean(comp_rates), 4) if comp_rates else None
+    avg_eng = round(mean(eng_rates), 4) if eng_rates else None
+    view_term = min(math.log10(max(total_views, 1)) / 6.0, 1.0)
+    if avg_comp is not None and avg_eng is not None:
+        score = round(min(100.0, min(avg_comp, 1.0) * 60.0 + min(avg_eng / 0.15, 1.0) * 30.0 + view_term * 10.0), 2)
+    elif avg_comp is not None:
+        score = round(min(100.0, min(avg_comp, 1.0) * 85.0 + view_term * 15.0), 2)
+    else:
+        score = round(min(100.0, min((avg_eng or 0.0) / 0.15, 1.0) * 65.0 + view_term * 35.0), 2)
+    now_iso = datetime.now(UTC).isoformat()
+    summary = {"sample_count": len(rows), "total_views": total_views, "avg_completion_rate": avg_comp, "avg_engagement_rate": avg_eng, "updated_at": now_iso}
+    recipe.provenance = {**(recipe.provenance or {}), "score": score, "metrics_summary": summary, "updated_at": now_iso}
+    emit_event(db, "recipe.score.updated", {"recipe_id": recipe.id, "score": score, "metrics_summary": summary}, project_id=recipe.project_id)
+    return {"recipe_id": recipe.id, "score": score, "metrics_summary": summary}
+
+
+def recompute_recipe_score_for_run(db: Session, run: ProductionRunModel) -> dict[str, Any] | None:
+    rec = _recipe_for_run(db, run)
+    return recompute_recipe_score(db, rec) if rec is not None else None
+
+
 def import_feedback_batch(db: Session, req: Any) -> dict[str, Any]:
     pubs = list(db.scalars(select(JobModel).where(JobModel.kind == "publish.video", JobModel.params["mode"].as_string() == "post")))
     imported = matched = unmatched = 0
@@ -124,8 +178,15 @@ def import_feedback_batch(db: Session, req: Any) -> dict[str, Any]:
             touched_runs.add(eff_run)
         emit_event(db, "production.feedback.observation", rec, project_id=pub.project_id if pub else None)
         imported += 1
-    emit_event(db, "production.feedback.imported", {"format": req.format, "imported": imported, "matched_receipts": matched, "unmatched_rows": unmatched})
-    return {"imported": imported, "matched_receipts": matched, "unmatched_rows": unmatched, "run_ids": sorted(touched_runs), "errors": errors}
+    updated_recipes: dict[str, dict[str, Any]] = {}
+    seen_recipes: set[str] = set()
+    for rid in sorted(touched_runs):
+        if (run_row := db.get(ProductionRunModel, rid)) is not None and (rec_row := _recipe_for_run(db, run_row)) is not None and rec_row.id not in seen_recipes:
+            seen_recipes.add(rec_row.id)
+            if upd := recompute_recipe_score(db, rec_row):
+                updated_recipes[rec_row.id] = upd
+    emit_event(db, "production.feedback.imported", {"format": req.format, "imported": imported, "matched_receipts": matched, "unmatched_rows": unmatched, "updated_recipe_ids": sorted(updated_recipes)})
+    return {"imported": imported, "matched_receipts": matched, "unmatched_rows": unmatched, "run_ids": sorted(touched_runs), "updated_recipes": updated_recipes, "errors": errors}
 
 
 def search_recipes(db: Session, *, q: str = "", status: str = "all", market: str = "", limit: int = 50) -> dict[str, Any]:
@@ -154,6 +215,7 @@ def search_recipes(db: Session, *, q: str = "", status: str = "all", market: str
             "market": rec_market,
             "source_reference_id": rec.analysis_revision_ids[0] if rec.analysis_revision_ids else None,
             "score": float(prov["score"]) if prov.get("score") is not None else None,
+            "metrics_summary": prov.get("metrics_summary"),
             "runs_count": runs_n,
             "updated_at": str(prov.get("updated_at") or rec.created_at.isoformat()),
             "history_count": hist_n,

@@ -14,13 +14,14 @@ from fastapi import HTTPException
 from sqlalchemy import asc, select
 from sqlalchemy.orm import Session
 
-from . import production, rights, series_ledger, viral
+from . import production, rights, series_ledger, viral, viral_adaptation
 from .helpers import canonical_sha256, emit_event, load_config
 from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, ReferenceModel, SeriesModel
 from .recipe_feedback import import_feedback_batch, search_recipes, transition_recipe_lifecycle
 
 __all__ = [
     "build_reference_bible",
+    "generate_series_adapt_plan",
     "get_series_references",
     "import_feedback_batch",
     "import_series_references",
@@ -152,6 +153,15 @@ def get_series_references(db: Session, series_id: str) -> dict[str, Any]:
         status = "done" if ready else ("restricted" if not can_ana else ("analyzing" if jid else "pending"))
         items.append({"reference_id": r.id, "episode_number": n, "project_id": r.project_id, "title": str(d.get("title") or r.id), "permission": r.permission, "rights_scope": list(rights.reference_rights_record(r).get("rights_scope") or []), "ready": ready, "can_analyze": can_ana, "analysis_job_id": jid, "status": status, "shot_count": len((d.get("analysis") or {}).get("shots") or []), "analysis_depth": str(d.get("analysis_depth") or ref_bible["analysis_depth"])})
     return {"series_id": series.id, "analysis_depth": ref_bible["analysis_depth"], "references": items, "reference_bible": ref_bible}
+
+
+def generate_series_adapt_plan(db: Session, series_id: str, req: Any) -> dict[str, Any]:
+    """Generate cross-episode series_dna & adapted_series_bible and persist into series.story_bible."""
+    from .routers.v3_viral_factory import _consult
+
+    series = _must_series(db, series_id)
+    paired = _series_refs(db, series_id)
+    return viral_adaptation.build_series_adapt_plan(db, series, paired, req, _consult)
 
 
 def _engine_row(entry: dict[str, Any], is_first: bool) -> dict[str, Any]:

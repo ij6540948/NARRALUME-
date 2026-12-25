@@ -19,5 +19,53 @@
   "weak": ["同事只会使坏，没有自己的理由"],
   "keep": [{ "name": "底牌先亮给观众", "how": "翻盘前先让观众看到证据，再拖一拍才揭开", "fits": "有当众对质的故事", "fails": "证据要解释很久才懂", "swap": "行业、证据是什么、谁在场" }],
   "avoid": ["旧合同和签名这条线"],
-  "unsure": ["只有文字，看不出演员的表演和配乐"]
+  "unsure": ["只有文字，看不出演员的表演和配乐"],
+  "hook_3s": {
+    "type": "当众羞辱反差钩",
+    "trigger": "公开场合遭遇不公否定",
+    "visual_action": "主管当众把稿子摔回会议桌",
+    "curiosity_gap": "被轻视的实习生手里究竟握着什么底牌"
+  },
+  "narrative_engine": {
+    "core_premise": "被低估的新人借可核验铁证当众夺回项目话语权",
+    "conflict_loop": "当众打压抢功→暗藏证据伏笔→会上逐条亮牌→权威当场裁决",
+    "escalation_axis": "会议室围观群体与客户风向彻底逆转",
+    "payoff_mechanism": "短句数字拆穿漏洞，客户当场点名换人负责"
+  },
+  "character_topology": [
+    {
+      "role_slot": "隐忍实干主角",
+      "desire": "守住自己独立完成的核心项目",
+      "leverage_over": "掌握未经篡改的原始单据底账",
+      "weakness": "初入团队缺乏公开话语权",
+      "power_shift": "被动挨批→掌控全场节奏"
+    }
+  ],
+  "rhythm_metrics": {
+    "hook_seconds": 3,
+    "first_turn_at": 30,
+    "climax_at": 60,
+    "beat_density": "高密度递进",
+    "pacing_pattern": "先抑后扬、逐拍加压"
+  },
+  "reusable_modules": [
+    {
+      "module_name": "底牌前置加当众验真反转",
+      "mechanism": "先向观众亮出关键证据，再拉高对手傲慢情绪，最后集中公开拆穿",
+      "portable_to_genres": ["古装权谋", "悬疑规则", "商战逆袭"],
+      "failure_condition": "证据需要长篇口播解释导致节奏泄气"
+    }
+  ],
+  "bone_vs_skin": {
+    "abstract_bones": [
+      "前 3 秒抛出看得见的不公冲突瞬间止滑",
+      "中段提前让观众知晓底牌制造信息差悬念",
+      "高潮兑现后紧接新悬念留钩牵引下集"
+    ],
+    "proprietary_skin": [
+      "原片会议室摔稿与职场实习生人设",
+      "原片旧合同漏洞与主管签名具体桥段",
+      "原片抢功同事的台词与办公场景"
+    ]
+  }
 }

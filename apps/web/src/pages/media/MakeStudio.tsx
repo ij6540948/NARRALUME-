@@ -1,19 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, ExternalLink, ListChecks, Lock, LockOpen, MessageSquareShare, Plus, RotateCcw, ScanSearch, Sparkles, Square, Undo2, WandSparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ExternalLink, ListChecks, Lock, LockOpen, MessageSquareShare, Plus, RotateCcw, ScanSearch, ShieldAlert, Sparkles, Square, Undo2, WandSparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { NowWriting } from '@/components/LiveStage';
 import { PlainHint } from '@/components/PlainHint';
 import { StageKit } from '@/components/StageKit';
+import { StudioSelect } from '@/components/StudioControls';
 import { Mic } from '@/components/Voice';
-import { narralumeApi } from '@/lib/api';
+import { AdaptationBlueprintView, getOriginalityTrafficLight } from '@/components/viral/AdaptationBlueprintView';
+import { ApiError, narralumeApi } from '@/lib/api';
+import { sanitizeVisibleText } from '@/lib/studioExtTypes';
 import { useWriting } from '@/lib/useActivity';
 import { usePlatformOptions } from '@/lib/usePlatformOptions';
 import { JOB_ENDED, useStudioStore } from '@/store/useStudioStore';
-import type { BatchCost, Recipe, ReferenceVideo, Variant, VariantDraft, ViralOptions } from '@/lib/types';
+import type { AdaptRecipePayload, BatchCost, Recipe, ReferenceVideo, Variant, VariantDraft, ViralOptions } from '@/lib/types';
 import { Breakdown } from './Breakdown';
 import { OldDrafts } from './OldDrafts';
 import { growth, type StudioSeed } from './Radar';
@@ -23,6 +26,15 @@ import { Amount, Choice, compact, Option, PILL, PRIMARY, Ring, Spin } from './ui
 
 const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 const youtubeId = (url?: string | null) => url?.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/)?.[1];
+const DEF_KEEP = ['钩子节奏', '情绪曲线', '反转时机', '悬念兑现'].map((x) => ({ id: x, name: x }));
+const DEF_REINVENT = ['时代世界观', '行业赌注', '人物动机与关系网', '反转因果', '台词风格'].map((x) => ({ id: x, name: x }));
+const DEF_ROLES = [
+  { id: 'hook_rhythm', name: '借钩子节奏' },
+  { id: 'character_conflict', name: '借人物冲突' },
+  { id: 'visual_mood', name: '借视觉氛围' },
+];
+const normChips = (raw: ViralOptions['keep_locks'], fb: Array<{ id: string; name: string }>) =>
+  raw?.length ? raw.map((x) => (typeof x === 'string' ? { id: x, name: x } : { id: x.id, name: x.name })) : fb;
 
 /** 还没拆完时：能先看原片，同时看得到取片、拆解走到哪。 */
 const Waiting: React.FC<{ item?: ReferenceVideo; url?: string; title: string; onRetry: () => void; onStop: () => void }> = ({ item, url, title, onRetry, onStop }) => {
@@ -98,46 +110,6 @@ const Verdict: React.FC<{ variant: Variant; picked: string; busy: boolean; onImp
   );
 };
 
-/** 和参考片像不像：先说有几处要换，想细看再展开。只提醒，用户点头就行。 */
-const Likeness: React.FC<{ variant: Variant; busy: boolean; onSeen: () => void }> = ({ variant, busy, onSeen }) => {
-  const { findings, seen } = variant.original!;
-  const change = findings.filter((f) => f.fix);
-  return (
-    <div data-testid="likeness" className="space-y-2 border-t border-[var(--border-subtle)] pt-3 text-[13.5px] leading-relaxed text-[var(--text)]">
-      {change.length === 0 && <p className="text-[var(--muted)]">原创检查：没有要换的地方</p>}
-      {change.map((f) => (
-        <p key={f.item} className={seen ? 'text-[var(--muted)]' : ''}>
-          <span className={seen ? '' : 'text-[var(--warning)]'}>
-            {f.item}，{f.level}：
-          </span>
-          {f.why}。可以换成：{f.fix}
-        </p>
-      ))}
-      <details>
-        <summary className="cursor-pointer text-[13px] text-[var(--muted)]">每一项比下来的结果</summary>
-        <dl className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] gap-y-2 text-[13px]">
-          {findings.map((f) => (
-            <React.Fragment key={f.item}>
-              <dt className="text-[var(--muted)]">{f.item}</dt>
-              <dd>
-                {f.level}。{f.why}
-                {f.theirs && <span className="block text-[var(--muted)]">参考片：{f.theirs}</span>}
-                {f.mine && <span className="block text-[var(--muted)]">你的：{f.mine}</span>}
-              </dd>
-            </React.Fragment>
-          ))}
-        </dl>
-      </details>
-      {change.length > 0 && !seen && (
-        <button type="button" disabled={busy} onClick={onSeen} className={PILL}>
-          <Check className="h-3.5 w-3.5" />
-          看过了，就这样
-        </button>
-      )}
-    </div>
-  );
-};
-
 type Draft = { id: string; summary: string; variants: Variant[]; chosen: string[]; pick?: string | null; pickWhy?: string };
 type DraftContent = { alternatives: Variant[]; script: { summary?: string; pick?: string | null; pick_why?: string } };
 
@@ -158,6 +130,18 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   const [seconds, setSeconds] = useState(options.start.seconds);
   const [quantity, setQuantity] = useState(options.start.quantity);
   const [vary, setVary] = useState<string[]>([options.vary[0].id]);
+  const keepOpts = useMemo(() => normChips(options.keep_lock_options ?? options.keep_locks, DEF_KEEP), [options.keep_lock_options, options.keep_locks]);
+  const reinventOpts = useMemo(() => normChips(options.reinvent_target_options ?? options.reinvent_targets, DEF_REINVENT), [options.reinvent_target_options, options.reinvent_targets]);
+  const roleOpts = useMemo(() => normChips(options.multi_ref_role_options ?? options.multi_ref_roles, DEF_ROLES), [options.multi_ref_role_options, options.multi_ref_roles]);
+  const genreOpts = useMemo(
+    () => [{ value: '__auto__', label: '跟随创意自动定题材' }, ...(options.adaptation_genres ?? []).map((g) => (typeof g === 'string' ? { value: g, label: g } : { value: g.id, label: g.name }))],
+    [options.adaptation_genres],
+  );
+  const [targetGenre, setTargetGenre] = useState('__auto__');
+  const [keepLocks, setKeepLocks] = useState<string[]>(() => keepOpts.map((x) => x.id));
+  const [reinventTargets, setReinventTargets] = useState<string[]>(() => reinventOpts.map((x) => x.id));
+  const [multiRefRoles, setMultiRefRoles] = useState<Record<string, string>>({});
+  const [reskinBlock, setReskinBlock] = useState<{ message: string; variantId?: string; directives: string } | null>(null);
   const [recipe, setRecipe] = useState<Recipe | null>(null);
   const [showRecipe, setShowRecipe] = useState(false);
   const [stage, setStage] = useState<'idle' | 'queued' | 'studying' | 'blending' | 'writing' | 'judging' | 'checking' | 'improving' | 'scripting' | 'starting'>('idle');
@@ -186,17 +170,24 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
   const place = options.markets.find((m) => m.id === market)!;
   const manner = options.modes.find((m) => m.id === mode)!;
   const before = useQuery({ queryKey: ['drafts', ids], queryFn: () => narralumeApi.listDrafts(ids), enabled: !(candidate && !ids.length) }).data?.items ?? [];
-  const brief = { request, target_market: place.name, language: place.language, aspect, seconds, quantity, vary, mode };
-
-  const fail = (err: unknown) => {
-    setStage('idle');
-    setToast((err as Error).message);
+  const allAuthorizedRemake = refs.length > 0 && refs.every((r) => r.permission === 'owned' || r.permission === 'licensed');
+  const needsOriginalityGate = ids.length > 0 && !allAuthorizedRemake;
+  const brief: AdaptRecipePayload = {
+    request, target_market: place.name, language: place.language, aspect, seconds, quantity, vary, mode,
+    ...(watching && targetGenre !== '__auto__' ? { target_genre: targetGenre } : {}),
+    ...(watching ? { keep_locks: keepLocks, reinvent_targets: reinventTargets } : {}),
+    ...(ids.length > 1 ? { multi_ref_roles: multiRefRoles } : {}),
   };
+
+  const fail = (err: unknown) => { setStage('idle'); setToast(sanitizeVisibleText((err as Error).message)); };
   const reload = () => cache.invalidateQueries({ queryKey: ['references'] });
   /** 需要的参考片还没拆就先拆上。 */
   const prepare = async (): Promise<string[]> => {
     if (ids.length || !candidate) return ids;
-    const id = await narralumeApi.addReference({ url: candidate.provenance.source_receipt, title: candidate.title }, 'public_reference_abstract_only');
+    const id = await narralumeApi.addReference(
+      { url: candidate.provenance.source_receipt, title: candidate.title, summary: candidate.provenance.text || candidate.provenance.story || candidate.category || undefined, tags: [candidate.platform, candidate.category].filter(Boolean) },
+      'public_reference_abstract_only',
+    );
     setIds([id]);
     setShown(id);
     await reload();
@@ -262,7 +253,18 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
     run(async () => {
       setStage('improving');
       setPlan(null);
+      setReskinBlock(null);
       await show((await narralumeApi.improveVariant(now.current!.id, now.current!.variants, variantId)).alternatives, {}, variantId);
+    });
+  const deepRewrite = (variantId: string, directives: string) =>
+    run(async () => {
+      setPlan(null);
+      setReskinBlock(null);
+      if (!now.current?.variants.find((v) => v.variant_id === variantId)?.judge) await judge();
+      setStage('improving');
+      const prompt = `请按防洗稿诊断彻底推倒重造此版本，严禁仅换名或微调措辞，重点重构世界观赌注、人物动机与反转因果：${directives}`;
+      await show((await narralumeApi.improveVariant(now.current!.id, now.current!.variants, variantId, prompt)).alternatives, {}, variantId);
+      if (ids.length) await compare();
     });
   /** 一批一批写：写完一批就审一批，写好的先摆出来，停下也不丢。 */
   const fill = async (from: Recipe, into: string, redo: boolean) => {
@@ -290,7 +292,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
     setRecipe(made);
     if (refs.length > 1) {
       setStage('blending');
-      made = await narralumeApi.blendRecipe(made.recipe_id);
+      made = await narralumeApi.blendRecipe(made.recipe_id, { ...(targetGenre !== '__auto__' ? { target_genre: targetGenre } : {}), keep_locks: keepLocks, reinvent_targets: reinventTargets, multi_ref_roles: multiRefRoles });
       setRecipe(made);
     }
     return made;
@@ -342,17 +344,44 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
       fail(err);
     }
   };
-  /** 勾好、改好的版本先定稿，再说怎么做。 */
+  /** 勾好、改好的版本先定稿，再说怎么做；非自有/授权参考片先自动补跑 8 维原创体检。 */
   const settle = async () => {
+    setReskinBlock(null);
     await saving.current;
     if (dirty.current) await save();
-    return narralumeApi.settleVariants(draft!.id, revision.current);
+    if (needsOriginalityGate && now.current) {
+      if (now.current.variants.some((v) => now.current!.chosen.includes(v.variant_id) && !v.original)) await compare();
+      const redOne = now.current.variants.find((v) => now.current!.chosen.includes(v.variant_id) && getOriginalityTrafficLight(v.original).level === 'red');
+      if (redOne) {
+        const tl = getOriginalityTrafficLight(redOne.original);
+        setReskinBlock({ message: `《${redOne.title}》${tl.label}`, variantId: redOne.variant_id, directives: tl.directives });
+        throw new ApiError(409, `《${redOne.title}》疑似浅层换名洗稿，已拦截开拍`, '', { code: 'shallow_reskin_blocked' });
+      }
+    }
+    const exclusions = (now.current?.variants ?? draft!.variants).map((v) => v.variant_id).filter((id) => !draft!.chosen.includes(id));
+    return narralumeApi.settleVariants(draft!.id, revision.current, exclusions);
   };
-  const planned = (res: { plan_id: string; revision: number; cost_estimate: BatchCost }) => {
-    setPlan({ id: res.plan_id, revision: res.revision, cost: res.cost_estimate });
-    setScript(null);
-    setStage('idle');
+  const handleApproveError = (err: unknown) => {
+    if (err instanceof ApiError && err.status === 409) {
+      const code = String(err.detail?.code ?? '');
+      if (code === 'originality_check_required' && ids.length) {
+        setStage('idle');
+        setToast('开拍前需完成 8 维原创度体检，正在自动为你补跑');
+        return void run(compare);
+      }
+      if (code === 'shallow_reskin_blocked') {
+        const chosenFirst = now.current?.variants.find((v) => now.current!.chosen.includes(v.variant_id) && getOriginalityTrafficLight(v.original).level !== 'green') ?? now.current?.variants.find((v) => now.current!.chosen.includes(v.variant_id));
+        const tl = getOriginalityTrafficLight(chosenFirst?.original);
+        const rawDirs = err.detail?.rewrite_directives ?? err.detail?.directives;
+        const detailDirs = Array.isArray(rawDirs) ? rawDirs.map(String).join('；') : '';
+        const detailVid = Array.isArray(err.detail?.variant_ids) ? err.detail.variant_ids[0] : err.detail?.variant_id;
+        setReskinBlock({ message: sanitizeVisibleText(err.message || '疑似浅层换名洗稿，已拦截开拍'), variantId: String(detailVid || chosenFirst?.variant_id || ''), directives: detailDirs || tl.directives });
+        return setStage('idle');
+      }
+    }
+    fail(err);
   };
+  const planned = (res: { plan_id: string; revision: number; cost_estimate: BatchCost }) => { setPlan({ id: res.plan_id, revision: res.revision, cost: res.cost_estimate }); setScript(null); setStage('idle'); };
   /** 写成一套稿子，共用的镜头只做一次；写完先把要做多少摆出来。 */
   const together = async (elsewhereToo = false) => {
     setStage(elsewhereToo ? 'starting' : 'scripting');
@@ -363,9 +392,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
       if (!elsewhereToo) return planned(res);
       setScript({ draft: id, prompt: res.prompt! });
       setStage('idle');
-    } catch (err) {
-      fail(err);
-    }
+    } catch (err) { handleApproveError(err); }
   };
   const start = async (ready?: { plan_id: string; revision: number }) => {
     setStage('starting');
@@ -374,9 +401,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
       await narralumeApi.startBatch(agreed.plan_id, agreed.revision);
       await bootstrap();
       onStarted();
-    } catch (err) {
-      fail(err);
-    }
+    } catch (err) { handleApproveError(err); }
   };
   const change = (id: string, patch: Partial<Variant>) => {
     setPlan(null);
@@ -436,7 +461,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     <span>{new Date(candidate.observed_at).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}看到的数据</span>
                   </p>
                 )}
-                {current?.text ? (
+                {current?.text || (current?.ready && !current.asset_id) ? (
                   <Script key={current.id} item={current} />
                 ) : current?.ready ? (
                   <Breakdown key={current.id} item={current} />
@@ -445,7 +470,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     item={current}
                     url={candidate?.provenance.source_receipt}
                     title={title}
-                    onRetry={() => current && void narralumeApi.analyzeReference(current.id).then(reload, fail)}
+                    onRetry={() => current && void (current.permission === 'public_reference_abstract_only' && !current.asset_id ? narralumeApi.publicStudyPrep(current.id, { title: current.title, source_url: current.url ?? undefined }) : narralumeApi.analyzeReference(current.id)).then(reload, fail)}
                     onStop={() => current?.job && void narralumeApi.cancelJob(current.job.id).then(reload, fail)}
                   />
                 )}
@@ -458,28 +483,60 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
             )}
             <section aria-label="写你的" className={`flex min-h-0 flex-col ${watching ? 'border-l border-[var(--border-subtle)] bg-[var(--surface)]' : 'mx-auto w-full max-w-[820px]'}`}>
               <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-                <div data-speak className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 focus-within:border-[var(--accent)]">
+                <div data-speak className="space-y-3.5 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 focus-within:border-[var(--accent)]">
+                  {watching && (
+                    <div className="space-y-3 border-b border-[var(--border-subtle)] pb-3.5">
+                      <div className="space-y-1.5">
+                        <span className="block text-[12px] font-medium text-[var(--muted)]">第 1 步：选改编深度与目标题材</span>
+                        <div role="group" aria-label="改编深度" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          {options.modes.map((m) => {
+                            const needMore = (m.needs ?? 1) > Math.max(1, ids.length);
+                            const needAuth = Boolean(m.requires_authorized_remake) && !allAuthorizedRemake;
+                            const disabled = needMore || needAuth;
+                            const on = m.id === mode;
+                            return (
+                              <button key={m.id} type="button" aria-pressed={on} disabled={disabled} onClick={() => setMode(m.id)} className={`rounded-xl border px-3 py-2 text-left transition-colors disabled:opacity-45 ${on ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border-strong)]'}`}>
+                                <span className="block text-[12.5px] font-semibold text-[var(--text)]">{m.name}</span>
+                                <span className="mt-0.5 line-clamp-1 block text-[11.5px] text-[var(--muted)]">{needAuth ? '仅限自有或正式授权素材' : needMore ? `需先选 ${m.needs} 条参考` : m.hint}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="text-[12px] text-[var(--muted)]">跨题材移植</span>
+                        <StudioSelect testId="adapt-target-genre" ariaLabel="跨题材移植目标题材" value={targetGenre} onValueChange={setTargetGenre} options={genreOpts} className="min-w-[180px]" />
+                      </div>
+                      <details data-testid="adapt-bone-skin-details" className="rounded-xl bg-[var(--surface)] px-3 py-2 text-[12.5px]">
+                        <summary className="flex cursor-pointer items-center justify-between gap-2 font-medium text-[var(--muted)] hover:text-[var(--text)]">
+                          <span>第 2 步（可选）：微调「留骨换肉」规则（默认已锁强防洗稿）</span>
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                        </summary>
+                        <div className="mt-2.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11.5px] text-[var(--muted)]">留「骨」</span>
+                            {keepOpts.map((item) => <button key={item.id} type="button" aria-pressed={keepLocks.includes(item.id)} onClick={() => setKeepLocks((cur) => toggle(cur, item.id))} className={PILL}>{item.name}</button>)}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11.5px] text-[var(--muted)]">换「肉」</span>
+                            {reinventOpts.map((item) => <button key={item.id} type="button" aria-pressed={reinventTargets.includes(item.id)} onClick={() => setReinventTargets((cur) => toggle(cur, item.id))} className={PILL}>{item.name}</button>)}
+                          </div>
+                          {refs.length > 1 && refs.map((r) => (
+                            <div key={r.id} className="flex flex-wrap items-center gap-1.5">
+                              <span className="max-w-[150px] truncate text-[12px] text-[var(--text)]">{r.title}</span>
+                              {roleOpts.map((role) => <button key={role.id} type="button" aria-pressed={(multiRefRoles[r.id] ?? roleOpts[0]?.id) === role.id} onClick={() => setMultiRefRoles((cur) => ({ ...cur, [r.id]: role.id }))} className={PILL}>{role.name}</button>)}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    </div>
+                  )}
                   <label htmlFor="make-request" className="sr-only">
                     你想拍什么
                   </label>
                   <textarea id="make-request" data-testid="make-request" rows={4} value={request} onChange={(e) => setRequest(e.target.value)} placeholder={watching ? '照着它的路子，你想讲什么、卖什么？比如：我家的手冲咖啡壶，想让上班族觉得早上也能很从容' : '想讲什么、卖什么、想让看的人有什么感觉？'} className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />
                   <div className="flex flex-wrap items-center gap-2">
                     <Mic />
-                    {watching && (
-                      <span className="inline-flex items-center gap-1">
-                        <Choice label={t('makeStudio.mode', { defaultValue: '做法' })} value={manner.name} wide>
-                          {(close) =>
-                            options.modes.map((m, idx) => (
-                              <Option key={m.id} on={m.id === mode} disabled={(m.needs ?? 1) > Math.max(1, ids.length)} hint={(m.needs ?? 1) > Math.max(1, ids.length) ? `要先在灵感里选 ${m.needs} 条` : m.hint} onClick={() => (setMode(m.id), close())}>
-                                <span>{m.name}</span>
-                                {idx === 0 && <PlainHint recommended />}
-                              </Option>
-                            ))
-                          }
-                        </Choice>
-                        <PlainHint why={manner.hint} recommended={mode === options.modes[0]?.id} label={t('makeStudio.modeHint', { defaultValue: '做法说明' })} />
-                      </span>
-                    )}
                     <span className="inline-flex items-center gap-1">
                       <Choice label={t('makeStudio.market', { defaultValue: '给谁看' })} value={place.name}>
                         {(close) =>
@@ -571,7 +628,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     )}
                     <button type="button" data-testid="make-write" disabled={busy || !(request.trim() || watching)} onClick={() => void begin('write')} className={PRIMARY}>
                       {busy ? <Spin /> : <Sparkles className="h-4 w-4" />}
-                      {draft ? t('makeStudio.rewrite', { defaultValue: '换一批' }) : t('makeStudio.writeMine', { defaultValue: '写出我的版本' })}
+                      {watching ? (draft ? '重新生成蓝图' : 'AI 深度重造蓝图') : draft ? t('makeStudio.rewrite', { defaultValue: '换一批' }) : t('makeStudio.writeMine', { defaultValue: '写出我的版本' })}
                     </button>
                   </div>
                 </div>
@@ -661,7 +718,7 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                             </p>
                           )}
                           {v.judge && <Verdict variant={v} picked={draft.pick === v.variant_id ? (draft.pickWhy ?? '') : ''} busy={busy || Boolean(v.locked)} onImprove={() => void improve(v.variant_id)} />}
-                          {v.original && <Likeness variant={v} busy={busy} onSeen={() => tick(v.variant_id, { original: { ...v.original!, seen: true } })} />}
+                          <AdaptationBlueprintView variant={v} busy={busy || Boolean(v.locked)} onDeepRewrite={(directives) => void deepRewrite(v.variant_id, directives)} onSeenOriginal={() => tick(v.variant_id, { original: { ...v.original!, seen: true } })} />
                         </article>
                       );
                     })}
@@ -686,25 +743,35 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                 )}
                 {!draft && !busy && !elsewhere && <p className="text-[12.5px] leading-relaxed text-[var(--muted)]">{options.originality.join('；')}。</p>}
               </div>
-              {draft && (
+              {draft && (() => {
+                const redVar = needsOriginalityGate ? draft.variants.find((v) => draft.chosen.includes(v.variant_id) && getOriginalityTrafficLight(v.original).level === 'red') : undefined;
+                const activeBlock = reskinBlock ?? (redVar ? { message: `《${redVar.title}》${getOriginalityTrafficLight(redVar.original).label}`, variantId: redVar.variant_id, directives: getOriginalityTrafficLight(redVar.original).directives } : null);
+                const blockedStart = Boolean(activeBlock);
+                return (
                 <footer className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] px-6 py-3.5">
-                  {draft.variants.some((v) => draft.chosen.includes(v.variant_id) && v.original && !v.original.seen && v.original.findings.some((f) => f.fix)) && <p className="w-full text-[13px] text-[var(--warning)]">有的版本和参考片太像，你还没看过。先看一眼再开做，稳一点。</p>}
+                  {activeBlock && (
+                    <div data-testid="shallow-reskin-block-banner" className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--error-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--error)]">
+                      <span className="flex items-center gap-1.5 font-medium"><ShieldAlert className="h-4 w-4 shrink-0" />{activeBlock.message}</span>
+                      {activeBlock.variantId && <button type="button" disabled={busy} onClick={() => void deepRewrite(activeBlock.variantId!, activeBlock.directives)} className="btn-iris inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium text-[var(--on-accent)] disabled:opacity-50"><Sparkles className="h-3.5 w-3.5" />按诊断意见推倒深改</button>}
+                    </div>
+                  )}
+                  {!activeBlock && draft.variants.some((v) => draft.chosen.includes(v.variant_id) && v.original && !v.original.seen && v.original.findings.some((f) => f.fix)) && <p className="w-full text-[13px] text-[var(--warning)]">有的版本和参考片太像，你还没看过。先看一眼再开做，稳一点。</p>}
                   {plan ? (
-                    <button type="button" data-testid="batch-start" disabled={busy || plan.cost.over} onClick={() => void start({ plan_id: plan.id, revision: plan.revision })} className={PRIMARY}>
+                    <button type="button" data-testid="batch-start" disabled={busy || plan.cost.over || blockedStart} onClick={() => void start({ plan_id: plan.id, revision: plan.revision })} className={PRIMARY}>
                       {stage === 'starting' && <Spin />}
                       开做这 {plan.cost.variant_count} 条
                     </button>
                   ) : (
                     <>
-                      <button type="button" disabled={busy || !draft.chosen.length} onClick={() => void together(true)} className="mr-auto text-[12.5px] text-[var(--muted)] underline underline-offset-2 hover:text-[var(--text)] disabled:opacity-50">
+                      <button type="button" disabled={busy || !draft.chosen.length || blockedStart} onClick={() => void together(true)} className="mr-auto text-[12.5px] text-[var(--muted)] underline underline-offset-2 hover:text-[var(--text)] disabled:opacity-50">
                         稿子拿去别的 AI 写
                       </button>
-                      <button type="button" data-testid="make-start" title="每个版本开成一部单独的片子，排好分镜会先给你看" disabled={busy || !draft.chosen.length} onClick={() => void start()} className={PILL}>
+                      <button type="button" data-testid="make-start" title="每个版本开成一部单独的片子，排好分镜会先给你看" disabled={busy || !draft.chosen.length || blockedStart} onClick={() => void start()} className={PILL}>
                         {stage === 'starting' && <Spin />}
                         {t('makeStudio.startIndividually', { defaultValue: '每条单独精做' })}
                       </button>
                       <span className="inline-flex items-center gap-1">
-                        <button type="button" data-testid="make-together" title="几个版本共用的镜头只做一次，开做前先告诉你要做多少" disabled={busy || !draft.chosen.length} onClick={() => void together()} className={PRIMARY}>
+                        <button type="button" data-testid="make-together" title="几个版本共用的镜头只做一次，开做前先告诉你要做多少" disabled={busy || !draft.chosen.length || blockedStart} onClick={() => void together()} className={PRIMARY}>
                           {stage === 'scripting' && <Spin />}
                           {t('makeStudio.startTogether', { defaultValue: '一起批量做这 {{count}} 条', count: draft.chosen.length })}
                         </button>
@@ -713,7 +780,8 @@ export const MakeStudio: React.FC<{ seed: StudioSeed; options: ViralOptions; onC
                     </>
                   )}
                 </footer>
-              )}
+                );
+              })()}
             </section>
           </div>
         </Dialog.Content>

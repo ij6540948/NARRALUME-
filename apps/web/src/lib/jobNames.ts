@@ -36,4 +36,6 @@ export const JOB_NAMES: Record<string, string> = {
   'model.remove': '删掉模型',
   'engine.install': '装第二引擎',
   'workflow.check': '认工作流',
+  'variant.subtitle': '变体字幕压制',
+  'variant.build': '多版本变体组装',
 };

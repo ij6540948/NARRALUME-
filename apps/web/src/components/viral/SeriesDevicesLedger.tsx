@@ -2,15 +2,12 @@ import React from 'react';
 import { BookMarked, BookOpen, Cpu, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { sanitizeVisibleText } from '@/lib/studioExtTypes';
+import { sanitizeVisibleText, translatePoolName } from '@/lib/studioExtTypes';
 import type { ClusterWorker, SeriesLedgerView, SeriesProductionStatus } from '@/lib/types';
 import { PILL } from '@/pages/media/ui';
 
 function poolLabel(pool?: string | null): string {
-  if (!pool) return '通用算力节点';
-  if (pool === 'video') return '主力出片显卡池';
-  if (pool === 'cpu') return '辅助剪辑与处理池';
-  return sanitizeVisibleText(pool);
+  return translatePoolName(pool);
 }
 
 export interface SeriesDevicesLedgerProps {

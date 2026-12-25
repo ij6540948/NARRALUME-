@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Select, String, cast, desc, func, select
 from sqlalchemy.orm import Session
 
-from .. import activity, live, production, quality, rights, viral
+from .. import activity, live, production, quality, recipe_feedback, rights, viral, viral_adaptation
 from .. import variants as variants_kit
 from ..config import settings
 from ..db import get_db
@@ -73,11 +73,16 @@ class AskReq(BaseModel):
 
 @router.get("/viral/options")
 def viral_options():
-    """界面上能选的来源、市场和可变化的地方。"""
+    """界面上能选的来源、市场、题材卡、保留/重构维度和原创底线。"""
     cfg = load_config("viral.json")
     return {
         "sources": [{k: s[k] for k in ("id", "name", "hint", "needs_keyword", "asks_ai", "windows", "region")} for s in cfg["sources"]],
         **{k: cfg[k] for k in ("markets", "modes", "vary", "max_variants", "domestic_platforms", "originality", "start", "place_states", "periods", "view_steps", "clip_lengths", "few_samples", "show_most", "write_batch", "swaps", "rights", "metric_names", "rank_by", "imported")},
+        "adaptation_genres": viral_adaptation.discover_genre_cards(cfg),
+        "keep_lock_options": cfg.get("keep_lock_options") or [],
+        "reinvent_target_options": cfg.get("reinvent_target_options") or [],
+        "multi_ref_role_options": cfg.get("multi_ref_role_options") or [],
+        "originality_gate": cfg.get("originality_gate") or {},
         "import_columns": [names[-1] for names in cfg["import_columns"].values()],
     }
 
@@ -545,6 +550,8 @@ def _reference(ref: ReferenceModel, db: Session) -> dict[str, Any]:
         "rights_record": rec,
         "ready": bool(ref.video_md),
         "text": bool(data.get("text")),
+        "source_kind": data.get("source_kind") or (data.get("meta") or {}).get("source_kind"),
+        "meta": data.get("meta") or {},
         "studied": bool(data.get("study")),
         "summary": data.get("summary"),
         "cover": (data.get("assets") or {}).get("shot_001.jpg"),
@@ -553,10 +560,10 @@ def _reference(ref: ReferenceModel, db: Session) -> dict[str, Any]:
     }
 
 
-def _consult(name: str, key: str, context: dict[str, Any], message: str, handoff: bool, reply: str, **fields: str) -> dict[str, Any]:
+def _consult(name: str, key: str, context: dict[str, Any], message: str, handoff: bool, reply: str, *, extra_skills: list[str] | None = None, **fields: str) -> dict[str, Any]:
     """问外接 AI 一件事：主控上的客户端去问，或者把内容交给用户自己拿去问、再把回答贴回来。"""
     d = production.director(key)
-    prompt = d.question(name, context, message, **fields)
+    prompt = d.question(name, context, message, extra_skills=extra_skills, **fields)
     if handoff:
         return {"prompt": prompt}
     try:
@@ -575,6 +582,40 @@ def _consult(name: str, key: str, context: dict[str, Any], message: str, handoff
 @router.post("/writing/{key}/stop")
 def stop_writing(key: str):
     return {"stopped": live.stop(key)}
+
+
+class PublicStudyPrepReq(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    summary: str | None = Field(default=None, max_length=50_000)
+    source_url: str | None = Field(default=None, max_length=2000)
+    tags: list[str] = Field(default_factory=list)
+
+
+@router.post("/references/{reference_id}/public-study-prep")
+def prepare_public_study(reference_id: str, req: PublicStudyPrepReq, db: Session = Depends(get_db)):
+    """公开链接合法深拆准备：仅写入公开元数据/摘要文本，绝不下载原片或触发 media.ingest。"""
+    ref = _get(db, ReferenceModel, reference_id, "参考内容")
+    rec = rights.reference_rights_record(ref)
+    if rec.get("revoked") or ref.permission == "revoked":
+        raise HTTPException(status_code=403, detail={"code": "rights_revoked", "message": "该参考素材授权已撤回"})
+    md_text, clean_title, clean_url, clean_tags = viral_adaptation.build_public_study_summary_md(
+        ref, title=req.title, summary=req.summary, source_url=req.source_url, tags=req.tags
+    )
+    data = dict(ref.analysis_data or {})
+    meta = {**dict(data.get("meta") or {}), "source_kind": "public_metadata", "tags": clean_tags, "prepared_at": datetime.now(UTC).isoformat()}
+    ref.video_md = md_text
+    ref.analysis_data = {
+        **data,
+        "title": clean_title,
+        "url": clean_url or data.get("url"),
+        "text": True,
+        "source_kind": "public_metadata",
+        "meta": meta,
+        "summary": (req.summary or data.get("summary") or clean_title)[:300],
+    }
+    emit_event(db, "reference.public_study_prepared", {"reference_id": ref.id, "source_kind": "public_metadata", "video_md_chars": len(md_text)}, project_id=ref.project_id)
+    db.commit()
+    return {"reference_id": ref.id, "status": "ready_for_study", "source_kind": "public_metadata", "video_md_chars": len(md_text)}
 
 
 @router.post("/references/{reference_id}/study")
@@ -892,16 +933,31 @@ def get_recipe(recipe_id: str, revision: int | None = None, db: Session = Depend
     return _recipe(db, rec, old.snapshot, revision)
 
 
+class BlendRecipeReq(AskReq):
+    target_genre: str | None = Field(default=None, max_length=80)
+    keep_locks: list[str] = Field(default_factory=list)
+    reinvent_targets: list[str] = Field(default_factory=list)
+    multi_ref_roles: dict[str, str] = Field(default_factory=dict)
+
+
 @router.post("/recipes/{recipe_id}/blend")
-def blend_recipe(recipe_id: str, req: AskReq, db: Session = Depends(get_db)):
-    """几条参考一起用：外接 AI 说各学什么、哪里打架、怎么取舍。"""
+def blend_recipe(recipe_id: str, req: BlendRecipeReq, db: Session = Depends(get_db)):
+    """几条参考一起用：外接 AI 说各学什么抽象骨架、哪里打架、怎么取舍。"""
     rec = _get(db, RecipeModel, recipe_id, "配方")
     refs = {chr(ord("A") + i): _get(db, ReferenceModel, r, "参考内容") for i, r in enumerate(rec.analysis_revision_ids)}
     if len(refs) < 2:
         raise HTTPException(status_code=409, detail={"code": "one_reference", "message": "只有一条参考，不用取舍"})
     if missing := [_title(r) for r in refs.values() if not (r.analysis_data or {}).get("study")]:
         raise HTTPException(status_code=409, detail={"code": "not_studied", "message": f"先深拆剧本：{'、'.join(missing)}"})
-    answer = _consult("blend", rec.id, {"references": [{"ref": k, "title": _title(r), "study": r.analysis_data["study"]} for k, r in refs.items()]}, "", req.handoff, req.answer)
+    extra_skills = viral_adaptation.resolve_adaptation_skills("multi_reference", list(refs.values()), target_genre=req.target_genre, role="blend")
+    ctx = {
+        "references": [{"ref": k, "reference_id": r.id, "title": _title(r), "role": req.multi_ref_roles.get(r.id) or req.multi_ref_roles.get(k) or "", "study": r.analysis_data["study"]} for k, r in refs.items()],
+        **({"target_genre": req.target_genre} if req.target_genre else {}),
+        **({"keep_locks": req.keep_locks} if req.keep_locks else {}),
+        **({"reinvent_targets": req.reinvent_targets} if req.reinvent_targets else {}),
+        **({"multi_ref_roles": req.multi_ref_roles} if req.multi_ref_roles else {}),
+    }
+    answer = _consult("blend", rec.id, ctx, "", req.handoff, req.answer, extra_skills=extra_skills)
     if req.handoff:
         return answer
     if unknown := {x["ref"] for x in (*answer["learn"], *answer["leave"])} - refs.keys():
@@ -910,6 +966,7 @@ def blend_recipe(recipe_id: str, req: AskReq, db: Session = Depends(get_db)):
     rec.traits = [_trait(refs[x["ref"]], x["trait"]) for x in answer["learn"]]
     rec.originality_constraints = [*load_config("viral.json")["originality"], *(f"《{_title(refs[x['ref']])}》：{x['what']}" for x in answer["leave"])]
     rec.conflicts = [f"{x['what']}。取舍：{x['choose']}" for x in answer["conflicts"]]
+    rec.provenance = {**(rec.provenance or {}), **({"target_genre": req.target_genre} if req.target_genre else {}), **({"keep_locks": req.keep_locks} if req.keep_locks else {}), **({"reinvent_targets": req.reinvent_targets} if req.reinvent_targets else {}), **({"multi_ref_roles": req.multi_ref_roles} if req.multi_ref_roles else {})}
     rec.revision += 1
     db.commit()
     return _recipe(db, rec)
@@ -956,6 +1013,10 @@ class RecipeAdaptReq(BaseModel):
     goal: str = "看完并互动"
     platform: str = "短视频平台"
     mode: str = "structure"
+    target_genre: str | None = Field(default=None, max_length=80)
+    keep_locks: list[str] = Field(default_factory=list)
+    reinvent_targets: list[str] = Field(default_factory=list)
+    multi_ref_roles: dict[str, str] = Field(default_factory=dict)
     constraints: list[str] = Field(default_factory=list)
     consent_id: str | None = None
     seconds: float | None = None  # 时长和画幅不写，就用配置里做同款的默认
@@ -997,16 +1058,31 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
     cfg = load_config("viral.json")
     if req.quantity > cfg["max_variants"]:
         raise HTTPException(status_code=422, detail={"code": "too_many", "message": f"一次最多做 {cfg['max_variants']} 个版本"})
-    brief = {
+    remake_modes = set((cfg.get("adaptation_skill_routing") or {}).get("authorized_remake_modes") or ("faithful_ip", "licensed_remake"))
+    mode = next((m for m in cfg["modes"] if m["id"] == req.mode), None)
+    if mode is None and req.mode in remake_modes:
+        mode = next((m for m in cfg["modes"] if m["id"] == "licensed_remake"), {"id": req.mode, "how": "仅在全部参考素材均为自有或正式授权时按原片核心事件忠实改编。"})
+    if mode is None:
+        raise HTTPException(status_code=422, detail={"code": "unknown_mode", "message": f"不支持的改编模式：{req.mode}"})
+    brief_core = {
         "recipe_id": rec.id, "recipe_revision": rec.revision, "target_market": req.target_market, "target_language": req.language, "platform": req.platform,
-        "audience_description": req.audience, "market_evidence_ids": [], "mode": req.mode, "seconds": req.seconds or cfg["start"]["seconds"], "aspect": req.aspect or cfg["start"]["aspect"], "goal": req.goal,
+        "audience_description": req.audience, "market_evidence_ids": [], "mode": "structure" if req.mode in remake_modes else req.mode,
+        "seconds": req.seconds or cfg["start"]["seconds"], "aspect": req.aspect or cfg["start"]["aspect"], "goal": req.goal,
         "constraints": [*rec.originality_constraints, *req.constraints], "excluded_assets": [], "consent_id": req.consent_id,
     }
-    errs = validate_domain_def("AdaptationBrief", brief)
+    errs = validate_domain_def("AdaptationBrief", brief_core)
     if errs:
         raise HTTPException(status_code=422, detail={"code": "schema_validation_failed", "errors": errs})
-    mode = next(m for m in cfg["modes"] if m["id"] == req.mode)
     refs = [_get(db, ReferenceModel, i, "参考视频") for i in rec.analysis_revision_ids]
+    extra_skills = viral_adaptation.resolve_adaptation_skills(req.mode, refs, target_genre=req.target_genre, role="adapt", cfg=cfg)
+    brief = {
+        **brief_core,
+        "requested_mode": req.mode,
+        **({"target_genre": req.target_genre} if req.target_genre else {}),
+        **({"keep_locks": req.keep_locks} if req.keep_locks else {}),
+        **({"reinvent_targets": req.reinvent_targets} if req.reinvent_targets else {}),
+        **({"multi_ref_roles": req.multi_ref_roles} if req.multi_ref_roles else {}),
+    }
     same = [r.id for r in db.scalars(select(RecipeModel)) if set(r.analysis_revision_ids) & set(rec.analysis_revision_ids)]
     adapt = _get(db, AdaptationModel, req.into, "改编方案") if req.into else None
     if adapt and adapt.recipe_id != rec.id:
@@ -1020,11 +1096,12 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
     context = {
         "brief": brief, "references": [r.video_md for r in refs], "studies": [{k: v for k, v in s.items() if k not in {"keep", "avoid", "unsure"}} for s in _studies(refs)],
         "recipe": {"learn": [{"from": titles[t["source_reference_id"]], "trait": t["trait"]} for t in rec.traits], "leave": rec.originality_constraints, "conflicts": rec.conflicts},
+        "target_genre": req.target_genre, "keep_locks": req.keep_locks, "reinvent_targets": req.reinvent_targets, "multi_ref_roles": req.multi_ref_roles,
         "unsure": _unsure(refs), "written": [{k: a[k] for k in ("title", "change", "idea")} for a in have], "past_results": _past_results(db, same),
     }
     names = [v["name"] for v in cfg["vary"] if v["id"] in req.vary]
     message = req.request or "按参考片的路子，做一个全新的原创版本"
-    answer = _consult("adapt", rec.id, context, message, req.handoff, req.answer, quantity=str(asking), vary="、".join(names) or "由你决定", how=mode["how"])
+    answer = _consult("adapt", rec.id, context, message, req.handoff, req.answer, extra_skills=extra_skills, quantity=str(asking), vary="、".join(names) or "由你决定", how=mode["how"])
     if req.handoff:
         return answer
     first = max((int(a["variant_id"][1:]) for a in (adapt.alternatives if adapt else [])), default=0) + 1
@@ -1111,18 +1188,20 @@ def judge_adaptation(adaptation_id: str, req: JudgeReq, db: Session = Depends(ge
     return {"alternatives": adapt.alternatives, "pick": adapt.script["pick"], "pick_why": answer["pick_why"]}
 
 
-def _next_few(alternatives: list[dict[str, Any]], what: str, also: str | None = None) -> tuple[dict[str, str], list[dict[str, str]]]:
+def _next_few(alternatives: list[dict[str, Any]], what: str, also: str | None = None) -> tuple[dict[str, str], list[dict[str, Any]]]:
     """这一批看哪几个：没看过的先看，一次几个写在配置里；目前最好的那个带上一起比。只给代号。"""
     todo = [a for a in alternatives if not a.get(what)] or alternatives
     todo = todo[: load_config("viral.json")["write_batch"]]
     todo += [a for a in alternatives if a["variant_id"] == also and a not in todo]
     names = {chr(ord("A") + i): a["variant_id"] for i, a in enumerate(todo)}
+    if what == "original":
+        return names, [{"version": n, "change": a.get("change", ""), "idea": a["idea"], **({"blueprint": a["blueprint"]} if a.get("blueprint") else {})} for n, a in zip(names, todo)]
     return names, [{"version": n, "idea": a["idea"]} for n, a in zip(names, todo)]
 
 
 @router.post("/adaptations/{adaptation_id}/original")
 def check_original(adaptation_id: str, req: JudgeReq, db: Session = Depends(get_db)):
-    """和参考片逐项比：哪里撞了、哪里只是通用手法。只提醒，最后由人点头。"""
+    """8 维反洗稿原创度体检：同时对照参考片拆解/骨架与新稿蓝图/正文，拦截浅层换壳。"""
     adapt = _get(db, AdaptationModel, adaptation_id, "改编方案")
     _locked_stay(adapt, req.alternatives)
     rec = _get(db, RecipeModel, adapt.recipe_id, "配方")
@@ -1131,14 +1210,26 @@ def check_original(adaptation_id: str, req: JudgeReq, db: Session = Depends(get_
         raise HTTPException(status_code=409, detail={"code": "nothing_to_compare", "message": "这份稿子没有参考片，不用比"})
     names, versions = _next_few(req.alternatives, "original")
     role = load_config("director.json")["original"]
-    context = {"references": [{"title": _title(r), "breakdown": r.video_md, "study": (r.analysis_data or {}).get("study")} for r in refs], "versions": versions}
+    context = {
+        "references": [
+            {
+                "title": _title(r),
+                "breakdown": r.video_md,
+                "study": (r.analysis_data or {}).get("study"),
+                "skeleton": viral_adaptation.desensitize_reference_dna(r),
+            }
+            for r in refs
+        ],
+        "versions": versions,
+    }
     answer = _consult("original", adapt.recipe_id, context, "", req.handoff, req.answer, items="、".join(role["items"]), levels="、".join(role["levels"]))
     if req.handoff:
         return answer
-    said = {names[v["version"]]: v["findings"] for v in answer["versions"] if v["version"] in names}
-    if left_out := [i for i in names.values() if set(role["items"]) - {f["item"] for f in said.get(i, [])}]:
+    raw_by_vid = {names[v["version"]]: v for v in answer["versions"] if v["version"] in names}
+    if left_out := [i for i in names.values() if set(role["items"]) - {f["item"] for f in (raw_by_vid.get(i, {}).get("findings") or raw_by_vid.get(i, {}).get("checks") or [])}]:
         raise HTTPException(status_code=422, detail={"code": "not_all_checked", "message": f"有 {len(left_out)} 个版本没有逐项说全，再查一次"})
-    adapt.alternatives = [{**a, "original": {"findings": said[a["variant_id"]], "seen": False}} if a["variant_id"] in said else a for a in req.alternatives]
+    normalized = {vid: viral_adaptation.normalize_originality_result(raw) for vid, raw in raw_by_vid.items()}
+    adapt.alternatives = [{**a, "original": normalized[a["variant_id"]]} if a["variant_id"] in normalized else a for a in req.alternatives]
     db.commit()
     return {"alternatives": adapt.alternatives}
 
@@ -1150,7 +1241,7 @@ class ImproveReq(JudgeReq):
 
 @router.post("/adaptations/{adaptation_id}/improve")
 def improve_adaptation(adaptation_id: str, req: ImproveReq, db: Session = Depends(get_db)):
-    """照审稿意见改一个版本；改之前那稿留着，能换回去。"""
+    """照审稿意见与反洗稿诊断改一个版本；改之前那稿留着，能换回去。"""
     adapt, about = _drafts(db, adaptation_id)
     mine = next((a for a in req.alternatives if a["variant_id"] == req.variant_id), None)
     if mine and mine.get("locked"):
@@ -1158,9 +1249,21 @@ def improve_adaptation(adaptation_id: str, req: ImproveReq, db: Session = Depend
     if mine is None or not mine.get("judge"):
         raise HTTPException(status_code=409, detail={"code": "not_judged", "message": "先审稿，才知道要改哪里"})
     _locked_stay(adapt, req.alternatives)
+    rec = _get(db, RecipeModel, adapt.recipe_id, "配方")
+    refs = [_get(db, ReferenceModel, i, "参考内容") for i in rec.analysis_revision_ids]
+    brief = adapt.brief or {}
+    extra_skills = viral_adaptation.resolve_adaptation_skills(str(brief.get("requested_mode") or brief.get("mode") or "structure"), refs, target_genre=brief.get("target_genre"), role="improve")
     now = {k: mine[k] for k in WORDS}
-    context = {**about, "version": now, "judge": mine["judge"], "too_close": [f for f in (mine.get("original") or {}).get("findings", []) if f["fix"]], "others": [a["idea"] for a in req.alternatives if a is not mine]}
-    answer = _consult("improve", adapt.recipe_id, context, req.request or "照审稿意见改", req.handoff, req.answer)
+    orig = mine.get("original") or {}
+    context = {
+        **about,
+        "version": {**now, **({"blueprint": mine["blueprint"]} if mine.get("blueprint") else {})},
+        "judge": mine["judge"],
+        "too_close": [f for f in (orig.get("findings") or orig.get("checks") or []) if f.get("fix") or f.get("level") == "太像了"],
+        "rewrite_directives": orig.get("rewrite_directives") or [],
+        "others": [a["idea"] for a in req.alternatives if a is not mine],
+    }
+    answer = _consult("improve", adapt.recipe_id, context, req.request or "照审稿意见改", req.handoff, req.answer, extra_skills=extra_skills)
     if req.handoff:
         return answer
     adapt.alternatives = req.alternatives
@@ -1184,7 +1287,15 @@ def adaptation_commands(adaptation_id: str, req: AdaptCmdReq, db: Session = Depe
         _locked_stay(adapt, req.alternatives)
     _keep_old(db, adapt, "restore" if req.restored else "edit")
     if req.alternatives is not None:
-        adapt.alternatives = req.alternatives
+        prev_by_id = {a["variant_id"]: a for a in (adapt.alternatives or []) if isinstance(a, dict) and a.get("variant_id")}
+        cleaned = []
+        for a in req.alternatives:
+            old = prev_by_id.get(a.get("variant_id"))
+            if old and (a.get("idea") != old.get("idea") or a.get("blueprint") != old.get("blueprint")):
+                cleaned.append({k: v for k, v in a.items() if k != "original"})
+            else:
+                cleaned.append(a)
+        adapt.alternatives = cleaned
     if req.script:
         adapt.script = req.script
     adapt.revision += 1
@@ -1208,6 +1319,7 @@ def approve_adaptation(adaptation_id: str, req: AdaptApproveReq, db: Session = D
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "改编方案不存在"})
     if req.revision != adapt.revision:
         raise HTTPException(status_code=409, detail={"code": "revision_conflict", "message": "批准版本与当前版本不符"})
+    viral_adaptation.assert_adaptation_originality_gate(db, adapt, exclusions=req.exclusions)
     adapt.approved_revision = req.revision
     adapt.status = "approved"
     adapt.workflow_draft_id = f"wfd-{adapt.id[:8]}"
@@ -1286,13 +1398,19 @@ async def start_production_run(req: ProductionRunReq, request: Request, db: Sess
         if plan.cost_estimate.get("over"):
             raise HTTPException(status_code=409, detail={"code": "over_budget", "message": "这一批超过了上限，少选几个版本，或者把片子改短一点"})
         brief, recipe = adapt.brief, db.get(RecipeModel, adapt.recipe_id)
-        base = {"aspect": brief["aspect"], "duration_seconds": brief["seconds"], "locale": brief["target_language"], "reference_ids": recipe.analysis_revision_ids}
+        base = {
+            "aspect": brief["aspect"], "duration_seconds": brief["seconds"], "locale": brief["target_language"],
+            "reference_ids": recipe.analysis_revision_ids, "recipe_id": recipe.id, "adaptation_id": adapt.id,
+            "adaptation_mode": brief.get("requested_mode") or brief.get("mode"),
+            **({"target_genre": brief["target_genre"]} if brief.get("target_genre") else {}),
+        }
         run = ProductionRunModel(plan_id=plan.id, project_id=plan.project_id, state="RUNNING", job_ids=[])
         db.add(run)
         db.flush()
         flows = []
         for v in plan.variants:
-            proj = production.create_project(db, v["title"], v["idea"], "auto", settings={**base, "variant_id": v["variant_id"]})
+            v_settings = {**base, "variant_id": v["variant_id"], **({"adaptation_blueprint": v["blueprint"]} if v.get("blueprint") else {})}
+            proj = production.create_project(db, v["title"], v["idea"], "auto", settings=v_settings)
             if "requests" in plan.cost_estimate:
                 flows.append(variants_kit.launch(db, plan.id, proj, v["variant_id"], run.id, str(request.base_url).rstrip("/")))
             else:
@@ -1306,13 +1424,19 @@ async def start_production_run(req: ProductionRunReq, request: Request, db: Sess
         recipe = db.get(RecipeModel, adapt.recipe_id) if adapt else None
         if adapt and recipe:
             brief = adapt.brief
-            base = {"aspect": brief["aspect"], "duration_seconds": brief["seconds"], "locale": brief["target_language"], "reference_ids": recipe.analysis_revision_ids}
+            base = {
+                "aspect": brief["aspect"], "duration_seconds": brief["seconds"], "locale": brief["target_language"],
+                "reference_ids": recipe.analysis_revision_ids, "recipe_id": recipe.id, "adaptation_id": adapt.id,
+                "adaptation_mode": brief.get("requested_mode") or brief.get("mode"),
+                **({"target_genre": brief["target_genre"]} if brief.get("target_genre") else {}),
+            }
             present = {(db.get(ProjectModel, f.project_id).settings or {}).get("variant_id") for f in existing_flows if db.get(ProjectModel, f.project_id)}
             added = []
             for v in plan.variants:
                 if v["variant_id"] in present:
                     continue
-                proj = production.create_project(db, v["title"], v["idea"], "auto", settings={**base, "variant_id": v["variant_id"]})
+                v_settings = {**base, "variant_id": v["variant_id"], **({"adaptation_blueprint": v["blueprint"]} if v.get("blueprint") else {})}
+                proj = production.create_project(db, v["title"], v["idea"], "auto", settings=v_settings)
                 if "requests" in plan.cost_estimate:
                     added.append(variants_kit.launch(db, plan.id, proj, v["variant_id"], run.id, str(request.base_url).rstrip("/")))
                 else:
@@ -1575,6 +1699,7 @@ def post_production_feedback(run_id: str, req: ProdFeedbackReq, db: Session = De
         "owner_metrics": {k: v for k, v in req.actual_metric_snapshot.items() if k in own_keys},
     }
     run.feedback_records = [*(run.feedback_records or []), stored]
+    recipe_feedback.recompute_recipe_score_for_run(db, run)
     db.commit()
     return {"feedback_id": fb_id, "flags": ["verified_feedback_schema", f"bound:{binding_mode}"], "matched_variant": req.variant_id, "deduplicated": False, "binding_mode": binding_mode}
 

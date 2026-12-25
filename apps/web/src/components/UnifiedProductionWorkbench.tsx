@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, Compass, Sparkles, Users } from 'lucide-react';
+import { Award, ChevronDown, ChevronUp, Compass, Sparkles, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { narralumeApi } from '@/lib/api';
@@ -48,6 +48,7 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
 }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const cache = useQueryClient();
   const { backendOnline, bootstrap, projects, setToast } = useStudioStore();
   const platformOpts = usePlatformOptions().data;
@@ -110,6 +111,18 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
   const isSeriesScope = scope === 'selected_episodes' || scope === 'full_series' || scope === 'multi_series_queue';
   const isReferenceSource = source === 'single_reference' || source === 'reference_series' || source === 'viral_structure' || source === 'multi_reference';
   const activeRecipe = useMemo(() => recipes.find((r) => (r.recipe_id || r.id) === selectedRecipeId) ?? null, [recipes, selectedRecipeId]);
+  const recipeDetail = useQuery({
+    queryKey: ['recipe-detail', selectedRecipeId],
+    queryFn: () => narralumeApi.getRecipe(selectedRecipeId),
+    enabled: backendOnline && Boolean(selectedRecipeId),
+    retry: false,
+  }).data;
+  const urlSeriesId = searchParams.get('series') ?? '';
+  useEffect(() => {
+    if (urlSeriesId && selectedSeriesId === '__new__' && seriesList.some((s) => s.id === urlSeriesId)) {
+      setSelectedSeriesId(urlSeriesId);
+    }
+  }, [urlSeriesId, selectedSeriesId, seriesList]);
   const visibleScopes = useMemo(() => (matrixExpanded ? SCOPE_ITEMS : SCOPE_ITEMS.filter((i) => i.primary || i.id === scope)), [matrixExpanded, scope]);
   const visibleSources = useMemo(() => (matrixExpanded ? SOURCE_ITEMS : SOURCE_ITEMS.filter((i) => i.primary || i.id === source)), [matrixExpanded, source]);
   const visibleStrategies = useMemo(() => (matrixExpanded ? STRATEGY_ITEMS : STRATEGY_ITEMS.filter((i) => i.primary || i.id === strategy)), [matrixExpanded, strategy]);
@@ -267,9 +280,17 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
         });
         await narralumeApi.arrangeProjects([ep.id], { series_id: sid });
         epIds = [ep.id];
-      } else if (effectiveRefIds.length > 0) {
+      } else if (effectiveRefIds.length > 0 || selectedRecipeId) {
         for (const pid of epIds) {
-          await narralumeApi.projectCommand(pid, { command: 'update_meta', payload: { settings: { reference_ids: effectiveRefIds } } });
+          await narralumeApi.projectCommand(pid, {
+            command: 'update_meta',
+            payload: {
+              settings: {
+                ...(effectiveRefIds.length > 0 ? { reference_ids: effectiveRefIds } : {}),
+                ...(selectedRecipeId ? { recipe_id: selectedRecipeId } : {}),
+              },
+            },
+          });
         }
       }
       await bindCast(epIds);
@@ -490,6 +511,34 @@ export const UnifiedProductionWorkbench: React.FC<UnifiedProductionWorkbenchProp
         </section>
 
         <div className="min-w-0 space-y-5">
+          {selectedRecipeId && (() => {
+            const score = activeRecipe?.score ?? activeRecipe?.avg_score;
+            const traits = (recipeDetail?.traits?.length ? recipeDetail.traits : activeRecipe?.traits ?? []).map((x) => sanitizeVisibleText(String(x.trait ?? ''))).filter(Boolean);
+            const constraints = (recipeDetail?.originality_constraints ?? []).map((c) => sanitizeVisibleText(c)).filter(Boolean);
+            return (
+              <section data-testid="workbench-recipe-preview" className="surface-card space-y-2 border-[var(--accent)]/40 p-4 text-[12.5px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
+                    <Award className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                    <span>已挂载黄金配方摘要</span>
+                  </span>
+                  <span className="metric-num rounded-full bg-[var(--badge-done-bg)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--badge-done-fg)]">
+                    {score != null ? `实测评分 ${Number(score).toFixed(2)}` : '待实测'}
+                  </span>
+                </div>
+                <p className="font-medium text-[var(--text)]">{sanitizeVisibleText(activeRecipeLabel)}</p>
+                {traits.length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-4 text-[12px] text-[var(--muted)]">
+                    {traits.slice(0, 4).map((tr, i) => <li key={i} className="line-clamp-1">{tr}</li>)}
+                  </ul>
+                )}
+                {constraints.length > 0 && (
+                  <p className="text-[11.5px] text-[var(--muted)]">防洗稿底线：{constraints.slice(0, 2).join('；')}</p>
+                )}
+              </section>
+            );
+          })()}
+
           <section
             data-testid="workbench-execution-preview"
             aria-live="polite"

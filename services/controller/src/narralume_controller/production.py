@@ -35,10 +35,10 @@ from adapters.route_admission import allowed_pools_for_task, is_maintenance
 from adapters.timeline_exchange import chapter_frame_range
 
 from . import db as dbm
-from . import backup, edited, lineage, live, loras, quality, review, scheduling, series_ledger, sound, storage_gc, toolbox, variants
+from . import backup, edited, lineage, live, loras, quality, review, scheduling, series_ledger, sound, storage_gc, toolbox, variants, viral_adaptation
 from .config import settings
 from .helpers import canonical_sha256, default_timeline, drop_shot, emit_event, load_config, project_fps, record_revision
-from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+from .models import AssetModel, CharacterBibleModel, JobModel, ProjectModel, QualificationModel, RecipeModel, ReferenceModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
 from .paths import find_resource
 
 orchestrator = Orchestrator(settings.temporal_address, settings.temporal_namespace, TemporalTokens(settings.resolved_data_dir() / "temporal-signing-key.pem"))
@@ -581,20 +581,34 @@ def director_dir(project: ProjectModel) -> Path:
         "episode_seconds": s["duration_seconds"],
         "language": s["locale"],
     }
-    references = [r for r in (object_session(project).get(ReferenceModel, i) for i in s.get("reference_ids", [])) if r and r.video_md]
+    sess = object_session(project)
+    prod_setup = dict(s.get("production_setup") or {})
+    recipe_id = str(s.get("recipe_id") or prod_setup.get("recipe_id") or "").strip() or None
+    ref_ids = list(dict.fromkeys([*(s.get("reference_ids") or []), *(prod_setup.get("reference_ids") or [])]))
+    if sess is not None and recipe_id and (rec_row := sess.get(RecipeModel, recipe_id)) is not None:
+        ref_ids = list(dict.fromkeys([*ref_ids, *(rec_row.analysis_revision_ids or [])]))
+    references = [r for i in ref_ids if sess is not None and (r := sess.get(ReferenceModel, i)) is not None and (r.video_md or (r.analysis_data or {}).get("study"))]
     if references:
         request["references"] = [r.id for r in references]
+    if recipe_id:
+        request["recipe_id"] = recipe_id
+    if s.get("adaptation_blueprint"):
+        request["adaptation_blueprint_sha"] = canonical_sha256(s["adaptation_blueprint"])[:12]
     if project.series_id:
         request["series_id"] = project.series_id
         request["episode_number"] = int(project.episode_number or 1)
     cwd = settings.resolved_data_dir() / "director" / project.id / canonical_sha256(request)[:12]
     (cwd / "images").mkdir(parents=True, exist_ok=True)
     (cwd / "request.json").write_text(json.dumps({"title": project.title, **request}, ensure_ascii=False, indent=1), encoding="utf-8")
-    if project.series_id and (sess := object_session(project)) is not None:
+    if project.series_id and sess is not None:
         if snapshot := series_ledger.build_episode_ledger_snapshot(sess, project):
             (cwd / "series_bible.json").write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+    contract = viral_adaptation.build_adaptation_contract(sess, project, references) if sess is not None else None
+    if contract:
+        (cwd / "adaptation_contract.json").write_text(json.dumps(contract, ensure_ascii=False, indent=2), encoding="utf-8")
     if references:
-        (cwd / "reference.md").write_text("\n\n".join(r.video_md + (f"\n\n## 剧本深拆\n{json.dumps(study, ensure_ascii=False)}" if (study := (r.analysis_data or {}).get("study")) else "") for r in references), encoding="utf-8")
+        if ref_md := viral_adaptation.render_reference_md(references, contract):
+            (cwd / "reference.md").write_text(ref_md, encoding="utf-8")
     # 用户自己选定的，就不再让 AI 挑
     for name, chosen in (("production", request["type"]), ("style", request["style_skill"])):
         if chosen and chosen != "auto":

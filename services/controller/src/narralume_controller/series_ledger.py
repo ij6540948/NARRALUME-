@@ -195,18 +195,34 @@ def build_episode_ledger_snapshot(db: Session, project: ProjectModel) -> dict[st
     bible = normalize_story_bible(series.story_bible)
     confirmed = bible["confirmed_state"]
     prev_ep = int(project.episode_number or 1) - 1
+    ep_num = int(project.episode_number or 1)
     prev_ending = (confirmed.get("episode_endings") or {}).get(str(prev_ep)) if prev_ep >= 1 else None
     chars = series_characters(db, project)
+    ref_bible = bible.get("reference_bible")
+    if isinstance(ref_bible, dict):
+        clean_pacing = [{k: v for k, v in p.items() if k != "text_excerpt"} if isinstance(p, dict) else p for p in (ref_bible.get("pacing_notes") or [])]
+        ref_bible = {**ref_bible, "pacing_notes": clean_pacing}
+    adapted_bible = bible.get("adapted_series_bible")
+    ep_card = None
+    if isinstance(adapted_bible, dict):
+        ep_card = next(
+            (c for c in (adapted_bible.get("episode_cards") or []) if isinstance(c, dict) and int(c.get("episode_number") or 0) == ep_num),
+            None,
+        )
     return {
         "series_id": series.id,
         "series_title": series.title,
         "logline": series.logline,
         "genre": series.genre,
-        "episode_number": int(project.episode_number or 1),
+        "episode_number": ep_num,
         "ledger_revision": int(confirmed.get("ledger_revision") or 0),
         "static_bible": bible["static_bible"],
         "confirmed_state": {k: v for k, v in confirmed.items() if k != "revision_history"},
         "previous_episode_ending": prev_ending,
+        **({"reference_bible": ref_bible} if ref_bible else {}),
+        **({"series_dna": bible["series_dna"]} if bible.get("series_dna") else {}),
+        **({"adapted_series_bible": adapted_bible} if adapted_bible else {}),
+        **({"episode_adaptation_card": ep_card} if ep_card else {}),
         "characters": [
             {"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume, "ref_asset_ids": c.ref_asset_ids, "voice_profile": c.voice_profile, "lora_lock_id": c.lora_lock_id, "inherited": c.inherited}
             for c in chars

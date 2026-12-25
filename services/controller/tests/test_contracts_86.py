@@ -354,9 +354,11 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     assert client.post(f"/api/v3/references/{ref}/analyze", json={"engine_policy": "ai"}).status_code == 403
     ask = {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/"}}, {"type": "text", "text": "看这张"}]}]}
     assert client.post(f"/api/v1/jobs/{state['job']['id']}/eyes/chat/completions", json=ask).status_code == 403
-    looking = client.post(f"/api/v3/references/{ref}/analyze", json={"engine_policy": "ai", "consent_id": "frames"}).json()["run_id"]
+    ingest2 = client.post(f"/api/v3/references/{ref}/analyze", json={"engine_policy": "ai", "consent_id": "frames"}).json()["run_id"]
+    _do_job(client, headers, ingest2, [video])
+    looking = next(r for r in client.get("/api/v3/references").json()["items"] if r["id"] == ref)["job"]["id"]
     sent = []
-    monkeypatch.setattr(ai_director, "ask", lambda c, t, w, prompt, cwd, stop, title, pictures: sent.append((prompt, [p.read_bytes() for p in pictures])) or "看到了")
+    monkeypatch.setattr(ai_director, "ask", lambda c, t, w, prompt, cwd, stop, title, pictures, **__: sent.append((prompt, [p.read_bytes() for p in pictures])) or "看到了")
     assert client.post(f"/api/v1/jobs/{looking}/eyes/chat/completions", json=ask).json()["choices"][0]["message"]["content"] == "看到了"
     assert sent == [("看这张", [b"\xff\xd8\xff"])]
     _do_job(client, headers, looking, [files / "seen" / "breakdown.json", files / "VIDEO.md", files / "timeline.md"])
@@ -371,14 +373,14 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     # 改编：AI 拿到的是真拆解；版本改完确认后各开一部真项目
     asked = []
 
-    def answer(self, prompt, cwd, stop=None, title="", model="", pictures=None):
+    def answer(self, prompt, cwd, stop=None, title="", model="", pictures=None, **__):
         asked.append(prompt)
         return json.dumps({"summary": "学它三秒亮出冲突", "alternatives": [{"title": f"版本{n}", "change": f"换开头{n}", "idea": f"故事{n}"} for n in "甲乙"]}, ensure_ascii=False)
 
     monkeypatch.setattr(Director, "_ask", answer)
     # 深拆剧本：带真实播放量去问；缺段落的回答不收；拆完写版本、审稿都带上
     study = {"one_line": "店员三秒亮出冲突，最后翻盘", "genre": "职场", "want": "看小人物赢", "beats": [{"from": 0, "to": 3, "role": "钩子", "what": "被骂", "why": "替他不平", "feeling": 6}, {"from": 3, "to": 20, "role": "兑现", "what": "亮出工牌", "why": "解气", "feeling": 9}], "promises": [{"what": "他是谁", "at": 1, "paid": 18}], "people": [], "lines": [], "reasons": [{"why": "开头就有不公平", "proof": "第一句就是骂", "from": 0, "to": 2, "sure": "中"}], "weak": ["结尾太急"], "keep": [{"name": "先压后扬", "how": "先让人受气再翻盘", "fits": "短片", "fails": "铺垫太长", "swap": "身份"}], "avoid": ["工牌这个道具"], "unsure": []}
-    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps(study, ensure_ascii=False))
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_, **__: asked.append(prompt) or json.dumps(study, ensure_ascii=False))
     assert client.post(f"/api/v3/references/{ref}/study", json={"answer": json.dumps({**study, "beats": []}, ensure_ascii=False)}).status_code == 422
     assert client.post(f"/api/v3/references/{ref}/study", json={}).json()["study"]["unit"] == "second"
     assert "videomd-timeline" in asked[0] and '"views": ' in asked[0] and "情绪模块" in asked[0] and "拆解维度" in asked[0]
@@ -392,16 +394,16 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     rec = client.post("/api/v3/recipes", json={"reference_analysis_ids": [ref]}).json()["recipe_id"]
     adp = client.post(f"/api/v3/recipes/{rec}/adapt", json={"target_market": "US", "language": "en-US", "mode": "localize", "vary": ["hook"], "quantity": 2, "request": "卖我的咖啡"}).json()
     assert "videomd-timeline" in asked[0] and "卖我的咖啡" in asked[0] and "开头" in asked[0] and "不是逐字翻译" in asked[0]
-    assert "先压后扬" in asked[0] and "工牌这个道具" in asked[0] and "改编压缩" in asked[0]
+    assert "先压后扬" in asked[0] and "工牌这个道具" in asked[0] and "一句话故事核" in asked[0] and "改编压缩" not in asked[0]
     # 审稿：只给代号，不说是谁写的；照意见改完留着原稿
     url, marks = f"/api/v3/adaptations/{adp['adaptation_id']}", [{"item": n, "score": s, "why": "有依据"} for n, s in (("开头", 4), ("转折", 2), ("新鲜", 3))]
     assert client.post(f"{url}/improve", json={"alternatives": adp["alternatives"], "variant_id": "v001"}).status_code == 409
     said = {"pick": "B", "pick_why": "转折更狠", "versions": [{"version": v, "scores": marks, "best": "开头", "weakest": "转折太软", "fix": "让她先输一次", "close": ""} for v in "AB"]}
-    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps(said, ensure_ascii=False))
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_, **__: asked.append(prompt) or json.dumps(said, ensure_ascii=False))
     judged = client.post(f"{url}/judge", json={"alternatives": adp["alternatives"]}).json()
     assert judged["pick"] == "v002" and judged["alternatives"][0]["judge"]["total"] == 3.0 and "版本甲" not in asked[1] and "AI 拍得出来" in asked[1]
     better = {"title": "版本甲", "change": "先输后赢", "idea": "她先丢了客户，再用同一只壶赢回来，结尾递给老板一杯。", "changed": "加了一次失败"}
-    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps(better, ensure_ascii=False))
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_, **__: asked.append(prompt) or json.dumps(better, ensure_ascii=False))
     fixed = client.post(f"{url}/improve", json={"alternatives": judged["alternatives"], "variant_id": "v001"}).json()["alternatives"]
     assert fixed[0]["before"]["idea"] == "故事甲" and fixed[0]["changed"] == "加了一次失败" and "judge" not in fixed[0] and "让她先输一次" in asked[2]
     assert client.post(f"/api/v3/writing/{rec}/stop").json() == {"stopped": False}
@@ -413,7 +415,16 @@ def test_viral_line_from_trends_to_batch(client: TestClient, monkeypatch, tmp_pa
     assert client.post(f"/api/v3/recipes/{rec}/adapt", json={"answer": '{"summary": "少了版本"}'}).status_code == 422
     assert client.post(f"/api/v3/recipes/{rec}/adapt", json={"answer": answer(None, "", "")}).json()["alternatives"][1]["title"] == "版本乙"
     asked.pop()
-    client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/commands", json={"expected_revision": 1, "alternatives": [{**adp["alternatives"][0], "title": "改过的名字"}, adp["alternatives"][1]]})
+    edited_alts = [{**adp["alternatives"][0], "title": "改过的名字"}, adp["alternatives"][1]]
+    client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/commands", json={"expected_revision": 1, "alternatives": edited_alts})
+    blocked_unverified = client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/approve", json={"revision": 2})
+    assert blocked_unverified.status_code == 409 and blocked_unverified.json()["detail"]["code"] == "originality_check_required"
+    from narralume_controller.helpers import load_config
+
+    orig_items = load_config("director.json")["original"]["items"]
+    orig_pass = {"versions": [{"version": v, "skin_swap_detected": False, "skin_swap_evidence": "", "originality_verdict": "pass", "structural_distance_score": 5, "rewrite_directives": [], "findings": [{"item": it, "level": "没撞", "theirs": "", "mine": "", "why": "结构独立重造", "fix": ""} for it in orig_items]} for v in "AB"]}
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_, **__: asked.append(prompt) or json.dumps(orig_pass, ensure_ascii=False))
+    assert client.post(f"{url}/original", json={"alternatives": edited_alts}).status_code == 200
     appv = client.post(f"/api/v3/adaptations/{adp['adaptation_id']}/approve", json={"revision": 2}).json()
     plan = client.post("/api/v3/production/preview", json={"workflow_draft_id": appv["workflow_draft_id"]}).json()
     late = client.post("/api/v3/production/preview", json={"workflow_draft_id": appv["workflow_draft_id"]}).json()
@@ -1184,7 +1195,7 @@ def test_cast_studio(client: TestClient, tmp_path, monkeypatch):
     said = [json.dumps({**intake, "face": {**intake["face"], "en": "anime style face"}}, ensure_ascii=False), json.dumps(intake, ensure_ascii=False)]
     asked = []
 
-    def answer(self, prompt, cwd, stop=None, title="", model="", pictures=None):
+    def answer(self, prompt, cwd, stop=None, title="", model="", pictures=None, **__):
         asked.append(prompt)
         return said[len(asked) - 1]
 
@@ -1289,7 +1300,7 @@ def test_each_stage_keeps_its_own_toolbox(client: TestClient, monkeypatch, tmp_p
     assert "狠狠改：换个机位" in said and "第一篇" in said and '"{message}"' in said and "【方法 " not in said and asked.cfg["tip"]["model"] == "sonnet"
     assert "狠狠改" not in production.director().question("tip", {}, "x")
     assert client.put(f"{box}/stages/tip/choice", json={"project_id": film, "follow": True}).json()["own"] is False
-    monkeypatch.setattr(Director, "_ask", lambda self, prompt, cwd, *_: json.dumps({"text": "改好：{message}{context}", "why": "更直接"}, ensure_ascii=False))
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, cwd, *_, **__: json.dumps({"text": "改好：{message}{context}", "why": "更直接"}, ensure_ascii=False))
     assert client.post(f"{box}/stages/tip/polish", json={"body": "原文{message}", "want": "直接点"}).json()["why"] == "更直接"
 
     # 工作流：先存着，显卡电脑认过才能选；做任务时绑定那一版
@@ -2007,7 +2018,7 @@ def test_chief_director_sends_work_back(client: TestClient, monkeypatch):
 
     asked = []
     answer = {"pass": False, "say": "主角要什么说不清", "back_to": "outline", "change": "第一集就让他说出要等的船名，灯塔的描写保留"}
-    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps(answer, ensure_ascii=False))
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_, **__: asked.append(prompt) or json.dumps(answer, ensure_ascii=False))
     monkeypatch.setattr(production.activity, "heartbeat", lambda *_: None)
     check = lambda wrote, step="script": asyncio.run(production.chief_check(rid, step, wrote))  # noqa: E731
 
@@ -2024,7 +2035,7 @@ def test_chief_director_sends_work_back(client: TestClient, monkeypatch):
     write()
     assert check(order) == [] and len(said()) == 3 and "主角要什么说不清" in asked[-1], "退过一次就不再退，把话说给用户"
 
-    def down(*_):
+    def down(*_, **__):
         raise DirectorError("额度用完了")
 
     monkeypatch.setattr(Director, "_ask", down)
@@ -2079,7 +2090,7 @@ def test_rough_words_become_a_real_description(client: TestClient, monkeypatch):
     from adapters.ai_director import Director, DirectorError
 
     asked = []
-    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_: asked.append(prompt) or json.dumps({"text": "低机位，<Picture 1> 的男人推门而入", "why": "补了机位和光"}, ensure_ascii=False))
+    monkeypatch.setattr(Director, "_ask", lambda self, prompt, *_, **__: asked.append(prompt) or json.dumps({"text": "低机位，<Picture 1> 的男人推门而入", "why": "补了机位和光"}, ensure_ascii=False))
     url = "/api/v1/toolbox/better"
     assert client.post(url, json={"kind": "video", "text": "他进门"}).json()["why"] == "补了机位和光"
     assert "电影感" in asked[0] and "他进门" in asked[0]
@@ -2094,7 +2105,7 @@ def test_rough_words_become_a_real_description(client: TestClient, monkeypatch):
     ways = client.get("/api/v1/toolbox/stages/better_video").json()
     assert any(s["name"] == "电影感单镜头" for s in ways["builtin"]["skills"]), "给用户看的是方法的名字，不是文件名"
 
-    def down(*_):
+    def down(*_, **__):
         raise DirectorError("还没有登录")
 
     monkeypatch.setattr(Director, "_ask", down)
@@ -2148,7 +2159,7 @@ def test_wall_finds_things_among_many(client: TestClient, monkeypatch):
     assert [x["id"] for x in look(collection_id=b)["items"]] == ["many-00001"]
 
     monkeypatch.setattr("narralume_controller.routers.shelf.asset_thumbnail", lambda *_: SimpleNamespace(path="x.jpg"))
-    monkeypatch.setattr(Director, "_ask", lambda *_: json.dumps({"pictures": [{"number": 1, "tags": ["空镜", "夜景"], "unsure": ["江南"]}, {"number": 9, "tags": ["不存在的"], "unsure": []}]}, ensure_ascii=False))
+    monkeypatch.setattr(Director, "_ask", lambda *_, **__: json.dumps({"pictures": [{"number": 1, "tags": ["空镜", "夜景"], "unsure": ["江南"]}, {"number": 9, "tags": ["不存在的"], "unsure": []}]}, ensure_ascii=False))
     said = client.post("/api/v1/library/suggest", json={"asset_ids": ["many-00001"]}).json()["items"]
     assert said == [{"asset_id": "many-00001", "name": "成片素材1.png", "tags": ["空镜", "夜景"], "unsure": ["江南"]}]
     assert look(query="成片素材1.png")["items"][0]["tags"] == [], "没点头就不贴"

@@ -359,40 +359,227 @@
       "id": "structure",
       "name": "借鉴结构",
       "hint": "学它的节奏和转折，内容全换成你的",
-      "how": "保留参考片的段落作用、节奏和转折位置，故事、人物、画面、台词全部重新创作。"
+      "how": "保留参考片的段落作用、节奏和转折位置，故事、人物、画面、台词全部重新创作。",
+      "depth_tier": "structural_rebuild",
+      "requires_authorized_remake": false
     },
     {
       "id": "topic_change",
-      "name": "换个题材",
-      "hint": "同样的路子，讲另一件事",
-      "how": "保留叙事手法和情绪走向，把题材换成用户要讲的内容，场景和人物随题材重新设计。"
+      "name": "跨题材移植",
+      "hint": "同样的叙事引擎，换一个全新题材和世界观",
+      "how": "抽离叙事引擎与情绪曲线，彻底更换题材、行业背景、核心赌注与人物关系网，绝不做换名换壳。",
+      "depth_tier": "cross_genre_transplant",
+      "requires_authorized_remake": false
     },
     {
       "id": "deep_rewrite",
       "name": "彻底重写",
       "hint": "只留最打动人的那一点",
-      "how": "只提炼参考片最打动人的一个原因，重新设计结构、人物关系和视觉表达。"
+      "how": "只提炼参考片最打动人的一个心理支点，重新设计故事核、结构、人物关系和视觉表达。",
+      "depth_tier": "core_seed_reinvention",
+      "requires_authorized_remake": false
     },
     {
       "id": "localize",
-      "name": "改给别国的人看",
-      "hint": "换语言，也换生活习惯和笑点",
-      "how": "按目标市场的语言、生活习惯、场景、单位、幽默方式和节奏重新创作，不是逐字翻译，也不套刻板印象。"
+      "name": "跨市场再创作",
+      "hint": "换语言，也换文化语境、人物关系和笑点",
+      "how": "按目标市场的语言、生活习惯、社会规则、场景、单位、幽默方式和节奏重新创作，不是逐字翻译，也不套刻板印象。",
+      "depth_tier": "cultural_recreation",
+      "requires_authorized_remake": false
     },
     {
       "id": "multi_reference",
-      "name": "几条融在一起",
-      "hint": "各取一条的长处",
-      "how": "说明从每条参考片各取了什么手法，互相冲突的地方怎么取舍，融成一个完整的新作品。",
-      "needs": 2
+      "name": "多片拆骨融合",
+      "hint": "各取每条参考的抽象长处，融成新故事引擎",
+      "how": "按指定分工说明从每条参考片各提取了什么抽象手法，解决冲突并融成一个逻辑自洽的全新原创作品。",
+      "needs": 2,
+      "depth_tier": "multi_dna_fusion",
+      "requires_authorized_remake": false
     },
     {
       "id": "creative_upgrade",
-      "name": "做得比它更好",
-      "hint": "找出它的短板，补上去",
-      "how": "先指出参考片的短板，再在开头、情绪、画面或结尾上做得更好，保留用户的意图。"
+      "name": "补短板升维",
+      "hint": "找出它的短板，在冲突、反转和兑现上做得更狠",
+      "how": "先定位参考片的叙事或节奏短板，再用更扎实的人物筹码、伏笔反转和视听设计实现全面升维。",
+      "depth_tier": "weakness_upgrade",
+      "requires_authorized_remake": false
+    },
+    {
+      "id": "licensed_remake",
+      "name": "授权忠实翻拍",
+      "hint": "仅限自有或正式授权素材，按原片剧情与卖点保真改编",
+      "how": "仅在全部参考素材已获自有或正式授权时使用：忠实保留原片核心事件、角色弧光与卖点，按目标媒介与画幅完成节奏压缩与镜头改编。",
+      "depth_tier": "authorized_faithful_remake",
+      "requires_authorized_remake": true
     }
   ],
+  "keep_lock_options": [
+    {
+      "id": "hook_rhythm",
+      "name": "3 秒钩子节奏",
+      "hint": "保留开场强冲突切入时机与信息密度，具体事件完全重造"
+    },
+    {
+      "id": "emotion_curve",
+      "name": "情绪起伏曲线",
+      "hint": "保留先抑后扬或逐级加压的观众情绪节拍"
+    },
+    {
+      "id": "reversal_cadence",
+      "name": "反转与兑现落位",
+      "hint": "保留关键转折点与伏笔回收的节奏分布"
+    },
+    {
+      "id": "narrative_engine",
+      "name": "底层叙事引擎",
+      "hint": "保留推动冲突升级的抽象机制，彻底更换人物与事件"
+    },
+    {
+      "id": "pacing_tempo",
+      "name": "镜长与疏密节奏",
+      "hint": "保留参考片快慢顿挫的视听节奏配比"
+    },
+    {
+      "id": "ending_hook",
+      "name": "先兑现再留钩尾声",
+      "hint": "保留集尾先给阶段结果再抛新危机的收束结构"
+    }
+  ],
+  "reinvent_target_options": [
+    {
+      "id": "world_and_era",
+      "name": "世界观与行业规则",
+      "hint": "彻底更换年代、职场/社会生态与核心赌注"
+    },
+    {
+      "id": "protagonist_and_cast",
+      "name": "主角与人物关系拓扑",
+      "hint": "重塑主角诉求、软肋、对手筹码与双向牵制网"
+    },
+    {
+      "id": "core_conflict",
+      "name": "核心矛盾与破局手段",
+      "hint": "更换导火索与反杀打法，杜绝同类桥段复刻"
+    },
+    {
+      "id": "plot_twists",
+      "name": "反转因果与伏笔链",
+      "hint": "重设前文埋线、证据链与不可预测的因果反转"
+    },
+    {
+      "id": "dialogue_voice",
+      "name": "台词声口与潜台词",
+      "hint": "按新人物身份与目标市场彻底重写语言风格"
+    },
+    {
+      "id": "visual_signature",
+      "name": "标志场景与视听母题",
+      "hint": "更换关键道具、空间调度与视觉记忆点"
+    }
+  ],
+  "multi_ref_role_options": [
+    {
+      "id": "hook_source",
+      "name": "开场钩子来源",
+      "hint": "只借鉴该片前几秒抓注意力的机制"
+    },
+    {
+      "id": "structure_spine",
+      "name": "结构骨架来源",
+      "hint": "只借鉴该片起承转合的段落功能"
+    },
+    {
+      "id": "emotion_arc",
+      "name": "情绪弧线来源",
+      "hint": "只借鉴该片蓄力、爆发与余震的节拍"
+    },
+    {
+      "id": "reversal_engine",
+      "name": "反转引擎来源",
+      "hint": "只借鉴该片铺垫与反转的因果设计"
+    },
+    {
+      "id": "visual_rhythm",
+      "name": "视听节奏来源",
+      "hint": "只借鉴该片镜长疏密与切换节奏"
+    },
+    {
+      "id": "character_chemistry",
+      "name": "关系张力来源",
+      "hint": "只借鉴该片人物双向拿捏的互动张力"
+    }
+  ],
+  "adaptation_skill_routing": {
+    "genre_cards_dir": "vendor/drama-skills/skills/short-drama-develop/references/genre-cards",
+    "authorized_remake_modes": [
+      "faithful_ip",
+      "licensed_remake"
+    ],
+    "authorized_permissions": [
+      "owned",
+      "licensed"
+    ],
+    "default_deep_skills": [
+      "vendor/drama-skills/skills/short-drama-develop/references/story-and-character-craft.md",
+      "vendor/drama-skills/skills/short-drama-develop/references/episode-architecture.md",
+      "vendor/oh-story/skills/story-long-analyze/references/stage3-plot-rhythm.md",
+      "vendor/oh-story/skills/story-long-analyze/references/stage4-characters-settings.md",
+      "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-premise-theme/SKILL.md",
+      "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-truby-anatomy/SKILL.md",
+      "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-character-conflict/SKILL.md"
+    ],
+    "mode_skills": {
+      "structure": [
+        "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-format-adaptation/SKILL.md"
+      ],
+      "topic_change": [
+        "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-format-adaptation/SKILL.md",
+        "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-chinese-series-practice/SKILL.md"
+      ],
+      "deep_rewrite": [
+        "vendor/oh-story/skills/story-long-analyze/references/style-profile-generator.md"
+      ],
+      "localize": [
+        "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-format-adaptation/SKILL.md",
+        "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-chinese-series-practice/SKILL.md"
+      ],
+      "multi_reference": [
+        "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-format-adaptation/SKILL.md"
+      ],
+      "creative_upgrade": [
+        "vendor/drama-skills/skills/short-drama-breakdown/references/gap-and-learning-loop.md",
+        "vendor/drama-skills/skills/short-drama-review/references/anti-template-repair.md"
+      ],
+      "faithful_ip": [
+        "vendor/drama-skills/skills/short-drama-develop/references/adaptation-craft.md",
+        "vendor/rea-video/skills/rea-video/references/remake.md"
+      ],
+      "licensed_remake": [
+        "vendor/drama-skills/skills/short-drama-develop/references/adaptation-craft.md",
+        "vendor/rea-video/skills/rea-video/references/remake.md"
+      ]
+    },
+    "series_adapt_plan_skills": [
+      "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-series-engine-bible/SKILL.md",
+      "vendor/screenwriting-skills/plugins/screenwriting/skills/sw-chinese-series-practice/SKILL.md",
+      "vendor/drama-skills/skills/short-drama-develop/references/episode-architecture.md",
+      "vendor/drama-skills/skills/short-drama-develop/references/story-and-character-craft.md"
+    ]
+  },
+  "originality_gate": {
+    "blocked_verdicts": [
+      "fail",
+      "blocked_shallow_reskin"
+    ],
+    "blocked_item_levels": [
+      "太像了"
+    ],
+    "authorized_permissions": [
+      "owned",
+      "licensed"
+    ],
+    "min_structural_distance": 3
+  },
   "vary": [
     {
       "id": "hook",

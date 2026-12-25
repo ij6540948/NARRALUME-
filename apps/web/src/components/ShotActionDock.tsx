@@ -83,7 +83,7 @@ export const ShotActionDock: React.FC<ShotActionDockProps> = ({
       );
     } else if (mediaKind === 'image') {
       const talk = findTool(['talk', 'speech'], 'image');
-      const swap = findTool(['swap'], 'image');
+      const swap = findTool(['clothes', 'swap_person_image', 'light'], 'image');
       const layers = findTool(['layers'], 'image');
       const angles = findTool(['angles'], 'image');
       list.push(

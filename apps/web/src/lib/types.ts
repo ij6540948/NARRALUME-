@@ -455,6 +455,20 @@ export interface LibraryPage {
   any: boolean;
 }
 
+export interface ViralGenreOption {
+  id: string;
+  name: string;
+  hint?: string;
+  description?: string;
+  [k: string]: unknown;
+}
+
+export interface ViralOptionChip {
+  id: string;
+  name: string;
+  hint?: string;
+}
+
 export interface ViralOptions {
   sources: Array<{ id: string; name: string; hint: string; needs_keyword: boolean; asks_ai: boolean; windows: Array<{ id: string; name: string }>; region: string }>;
   /** 各平台取没取到，翻成平常话。 */
@@ -471,7 +485,15 @@ export interface ViralOptions {
   imported: { id: string; name: string };
   import_columns: string[];
   markets: Array<{ id: string; name: string; language: string }>;
-  modes: Array<{ id: string; name: string; hint: string; needs?: number }>;
+  modes: Array<{ id: string; name: string; hint: string; needs?: number; badge?: string; depth_tier?: string; requires_authorized_remake?: boolean }>;
+  adaptation_genres?: Array<ViralGenreOption | string>;
+  keep_lock_options?: Array<ViralOptionChip | string>;
+  reinvent_target_options?: Array<ViralOptionChip | string>;
+  multi_ref_role_options?: Array<ViralOptionChip | string>;
+  keep_locks?: Array<ViralOptionChip | string>;
+  reinvent_targets?: Array<ViralOptionChip | string>;
+  multi_ref_roles?: Array<ViralOptionChip | string>;
+  originality_gate?: { blocked_verdicts?: string[]; blocked_item_levels?: string[]; authorized_permissions?: string[]; min_structural_distance?: number };
   /** 保留动作和镜头，只换一样东西；说明有权用才给换。 */
   swaps: Array<{ id: string; name: string; tool: string; text: string }>;
   rights: Array<{ id: string; name: string }>;
@@ -580,19 +602,130 @@ export interface Eyes {
   why: string;
 }
 
+export type ViralBoneSkinItem = string | { name?: string; detail?: string; rule?: string; how?: string; reason?: string; what?: string; [k: string]: unknown };
+
+export interface ViralDna {
+  hook_3s?: string | { type?: string; trigger?: string; visual_action?: string; curiosity_gap?: string; visual?: string; audio?: string; line?: string; mechanism?: string; pattern?: string; summary?: string; why_it_stops_scroll?: string; [k: string]: unknown } | null;
+  narrative_engine?: string | { core_premise?: string; conflict_loop?: string; escalation_axis?: string; payoff_mechanism?: string; core_goal?: string; desire?: string; pain_point?: string; resonance?: string; payoff?: string; compensation?: string; conflict_core?: string; stakes?: string; summary?: string; [k: string]: unknown } | null;
+  character_topology?: string | Array<{ role_slot?: string; who?: string; name?: string; role?: string; desire?: string; leverage_over?: string; weakness?: string; power_shift?: string; [k: string]: unknown }> | { protagonist?: string; antagonist?: string; power_dynamic?: string; relationship_web?: string | string[]; nodes?: Array<{ who?: string; name?: string; role?: string; drive?: string; want?: string; flaw?: string; leverage?: string; [k: string]: unknown }>; summary?: string; [k: string]: unknown } | null;
+  rhythm_metrics?: { hook_seconds?: number | null; first_turn_at?: number | null; climax_at?: number | null; beat_density?: string | null; pacing_pattern?: string | null; avg_shot_seconds?: number | null; avg_cut_seconds?: number | null; closeup_ratio?: number | null; dialogue_density?: number | string | null; cuts_per_minute?: number | null; shot_count?: number | null; hook_duration_s?: number | null; pacing_label?: string; [k: string]: unknown } | null;
+  reusable_modules?: Array<{ module_name?: string; mechanism?: string; portable_to_genres?: string[]; failure_condition?: string; [k: string]: unknown }>;
+  bone_vs_skin?: { abstract_bones?: ViralBoneSkinItem[]; proprietary_skin?: ViralBoneSkinItem[]; bone?: ViralBoneSkinItem[]; skin?: ViralBoneSkinItem[]; keep_bones?: ViralBoneSkinItem[]; drop_skins?: ViralBoneSkinItem[]; [k: string]: unknown } | null;
+}
+
+export interface BlueprintCharacterRebuild {
+  name?: string; role?: string; motivation?: string; desire?: string; flaw?: string; false_belief?: string;
+  opponent?: string; opponent_leverage?: string; leverage?: string; relationship_web?: string; why_not_rename?: string; [k: string]: unknown;
+}
+
+export interface BlueprintBeatComparison {
+  at?: string | number; beat?: string; role?: string; kept_bone?: string; source_bone?: string; keep?: string;
+  new_meat?: string; new_plot?: string; reinvent?: string; twist?: string; [k: string]: unknown;
+}
+
+export interface AdaptationBlueprint {
+  target_genre?: string;
+  world_and_stakes?: string;
+  world_rebuild?: string | { new_world?: string; era_or_setting?: string; stakes?: string; story_core?: string; core_difference?: string; why_not_reskin?: string; target_genre?: string; summary?: string; [k: string]: unknown };
+  story_core?: string; new_world?: string; new_stakes?: string; why_different?: string;
+  characters_rebuilt?: Array<BlueprintCharacterRebuild | string>;
+  characters_rebuild?: BlueprintCharacterRebuild[];
+  relationship_topology?: Array<Record<string, unknown> | string>;
+  protagonist?: BlueprintCharacterRebuild | string;
+  antagonist?: BlueprintCharacterRebuild | string;
+  relationship_web?: string | string[];
+  hook_and_reversals?: string | Record<string, unknown>;
+  hook_3s?: string | { visual?: string; audio?: string; line?: string; summary?: string; [k: string]: unknown };
+  beat_mapping?: Array<BlueprintBeatComparison | string>;
+  keep_vs_reinvent_diff?: Array<BlueprintBeatComparison | string>;
+  dialogue_and_visual_voice?: string | Record<string, unknown>;
+  beat_map?: BlueprintBeatComparison[];
+  beats_comparison?: BlueprintBeatComparison[];
+  keep_locks?: string[]; reinvent_targets?: string[]; anti_reskin_summary?: string;
+  [k: string]: unknown;
+}
+
+export interface OriginalityFinding {
+  item: string; dimension?: string; level: string;
+  status?: 'pass' | 'warn' | 'block' | 'green' | 'yellow' | 'red' | string;
+  risk?: 'low' | 'medium' | 'high' | string;
+  theirs: string; mine: string; why: string; fix: string;
+}
+
+export interface OriginalityReport {
+  seen: boolean;
+  originality_verdict?: 'pass' | 'needs_rewrite' | 'blocked_shallow_reskin' | 'fail' | string;
+  skin_swap_detected?: boolean;
+  skin_swap_evidence?: string;
+  structural_distance_score?: number | null;
+  verdict?: 'pass' | 'green' | 'warn' | 'yellow' | 'block' | 'red' | 'shallow_reskin' | string;
+  status?: string; blocked?: boolean; shallow_reskin?: boolean;
+  score?: number | null; similarity_score?: number | null; summary?: string;
+  rewrite_directives?: string[];
+  findings: OriginalityFinding[];
+  checks?: OriginalityFinding[];
+  [k: string]: unknown;
+}
+
+export interface PublicStudyPrepRequest {
+  title?: string; summary?: string; source_url?: string; tags?: string[]; text?: string; notes?: string; metrics?: Record<string, unknown>;
+}
+
+export interface PublicStudyPrepResponse {
+  reference_id: string; status?: string; source_kind?: string; video_md_chars?: number; ready?: boolean; [k: string]: unknown;
+}
+
+export interface SeriesAdaptPlanRequest {
+  target_genre?: string; new_world_premise?: string; request?: string; mode?: string; keep_locks?: string[]; reinvent_targets?: string[];
+  episode_count?: number; target_market?: string; language?: string; handoff?: boolean; answer?: string;
+}
+
+export interface SeriesAdaptPlanResponse {
+  series_id: string; plan_id?: string; target_genre?: string; target_market?: string; mode?: string;
+  skills_loaded?: string[];
+  series_dna?: { core_hook_formula?: string; escalation_pattern?: string; pacing_profile?: string; abstract_bones?: string[]; forbidden_skin?: string[]; [k: string]: unknown };
+  adapted_series_bible?: {
+    world_premise?: string; series_engine?: string | Record<string, unknown>;
+    core_characters?: Array<string | Record<string, unknown>>;
+    relationship_web?: Array<string | Record<string, unknown>>;
+    originality_guardrails?: string[];
+    episode_cards?: Array<{ episode_number: number; title?: string; goal?: string; hook?: string; conflict?: string; turn?: string; climax?: string; ending_hook?: string; handoff_state?: string; [k: string]: unknown }>;
+    [k: string]: unknown;
+  };
+  new_world?: string | Record<string, unknown>; world_premise?: string; world_rules?: string; logline?: string; summary?: string; story_core?: string;
+  core_cast?: Array<{ name: string; role?: string; motivation?: string; flaw?: string; arc?: string; relationship?: string; [k: string]: unknown }>;
+  characters?: Array<{ name: string; role?: string; motivation?: string; flaw?: string; arc?: string; relationship?: string; [k: string]: unknown }>;
+  episodes?: Array<{ episode_number: number; title?: string; hook?: string; core_conflict?: string; cliffhanger?: string; kept_bone?: string; new_meat?: string; summary?: string; [k: string]: unknown }>;
+  episode_plans?: Array<{ episode_number: number; title?: string; hook?: string; core_conflict?: string; cliffhanger?: string; kept_bone?: string; new_meat?: string; summary?: string; [k: string]: unknown }>;
+  anti_reskin_rules?: string[]; originality_constraints?: string[]; prompt?: string; created_at?: string;
+  [k: string]: unknown;
+}
+
+export interface AdaptRecipePayload extends Record<string, unknown> {
+  target_genre?: string; keep_locks?: string[]; reinvent_targets?: string[];
+  multi_ref_roles?: Record<string, string> | Array<{ reference_id: string; role: string }>;
+}
+
+export interface BlendRecipeOptions {
+  handoff?: boolean; answer?: string; target_genre?: string; keep_locks?: string[]; reinvent_targets?: string[];
+  multi_ref_roles?: Record<string, string> | Array<{ reference_id: string; role: string }>;
+}
+
 export interface Variant {
   variant_id: string;
   title: string;
   change: string;
   idea: string;
+  blueprint?: AdaptationBlueprint | null;
+  target_genre?: string;
   judge?: { total: number; scores: Array<{ item: string; score: number; why: string }>; best: string; weakest: string; fix: string; close: string };
   /** 照意见改过：改了什么，改之前是什么样。 */
   changed?: string;
-  before?: { title: string; change: string; idea: string };
+  before?: { title: string; change: string; idea: string; blueprint?: AdaptationBlueprint | null };
   /** 锁住以后，谁来改都不动它。 */
   locked?: boolean;
   /** 原创检查：fix 有字就是要换的地方；seen 是用户看过、点过头。 */
-  original?: { seen: boolean; findings: Array<{ item: string; level: string; theirs: string; mine: string; why: string; fix: string }> };
+  original?: OriginalityReport;
 }
 
 /** 一份改编稿。关掉再打开，从这里接着改。 */
@@ -631,7 +764,7 @@ export interface OldDraft<T> {
 }
 
 /** 剧本深拆。位置的单位：片子用秒，文字用全文的百分比。 */
-export interface ScriptStudy {
+export interface ScriptStudy extends ViralDna {
   unit: 'second' | 'percent';
   one_line: string;
   genre: string;
@@ -645,6 +778,7 @@ export interface ScriptStudy {
   keep: Array<{ name: string; how: string; fits: string; fails: string; swap: string }>;
   avoid: string[];
   unsure: string[];
+  viral_dna?: ViralDna | null;
 }
 
 export interface FlowCard {

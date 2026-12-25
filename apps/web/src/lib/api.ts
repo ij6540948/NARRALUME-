@@ -4,6 +4,7 @@ import {
   shouldUseTusUpload,
 } from './tusUpload';
 import type {
+  AdaptRecipePayload,
   AgentLogAuditResponse,
   AgentLogsResponse,
   AgentPlanPreviewResponse,
@@ -29,6 +30,7 @@ import type {
   BatchShot,
   BenchmarkCreateRequest,
   BenchmarksResponse,
+  BlendRecipeOptions,
   BlindTest,
   CapabilitiesResponse,
   CastCard,
@@ -120,6 +122,8 @@ import type {
   ProjectRecord,
   ProviderProbeResponse,
   ProvidersOverview,
+  PublicStudyPrepRequest,
+  PublicStudyPrepResponse,
   PublishAccount,
   PublishPlatform,
   PublishPost,
@@ -147,6 +151,8 @@ import type {
   SceneReferenceResponse,
   ScriptStudy,
   SearchHits,
+  SeriesAdaptPlanRequest,
+  SeriesAdaptPlanResponse,
   SeriesControlRequest,
   SeriesControlResponse,
   SeriesLedgerCommitRequest,
@@ -576,11 +582,26 @@ export const narralumeApi = {
   createTrendSnapshot: (payload: { candidate_id: string; observed_at: string; metrics: Record<string, unknown>; source_receipt: string }) =>
     apiFetch<{ snapshot_id: string; quality_flags: string[] }>('/api/v3/trends/snapshots', { method: 'POST', body: JSON.stringify(payload) }),
   listReferences: () => apiFetch<{ items: ReferenceVideo[] }>('/api/v3/references'),
-  addReference: async (source: { url?: string; asset_id?: string; title?: string; text?: string }, permission: string) => {
-    const ref = await apiFetch<{ reference_id: string }>('/api/v3/references', { method: 'POST', body: JSON.stringify({ permission, source_asset_id_or_metadata: source }) });
-    if (!source.text) await narralumeApi.analyzeReference(ref.reference_id);
+  addReference: async (source: { url?: string; source_url?: string; asset_id?: string; title?: string; text?: string; summary?: string; tags?: string[] }, permission: string) => {
+    const sourceUrl = source.url ?? source.source_url;
+    const payload = sourceUrl ? { ...source, url: sourceUrl } : source;
+    const ref = await apiFetch<{ reference_id: string }>('/api/v3/references', { method: 'POST', body: JSON.stringify({ permission, source_asset_id_or_metadata: payload }) });
+    if (!source.text) {
+      if (permission === 'public_reference_abstract_only' && sourceUrl && !source.asset_id) {
+        await narralumeApi.publicStudyPrep(ref.reference_id, {
+          title: source.title,
+          summary: source.summary,
+          source_url: sourceUrl,
+          tags: source.tags,
+        });
+      } else {
+        await narralumeApi.analyzeReference(ref.reference_id);
+      }
+    }
     return ref.reference_id;
   },
+  publicStudyPrep: (referenceId: string, body: PublicStudyPrepRequest = {}) =>
+    apiFetch<PublicStudyPrepResponse>(`/api/v3/references/${encodeURIComponent(referenceId)}/public-study-prep`, { method: 'POST', body: JSON.stringify(body) }),
   /** 上次选了让谁看画面，这次照旧；选订阅的那次就是同意。 */
   analyzeReference: (id: string, eyes = localStorage.getItem('narralume.eyes') ?? '') =>
     apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analyze`, { method: 'POST', body: JSON.stringify(eyes ? { engine_policy: eyes, consent_id: eyes === 'ai' ? 'frames-to-subscription' : null } : {}) }),
@@ -591,7 +612,8 @@ export const narralumeApi = {
   studyScript: (id: string, how: { handoff?: boolean; answer?: string } = {}) => apiFetch<{ study?: ScriptStudy; prompt?: string }>(`/api/v3/references/${id}/study`, { method: 'POST', body: JSON.stringify(how) }),
   stopWriting: (key: string) => apiFetch<{ stopped: boolean }>(`/api/v3/writing/${key}/stop`, { method: 'POST' }),
   judgeVariants: (id: string, alternatives: Variant[]) => apiFetch<{ alternatives: Variant[]; pick: string | null; pick_why: string }>(`/api/v3/adaptations/${id}/judge`, { method: 'POST', body: JSON.stringify({ alternatives }) }),
-  improveVariant: (id: string, alternatives: Variant[], variant_id: string) => apiFetch<{ alternatives: Variant[] }>(`/api/v3/adaptations/${id}/improve`, { method: 'POST', body: JSON.stringify({ alternatives, variant_id }) }),
+  improveVariant: (id: string, alternatives: Variant[], variant_id: string, request?: string) =>
+    apiFetch<{ alternatives: Variant[] }>(`/api/v3/adaptations/${id}/improve`, { method: 'POST', body: JSON.stringify({ alternatives, variant_id, ...(request ? { request } : {}) }) }),
   referenceAnalysis: (id: string) => apiFetch<ReferenceAnalysis>(`/api/v3/references/${id}/analysis`),
   editAnalysis: (id: string, command: 'split' | 'merge' | 'retime' | 'describe' | 'confirm', revision: number, payload: { shot_id: string; tick?: number; look?: Record<string, string>; text?: string }) =>
     apiFetch<Record<string, unknown>>(`/api/v3/references/${id}/analysis/commands`, { method: 'POST', body: JSON.stringify({ command, expected_revision: revision, payload }) }),
@@ -601,7 +623,7 @@ export const narralumeApi = {
   editRecipe: (id: string, revision: number, change: Partial<RecipeParts> & { learn?: { source_reference_id: string; trait: string }; restored?: boolean }) =>
     apiFetch<Recipe>(`/api/v3/recipes/${id}/commands`, { method: 'POST', body: JSON.stringify({ expected_revision: revision, ...change }) }),
   /** 几条参考各学什么、哪里打架、怎么取舍。 */
-  blendRecipe: (id: string, how: { handoff?: boolean; answer?: string } = {}) => apiFetch<Recipe & { prompt?: string }>(`/api/v3/recipes/${id}/blend`, { method: 'POST', body: JSON.stringify(how) }),
+  blendRecipe: (id: string, how: BlendRecipeOptions = {}) => apiFetch<Recipe & { prompt?: string }>(`/api/v3/recipes/${id}/blend`, { method: 'POST', body: JSON.stringify(how) }),
   /** 配方或稿子以前的样子。 */
   oldDrafts: <T>(ownerId: string) => apiFetch<{ items: Array<OldDraft<T>> }>(`/api/v3/drafts/${ownerId}/history`),
   listDrafts: (referenceIds: string[]) => apiFetch<{ items: VariantDraft[] }>(`/api/v3/adaptations?references=${referenceIds.join(',')}`),
@@ -610,13 +632,15 @@ export const narralumeApi = {
     apiFetch<{ revision: number }>(`/api/v3/adaptations/${id}/commands`, { method: 'POST', body: JSON.stringify({ expected_revision: revision, alternatives, ...more }) }),
   /** 和参考片逐项比，一次看几个写在配置里。 */
   checkOriginal: (id: string, alternatives: Variant[]) => apiFetch<{ alternatives: Variant[] }>(`/api/v3/adaptations/${id}/original`, { method: 'POST', body: JSON.stringify({ alternatives }) }),
-  adaptPrompt: (recipeId: string, brief: Record<string, unknown>) =>
+  adaptPrompt: (recipeId: string, brief: AdaptRecipePayload) =>
     apiFetch<{ prompt: string }>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify({ ...brief, handoff: true }) }),
-  writeVariants: (recipeId: string, brief: Record<string, unknown>) =>
+  writeVariants: (recipeId: string, brief: AdaptRecipePayload) =>
     apiFetch<VariantDraft>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify(brief) }),
-  /** 稿子定下来，返回定稿编号。没勾的版本也留着，只是这次不做。 */
-  settleVariants: async (adaptationId: string, revision: number) =>
-    (await apiFetch<{ workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, { method: 'POST', body: JSON.stringify({ revision }) })).workflow_draft_id,
+  adaptRecipe: (recipeId: string, brief: AdaptRecipePayload) =>
+    apiFetch<VariantDraft>(`/api/v3/recipes/${recipeId}/adapt`, { method: 'POST', body: JSON.stringify(brief) }),
+  /** 稿子定下来，返回定稿编号。没勾的版本通过 exclusions 排除，不阻挡已勾版本开拍。 */
+  settleVariants: async (adaptationId: string, revision: number, exclusions: string[] = []) =>
+    (await apiFetch<{ workflow_draft_id: string }>(`/api/v3/adaptations/${adaptationId}/approve`, { method: 'POST', body: JSON.stringify({ revision, ...(exclusions.length ? { exclusions } : {}) }) })).workflow_draft_id,
   /** 开工前先列清楚要做多少。together：写成一套稿子，几个版本共用的镜头只做一次。 */
   planVariants: (draft: string, options: { variant_ids: string[]; together?: boolean; handoff?: boolean; answer?: string }) =>
     apiFetch<{ plan_id: string; revision: number; cost_estimate: BatchCost; prompt?: string }>('/api/v3/production/preview', { method: 'POST', body: JSON.stringify({ workflow_draft_id: draft, ...options }) }),
@@ -1009,6 +1033,8 @@ export const narralumeApi = {
     apiFetch<SeriesRefImportResponse>('/api/v3/references/series-import', { method: 'POST', body: JSON.stringify(body) }),
   getSeriesReferences: (seriesId: string) =>
     apiFetch<SeriesReferencesResponse>(`/api/v3/references/series/${encodeURIComponent(seriesId)}`),
+  createSeriesAdaptPlan: (seriesId: string, body: SeriesAdaptPlanRequest = {}) =>
+    apiFetch<SeriesAdaptPlanResponse>(`/api/v3/references/series/${encodeURIComponent(seriesId)}/adapt-plan`, { method: 'POST', body: JSON.stringify(body) }),
   listLocalizationEngines: () =>
     apiFetch<LocalizationEnginesResponse>('/api/v1/localization/engines'),
   localizeSeries: (seriesId: string, body: SeriesLocalizeRequest) =>

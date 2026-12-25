@@ -50,6 +50,27 @@ def get_series_reference_list(series_id: str, db: DbSession):
     return series_commercial.get_series_references(db, series_id)
 
 
+class SeriesAdaptPlanReq(BaseModel):
+    target_genre: str | None = Field(default=None, max_length=80)
+    target_market: str = Field(default="CN", max_length=40)
+    language: str = Field(default="zh-CN", max_length=20)
+    episode_count: int | None = Field(default=None, ge=1, le=200)
+    mode: str = Field(default="structure", max_length=40)
+    keep_locks: list[str] = Field(default_factory=list)
+    reinvent_targets: list[str] = Field(default_factory=list)
+    request: str = Field(default="", max_length=50_000)
+    handoff: bool = False
+    answer: str = ""
+
+
+@router.post("/api/v3/references/series/{series_id}/adapt-plan")
+def post_series_adapt_plan(series_id: str, req: SeriesAdaptPlanReq, db: DbSession):
+    res = series_commercial.generate_series_adapt_plan(db, series_id, req)
+    if not req.handoff:
+        db.commit()
+    return res
+
+
 @router.get("/api/v1/localization/engines")
 def get_localization_engines():
     return series_commercial.list_localization_engines()

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bookmark, Camera, Check, EyeOff, Flame, Link2, Play, Plus, RefreshCw, Search, ScrollText, Upload, X } from 'lucide-react';
+import { ArrowRight, Bookmark, Camera, Check, EyeOff, Flame, Link2, Play, Plus, RefreshCw, Search, ScrollText, ShieldCheck, Upload, X } from 'lucide-react';
 
 import { Frame } from '@/components/Frame';
 import { RadarExtensions } from '@/components/RadarExtensions';
@@ -250,7 +250,18 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
       const ids: string[] = [];
       for (const c of picks) {
         const known = references?.find((r) => r.url === c.provenance.source_receipt);
-        ids.push(known?.id ?? (await narralumeApi.addReference({ url: c.provenance.source_receipt, title: c.title }, 'public_reference_abstract_only')));
+        ids.push(
+          known?.id ??
+            (await narralumeApi.addReference(
+              {
+                url: c.provenance.source_receipt,
+                title: c.title,
+                summary: c.provenance.text || c.provenance.story || c.category || undefined,
+                tags: [c.platform, c.category].filter(Boolean),
+              },
+              'public_reference_abstract_only',
+            )),
+        );
       }
       await cache.invalidateQueries({ queryKey: ['references'] });
       setPicks([]);
@@ -279,11 +290,15 @@ export const Radar: React.FC<{ options: ViralOptions; onOpen: (seed: StudioSeed)
           <button type="button" title="上传本地参考视频（按下方所选权属入库）" aria-label="上传视频" disabled={busy} onClick={() => file.current?.click()} className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
             <Upload className="h-[18px] w-[18px]" />
           </button>
-          <button type="submit" data-testid="radar-go" disabled={busy || !text.trim()} className="btn-iris flex h-10 items-center gap-2 rounded-xl px-5 text-[14px] font-medium disabled:opacity-50">
+          <button type="submit" data-testid="radar-go" disabled={busy || !text.trim()} className="btn-iris flex h-10 items-center gap-2 rounded-xl px-5 text-[14px] font-medium text-[var(--on-accent)] disabled:opacity-50">
             {busy ? <Spin /> : <ArrowRight className="h-4 w-4" />}
             {link ? '拆开看看' : '找爆款'}
           </button>
         </div>
+        <p data-testid="radar-public-abstract-badge" className="flex items-center justify-center gap-1.5 text-[12px] text-[var(--muted)]">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+          <span>公开爆款仅学结构与节奏，不下载原片像素</span>
+        </p>
         {script !== null && (
           <div data-speak className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 focus-within:border-[var(--accent)]">
             <textarea autoFocus data-testid="script-text" rows={8} value={script} onChange={(e) => setScript(e.target.value)} aria-label="剧本或小说原文" placeholder="把剧本、小说章节或者口播稿贴在这里。会拆出它的结构、情绪和手法，再照着改编成你的" className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none" />

@@ -1,17 +1,127 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageSquareShare, ScanText, Square } from 'lucide-react';
+import { Flame, Gauge, MessageSquareShare, ScanText, ShieldCheck, Square, Users, Zap } from 'lucide-react';
 import { Area, AreaChart, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 
 import { AskElsewhere } from '@/components/HandoffDialog';
 import { NowWriting } from '@/components/LiveStage';
 import { StageKit } from '@/components/StageKit';
 import { narralumeApi } from '@/lib/api';
+import { sanitizeVisibleText } from '@/lib/studioExtTypes';
 import { formatClock } from '@/lib/time';
-import type { ReferenceVideo, ScriptStudy } from '@/lib/types';
+import type { ReferenceVideo, ScriptStudy, ViralBoneSkinItem } from '@/lib/types';
 import { useWriting } from '@/lib/useActivity';
 import { useStudioStore } from '@/store/useStudioStore';
 import { PILL, PRIMARY, Spin } from './ui';
+
+const cleanText = (v: unknown): string => (typeof v === 'string' ? sanitizeVisibleText(v.trim()) : '');
+const fmtBoneSkin = (item: ViralBoneSkinItem): string =>
+  typeof item === 'string' ? cleanText(item) : [cleanText(item.name || item.what), cleanText(item.detail || item.how || item.rule || item.reason)].filter(Boolean).join('：');
+
+/** 爆款基因拆解卡：前 3 秒钩子、实测节奏标尺、上头核心引擎与「留骨丢皮」双列对照。 */
+const ViralDnaCard: React.FC<{ study: ScriptStudy }> = ({ study }) => {
+  const dna = study.viral_dna ?? study;
+  const hook = study.hook_3s ?? dna.hook_3s;
+  const engine = study.narrative_engine ?? dna.narrative_engine;
+  const topo = study.character_topology ?? dna.character_topology;
+  const rhythm = study.rhythm_metrics ?? dna.rhythm_metrics;
+  const bs = study.bone_vs_skin ?? dna.bone_vs_skin;
+  if (!hook && !engine && !topo && !rhythm && !bs) return null;
+
+  const hookText = typeof hook === 'string'
+    ? cleanText(hook)
+    : hook
+      ? [
+          cleanText(hook.type) && `类型：${cleanText(hook.type)}`,
+          cleanText(hook.trigger) && `诱因：${cleanText(hook.trigger)}`,
+          cleanText(hook.visual_action || hook.visual) && `画面：${cleanText(hook.visual_action || hook.visual)}`,
+          cleanText(hook.curiosity_gap || hook.summary || hook.why_it_stops_scroll) && `悬念：${cleanText(hook.curiosity_gap || hook.summary || hook.why_it_stops_scroll)}`,
+          cleanText(hook.audio) && `声音：${cleanText(hook.audio)}`,
+          cleanText(hook.line) && `台词：${cleanText(hook.line)}`,
+        ].filter(Boolean).join('；')
+      : '';
+
+  const metrics: Array<[string, string]> = [];
+  if (rhythm) {
+    const avgShot = rhythm.avg_shot_seconds ?? rhythm.avg_cut_seconds;
+    if (typeof avgShot === 'number' && Number.isFinite(avgShot)) metrics.push(['均镜时长', `${avgShot.toFixed(1)} 秒`]);
+    if (typeof rhythm.hook_seconds === 'number' && Number.isFinite(rhythm.hook_seconds)) metrics.push(['开场钩子', `${rhythm.hook_seconds} 秒`]);
+    if (typeof rhythm.first_turn_at === 'number' && Number.isFinite(rhythm.first_turn_at)) metrics.push(['首反转位', where(rhythm.first_turn_at, study.unit)]);
+    if (typeof rhythm.climax_at === 'number' && Number.isFinite(rhythm.climax_at)) metrics.push(['高潮落位', where(rhythm.climax_at, study.unit)]);
+    if (typeof rhythm.closeup_ratio === 'number' && Number.isFinite(rhythm.closeup_ratio)) metrics.push(['特写占比', `${Math.round(rhythm.closeup_ratio <= 1 ? rhythm.closeup_ratio * 100 : rhythm.closeup_ratio)}%`]);
+    if (rhythm.dialogue_density != null && String(rhythm.dialogue_density).trim()) {
+      metrics.push(['对白密度', typeof rhythm.dialogue_density === 'number' ? `${rhythm.dialogue_density.toFixed(1)} 句/分` : cleanText(String(rhythm.dialogue_density))]);
+    }
+    if (cleanText(rhythm.beat_density)) metrics.push(['节拍密度', cleanText(rhythm.beat_density)]);
+    if (cleanText(rhythm.pacing_pattern || rhythm.pacing_label)) metrics.push(['节奏走势', cleanText(rhythm.pacing_pattern || rhythm.pacing_label)]);
+  }
+
+  const engineRows: Array<[string, string]> = typeof engine === 'string'
+    ? [['核心驱动', cleanText(engine)]]
+    : engine
+      ? (
+          [
+            ['核心前提', cleanText(engine.core_premise || engine.core_goal || engine.desire)],
+            ['冲突循环', cleanText(engine.conflict_loop || engine.pain_point || engine.resonance)],
+            ['升级轴线', cleanText(engine.escalation_axis || engine.conflict_core || engine.stakes)],
+            ['爽点兑现', cleanText(engine.payoff_mechanism || engine.payoff || engine.compensation || engine.summary)],
+          ] as Array<[string, string]>
+        ).filter(([, v]) => Boolean(v))
+      : [];
+
+  const topoText = typeof topo === 'string'
+    ? cleanText(topo)
+    : Array.isArray(topo)
+      ? topo.map((n) => [cleanText(n.role_slot || n.name || n.who), cleanText(n.desire) && `想争：${cleanText(n.desire)}`, cleanText(n.leverage_over) && `拿捏：${cleanText(n.leverage_over)}`, cleanText(n.weakness) && `软肋：${cleanText(n.weakness)}`, cleanText(n.power_shift) && `反转：${cleanText(n.power_shift)}`].filter(Boolean).join('，')).filter(Boolean).join('；')
+      : topo
+        ? [cleanText(topo.summary), cleanText(topo.power_dynamic), cleanText(topo.protagonist) && `主角位置：${cleanText(topo.protagonist)}`, cleanText(topo.antagonist) && `对手阻力：${cleanText(topo.antagonist)}`, Array.isArray(topo.relationship_web) ? topo.relationship_web.map(cleanText).filter(Boolean).join('；') : cleanText(topo.relationship_web)].filter(Boolean).join('；')
+        : '';
+
+  const bones = (bs?.abstract_bones?.length ? bs.abstract_bones : bs?.bone?.length ? bs.bone : bs?.keep_bones ?? []).map(fmtBoneSkin).filter(Boolean);
+  const skins = (bs?.proprietary_skin?.length ? bs.proprietary_skin : bs?.skin?.length ? bs.skin : bs?.drop_skins ?? []).map(fmtBoneSkin).filter(Boolean);
+
+  return (
+    <section data-testid="viral-dna-card" className="space-y-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+      <h3 className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--text)]"><Flame className="h-4 w-4 text-[var(--accent)]" />爆款基因拆解卡</h3>
+      {(hookText || metrics.length > 0) && (
+        <div className="space-y-2 rounded-xl bg-[var(--bg)] p-3">
+          {hookText && (
+            <p className="text-[13px] leading-relaxed text-[var(--text)]"><span className="mr-1.5 inline-flex items-center gap-1 font-medium text-[var(--accent)]"><Zap className="h-3.5 w-3.5" />前 3 秒怎么抓人：</span>{hookText}</p>
+          )}
+          {metrics.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <span className="inline-flex items-center gap-1 text-[12px] text-[var(--muted)]"><Gauge className="h-3.5 w-3.5" />实测节奏标尺</span>
+              {metrics.map(([k, v]) => (
+                <span key={k} className="metric-num rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[12px] text-[var(--text)]"><span className="text-[var(--muted)]">{k} </span>{v}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {(engineRows.length > 0 || topoText) && (
+        <div className="space-y-1.5 rounded-xl bg-[var(--bg)] p-3 text-[13px]">
+          <p className="flex items-center gap-1.5 font-medium text-[var(--text)]"><Users className="h-3.5 w-3.5 text-[var(--accent)]" />凭什么让人上头</p>
+          {engineRows.map(([k, v]) => (
+            <p key={k} className="leading-relaxed text-[var(--text)]"><span className="text-[var(--muted)]">{k}：</span>{v}</p>
+          ))}
+          {topoText && <p className="leading-relaxed text-[var(--muted)]"><span className="text-[var(--text)]">人物关系角力：</span>{topoText}</p>}
+        </div>
+      )}
+      {(bones.length > 0 || skins.length > 0) && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="space-y-1.5 rounded-xl bg-[var(--success-soft)] p-3">
+            <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--success)]"><ShieldCheck className="h-3.5 w-3.5" />值得借的节奏「骨」</p>
+            <ul className="list-disc space-y-1 pl-4 text-[12.5px] leading-relaxed text-[var(--text)]">{bones.map((b, i) => <li key={i}>{b}</li>)}</ul>
+          </div>
+          <div className="space-y-1.5 rounded-xl bg-[var(--error-soft)] p-3">
+            <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--error)]">必须彻底丢掉的原片「皮」</p>
+            <ul className="list-disc space-y-1 pl-4 text-[12.5px] leading-relaxed text-[var(--text)]">{skins.map((s, i) => <li key={i}>{s}</li>)}</ul>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
 
 const where = (n: number, unit: ScriptStudy['unit']) => (unit === 'percent' ? `${Math.round(n)}%` : formatClock(n));
 
@@ -79,6 +189,7 @@ const Result: React.FC<{ study: ScriptStudy; at?: number; onSeek?: (seconds: num
         </p>
       </div>
       <Curve study={study} at={at} onSeek={onSeek} />
+      <ViralDnaCard study={study} />
       <Part title="它为什么能火">
         <ol className="space-y-3">
           {study.reasons.map((r) => (

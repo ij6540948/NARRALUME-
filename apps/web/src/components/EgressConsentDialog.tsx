@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { GlobeLock, Loader2, ShieldCheck, X } from 'lucide-react';
@@ -11,6 +11,9 @@ import { useStudioStore } from '@/store/useStudioStore';
 
 const BTN = 'inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12.5px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50';
 const FIELD = 'w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)] placeholder:text-[var(--muted-dim)]';
+
+const consentSyncKey = (projectId: string, d: EgressConsentState): string =>
+  `${projectId}|${d.updated_at ?? ''}|${d.allow_external}|${d.mode}|${(d.approved_providers ?? []).join(',')}|${(d.approved_asset_ids ?? []).join(',')}|${d.reason ?? ''}`;
 
 /** 项目级外部数据出境授权卡片：默认严格仅本机处理，支持按项目授权范围与素材持久化。 */
 export const EgressConsentCard: React.FC<{ projectId: string; projectTitle?: string }> = ({ projectId, projectTitle }) => {
@@ -25,15 +28,31 @@ export const EgressConsentCard: React.FC<{ projectId: string; projectTitle?: str
   const [approvedProviders, setApprovedProviders] = useState<string[]>([]);
   const [approvedAssetIds, setApprovedAssetIds] = useState<string[]>([]);
   const [reason, setReason] = useState('');
+  const lastProjectRef = useRef(projectId);
+  const syncedKeyRef = useRef('');
+  const dirtyRef = useRef(false);
 
-  useEffect(() => {
-    const d = consentQuery.data;
-    if (!d) return;
+  const applyServerState = (d: EgressConsentState) => {
     setMode(d.allow_external ? d.mode : 'local_only');
     setApprovedProviders(d.approved_providers ?? []);
     setApprovedAssetIds(d.approved_asset_ids ?? []);
     setReason(d.reason ?? '');
-  }, [consentQuery.data]);
+  };
+
+  useEffect(() => {
+    if (lastProjectRef.current !== projectId) {
+      lastProjectRef.current = projectId;
+      syncedKeyRef.current = '';
+      dirtyRef.current = false;
+    }
+    const d = consentQuery.data;
+    if (!d) return;
+    const key = consentSyncKey(projectId, d);
+    if (syncedKeyRef.current === key) return;
+    syncedKeyRef.current = key;
+    if (dirtyRef.current) return;
+    applyServerState(d);
+  }, [projectId, consentQuery.data]);
 
   const save = useMutation({
     mutationFn: () =>
@@ -45,6 +64,9 @@ export const EgressConsentCard: React.FC<{ projectId: string; projectTitle?: str
         reason: reason.trim(),
       }),
     onSuccess: (next) => {
+      dirtyRef.current = false;
+      syncedKeyRef.current = consentSyncKey(projectId, next);
+      applyServerState(next);
       cache.setQueryData(['egress-consent', projectId], next);
       setToast(next.allow_external ? t('egress.savedExternal', { defaultValue: '已保存该项目外发数据授权' }) : t('egress.savedLocal', { defaultValue: '已锁定为严格仅本机处理' }));
     },
@@ -73,7 +95,10 @@ export const EgressConsentCard: React.FC<{ projectId: string; projectTitle?: str
           testId="egress-mode-select"
           ariaLabel={t('egress.modeLabel', { defaultValue: '数据处理范围' })}
           value={mode}
-          onValueChange={(v) => setMode(v as EgressConsentState['mode'])}
+          onValueChange={(v) => {
+            dirtyRef.current = true;
+            setMode(v as EgressConsentState['mode']);
+          }}
           options={[
             { value: 'local_only', label: t('egress.modeLocal', { defaultValue: '仅本机处理（严禁外发）' }) },
             { value: 'text_and_keyframes', label: t('egress.modeTextFrames', { defaultValue: '仅允许文字与关键帧' }) },
@@ -87,7 +112,15 @@ export const EgressConsentCard: React.FC<{ projectId: string; projectTitle?: str
           <div className="flex flex-wrap gap-2">
             {(clients.length ? clients.map((c) => ({ id: c.id, name: c.name })) : [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }, { id: 'gemini', name: 'Gemini' }]).map((p) => (
               <label key={p.id} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[12px]">
-                <input type="checkbox" checked={approvedProviders.includes(p.id)} onChange={() => setApprovedProviders((prev) => toggleItem(prev, p.id))} className="accent-[var(--accent)]" />
+                <input
+                  type="checkbox"
+                  checked={approvedProviders.includes(p.id)}
+                  onChange={() => {
+                    dirtyRef.current = true;
+                    setApprovedProviders((prev) => toggleItem(prev, p.id));
+                  }}
+                  className="accent-[var(--accent)]"
+                />
                 {p.name}
               </label>
             ))}
@@ -99,7 +132,15 @@ export const EgressConsentCard: React.FC<{ projectId: string; projectTitle?: str
                 {assets.slice(0, 50).map((a) => (
                   <li key={a.id}>
                     <label className="flex items-center gap-2 rounded-lg px-2 py-1 text-[12px] hover:bg-[var(--surface-hover)]">
-                      <input type="checkbox" checked={approvedAssetIds.includes(a.id)} onChange={() => setApprovedAssetIds((prev) => toggleItem(prev, a.id))} className="accent-[var(--accent)]" />
+                      <input
+                        type="checkbox"
+                        checked={approvedAssetIds.includes(a.id)}
+                        onChange={() => {
+                          dirtyRef.current = true;
+                          setApprovedAssetIds((prev) => toggleItem(prev, a.id));
+                        }}
+                        className="accent-[var(--accent)]"
+                      />
                       <span className="truncate">{a.original_name}</span>
                     </label>
                   </li>
@@ -110,7 +151,16 @@ export const EgressConsentCard: React.FC<{ projectId: string; projectTitle?: str
           )}
         </div>
       )}
-      <input value={reason} onChange={(e) => setReason(e.target.value)} aria-label={t('egress.reasonLabel', { defaultValue: '授权备注' })} placeholder={t('egress.reasonPlaceholder', { defaultValue: '授权说明或审计备注（可选）' })} className={FIELD} />
+      <input
+        value={reason}
+        onChange={(e) => {
+          dirtyRef.current = true;
+          setReason(e.target.value);
+        }}
+        aria-label={t('egress.reasonLabel', { defaultValue: '授权备注' })}
+        placeholder={t('egress.reasonPlaceholder', { defaultValue: '授权说明或审计备注（可选）' })}
+        className={FIELD}
+      />
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11.5px] text-[var(--muted)]">{consentQuery.data?.updated_at ? `上次更新：${new Date(consentQuery.data.updated_at).toLocaleString('zh-CN')}` : t('egress.auditHint', { defaultValue: '所有变更均记入脱敏审计台账' })}</span>
         <button type="button" data-testid="egress-save-btn" disabled={save.isPending} onClick={() => save.mutate()} className={BTN}>

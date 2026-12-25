@@ -102,7 +102,23 @@ def prepare_episode_run(series_id: str, project_id: str, policy: dict[str, Any],
             return {"skip": True, "already_completed": True, "episode_number": ep_num, "reason": "all_shots_locked"}
         gen = int(generation or 1)
         child_id = deterministic_episode_workflow_id(series_id, ep_num, gen)
-        inputs = {"mode": str(policy.get("mode") or "auto"), "rewrite": bool(policy.get("force_rewrite", False)), "series_id": series_id, "episode_number": ep_num}
+        setup_keys = ("recipe_id", "strategy", "source", "scope", "reference_ids")
+        prod_setup = {k: policy[k] for k in setup_keys if policy.get(k) not in (None, "", [])}
+        if prod_setup:
+            merged_refs = list(dict.fromkeys([*((proj.settings or {}).get("reference_ids") or []), *(prod_setup.get("reference_ids") or [])]))
+            proj.settings = {
+                **(proj.settings or {}),
+                "production_setup": {**((proj.settings or {}).get("production_setup") or {}), **prod_setup},
+                **({"recipe_id": prod_setup["recipe_id"]} if prod_setup.get("recipe_id") else {}),
+                **({"reference_ids": merged_refs} if merged_refs else {}),
+            }
+        inputs = {
+            "mode": str(policy.get("mode") or "auto"),
+            "rewrite": bool(policy.get("force_rewrite", False)),
+            "series_id": series_id,
+            "episode_number": ep_num,
+            **prod_setup,
+        }
         budget = {"budget_cap": policy["budget_cap"]} if policy.get("budget_cap") is not None else {}
         run = production.open_run(db, proj, inputs, workflow_id="auto-produce", budget=budget)
         run.orchestrator_meta = {**(run.orchestrator_meta or {}), "engine": "temporal", "workflow_id": child_id, "series_id": series_id, "generation": gen}
