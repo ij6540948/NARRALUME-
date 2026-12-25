@@ -80,8 +80,9 @@ def analyze_reference_media(
         detected = [{"shot_id": "shot_001", "start_tick": 0, "end_tick": max(1, int(round(max(0.1, dur_s) * fps_val))), "start_s": 0.0, "end_s": round(dur_s, 3), "transition_in": "start"}]
 
     ffmpeg = find_ffmpeg_binary("ffmpeg")
+    max_keyframes = 256
     shots, keyframe_files, keyframe_dhashes = [], [], []
-    for idx, d in enumerate(detected[:64]):
+    for idx, d in enumerate(detected):
         s_start, s_end = float(d.get("start_s", 0.0)), float(d.get("end_s", dur_s))
         sh_obj: dict[str, Any] = {
             "shot_id": d["shot_id"], "start_tick": int(d["start_tick"]), "end_tick": int(d["end_tick"]),
@@ -89,7 +90,7 @@ def analyze_reference_media(
             "transition_in": d.get("transition_in", "cut"), "keyframe_asset_ids": [], "asr_lines": [], "ocr_lines": [],
             **({"rea_forensics": d["rea_forensics"]} if d.get("rea_forensics") else {}),
         }
-        if ffmpeg:
+        if ffmpeg and idx < max_keyframes:
             kf = work_dir / f"ref_kf_{idx + 1:03d}.png"
             try:
                 extract_frame_png(ffmpeg, video_path, max(0.0, (s_start + s_end) / 2.0), kf)
@@ -114,13 +115,14 @@ def analyze_reference_media(
         except Exception:
             audio_features = None
 
-    batch_size = 8
+    batch_size, max_vlm_batches = 8, 16
     all_ai_evidence, merged_summary, failed_batches, vlm_batches_ok = [], {}, [], 0
     batches_total = (len(shots) + batch_size - 1) // batch_size if shots else 0
+    deferred_vlm_shot_ids = [s["shot_id"] for s in shots[batch_size * max_vlm_batches :]]
     shots_by_id = {str(s["shot_id"]): s for s in shots}
     from adapters.agent_registry import run_specialist_agent
 
-    for batch_idx, b_start in enumerate(range(0, len(shots), batch_size)):
+    for batch_idx, b_start in enumerate(range(0, min(len(shots), batch_size * max_vlm_batches), batch_size)):
         batch_shots = shots[b_start : b_start + batch_size]
         batch_kfs = [p for idx, p in keyframe_files if b_start <= idx < b_start + batch_size]
         ai_res = run_specialist_agent(
@@ -160,14 +162,14 @@ def analyze_reference_media(
             if batch_idx == 0 and (not active_provider or str(ai_res.get("route_source", "")).startswith("local_")):
                 break
 
-    semantics_status = "COMPLETE" if (batches_total > 0 and vlm_batches_ok == batches_total) else ("PARTIAL" if vlm_batches_ok > 0 else "OBSERVED_ONLY")
+    semantics_status = "COMPLETE" if (batches_total > 0 and vlm_batches_ok == batches_total and not deferred_vlm_shot_ids) else ("PARTIAL" if vlm_batches_ok > 0 else "OBSERVED_ONLY")
     avg_dur = round(sum(max(0.01, s["duration_s"]) for s in shots) / max(1, len(shots)), 2)
     first_dur = round(shots[0]["duration_s"], 2)
     engine_label = (rea_out or {}).get("engine", "scenedetect-0.7.4") if rea_used else "scenedetect-0.7.4"
     obs_text = f"实测解码总长 {dur_s:.2f}s，由 `{engine_label}` 检测到 {len(shots)} 镜" + ("（连续单镜头无硬切）" if single_take else f"（平均单镜 {avg_dur}s，首镜 {first_dur}s）") + (f"，音频 BPM≈{audio_features['estimated_bpm']} / RMS={audio_features['rms_level']}" if audio_features else "，无音轨")
     evidence = [{"field": "hook_pacing", "shot_id": shots[0]["shot_id"], "source_sha256": source_sha256, "start_tick": shots[0]["start_tick"], "end_tick": shots[0]["end_tick"], "kind": "observed", "text": obs_text, "confidence": 1.0, "method": "rea-video+pyav+librosa" if rea_used else "pyav+pyscenedetect+librosa", "engine_lock": engine_label, "asset_ids": [], "documented_source": "vendor/rea-video"}, *all_ai_evidence]
-    summary = {**merged_summary, "vlm_batches_ok": vlm_batches_ok, "vlm_batches_total": batches_total, "failed_batches": failed_batches} if vlm_batches_ok > 0 else {"avg_shot_seconds": avg_dur, "first_shot_seconds": first_dur, "shot_count": len(shots), "single_continuous_shot": single_take, "rea_video_executed": rea_used, "rea_video_error": (rea_out or {}).get("error") if not rea_used else None, "vlm_batches_ok": 0, "vlm_batches_total": batches_total, "failed_batches": failed_batches, "structural_attribution": [f"首镜时长 {first_dur}s（{'强3秒快切钩子' if first_dur <= 3.2 else '慢入叙事镜头'}）", f"全片切镜密度 {round(len(shots) / max(1.0, dur_s), 2)} 镜/秒"]}
-    return {"media_observed": True, "rea_video_executed": rea_used, "rea_video_md": rea_video_md, "shots": shots, "keyframe_files": keyframe_files, "keyframe_dhashes": keyframe_dhashes, "audio_features": audio_features, "probe": probe_info, "timebase": timebase, "evidence": evidence, "narrative_summary": summary, "semantics_status": semantics_status, "semantics_coverage": {"batches_ok": vlm_batches_ok, "batches_total": batches_total, "failed_batches": failed_batches}}
+    summary = {**merged_summary, "vlm_batches_ok": vlm_batches_ok, "vlm_batches_total": batches_total, "failed_batches": failed_batches, "deferred_vlm_shots_count": len(deferred_vlm_shot_ids)} if vlm_batches_ok > 0 else {"avg_shot_seconds": avg_dur, "first_shot_seconds": first_dur, "shot_count": len(shots), "single_continuous_shot": single_take, "rea_video_executed": rea_used, "rea_video_error": (rea_out or {}).get("error") if not rea_used else None, "vlm_batches_ok": 0, "vlm_batches_total": batches_total, "failed_batches": failed_batches, "deferred_vlm_shots_count": len(deferred_vlm_shot_ids), "structural_attribution": [f"首镜时长 {first_dur}s（{'强3秒快切钩子' if first_dur <= 3.2 else '慢入叙事镜头'}）", f"全片切镜密度 {round(len(shots) / max(1.0, dur_s), 2)} 镜/秒"]}
+    return {"media_observed": True, "rea_video_executed": rea_used, "rea_video_md": rea_video_md, "shots": shots, "keyframe_files": keyframe_files, "keyframe_dhashes": keyframe_dhashes, "audio_features": audio_features, "probe": probe_info, "timebase": timebase, "evidence": evidence, "narrative_summary": summary, "semantics_status": semantics_status, "semantics_coverage": {"batches_ok": vlm_batches_ok, "batches_total": batches_total, "failed_batches": failed_batches, "deferred_vlm_shot_ids": deferred_vlm_shot_ids}}
 
 
 __all__ = ["vendor_engine_status", "compute_cohort_ranking", "analyze_reference_media", "merge_reference_aux_result", "render_video_md_blueprint", "render_remotion_variant", "adapt_recipe_cross_market", "check_originality_similarity", "check_multimodal_originality", "expand_svml_variants"]

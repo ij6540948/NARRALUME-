@@ -2,6 +2,22 @@ import { useEffect, useState } from 'react';
 
 import { narralumeApi } from '../lib/api';
 
+export interface LivePreviewEntry {
+  has_live_preview: boolean;
+  active_job_id: string;
+  active_job_kind: string;
+  active_job_state: string;
+  worker_id: string | null;
+  gpu_name: string | null;
+  shot_id: string | null;
+  shot_title: string | null;
+  step: number;
+  total_steps: number;
+  progress: number;
+  preview_url: string | null;
+  updated_at: string | null;
+}
+
 export interface LiveJobPreviewState {
   hasLivePreview: boolean;
   previewUrl: string | null;
@@ -13,6 +29,8 @@ export interface LiveJobPreviewState {
   totalSteps: number;
   progress: number;
   engineNote: string;
+  concurrentJobsCount: number;
+  activePreviews: LivePreviewEntry[];
   livePreviewEnabled: boolean;
   setLivePreviewEnabled: (v: boolean) => void;
 }
@@ -54,6 +72,8 @@ export function useLiveJobPreview(projectId: string | undefined, backendOnline: 
     totalSteps: 0,
     progress: 0,
     engineNote: '当前无运行中推理任务',
+    concurrentJobsCount: 0,
+    activePreviews: [],
   });
 
   useEffect(() => {
@@ -73,6 +93,8 @@ export function useLiveJobPreview(projectId: string | undefined, backendOnline: 
               totalSteps: 0,
               progress: 0,
               engineNote: '当前无运行中推理任务',
+              concurrentJobsCount: 0,
+              activePreviews: [],
             }
           : prev,
       );
@@ -90,22 +112,44 @@ export function useLiveJobPreview(projectId: string | undefined, backendOnline: 
     }
 
     let cancelled = false;
+    let reqSeq = 0;
+    let appliedSeq = 0;
+    const latestJobTs = new Map<string, string>();
     const poll = async () => {
       if (cancelled || document.visibilityState === 'hidden') return;
+      const mySeq = ++reqSeq;
       try {
         const res = await narralumeApi.getProjectLivePreview(projectId);
-        if (cancelled) return;
-        setState({
-          hasLivePreview: Boolean(res.has_live_preview),
-          previewUrl: res.preview_url || null,
-          activeJobId: res.active_job_id || null,
-          activeJobKind: res.active_job_kind || null,
-          activeJobState: res.active_job_state || null,
-          shotId: res.shot_id || null,
-          step: Number(res.step || 0),
-          totalSteps: Number(res.total_steps || 0),
-          progress: Number(res.progress || 0),
-          engineNote: res.engine_note || '',
+        if (cancelled || mySeq < appliedSeq) return;
+        appliedSeq = mySeq;
+        const incomingPreviews = Array.isArray(res.active_previews) ? res.active_previews : [];
+        const monotonicPreviews = incomingPreviews.map((entry) => {
+          const prevTs = latestJobTs.get(entry.active_job_id);
+          if (entry.updated_at && (!prevTs || entry.updated_at >= prevTs)) {
+            latestJobTs.set(entry.active_job_id, entry.updated_at);
+            return entry;
+          }
+          return entry;
+        });
+        setState((prev) => {
+          const incomingPrimaryTs = incomingPreviews[0]?.updated_at || null;
+          const prevPrimaryTs = prev.activePreviews[0]?.updated_at || null;
+          const keepPrevPreview =
+            Boolean(prev.activeJobId && res.active_job_id === prev.activeJobId && incomingPrimaryTs && prevPrimaryTs && incomingPrimaryTs < prevPrimaryTs);
+          return {
+            hasLivePreview: keepPrevPreview ? prev.hasLivePreview : Boolean(res.has_live_preview),
+            previewUrl: keepPrevPreview ? prev.previewUrl : res.preview_url || null,
+            activeJobId: res.active_job_id || null,
+            activeJobKind: res.active_job_kind || null,
+            activeJobState: res.active_job_state || null,
+            shotId: res.shot_id || null,
+            step: keepPrevPreview ? prev.step : Number(res.step || 0),
+            totalSteps: keepPrevPreview ? prev.totalSteps : Number(res.total_steps || 0),
+            progress: keepPrevPreview ? prev.progress : Number(res.progress || 0),
+            engineNote: res.engine_note || '',
+            concurrentJobsCount: Number(res.concurrent_jobs_count || monotonicPreviews.length),
+            activePreviews: monotonicPreviews,
+          };
         });
       } catch {
         // Keep last honest state without spamming errors

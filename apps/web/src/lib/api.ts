@@ -260,6 +260,8 @@ export const narralumeApi = {
       `/api/v1/projects/${projectId}/agent/sessions`,
     ),
   getWorkflowRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}`),
+  listProjectRuns: (projectId: string) =>
+    apiFetch<{ items: WorkflowRunState[] }>(`/api/v1/projects/${encodeURIComponent(projectId)}/runs`),
   selectShotTake: (projectId: string, shotId: string, takeId: string, expectedRevision?: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/shots/${shotId}/select`, {
       method: 'POST',
@@ -1314,20 +1316,39 @@ export const narralumeApi = {
       body: JSON.stringify({ mode: mode || null }),
     }),
 
-  // T10: Real ComfyUI WebSocket Intermediate Sampling Preview (Zero 404 console spam)
+  // T10: Real ComfyUI WebSocket Intermediate Sampling Preview (Zero 404 console spam, multi-GPU aware)
   getProjectLivePreview: (projectId: string) =>
     apiFetch<{
       has_live_preview: boolean;
       active_job_id: string | null;
       active_job_kind: string | null;
       active_job_state: string | null;
+      worker_id?: string | null;
+      gpu_name?: string | null;
       shot_id: string | null;
+      shot_title?: string | null;
       step: number;
       total_steps: number;
       progress: number;
       preview_url: string | null;
       updated_at: string | null;
       engine_note: string;
+      concurrent_jobs_count?: number;
+      active_previews?: Array<{
+        has_live_preview: boolean;
+        active_job_id: string;
+        active_job_kind: string;
+        active_job_state: string;
+        worker_id: string | null;
+        gpu_name: string | null;
+        shot_id: string | null;
+        shot_title: string | null;
+        step: number;
+        total_steps: number;
+        progress: number;
+        preview_url: string | null;
+        updated_at: string | null;
+      }>;
     }>(`/api/v1/projects/${encodeURIComponent(projectId)}/live-preview`),
 
   // Voice Dictation (Dual-engine: Browser Web Speech + Local faster-whisper / Connected Cloud AI)

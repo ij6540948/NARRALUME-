@@ -86,17 +86,18 @@ def _queue_shot_regeneration(db: Session, run: WorkflowRunModel, failed_job: Job
         params["prompt"] = f"{params['prompt']}, {retune_prompt_hint}"
     params.update({"seed": new_seed, "qc_retry_attempt": attempt_no, "qc_retry_reason": reason, "triage_action": triage_action})
     is_audio = failed_job.kind.startswith("audio.")
-    pools = allowed_pools_for_task(failed_job.kind) or (["aux_cuda"] if is_audio else ["video"])
-    ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all())
-    j_state = "queued" if ready else "WAITING_DEVICE"
-    next_kind, next_inputs = failed_job.kind, list(failed_job.input_assets or [])
+    next_kind, next_inputs, next_models = failed_job.kind, list(failed_job.input_assets or []), list(failed_job.model_ids or [])
     if triage_action == "LOCAL_RETAKE" and source_asset_id and not is_audio:
         next_kind, next_inputs, params["edit_mode"] = "video.retake", [source_asset_id], "localized_qc_repair"
     elif triage_action == "PROMOTE_UPSCALE" and source_asset_id and not is_audio:
-        next_kind, next_inputs = "enhance.video", [source_asset_id]
-        params.update({"mode": "upscale", "upscaled_from_draft": True})
-
-    retry_job = JobModel(project_id=failed_job.project_id, kind=next_kind, input_digest=canonical_sha256({"triage": triage_action, "retry_of": failed_job.id, "attempt": attempt_no, "seed": new_seed}), input_assets=next_inputs, model_ids=list(failed_job.model_ids or []), params=params, budget=failed_job.budget or {"gpu_seconds": 600, "retries": 2}, state=j_state, wait_reason=None if ready else f"自动调度({triage_action})等待对应算力机上线", idempotency_key=f"qc-{triage_action.lower()}-{run.id[:8]}-{failed_job.id[:8]}-{attempt_no}-{uuid.uuid4().hex[:4]}", events=[{"seq": 0, "state": j_state, "ts": _now_iso(), "detail": f"自动好坏片分流调度 {triage_action} #{attempt_no}：{reason}"}])
+        proj = db.get(ProjectModel, run.project_id)
+        up_res = resolve_capability_engine("enhance.video", project_settings=(proj.settings if proj else None), run_inputs=(run.inputs or {}))
+        next_kind, next_inputs, next_models = "enhance.video", [source_asset_id], list(up_res["model_ids"])
+        params.update({**(up_res["engine_spec"].get("default_params") or {}), "mode": "upscale", "upscaled_from_draft": True, "engine_spec": up_res["engine_spec"]})
+    pools = allowed_pools_for_task(next_kind) or (["aux_cuda"] if is_audio else ["video"])
+    ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all())
+    j_state = "queued" if ready else "WAITING_DEVICE"
+    retry_job = JobModel(project_id=failed_job.project_id, kind=next_kind, input_digest=canonical_sha256({"triage": triage_action, "retry_of": failed_job.id, "attempt": attempt_no, "seed": new_seed, "models": next_models}), input_assets=next_inputs, model_ids=next_models, params=params, budget=failed_job.budget or {"gpu_seconds": 600, "retries": 2}, state=j_state, wait_reason=None if ready else f"自动调度({triage_action})等待对应算力机上线", idempotency_key=f"qc-{triage_action.lower()}-{run.id[:8]}-{failed_job.id[:8]}-{attempt_no}-{uuid.uuid4().hex[:4]}", events=[{"seq": 0, "state": j_state, "ts": _now_iso(), "detail": f"自动好坏片分流调度 {triage_action} #{attempt_no}：{reason}"}])
     db.add(retry_job)
     db.flush()
     if (shot_id := params.get("shot_id")) and not is_audio:
@@ -208,7 +209,10 @@ def _maybe_dispatch_lipsync(db: Session, run: WorkflowRunModel, job: JobModel) -
 def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
     vault = AssetVault(settings.resolved_data_dir() / "vault")
     if (wf_run_id := (job.params or {}).get("workflow_run_id")) and (run := db.get(WorkflowRunModel, wf_run_id)) and run.state not in {"CANCELED", "SUCCEEDED"}:
-        if _maybe_retry_single_job(db, run, job, vault) or _maybe_dispatch_lipsync(db, run, job):
+        if job.id in set((run.outputs or {}).get("superseded_job_ids") or []):
+            return
+        from adapters.auto_audio_dispatch import dispatch_deferred_sfx_for_shot
+        if _maybe_retry_single_job(db, run, job, vault) or _maybe_dispatch_lipsync(db, run, job) or bool(dispatch_deferred_sfx_for_shot(db, run, job)):
             return
         if (run.outputs or {}).get("dag_mode"):
             from adapters.dag_engine import resume_dag_on_job_event
@@ -294,6 +298,9 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
                 if (p := vault.object_path(asset.sha256)).is_file():
                     findings.extend({"finding_id": f"qc-{uuid.uuid4().hex[:8]}", "revision_id": str(prun.revision), "artifact_sha256": asset.sha256, "shot_id": scene_k, "check": qc["check"], "status": qc["status"], "detail": qc["detail"], "evidence_ids": [asset.id], "reviewer_kind": "technical", "engine_lock": qc.get("engine_lock")} for qc in technical_qc(p, expected_duration_s=float(exp_dur) if exp_dur and not job.kind.startswith("audio.") else None))
         prun.artifacts, prun.quality_findings = arts, findings
+        from adapters.viral_factory_exec import maybe_chain_production_lipsync
+        if maybe_chain_production_lipsync(db, prun, job):
+            return
         all_jobs = [j for jid in (prun.job_ids or []) if (j := db.get(JobModel, jid)) is not None]
         if all_jobs and all(j.state in {"succeeded", "failed", "cancelled"} for j in all_jobs):
             if all(j.state == "cancelled" for j in all_jobs):

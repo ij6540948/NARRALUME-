@@ -186,7 +186,11 @@ export const AutoProducePage: React.FC = () => {
   }, [activeRun?.id, activeRun?.state]);
 
   useEffect(() => {
-    if (!backendOnline || !project?.id || !activeRun) return;
+    if (!backendOnline || !project?.id) return;
+    if (!activeRun) {
+      void refreshWorkflowRun(project.id);
+      return;
+    }
     if (!['RUNNING', 'WAITING_DEVICE'].includes(activeRun.state)) return;
     const timer = window.setInterval(() => {
       refreshWorkflowRun(project.id);
@@ -618,7 +622,8 @@ export const AutoProducePage: React.FC = () => {
                       : vramMb > 0
                         ? `${Math.round(vramMb / 1024)}GB`
                         : '';
-                  const poolLabel = String(w.pool || '') === 'aux' ? '辅助机' : '主力视频池';
+                  const poolRaw = String(w.pool || '').toLowerCase();
+                  const poolLabel = poolRaw.startsWith('aux') ? '音频/解析辅助池' : poolRaw === 'cpu' ? 'CPU 控制池' : '主力视频池';
                   return (
                     <span
                       key={String(w.id || i)}
@@ -723,6 +728,31 @@ export const AutoProducePage: React.FC = () => {
                       <Maximize2 className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   </div>
+                  {livePreview.activePreviews.length > 1 && (
+                    <div
+                      data-testid="multi-gpu-live-strip"
+                      className="grid grid-cols-2 gap-1.5 border-t border-white/10 bg-black/80 p-2 sm:grid-cols-3"
+                    >
+                      {livePreview.activePreviews.slice(0, 6).map((ap) => (
+                        <div
+                          key={ap.active_job_id}
+                          className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[10.5px] text-white/85"
+                        >
+                          {ap.preview_url ? (
+                            <img src={ap.preview_url} alt={ap.shot_title || ap.active_job_kind} className="h-7 w-12 shrink-0 rounded object-cover" />
+                          ) : (
+                            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-medium">{ap.shot_title || ap.active_job_kind}</div>
+                            <div className="timecode truncate text-[9.5px] text-white/55">
+                              {ap.gpu_name || '排队中'} · {ap.total_steps > 0 ? `${ap.step}/${ap.total_steps}步` : `${Math.round(ap.progress * 100)}%`}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Honest Run Status & Instant Human Intervention Controls */}

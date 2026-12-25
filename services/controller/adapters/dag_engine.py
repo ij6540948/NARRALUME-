@@ -76,22 +76,13 @@ def _exec_plugin_node(node: dict[str, Any], ctx: dict[str, Any]) -> dict[str, An
     raise RuntimeError(f"插件 `{pid}` 缺少真实可执行入口 `entrypoint` 或 `webhook_url`")
 
 
-def _dispatch_capability_job(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, run: WorkflowRunModel, nid: str, cap: str, cfg: dict[str, Any], extra_params: dict[str, Any] | None = None, idx: int = 0) -> tuple[JobModel, bool]:
+def _dispatch_capability_job(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, run: WorkflowRunModel, nid: str, cap: str, cfg: dict[str, Any], extra_params: dict[str, Any] | None = None, idx: int = 0, input_assets: list[str] | None = None) -> tuple[JobModel, bool]:
     cap_res = resolve_capability_engine(cap, override_id=cfg.get("engine_id") or cfg.get("model_id"), project_settings=proj.settings, run_inputs=run.inputs)
     pool_needed = str(cap_res["engine_spec"].get("pool") or ("video" if cap.startswith(("video.", "image.", "enhance.")) else "aux_cuda"))
     online = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool == pool_needed, WorkerModel.health == "online")).all())
     fplan = plan_video_generation_frames(int(cfg.get("duration_frames", 72)))
-    jm = JobModel(
-        project_id=proj.id,
-        kind=cap,
-        input_digest=canonical_sha256({"wf": wf_def.id, "node": nid, "idx": idx, "cfg": cfg, "extra": extra_params or {}, "model": cap_res["model_id"]}),
-        model_ids=cap_res["model_ids"],
-        params={**(cap_res["engine_spec"].get("default_params") or {}), "workflow_run_id": run.id, "dag_node_id": nid, "frames": fplan["frames"], "target_frames": fplan["target_frames"], **cfg, **(extra_params or {}), "engine_spec": cap_res["engine_spec"]},
-        budget=run.budget or {"retries": 2},
-        state="queued" if online else "WAITING_DEVICE",
-        wait_reason=None if online else f"节点 `{nid}` 等待 {pool_needed} 算力机",
-        idempotency_key=f"dag-{run.id[:8]}-{nid}-{idx}-{uuid.uuid4().hex[:5]}",
-    )
+    assets = list(dict.fromkeys(str(a) for a in (input_assets or cfg.get("input_assets") or []) if a))
+    jm = JobModel(project_id=proj.id, kind=cap, input_digest=canonical_sha256({"wf": wf_def.id, "node": nid, "idx": idx, "cfg": cfg, "extra": extra_params or {}, "assets": assets, "model": cap_res["model_id"]}), input_assets=assets, model_ids=cap_res["model_ids"], params={**(cap_res["engine_spec"].get("default_params") or {}), "workflow_run_id": run.id, "dag_node_id": nid, "frames": fplan["frames"], "target_frames": fplan["target_frames"], **cfg, **(extra_params or {}), "engine_spec": cap_res["engine_spec"]}, budget=run.budget or {"retries": 2}, state="queued" if online else "WAITING_DEVICE", wait_reason=None if online else f"节点 `{nid}` 等待 {pool_needed} 算力机", idempotency_key=f"dag-{run.id[:8]}-{nid}-{idx}-{uuid.uuid4().hex[:5]}")
     db.add(jm)
     db.flush()
     return jm, online
@@ -106,7 +97,9 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
     if kind == "approval":
         return ("SUCCEEDED", {"approved": True, "summary": "已自动审批"}) if (run.inputs or {}).get("auto_approve") else ("WAITING_APPROVAL", {"approved": False, "summary": "等待人工审批"})
     if kind in {"idea", "script", "storyboard"}:
-        execute_auto_preproduction(db, proj, run)
+        if (run.outputs or {}).get("_preprod_rev") != proj.current_revision or not (proj.script_data or {}).get("scenes"):
+            execute_auto_preproduction(db, proj, run)
+            run.outputs = {**(run.outputs or {}), "_preprod_rev": proj.current_revision}
         shots_cnt = len(db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id)).all())
         return "SUCCEEDED", {"shot_count": shots_cnt, "scene_count": len((proj.script_data or {}).get("scenes", [])), "summary": f"{kind} 完成（{shots_cnt}镜）"}
     if kind == "transform":
@@ -138,9 +131,21 @@ def _run_node_action(db: Session, proj: ProjectModel, wf_def: WorkflowDefModel, 
         return disp["state"], {"job_ids": disp["job_ids"], "summary": f"已派发 {len(disp['job_ids'])} 个作业"}
     if kind in {"audio_tts", "audio_music", "enhance", "job"}:
         cap = str(cfg.get("capability") or ("enhance.video" if kind == "enhance" else kind.replace("_", ".")))
-        jm, onl = _dispatch_capability_job(db, proj, wf_def, run, nid, cap, cfg)
+        up_assets = list(dict.fromkeys([str(a) for a in (cfg.get("input_assets") or []) if a] + [str(a) for ov in node_outputs.values() if isinstance(ov, dict) for a in (ov.get("output_asset_ids") or []) if a] + [str(a) for jl in node_job_ids.values() for jid in jl if (jm0 := db.get(JobModel, jid)) for a in (jm0.outputs or []) if a]))
+        extra: dict[str, Any] = {}
+        if kind == "audio_tts" and not cfg.get("text"):
+            shs = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
+            lines = [str(c.get("text")) for sh in shs for c in (sh.sound_cues or []) if isinstance(c, dict) and c.get("text") and c.get("type", "dialogue") != "sfx"]
+            extra.update({"text": " ".join(lines)[:800] or (proj.script_data or {}).get("logline") or proj.prompt or proj.title, "language": str(cfg.get("language") or (proj.settings or {}).get("locale") or "zh-CN")})
+        elif kind == "audio_music" and not cfg.get("prompt"):
+            extra.update({"prompt": f"{(proj.settings or {}).get('style_mood', '电影质感')} cinematic underscore for {proj.title}", "duration_seconds": float(cfg.get("duration_seconds") or min(60.0, float((proj.settings or {}).get("duration_seconds") or 30)))})
+        elif kind == "enhance":
+            extra.setdefault("mode", str(cfg.get("mode") or "upscale"))
+        elif not cfg.get("prompt"):
+            extra["prompt"] = proj.prompt or proj.title
+        jm, onl = _dispatch_capability_job(db, proj, wf_def, run, nid, cap, cfg, extra_params=extra, input_assets=up_assets[:4] if kind in {"enhance", "job"} else None)
         node_job_ids[nid] = [jm.id]
-        return ("RUNNING" if onl else "WAITING_DEVICE"), {"job_ids": [jm.id], "summary": f"已派发 {cap}"}
+        return ("RUNNING" if onl else "WAITING_DEVICE"), {"job_ids": [jm.id], "input_assets": jm.input_assets, "summary": f"已派发 {cap}"}
     if kind == "qc":
         target_ids: list[str] = list(cfg.get("asset_ids") or [])
         for out_v in node_outputs.values():
@@ -294,8 +299,13 @@ def resume_dag_on_job_event(db: Session, run: WorkflowRunModel, job: JobModel) -
     wf_def, proj = db.get(WorkflowDefModel, run.workflow_id), db.get(ProjectModel, run.project_id)
     if not wf_def or not proj:
         return False
-    jobs = [j for jid in list((outs.get("node_job_ids") or {}).get(dag_nid) or []) if (j := db.get(JobModel, jid)) is not None]
-    if any(j.state not in {"succeeded", "failed", "cancelled"} for j in jobs):
+    superseded = set(outs.get("superseded_job_ids") or [])
+    raw_jids = list((outs.get("node_job_ids") or {}).get(dag_nid) or [])
+    if job.id not in raw_jids:
+        raw_jids.append(job.id)
+        outs["node_job_ids"] = {**(outs.get("node_job_ids") or {}), dag_nid: raw_jids}
+    jobs = [j for jid in raw_jids if jid not in superseded and (j := db.get(JobModel, jid)) is not None]
+    if not jobs or any(j.state not in {"succeeded", "failed", "cancelled"} for j in jobs):
         return True
     node_states, node_outputs = dict(outs.get("node_states") or {}), dict(outs.get("node_outputs") or {})
     if any(j.state == "failed" for j in jobs):

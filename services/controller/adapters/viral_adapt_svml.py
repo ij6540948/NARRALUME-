@@ -126,22 +126,20 @@ def adapt_recipe_cross_market(
     source_dhashes: list[str] | None = None,
     source_audio: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    market, lang = str(brief.get("target_market", "US")), str(brief.get("target_language", "en-US"))
-    seconds = float(brief.get("seconds", 60.0))
+    market, lang, seconds = str(brief.get("target_market", "US")), str(brief.get("target_language", "en-US")), float(brief.get("seconds", 60.0))
     audience, mode = str(brief.get("audience_description", "short drama audience")), str(brief.get("mode", "localize"))
+    raw_c = [str(c).strip() for c in (brief.get("constraints") or []) if str(c).strip()]
+    cj = " ".join(raw_c).lower()
+    c_dirs = {"lipsync_required": any(k in cj for k in ("口型", "lipsync")), "bilingual_subtitles": any(k in cj for k in ("双语", "bilingual", "硬字幕")), "cultural_localization": any(k in cj for k in ("文化", "本土", "本地化", "localize")), "raw_constraints": raw_c}
     from adapters.agent_registry import run_specialist_agent
 
-    clean_traits = [
-        str(t.get("trait", "")).strip()
-        for t in recipe_traits[:6]
-        if str(t.get("trait", "")).strip()
-        and "NOT_RUN" not in str(t.get("trait", ""))
-        and "未提供本地可解码" not in str(t.get("trait", ""))
-    ]
+    clean_traits = [str(t.get("trait", "")).strip() for t in recipe_traits[:12] if str(t.get("trait", "")).strip() and "NOT_RUN" not in str(t.get("trait", "")) and "未提供本地可解码" not in str(t.get("trait", ""))]
     trait_summary = "；".join(clean_traits) or "3秒强钩子与反转节奏"
+    src_ctx = " | ".join(s.strip()[:160] for s in (source_evidence_texts or [])[:10] if s and s.strip())
+    extra_ctx = (f"；制作约束：{'；'.join(raw_c)}" if raw_c else "") + (f"；参考片对白/字幕结构摘录（严禁原句照搬）：{src_ctx[:1000]}" if src_ctx else "")
     res = run_specialist_agent(
         "adaptation",
-        f"目标市场：{market}；语言：{lang}；受众：{audience}；改编模式：{mode}；时长：{seconds}s；抽象配方特征：{trait_summary}",
+        f"目标市场：{market}；语言：{lang}；受众：{audience}；改编模式：{mode}；时长：{seconds}s；抽象配方特征：{trait_summary}{extra_ctx}",
         active_provider=active_provider,
         market=market,
         extra_rules='严格返回 JSON：{"logline":"...","scenes":[{"scene_id":"sc-01","purpose":"...","characters":["..."],"dialogue":["..."],"narration":null,"causal_link":"...","language":"...","estimated_seconds":15.0}],"cta":"...","alternatives":[{"variant":"A","hook":"..."},{"variant":"B","hook":"..."}]}',
@@ -181,7 +179,7 @@ def adapt_recipe_cross_market(
     return {
         "logline": logline, "scenes": scenes, "cta": cta, "alternatives": alts,
         "similarity": sim_report, "route_source": res["route_source"],
-        "adaptation_status": adaptation_status, "skill_refs": skill_refs,
+        "adaptation_status": adaptation_status, "skill_refs": skill_refs, "constraint_directives": c_dirs,
     }
 
 

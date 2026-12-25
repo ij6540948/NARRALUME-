@@ -102,6 +102,9 @@ def compile_variant_masters_on_complete(db: Session, prun: ProductionRunModel, v
                     a1_clips.append({"id": f"a1-{idx}", "kind": "audio.tts", "asset_id": a_aid, "timeline_start_frame": slot["timeline_start_frame"], "timeline_duration_frames": slot["timeline_duration_frames"], "source_pts": 0})
             if slot.get("subtitle_text"):
                 sub_txt = str(slot["subtitle_text"])
+                src_preserved = str(((slot.get("localization") or {}) if isinstance(slot.get("localization"), dict) else {}).get("source_text_preserved") or "").strip()
+                if slot.get("bilingual_subtitles") and src_preserved and src_preserved != sub_txt:
+                    sub_txt = f"{sub_txt}\n{src_preserved}"
                 adapted_texts.append(sub_txt)
                 t1_clips.append({"id": f"t1-{idx}", "text": sub_txt, "timeline_start_frame": slot["timeline_start_frame"], "timeline_duration_frames": slot["timeline_duration_frames"]})
             if slot.get("purpose"):

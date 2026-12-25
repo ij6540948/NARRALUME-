@@ -980,6 +980,10 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         r_obj = db.get(ReferenceModel, ref_id)
         if r_obj and isinstance(r_obj.analysis_data, dict):
             src_texts.extend(str(e.get("text", "")) for e in (r_obj.analysis_data.get("evidence") or []) if e.get("kind") != "unknown")
+            for sh_item in (r_obj.analysis_data.get("shots") or []):
+                if isinstance(sh_item, dict):
+                    src_texts.extend(str(ln.get("text") if isinstance(ln, dict) else ln) for ln in (sh_item.get("asr_lines") or []) if ln)
+                    src_texts.extend(str(ln.get("text") if isinstance(ln, dict) else ln) for ln in (sh_item.get("ocr_lines") or []) if ln)
             src_dhashes.extend(r_obj.analysis_data.get("keyframe_dhashes") or [])
             if not src_audio and r_obj.analysis_data.get("audio_features"):
                 src_audio = r_obj.analysis_data["audio_features"]
@@ -1005,7 +1009,7 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         id=adapt_id,
         recipe_id=rec.id,
         project_id=rec.project_id,
-        brief={**brief, "originality_similarity": sim, "route_source": adapted["route_source"]},
+        brief={**brief, "originality_similarity": sim, "route_source": adapted["route_source"], "constraint_directives": adapted.get("constraint_directives") or {}},
         script=script,
         alternatives=adapted["alternatives"],
         qa_state=qa_state,

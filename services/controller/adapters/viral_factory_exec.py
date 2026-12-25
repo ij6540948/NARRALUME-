@@ -89,6 +89,9 @@ def dispatch_batch_factory_jobs(
     adapt = db.scalar(select(AdaptationModel).where(AdaptationModel.workflow_draft_id == plan.workflow_draft_id))
     base_logline = (adapt.script or {}).get("logline", "") if adapt else ""
     base_aspect = (adapt.brief or {}).get("aspect", "9:16") if adapt else "9:16"
+    c_dirs = ((adapt.brief or {}).get("constraint_directives") or {}) if adapt else {}
+    dir_lipsync = bool(c_dirs.get("lipsync_required", False))
+    dir_bilingual = bool(c_dirs.get("bilingual_subtitles", False))
     td = load_studio_settings().get("timeline_defaults") or {}
     default_res = str(td.get("default_resolution_mode") or "fast_draft_then_upscale")
     res_mode = str((plan.budget or {}).get("generation_resolution_mode") or ((adapt.brief or {}).get("generation_resolution_mode") if adapt else None) or default_res)
@@ -201,7 +204,7 @@ def dispatch_batch_factory_jobs(
                     accumulated_gpu_s = round(accumulated_gpu_s + slot_gpu_s, 2)
                     vj = JobModel(
                         project_id=plan.project_id, kind="video.generate", input_digest=digest, input_assets=merged_ref_assets, seed=slot_seed,
-                        params={**(vid_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "slot_key": slot_key, "scene_id": b["scene_id"], "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared_across_variants": bool(b.get("shared")), "variant_id": "SHARED" if b.get("shared") else vid, "prompt": prompt_text, "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": res_mode == "fast_draft_then_upscale", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "estimated_gpu_seconds": slot_gpu_s, "workflow_sha": workflow_sha, "approval_id": approval_id, "engine_spec": vid_res["engine_spec"]},
+                        params={**(vid_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "slot_key": slot_key, "scene_id": b["scene_id"], "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared_across_variants": bool(b.get("shared")), "variant_id": "SHARED" if b.get("shared") else vid, "prompt": prompt_text, "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": res_mode == "fast_draft_then_upscale", "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "estimated_gpu_seconds": slot_gpu_s, "character_ref": bool(merged_ref_assets), "workflow_sha": workflow_sha, "approval_id": approval_id, "engine_spec": vid_res["engine_spec"]},
                         model_ids=model_ids, budget=plan.budget, state="queued" if video_workers else "WAITING_DEVICE",
                         wait_reason=None if video_workers else f"等待 {video_pool} 视频算力机上线执行共享/变体镜头",
                         idempotency_key=f"prod-{run.id[:8]}-{canonical_sha256(slot_key)[:10]}",
@@ -239,7 +242,7 @@ def dispatch_batch_factory_jobs(
                         project_id=plan.project_id, kind="audio.tts",
                         input_digest=canonical_sha256({"tts": dlg, "lang": lang, "slot_key": slot_key, "workflow_sha": workflow_sha, "model": tts_res["model_id"]}),
                         model_ids=tts_res["model_ids"],
-                        params={**(tts_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "variant_id": vid, "slot_key": slot_key, "scene_id": b["scene_id"], "text": dlg, "language": lang, "lipsync_required": bool(b.get("lipsync_required", False)), "timeline_start_frame": cursor_frame, "target_duration_frames": dur_frames, "track_id": "A1", "engine_spec": tts_res["engine_spec"]},
+                        params={**(tts_res["engine_spec"].get("default_params") or {}), "production_run_id": run.id, "variant_id": vid, "slot_key": slot_key, "scene_id": b["scene_id"], "text": dlg, "language": lang, "lipsync_required": bool(b.get("lipsync_required", dir_lipsync)), "timeline_start_frame": cursor_frame, "target_duration_frames": dur_frames, "track_id": "A1", "engine_spec": tts_res["engine_spec"]},
                         budget={"retries": 2}, state="queued" if aux_workers else "WAITING_DEVICE",
                         wait_reason=None if aux_workers else f"等待 {tts_pool} 辅助机执行多语种本土化配音",
                         idempotency_key=f"prod-tts-{run.id[:8]}-{canonical_sha256(tts_key)[:10]}",
@@ -251,7 +254,7 @@ def dispatch_batch_factory_jobs(
                     slot_job_map[tts_key] = tts_job_id
 
             safe_subtitle = None if unlocalized_blocked else (dlg or b.get("purpose", ""))
-            v_slots.append({"scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared": bool(b.get("shared")), "reused_from_dedup": reused_flag, "reuse_status": reuse_status, "video_job_id": v_job_id, "tts_job_id": tts_job_id, "tts_blocked_reason": tts_blocked_reason, "timeline_start_frame": cursor_frame, "timeline_duration_frames": dur_frames, "purpose": str(b.get("purpose") or ""), "subtitle_text": safe_subtitle, "localization": loc_meta, "language": lang})
+            v_slots.append({"scene_id": b["scene_id"], "slot_key": slot_key, "hypit_target_output": hypit_out or None, "hypit_need_id": hypit_need.get("id"), "shared": bool(b.get("shared")), "reused_from_dedup": reused_flag, "reuse_status": reuse_status, "video_job_id": v_job_id, "tts_job_id": tts_job_id, "tts_blocked_reason": tts_blocked_reason, "lipsync_required": bool(b.get("lipsync_required", dir_lipsync)), "bilingual_subtitles": dir_bilingual, "timeline_start_frame": cursor_frame, "timeline_duration_frames": dur_frames, "purpose": str(b.get("purpose") or ""), "subtitle_text": safe_subtitle, "localization": loc_meta, "language": lang})
             cursor_frame += dur_frames
 
         variant_manifest.append({"variant_id": vid, "assignments": assigns, "target_language": target_lang, "aspect": base_aspect, "hypit_plan_graph": v_graph, "slots": v_slots})
@@ -270,4 +273,54 @@ def dispatch_batch_factory_jobs(
     return {"job_ids": all_job_ids, "measured_reuse": metrics, "variant_manifest": variant_manifest, "artifact_reuse_ledger": artifact_reuse_ledger}
 
 
-__all__ = ["estimate_slot_gpu_seconds", "estimate_plan_gpu_cost", "dispatch_batch_factory_jobs", "compile_variant_masters_on_complete"]
+def maybe_chain_production_lipsync(db: Session, prun: ProductionRunModel, job: JobModel) -> bool:
+    """When both video & localized TTS finish for a lipsync-required slot, chain real audio.lip into V1."""
+    if job.kind not in {"video.generate", "enhance.video", "video.retake", "audio.tts"} or job.state != "succeeded" or not job.outputs:
+        return False
+    plan = db.get(ProductionPlanModel, prun.plan_id)
+    if not plan or not isinstance(plan.cost_estimate, dict):
+        return False
+    manifest = [dict(vm) for vm in (plan.cost_estimate.get("variant_manifest") or [])]
+    if not manifest:
+        return False
+    proj = db.get(ProjectModel, prun.project_id)
+    lip_res = resolve_capability_engine("audio.lip", project_settings=(proj.settings if proj else None))
+    lip_spec = lip_res["engine_spec"]
+    lip_pool = str(lip_spec.get("pool") or "aux_cuda")
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == lip_pool, WorkerModel.health == "online")).all() or (db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all() if lip_pool != "aux_cuda" else [])
+    if not workers and not bool((plan.budget or {}).get("require_aux_lipsync", False)):
+        return False
+    dispatched = False
+    new_job_ids = list(prun.job_ids or [])
+    for vm in manifest:
+        slots = [dict(s) for s in (vm.get("slots") or [])]
+        for slot in slots:
+            if not slot.get("lipsync_required") or slot.get("lipsync_job_id") or not slot.get("video_job_id") or not slot.get("tts_job_id"):
+                continue
+            vj, aj = db.get(JobModel, slot["video_job_id"]), db.get(JobModel, slot["tts_job_id"])
+            if not (vj and aj and vj.state == "succeeded" and aj.state == "succeeded" and vj.outputs and aj.outputs):
+                continue
+            lip_key = f"{vm['variant_id']}:{slot.get('slot_key')}"
+            lip_job = JobModel(
+                project_id=prun.project_id, kind="audio.lip",
+                input_digest=canonical_sha256({"prod_lip": prun.id, "v": vj.outputs[0], "a": aj.outputs[0], "model": lip_res["model_id"]}),
+                input_assets=[vj.outputs[0], aj.outputs[0]], model_ids=lip_res["model_ids"],
+                params={**(lip_spec.get("default_params") or {}), "production_run_id": prun.id, "variant_id": vm["variant_id"], "slot_key": slot.get("slot_key"), "scene_id": slot.get("scene_id"), "source_video_job_id": vj.id, "source_audio_job_id": aj.id, "engine_spec": lip_spec},
+                budget={"retries": 2}, state="queued" if workers else "WAITING_DEVICE",
+                wait_reason=None if workers else f"等待 {lip_pool} 辅助机执行爆款口型同步",
+                idempotency_key=f"prod-lip-{prun.id[:8]}-{canonical_sha256(lip_key)[:10]}",
+            )
+            db.add(lip_job)
+            db.flush()
+            slot["source_video_job_id"], slot["lipsync_job_id"], slot["video_job_id"] = vj.id, lip_job.id, lip_job.id
+            new_job_ids.append(lip_job.id)
+            dispatched = True
+        vm["slots"] = slots
+    if dispatched:
+        plan.cost_estimate = {**plan.cost_estimate, "variant_manifest": manifest}
+        prun.job_ids = new_job_ids
+        prun.state = "RUNNING"
+    return dispatched
+
+
+__all__ = ["estimate_slot_gpu_seconds", "estimate_plan_gpu_cost", "dispatch_batch_factory_jobs", "maybe_chain_production_lipsync", "compile_variant_masters_on_complete"]

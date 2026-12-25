@@ -503,6 +503,7 @@ export const MediaViralPage: React.FC = () => {
         const anl = (await narralumeApi.analyzeReference(ref.reference_id)) as {
           video_md?: string;
           staged_results?: Record<string, unknown>;
+          aux_jobs?: Record<string, string>;
         };
         setVideoMd(anl.video_md || '');
         const staged = anl.staged_results || null;
@@ -512,6 +513,7 @@ export const MediaViralPage: React.FC = () => {
         if (kfId) setRefKeyframeUrl(`/api/v1/assets/${kfId}/content`);
         else if (ref.source_asset_id) setRefKeyframeUrl(`/api/v1/assets/${ref.source_asset_id}/content`);
         else if (pickedVideo) setRefKeyframeUrl(`/api/v1/assets/${String(pickedVideo.id)}/content`);
+        const pendingAux = Object.keys(anl.aux_jobs || {});
         const rec = await narralumeApi.createRecipe(pid, nextAnalyzed);
         setRecipeId(rec.recipe_id);
         setRecipeTraits(rec.traits || []);
@@ -519,9 +521,11 @@ export const MediaViralPage: React.FC = () => {
         setToast(
           ref.download_notice
             ? `已提炼骨架配方（链接下载提示：${ref.download_notice}）`
-            : nextAnalyzed.length > 1
-              ? `已融合 ${nextAnalyzed.length} 条参考视频结构并生成原创创作配方`
-              : `已完成逐镜拆解（共 ${shotsArr.length} 镜）并提炼出原创节奏配方`,
+            : pendingAux.length > 0
+              ? `已完成逐镜拆解（共 ${shotsArr.length} 镜）并生成初版配方；${pendingAux.join('/')} 正在辅助机异步提取中，完成后点击改编将自动读取最新对白与字幕`
+              : nextAnalyzed.length > 1
+                ? `已融合 ${nextAnalyzed.length} 条参考视频结构并生成原创创作配方`
+                : `已完成逐镜拆解（共 ${shotsArr.length} 镜）并提炼出原创节奏配方`,
         );
         return;
       } catch (err) {
@@ -1412,30 +1416,39 @@ export const MediaViralPage: React.FC = () => {
                   </div>
                 )}
 
-                {trendAnalytics && (
-                  <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[11.5px] sm:grid-cols-3">
-                    <div>
-                      <div className="text-[var(--muted)]">跨平台爆款扩散</div>
-                      <div className="mt-0.5 font-semibold text-[var(--text)]">
-                        {Array.isArray(trendAnalytics.cross_platform_topics)
-                          ? `监测到 ${trendAnalytics.cross_platform_topics.length} 个跨端扩散题材`
-                          : '正在积累跨平台样本'}
+                {trendAnalytics && (() => {
+                  const spreadList = (trendAnalytics.cross_platform_spread ?? trendAnalytics.cross_platform_topics) as Array<Record<string, unknown>> | undefined;
+                  const contrast = (trendAnalytics.hit_vs_flop_contrast as Record<string, unknown> | undefined) || {};
+                  const backtest = ((trendAnalytics.prediction_backtest ?? trendAnalytics.feedback_backtest) as Record<string, unknown> | undefined) || {};
+                  const contrastText =
+                    contrast.status === 'COMPUTED'
+                      ? `爆款均值 ${Number(contrast.hits_mean || 0).toLocaleString()} vs 尾部 ${Number(contrast.flops_mean || 0).toLocaleString()}（${contrast.hit_to_flop_ratio}×）`
+                      : String(contrast.reason || contrast.summary || '至少需 4 条含真实指标样本生成高低分位对照');
+                  const btCount = Number(backtest.observations_used ?? backtest.total_feedback_records ?? backtest.sample_count ?? 0);
+                  return (
+                    <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[11.5px] sm:grid-cols-3">
+                      <div>
+                        <div className="text-[var(--muted)]">跨平台爆款扩散</div>
+                        <div className="mt-0.5 font-semibold text-[var(--text)]">
+                          {Array.isArray(spreadList) && spreadList.length > 0
+                            ? `监测到 ${spreadList.length} 个跨端扩散题材`
+                            : '正在积累跨平台样本'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[var(--muted)]">爆款 vs 平庸对照组</div>
+                        <div className="mt-0.5 font-semibold text-[var(--text)]">{contrastText}</div>
+                      </div>
+                      <div>
+                        <div className="text-[var(--muted)]">历史回流校验样本</div>
+                        <div className="mt-0.5 font-semibold text-[var(--text)]">
+                          {btCount} 条真实发布回流
+                          {backtest.pearson_correlation != null ? ` · r=${backtest.pearson_correlation}` : ''}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[var(--muted)]">爆款 vs 平庸对照组</div>
-                      <div className="mt-0.5 font-semibold text-[var(--text)]">
-                        {String(((trendAnalytics.hit_vs_flop_contrast as Record<string, unknown> | undefined)?.summary) || '已按同题材对比组划分头部与尾部样本')}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[var(--muted)]">历史回流校验样本</div>
-                      <div className="mt-0.5 font-semibold text-[var(--text)]">
-                        {String(((trendAnalytics.feedback_backtest as Record<string, unknown> | undefined)?.sample_count) ?? 0)} 条真实发布回流
-                      </div>
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {topicSuggestions.length > 0 && (
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">

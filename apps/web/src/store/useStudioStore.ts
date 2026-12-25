@@ -370,6 +370,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             ? s.projects.map((p) => (p.id === full.id ? full : p))
             : [full, ...s.projects],
         }));
+        if (!get().workflowRuns[projectId]) {
+          narralumeApi
+            .listProjectRuns(projectId)
+            .then((res) => {
+              const latest = (res.items || [])[0];
+              if (latest) {
+                set((s) => (s.workflowRuns[projectId] ? s : { workflowRuns: { ...s.workflowRuns, [projectId]: latest } }));
+              }
+            })
+            .catch(() => {});
+        }
         return full;
       } catch {
         return local;
@@ -886,12 +897,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   refreshWorkflowRun: async (projectId) => {
+    if (!get().backendOnline) return;
     const cur = get().workflowRuns[projectId];
-    if (!cur || !get().backendOnline) return;
     try {
-      const latest = await narralumeApi.getWorkflowRun(cur.id);
-      set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: latest } }));
-      await get().selectProject(projectId);
+      if (cur) {
+        const latest = await narralumeApi.getWorkflowRun(cur.id);
+        set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: latest } }));
+        await get().selectProject(projectId);
+      } else if (isBackendProjectId(projectId)) {
+        const res = await narralumeApi.listProjectRuns(projectId);
+        const latest = (res.items || [])[0];
+        if (latest) {
+          set((s) => ({ workflowRuns: { ...s.workflowRuns, [projectId]: latest } }));
+        }
+      }
     } catch {
       // ignore transient poll error
     }

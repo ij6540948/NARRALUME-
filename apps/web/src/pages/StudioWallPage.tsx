@@ -447,6 +447,16 @@ export const StudioWallPage: React.FC = () => {
                       const tempC = m.temp_celsius != null ? Number(m.temp_celsius) : null;
                       const utilPct = m.gpu_util_pct != null ? Number(m.gpu_util_pct) : null;
                       const isOnline = String(w.health || '').toLowerCase() === 'online';
+                      const poolStr = String(w.pool || '').toLowerCase();
+                      const poolBadge =
+                        poolStr === 'video'
+                          ? '50系主力视频池'
+                          : poolStr.startsWith('aux')
+                            ? '3050 音频/解析辅助池'
+                            : String(w.pool || '通用节点');
+                      const assignedJob = activeJobs.find((j) => String(j.worker_id || '') === String(w.id));
+                      const assignedParams = (assignedJob?.params as Record<string, unknown> | undefined) || {};
+                      const assignedProg = assignedJob?.progress != null ? Math.round(Number(assignedJob.progress) * 100) : null;
                       return (
                         <div key={String(w.id)} className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
                           <div className="flex items-center justify-between gap-2">
@@ -455,7 +465,7 @@ export const StudioWallPage: React.FC = () => {
                               <span className="text-[14.5px] font-semibold text-white">{String(w.gpu_name || w.id)}</span>
                             </div>
                             <span className="timecode rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-white/80">
-                              {String(w.pool) === 'video' ? '50系主力视频池' : String(w.pool || '通用节点')}
+                              {poolBadge}
                             </span>
                           </div>
                           <div className="timecode mt-3 flex flex-wrap items-center gap-5 text-[12.5px] text-white/75">
@@ -465,6 +475,22 @@ export const StudioWallPage: React.FC = () => {
                             )}
                             {utilPct !== null && <span>负载：{utilPct}%</span>}
                           </div>
+                          {assignedJob ? (
+                            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-emerald-400/20 bg-emerald-500/10 px-3 py-1.5 text-[11.5px] text-emerald-200">
+                              <span className="truncate">
+                                正在执行：{String(assignedJob.kind || '')}
+                                {assignedParams.shot_id ? ` · 镜头 ${String(assignedParams.shot_id).slice(0, 8)}` : ''}
+                                {assignedParams.prompt ? ` · ${String(assignedParams.prompt).slice(0, 26)}` : ''}
+                              </span>
+                              <span className="timecode shrink-0 font-semibold">
+                                {assignedProg !== null ? `${assignedProg}%` : String(assignedJob.state || 'running')}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="mt-2 text-[11px] text-white/40">
+                              {isOnline ? '空闲待命中 · 随时接收任务派发' : '节点离线'}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

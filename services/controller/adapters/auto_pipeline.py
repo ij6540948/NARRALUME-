@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from adapters.auto_audio_dispatch import dispatch_auto_audio_jobs, parse_speaker_and_text as _parse_speaker_and_text, resolve_character_voice as _resolve_character_voice
@@ -16,7 +16,41 @@ from adapters.run_progression import advance_runs_on_job_complete, control_run_c
 from adapters.script_storyboard import build_shot_sound_cues, generate_storyboard_from_script, generate_structured_script
 from adapters.studio_config import load_studio_settings
 from narralume_controller.helpers import canonical_sha256
-from narralume_controller.models import CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+from narralume_controller.models import CharacterBibleModel, JobModel, ProjectModel, ReferencePackModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
+
+
+def _project_characters(db: Session, proj: ProjectModel) -> list[CharacterBibleModel]:
+    cond = or_(CharacterBibleModel.project_id == proj.id, CharacterBibleModel.series_id == proj.series_id) if proj.series_id else (CharacterBibleModel.project_id == proj.id)
+    rows = db.scalars(select(CharacterBibleModel).where(cond)).all()
+    by_name: dict[str, CharacterBibleModel] = {}
+    for c in rows:
+        key = c.name.strip().lower()
+        if key not in by_name or c.project_id == proj.id:
+            by_name[key] = c
+    return list(by_name.values())
+
+
+def _is_placeholder_only_shots(shots: list[ShotModel]) -> bool:
+    return bool(shots) and all(
+        (not sh.locked) and (not sh.selected_take_id) and bool((sh.camera or {}).get("is_placeholder_default"))
+        for sh in shots
+    )
+
+
+def _authorized_ref_ids(db: Session, proj: ProjectModel, raw_ids: list[str]) -> list[str]:
+    from narralume_controller.models import AssetModel
+
+    allowed_pids = {proj.id}
+    if proj.series_id:
+        allowed_pids.update(db.scalars(select(ProjectModel.id).where(ProjectModel.series_id == proj.series_id)).all())
+    out: list[str] = []
+    for aid in raw_ids:
+        if not aid or aid in out:
+            continue
+        a = db.get(AssetModel, aid)
+        if a is None or a.project_id is None or a.project_id in allowed_pids:
+            out.append(aid)
+    return out
 
 
 def _now_iso() -> str:
@@ -92,7 +126,7 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
 
     brief_digest = canonical_sha256({"title": proj.title, "prompt": proj.prompt, "genre": genre, "mood": mood, "duration": duration_s})
     logs.append({"ts": _now_iso(), "level": "info", "step": "idea", "message": f"创意解析完成（{genre} · {aspect} · {duration_s}s，digest={brief_digest[:10]}）"})
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == proj.id)).all()
+    chars = _project_characters(db, proj)
     char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
     strict_ai = bool((run.inputs or {}).get("require_real_ai", False)) or (bool((run.inputs or {}).get("unattended_batch_id")) and not bool((run.inputs or {}).get("allow_template_draft", False)))
     used_template_draft = False
@@ -120,14 +154,15 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
             for ch in script_res.get("characters") or []:
                 db.add(CharacterBibleModel(project_id=proj.id, series_id=proj.series_id, name=str(ch.get("name", "主角")), role=str(ch.get("role", "主角")), appearance=str(ch.get("appearance", "")), costume=str(ch.get("costume", "")), voice_profile={"note": str(ch.get("voice", ""))}))
             db.flush()
-            chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == proj.id)).all()
+            chars = _project_characters(db, proj)
             char_dicts = [{"name": c.name, "role": c.role, "appearance": c.appearance, "costume": c.costume} for c in chars]
         logs.append({"ts": _now_iso(), "level": "info", "step": "script", "message": f"{'本地模板草稿' if script_res.get('is_template_draft') else 'AI 编剧'}生成：{len(script_res['scenes'])} 场剧本（来源：{script_res['route_source']}）"})
     else:
         logs.append({"ts": _now_iso(), "level": "info", "step": "script", "message": f"复用已编辑剧本（{len(script_data.get('scenes', []))} 场）"})
 
     existing_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
-    if not existing_shots or (run.inputs or {}).get("regenerate_storyboard"):
+    replace_placeholder = _is_placeholder_only_shots(existing_shots) and not bool((run.inputs or {}).get("keep_placeholder_shots", False))
+    if not existing_shots or replace_placeholder or (run.inputs or {}).get("regenerate_storyboard"):
         online_vid = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
         gpu_pacing = resolve_gpu_shot_pacing(online_vid, genre=genre)
         sb = generate_storyboard_from_script(proj.title, proj.prompt or proj.title, proj.script_data or {}, char_dicts, duration_seconds=duration_s, aspect=aspect, mood=mood, genre=genre, style_bible=s.get("shooting_style_bible"), gpu_pacing=gpu_pacing, active_provider=sb_prov)
@@ -185,8 +220,12 @@ def execute_auto_preproduction(db: Session, proj: ProjectModel, run: WorkflowRun
 
 def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: WorkflowRunModel, capability: str = "video.generate") -> dict[str, Any]:
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
-    chars = db.scalars(select(CharacterBibleModel).where(CharacterBibleModel.project_id == proj.id)).all()
+    chars = _project_characters(db, proj)
+    packs = db.scalars(select(ReferencePackModel).where(ReferencePackModel.project_id == proj.id)).all()
     char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars)
+    char_ref_ids = _authorized_ref_ids(db, proj, [aid for c in chars for aid in (c.ref_asset_ids or []) if aid])
+    pack_ref_ids = _authorized_ref_ids(db, proj, [aid for pk in packs for aid in (pk.ref_asset_ids or []) if aid])
+    pack_notes = "；".join(f"{pk.pack_type}:{pk.name}({pk.description})" for pk in packs if pk.description or pk.name)
     lora_lock = next((c.lora_lock_id for c in chars if c.lora_lock_id), None)
     video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
     aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
@@ -209,7 +248,7 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
         dur_f = max(24, int(sh.duration_frames or studio_td.get("default_shot_frames", 144)))
         shot_positions[sh.id] = (cursor_frame, dur_f)
         cursor_frame += dur_f
-        if sh.locked and sh.status == "generated":
+        if sh.locked or bool((sh.camera or {}).get("non_auto_redo")):
             reused_count += 1
             continue
         fplan = plan_video_generation_frames(dur_f, project_fps=proj_fps, gen_fps=gen_fps, max_single_pass_frames=max_single, explicit_frames=explicit_frames)
@@ -219,8 +258,11 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
         prompt_text = f"{sh.prompt} | 角色一致：{char_ctx}" if (char_ctx and char_ctx not in sh.prompt) else sh.prompt
         if sb_tags and sb_tags not in prompt_text:
             prompt_text = f"{prompt_text} | 风格圣经：{sb_tags}"
-        params = {**(vid_resolved["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "prompt": prompt_text, **({"negative_prompt": sb_neg} if sb_neg else {}), "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": post_upscale_enabled, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": dur_f, "timeline_start_frame": shot_positions[sh.id][0], "camera": sh.camera or {}, "engine_spec": vid_resolved["engine_spec"], **({"lora_name": lora_lock} if lora_lock else {})}
-        digest = canonical_sha256({"cap": cap, "model": vid_resolved["model_id"], "prompt": prompt_text, "assets": sh.ref_asset_ids or [], "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": gen_fps})
+        if pack_notes and pack_notes not in prompt_text:
+            prompt_text = f"{prompt_text} | 资产参考：{pack_notes}"
+        merged_refs = list(dict.fromkeys([*(sh.ref_asset_ids or []), *char_ref_ids, *pack_ref_ids]))
+        params = {**(vid_resolved["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "prompt": prompt_text, **({"negative_prompt": sb_neg} if sb_neg else {}), "width": w, "height": h, "generation_resolution_mode": res_mode, "post_upscale_recommended": post_upscale_enabled, "frames": fplan["frames"], "target_frames": fplan["target_frames"], "extend_segments": fplan["extend_segments"], "fps": fplan["gen_fps"], "target_duration_seconds": fplan["target_duration_seconds"], "target_timeline_frames": dur_f, "timeline_start_frame": shot_positions[sh.id][0], "camera": sh.camera or {}, "character_ref": bool(char_ref_ids or pack_ref_ids), "character_ref_asset_ids": char_ref_ids, "reference_pack_ids": [pk.id for pk in packs], "engine_spec": vid_resolved["engine_spec"], **({"lora_name": lora_lock} if lora_lock else {})}
+        digest = canonical_sha256({"cap": cap, "model": vid_resolved["model_id"], "prompt": prompt_text, "assets": merged_refs, "w": w, "h": h, "target_frames": fplan["target_frames"], "gen_fps": gen_fps})
         prev_ok = db.scalar(select(JobModel).where(JobModel.project_id == proj.id, JobModel.input_digest == digest, JobModel.state == "succeeded"))
         if prev_ok and prev_ok.outputs:
             reused_count += 1
@@ -228,7 +270,7 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
             shot_latest_job[sh.id] = prev_ok.id
             continue
         state = "queued" if video_workers or not is_gpu_only_task(cap) else "WAITING_DEVICE"
-        job = JobModel(project_id=proj.id, kind=cap, input_digest=digest, input_assets=list(sh.ref_asset_ids or []), model_ids=vid_resolved["model_ids"], params=params, budget=run.budget or {"gpu_seconds": 600, "retries": 2}, state=state, wait_reason=None if state == "queued" else "等待 6×16GB RTX 50 系算力机上线", idempotency_key=f"auto-{run.id}-{sh.id}-{uuid.uuid4().hex[:6]}", events=[{"seq": 0, "state": state, "ts": _now_iso(), "detail": f"由自动流水线 {run.id[:8]} 按动态引擎 {vid_resolved['model_id']} / 目标时长 {fplan['target_duration_seconds']}s（{fplan['target_frames']}帧/{fplan['segment_count']}段）派发"}])
+        job = JobModel(project_id=proj.id, kind=cap, input_digest=digest, input_assets=merged_refs, model_ids=vid_resolved["model_ids"], params=params, budget=run.budget or {"gpu_seconds": 600, "retries": 2}, state=state, wait_reason=None if state == "queued" else "等待 6×16GB RTX 50 系算力机上线", idempotency_key=f"auto-{run.id}-{sh.id}-{uuid.uuid4().hex[:6]}", events=[{"seq": 0, "state": state, "ts": _now_iso(), "detail": f"由自动流水线 {run.id[:8]} 按动态引擎 {vid_resolved['model_id']} / 目标时长 {fplan['target_duration_seconds']}s（{fplan['target_frames']}帧/{fplan['segment_count']}段，参考资产 {len(merged_refs)} 项）派发"}])
         db.add(job)
         db.flush()
         db.add(TakeModel(shot_id=sh.id, job_id=job.id, input_digest=digest, params=params, model_lock_ids=job.model_ids))
@@ -240,7 +282,7 @@ def dispatch_auto_generation_jobs(db: Session, proj: ProjectModel, run: Workflow
     job_ids.extend(aud["job_ids"])
     audio_jobs, audio_status = aud["audio_jobs"], aud["audio_status"]
 
-    outputs = {**(run.outputs or {}), "dispatched_job_ids": job_ids, "shot_latest_job": shot_latest_job, "shot_retries": (run.outputs or {}).get("shot_retries") or {}, "reused_shots": reused_count, "audio_jobs": audio_jobs, "audio_pipeline_status": audio_status, "speaker_voice_assignments": aud["speaker_voice_assignments"], "lipsync_shot_ids": aud["lipsync_shot_ids"], "generation_resolution_mode": res_mode, "generation_dimensions": [w, h], "post_upscale_recommended": post_upscale_enabled}
+    outputs = {**(run.outputs or {}), "dispatched_job_ids": job_ids, "shot_latest_job": shot_latest_job, "shot_retries": (run.outputs or {}).get("shot_retries") or {}, "reused_shots": reused_count, "audio_jobs": audio_jobs, "audio_pipeline_status": audio_status, "speaker_voice_assignments": aud["speaker_voice_assignments"], "lipsync_shot_ids": aud["lipsync_shot_ids"], "pending_sfx_cues": aud.get("pending_sfx_cues") or [], "generation_resolution_mode": res_mode, "generation_dimensions": [w, h], "post_upscale_recommended": post_upscale_enabled}
     run.outputs = outputs
     new_state = "RUNNING" if video_workers else "WAITING_DEVICE"
     run.state = new_state

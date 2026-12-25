@@ -73,6 +73,7 @@ from ..models import (
     ProjectModel,
     ProviderConnectionModel,
     QualificationModel,
+    ReferencePackModel,
     RevisionModel,
     SeriesModel,
     ShotModel,
@@ -184,7 +185,7 @@ def _create_default_shots(db: Session, project: ProjectModel, prompt_text: str) 
             title=stitle,
             duration_frames=frames,
             prompt=sprompt,
-            camera={"shot_size": ["wide", "medium", "closeup", "wide"][idx - 1], "movement": ["static", "tracking", "push_in", "pan"][idx - 1]},
+            camera={"shot_size": ["wide", "medium", "closeup", "wide"][idx - 1], "movement": ["static", "tracking", "push_in", "pan"][idx - 1], "is_placeholder_default": True},
             status="storyboard_ready",
         )
         db.add(shot)
@@ -873,6 +874,8 @@ def project_command(project_id: str, req: ProjectCommandReq, db: Session = Depen
         for field in ("title", "prompt", "negative_prompt", "duration_frames", "camera", "locked", "status"):
             if field in p:
                 setattr(shot, field, p[field])
+        if isinstance(shot.camera, dict) and shot.camera.get("is_placeholder_default"):
+            shot.camera = {k: v for k, v in shot.camera.items() if k != "is_placeholder_default"}
     elif cmd in {"delete_shot", "shot.delete"}:
         shot = db.get(ShotModel, p.get("shot_id", ""))
         if shot and shot.project_id == project_id:
@@ -1820,17 +1823,20 @@ def worker_job_commit(worker_id: str, job_id: str, req: WorkerJobCommitReq, db: 
             if req.metrics.get("model_used"):
                 take.model_lock_ids = [str(req.metrics["model_used"])]
         is_pure_audio = job.kind.startswith("audio.") and job.kind != "audio.lip"
-        if shot_id and not is_pure_audio and not job.kind.startswith(("asr.", "ocr.")):
-            shot = db.get(ShotModel, shot_id)
-            if shot:
-                shot.preview_url = preview_url
-                shot.status = "generated"
-                if take:
-                    shot.selected_take_id = take.id
-                if first_asset_id not in (shot.ref_asset_ids or []):
-                    shot.ref_asset_ids = [first_asset_id, *(shot.ref_asset_ids or [])]
+        wf_run_ref = db.get(WorkflowRunModel, str((job.params or {}).get("workflow_run_id") or "")) if (job.params or {}).get("workflow_run_id") else None
+        is_superseded_job = bool(wf_run_ref and job.id in set((wf_run_ref.outputs or {}).get("superseded_job_ids") or []))
+        shot_obj = db.get(ShotModel, shot_id) if shot_id else None
+        is_locked_shot = bool(shot_obj and shot_obj.locked)
+        can_update_active_view = (not is_superseded_job) and (not is_locked_shot)
+        if shot_obj and can_update_active_view and not is_pure_audio and not job.kind.startswith(("asr.", "ocr.")):
+            shot_obj.preview_url = preview_url
+            shot_obj.status = "generated"
+            if take:
+                shot_obj.selected_take_id = take.id
+            if first_asset_id not in (shot_obj.ref_asset_ids or []):
+                shot_obj.ref_asset_ids = [first_asset_id, *(shot_obj.ref_asset_ids or [])]
         proj = db.get(ProjectModel, job.project_id)
-        if proj and isinstance(proj.timeline_data, dict):
+        if proj and can_update_active_view and isinstance(proj.timeline_data, dict):
             tl = json.loads(json.dumps(proj.timeline_data))
             fps_obj = tl.get("fps") or {"num": 24, "den": 1}
             tl_fps = max(1.0, float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1)))) if isinstance(fps_obj, dict) else 24.0
@@ -2858,6 +2864,34 @@ def get_workflow_run(run_id: str, db: Session = Depends(get_db)):
     }
 
 
+@router.get("/projects/{project_id}/runs")
+def list_project_workflow_runs(project_id: str, limit: int = 20, db: Session = Depends(get_db)):
+    """Return latest workflow runs for a project so browser refresh immediately re-attaches active automation."""
+    rows = db.scalars(
+        select(WorkflowRunModel)
+        .where(WorkflowRunModel.project_id == project_id)
+        .order_by(desc(WorkflowRunModel.updated_at))
+        .limit(max(1, min(100, limit)))
+    ).all()
+    return {
+        "items": [
+            {
+                "id": r.id,
+                "workflow_id": r.workflow_id,
+                "project_id": r.project_id,
+                "state": r.state,
+                "steps": r.steps,
+                "logs": r.logs,
+                "outputs": r.outputs,
+                "orchestrator": r.orchestrator_meta,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+                "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
 # 44. POST /api/v1/runs/{run_id}/pause
 class IdemOnlyReq(BaseModel):
     idempotency_key: str | None = None
@@ -3028,36 +3062,93 @@ def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get
             return {"run_id": run.id, "affected_nodes": affected, "requeued_job_ids": [], "state": run.state, "node_states": (run.outputs or {}).get("node_states")}
 
     changed_shot_ids = [x.split("shot:", 1)[1] for x in req.changed_inputs if x.startswith("shot:")]
+    changed_scene_ids = {x.split("scene:", 1)[1] for x in req.changed_inputs if x.startswith("scene:")}
+    changed_char_ids = {x.split("character:", 1)[1] for x in req.changed_inputs if x.startswith("character:")}
+    broad_invalidate = any(x in {"script", "style", "storyboard"} or x.startswith(("script:", "style:")) for x in req.changed_inputs)
     affected = ["video_gen", "qc", "export"] if req.changed_inputs else ["export"]
     requeued: list[str] = []
-    if proj and changed_shot_ids:
+    if proj:
+        from adapters.auto_pipeline import _aspect_to_dims, _project_characters, _project_fps
+
+        all_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == proj.id).order_by(ShotModel.order_index)).all()
+        chars = _project_characters(db, proj)
+        packs = db.scalars(select(ReferencePackModel).where(ReferencePackModel.project_id == proj.id)).all()
+        char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars)
+        char_ref_ids = list(dict.fromkeys(aid for c in chars for aid in (c.ref_asset_ids or []) if aid))
+        pack_ref_ids = list(dict.fromkeys(aid for pk in packs for aid in (pk.ref_asset_ids or []) if aid))
+        lora_lock = next((c.lora_lock_id for c in chars if c.lora_lock_id), None)
+        changed_char_names = {c.name.strip().lower() for c in chars if c.id in changed_char_ids or c.name.strip().lower() in {x.lower() for x in changed_char_ids}}
+
+        target_shots: list[ShotModel] = []
+        if changed_shot_ids:
+            by_id = {s.id: s for s in all_shots}
+            target_shots = [by_id[sid] for sid in changed_shot_ids if sid in by_id]
+        elif changed_scene_ids or changed_char_ids or broad_invalidate:
+            for sh in all_shots:
+                if broad_invalidate or (changed_scene_ids and sh.scene_id in changed_scene_ids):
+                    target_shots.append(sh)
+                elif changed_char_names and any(nm in str(sh.prompt or "").lower() or any(nm in str(c.get("speaker", "")).lower() for c in (sh.sound_cues or []) if isinstance(c, dict)) for nm in changed_char_names):
+                    target_shots.append(sh)
+            if changed_char_ids and not target_shots:
+                target_shots = list(all_shots)
+
         workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
-        for sid in changed_shot_ids:
-            sh = db.get(ShotModel, sid)
-            if not sh or sh.project_id != proj.id or sh.locked:
+        settings_map, run_in = proj.settings or {}, run.inputs or {}
+        res_mode = str((run.outputs or {}).get("generation_resolution_mode") or run_in.get("generation_resolution_mode") or settings_map.get("generation_resolution_mode") or "fast_draft_then_upscale")
+        w, h = _aspect_to_dims(str(settings_map.get("aspect", "16:9")), res_mode)
+        proj_fps = _project_fps(proj)
+        sb_doc = settings_map.get("shooting_style_bible") if isinstance(settings_map.get("shooting_style_bible"), dict) else {}
+        sb_tags = "；".join(str(sb_doc[k]) for k in ("visual_tone", "lighting_rules", "lens_language") if sb_doc.get(k))
+        sb_neg = ", ".join(str(x) for x in (sb_doc.get("forbidden_elements") or []) if x)
+        cursor_map: dict[str, int] = {}
+        cur_f = 0
+        for s0 in all_shots:
+            cursor_map[s0.id] = cur_f
+            cur_f += max(24, int(s0.duration_frames or 144))
+
+        outs = dict(run.outputs or {})
+        superseded = list(outs.get("superseded_job_ids") or [])
+        shot_latest = dict(outs.get("shot_latest_job") or {})
+        for sh in target_shots:
+            if sh.locked or bool((sh.camera or {}).get("non_auto_redo")):
                 continue
             j_state = "queued" if workers else "WAITING_DEVICE"
-            fplan = plan_video_generation_frames(sh.duration_frames)
-            vid_res = resolve_capability_engine_or_422("video.generate", project_settings=proj.settings, run_inputs=run.inputs)
+            fplan = plan_video_generation_frames(sh.duration_frames, project_fps=proj_fps)
+            vid_res = resolve_capability_engine_or_422("video.generate", project_settings=settings_map, run_inputs=run_in)
+            prompt_text = f"{sh.prompt} | 角色一致：{char_ctx}" if (char_ctx and char_ctx not in sh.prompt) else sh.prompt
+            if sb_tags and sb_tags not in prompt_text:
+                prompt_text = f"{prompt_text} | 风格圣经：{sb_tags}"
+            merged_refs = list(dict.fromkeys([*(sh.ref_asset_ids or []), *char_ref_ids, *pack_ref_ids]))
+            j_params = {
+                **(vid_res["engine_spec"].get("default_params") or {}),
+                "shot_id": sh.id,
+                "workflow_run_id": run.id,
+                "prompt": prompt_text,
+                **({"negative_prompt": sb_neg} if sb_neg else {}),
+                "width": w,
+                "height": h,
+                "generation_resolution_mode": res_mode,
+                "post_upscale_recommended": bool(outs.get("post_upscale_recommended", res_mode == "fast_draft_then_upscale")),
+                "frames": fplan["frames"],
+                "target_frames": fplan["target_frames"],
+                "extend_segments": fplan["extend_segments"],
+                "fps": fplan["gen_fps"],
+                "target_duration_seconds": fplan["target_duration_seconds"],
+                "target_timeline_frames": int(sh.duration_frames or 144),
+                "timeline_start_frame": cursor_map.get(sh.id, 0),
+                "camera": sh.camera or {},
+                "character_ref": bool(char_ref_ids or pack_ref_ids),
+                "character_ref_asset_ids": char_ref_ids,
+                "engine_spec": vid_res["engine_spec"],
+                **({"lora_name": lora_lock} if lora_lock else {}),
+            }
             new_job = JobModel(
                 project_id=proj.id,
                 kind="video.generate",
-                input_digest=canonical_sha256({"shot_id": sh.id, "prompt": sh.prompt, "target_frames": fplan["target_frames"], "re": True, "model": vid_res["model_id"]}),
-                input_assets=list(sh.ref_asset_ids or []),
+                input_digest=canonical_sha256({"shot_id": sh.id, "prompt": prompt_text, "assets": merged_refs, "w": w, "h": h, "target_frames": fplan["target_frames"], "re": uuid.uuid4().hex[:6], "model": vid_res["model_id"]}),
+                input_assets=merged_refs,
                 model_ids=vid_res["model_ids"],
-                params={
-                    **(vid_res["engine_spec"].get("default_params") or {}),
-                    "shot_id": sh.id,
-                    "workflow_run_id": run.id,
-                    "prompt": sh.prompt,
-                    "frames": fplan["frames"],
-                    "target_frames": fplan["target_frames"],
-                    "extend_segments": fplan["extend_segments"],
-                    "fps": fplan["gen_fps"],
-                    "target_duration_seconds": fplan["target_duration_seconds"],
-                    "camera": sh.camera or {},
-                    "engine_spec": vid_res["engine_spec"],
-                },
+                params=j_params,
                 budget=run.budget or {"gpu_seconds": 300, "retries": 3},
                 state=j_state,
                 wait_reason=None if j_state == "queued" else "局部重跑等待 50 系算力机上线",
@@ -3065,14 +3156,22 @@ def invalidate_run(run_id: str, req: RunInvalidateReq, db: Session = Depends(get
             )
             db.add(new_job)
             db.flush()
+            db.add(TakeModel(shot_id=sh.id, job_id=new_job.id, input_digest=new_job.input_digest, params=j_params, model_lock_ids=new_job.model_ids))
+            sh.status = "queued" if j_state == "queued" else "waiting_device"
+            if (old_jid := shot_latest.get(sh.id)) and old_jid not in superseded:
+                superseded.append(old_jid)
+            shot_latest[sh.id] = new_job.id
             requeued.append(new_job.id)
-        outs = dict(run.outputs or {})
-        outs["dispatched_job_ids"] = [*(outs.get("dispatched_job_ids") or []), *requeued]
-        run.outputs = outs
+        if requeued:
+            outs["superseded_job_ids"] = superseded
+            outs["shot_latest_job"] = shot_latest
+            outs["dispatched_job_ids"] = [*(outs.get("dispatched_job_ids") or []), *requeued]
+            run.outputs = outs
+            run.state = "RUNNING" if workers else "WAITING_DEVICE"
     run.steps = [{**s, "state": "QUEUED"} if s["step_id"] in affected else s for s in (run.steps or [])]
-    run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"精准局部失效：{req.changed_inputs} -> 重排 {len(requeued)} 个受影响镜头作业（已锁定镜头不动）"}]
+    run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "info", "message": f"精准局部失效：{req.changed_inputs} -> 重排 {len(requeued)} 个受影响镜头作业（已锁定镜头不动，完成后自动重走质检与母版导出）"}]
     db.commit()
-    return {"run_id": run.id, "affected_nodes": affected, "requeued_job_ids": requeued}
+    return {"run_id": run.id, "state": run.state, "affected_nodes": affected, "requeued_job_ids": requeued}
 
 
 # 48. POST /api/v1/providers/import

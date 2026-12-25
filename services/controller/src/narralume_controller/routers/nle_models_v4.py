@@ -293,64 +293,72 @@ def get_job_preview_frame(job_id: str):
 
 @router.get("/projects/{project_id}/live-preview")
 def get_project_live_preview(project_id: str, db: Session = Depends(get_db)):
-    """Honest active-job sampling preview metadata for Assisted / Guided / Auto Studio monitors (zero 404 console spam when idle)."""
+    """Honest multi-GPU active-job sampling preview metadata (backward-compatible top-level + `active_previews` list)."""
     active_jobs = db.scalars(
         select(JobModel)
         .where(JobModel.project_id == project_id, JobModel.state.in_(["running", "leased", "queued"]))
         .order_by(desc(JobModel.updated_at))
     ).all()
     prev_dir = ctrl_config.settings.resolved_data_dir() / "live_previews"
+    workers_by_id = {w.id: w for w in db.scalars(select(WorkerModel)).all()}
+    shots_by_id = {s.id: s for s in db.scalars(select(ShotModel).where(ShotModel.project_id == project_id)).all()}
+    active_previews: list[dict[str, Any]] = []
+    primary: dict[str, Any] | None = None
     for jb in active_jobs:
         p = prev_dir / f"{jb.id}.png"
-        if p.is_file():
+        has_frame = p.is_file()
+        meta: dict[str, Any] = {}
+        if has_frame:
             meta_p = prev_dir / f"{jb.id}.meta.json"
-            meta: dict[str, Any] = {}
             if meta_p.is_file():
                 try:
                     meta = json.loads(meta_p.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     meta = {}
-            upd = str(meta.get("updated_at") or (jb.updated_at.isoformat() if jb.updated_at else ""))
-            return {
-                "has_live_preview": True,
-                "active_job_id": jb.id,
-                "active_job_kind": jb.kind,
-                "active_job_state": jb.state,
-                "shot_id": (jb.params or {}).get("shot_id"),
-                "step": int(meta.get("step", 0)),
-                "total_steps": int(meta.get("total_steps", 0)),
-                "progress": float(jb.progress or 0.0),
-                "preview_url": f"/api/v1/jobs/{jb.id}/preview-frame?t={upd}",
-                "updated_at": upd,
-                "engine_note": "实时本地渲染采样预览流",
-            }
-    if active_jobs:
-        top = active_jobs[0]
-        return {
-            "has_live_preview": False,
-            "active_job_id": top.id,
-            "active_job_kind": top.kind,
-            "active_job_state": top.state,
-            "shot_id": (top.params or {}).get("shot_id"),
-            "step": 0,
-            "total_steps": 0,
-            "progress": float(top.progress or 0.0),
-            "preview_url": None,
-            "updated_at": top.updated_at.isoformat() if top.updated_at else None,
-            "engine_note": "任务已进入推理队列，当前阶段暂无引擎中间预览帧（完成后自动展示成片）",
+        upd = str(meta.get("updated_at") or (jb.updated_at.isoformat() if jb.updated_at else ""))
+        sid = (jb.params or {}).get("shot_id")
+        wk = workers_by_id.get(jb.worker_id or "")
+        sh = shots_by_id.get(str(sid or ""))
+        entry = {
+            "has_live_preview": has_frame,
+            "active_job_id": jb.id,
+            "active_job_kind": jb.kind,
+            "active_job_state": jb.state,
+            "worker_id": jb.worker_id,
+            "gpu_name": wk.gpu_name if wk else None,
+            "shot_id": sid,
+            "shot_title": sh.title if sh else None,
+            "step": int(meta.get("step", 0)) if has_frame else 0,
+            "total_steps": int(meta.get("total_steps", 0)) if has_frame else 0,
+            "progress": float(jb.progress or 0.0),
+            "preview_url": f"/api/v1/jobs/{jb.id}/preview-frame?t={upd}" if has_frame else None,
+            "updated_at": upd or None,
+            "engine_note": "实时本地渲染采样预览流" if has_frame else "任务已进入推理队列，当前阶段暂无引擎中间预览帧（完成后自动展示成片）",
         }
+        active_previews.append(entry)
+        if primary is None and has_frame:
+            primary = entry
+    if primary is not None:
+        return {**primary, "active_previews": active_previews, "concurrent_jobs_count": len(active_previews)}
+    if active_previews:
+        return {**active_previews[0], "active_previews": active_previews, "concurrent_jobs_count": len(active_previews)}
     return {
         "has_live_preview": False,
         "active_job_id": None,
         "active_job_kind": None,
         "active_job_state": None,
+        "worker_id": None,
+        "gpu_name": None,
         "shot_id": None,
+        "shot_title": None,
         "step": 0,
         "total_steps": 0,
         "progress": 0.0,
         "preview_url": None,
         "updated_at": None,
         "engine_note": "当前无运行中推理任务",
+        "active_previews": [],
+        "concurrent_jobs_count": 0,
     }
 
 

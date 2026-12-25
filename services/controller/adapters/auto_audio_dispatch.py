@@ -4,11 +4,12 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.capability_registry import resolve_capability_engine
 from narralume_controller.helpers import canonical_sha256
-from narralume_controller.models import CharacterBibleModel, JobModel, ProjectModel, ShotModel, WorkerModel, WorkflowRunModel
+from narralume_controller.models import CharacterBibleModel, JobModel, ProjectModel, ShotModel, TakeModel, WorkerModel, WorkflowRunModel
 
 
 def parse_speaker_and_text(cue: dict[str, Any]) -> tuple[str, str]:
@@ -63,6 +64,7 @@ def dispatch_auto_audio_jobs(
     job_ids: list[str] = []
     speaker_voice_assignments: list[dict[str, Any]] = []
     lipsync_shot_ids: list[str] = []
+    pending_sfx_cues: list[dict[str, Any]] = []
     audio_jobs = 0
     audio_status = "DISABLED"
 
@@ -71,18 +73,25 @@ def dispatch_auto_audio_jobs(
         sfx_res = resolve_capability_engine("audio.sfx", project_settings=settings_map, run_inputs=inputs)
         bgm_res = resolve_capability_engine("audio.music", project_settings=settings_map, run_inputs=inputs)
         a_state = "queued" if aux_workers else "WAITING_DEVICE"
+        eager_sfx = bool(inputs.get("eager_sfx_without_video", False))
         for sh in shots:
             start_f, dur_f = shot_positions[sh.id]
             dur_s = round(dur_f / proj_fps, 2)
             shot_size = str((sh.camera or {}).get("shot_size") or "medium").lower()
+            sel_take = db.get(TakeModel, sh.selected_take_id) if sh.selected_take_id else None
+            existing_vid_aid = (sel_take.output_asset_ids or [None])[0] if sel_take else None
             cue_offset_f = 0
             for c_idx, cue in enumerate(sh.sound_cues or []):
                 if not isinstance(cue, dict) or not cue.get("text"):
                     continue
                 if str(cue.get("type") or "dialogue").lower() == "sfx":
+                    if not existing_vid_aid and not eager_sfx:
+                        pending_sfx_cues.append({"shot_id": sh.id, "cue_index": c_idx, "text": str(cue["text"]), "duration_seconds": dur_s, "timeline_start_frame": start_f, "target_duration_frames": dur_f})
+                        continue
                     sjob = JobModel(
                         project_id=proj.id, kind="audio.sfx",
-                        input_digest=canonical_sha256({"sfx": cue["text"], "shot_id": sh.id, "idx": c_idx, "dur_s": dur_s, "model": sfx_res["model_id"]}),
+                        input_digest=canonical_sha256({"sfx": cue["text"], "shot_id": sh.id, "idx": c_idx, "dur_s": dur_s, "vid": existing_vid_aid, "model": sfx_res["model_id"]}),
+                        input_assets=[existing_vid_aid] if existing_vid_aid else [],
                         model_ids=sfx_res["model_ids"],
                         params={**(sfx_res["engine_spec"].get("default_params") or {}), "shot_id": sh.id, "workflow_run_id": run.id, "prompt": str(cue["text"]), "duration_seconds": dur_s, "timeline_start_frame": start_f, "target_duration_frames": dur_f, "track_id": "A3", "engine_spec": sfx_res["engine_spec"]},
                         budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机上线",
@@ -127,4 +136,52 @@ def dispatch_auto_audio_jobs(
     elif include_audio:
         audio_status = "USING_EXISTING_A1" if existing_a1 else ("MISSING_AUX_WORKER_DIALOGUE_UNSYNTHESIZED" if dialogue_cnt > 0 else "SKIPPED_NO_AUX_WORKER")
 
-    return {"job_ids": job_ids, "audio_jobs": audio_jobs, "audio_status": audio_status, "speaker_voice_assignments": speaker_voice_assignments, "lipsync_shot_ids": lipsync_shot_ids}
+    return {"job_ids": job_ids, "audio_jobs": audio_jobs, "audio_status": audio_status, "speaker_voice_assignments": speaker_voice_assignments, "lipsync_shot_ids": lipsync_shot_ids, "pending_sfx_cues": pending_sfx_cues}
+
+
+def dispatch_deferred_sfx_for_shot(db: Session, run: WorkflowRunModel, video_job: JobModel) -> list[JobModel]:
+    """Chain deferred video-synchronized Foley `audio.sfx` jobs once the shot's video asset succeeds."""
+    if video_job.kind not in {"video.generate", "enhance.video", "video.retake"} or video_job.state != "succeeded" or not video_job.outputs:
+        return []
+    outs = dict(run.outputs or {})
+    if video_job.id in set(outs.get("superseded_job_ids") or []):
+        return []
+    shot_id = str((video_job.params or {}).get("shot_id") or "")
+    pending = list(outs.get("pending_sfx_cues") or [])
+    dispatched_keys = set(outs.get("dispatched_sfx_keys") or [])
+    matched = [c for c in pending if str(c.get("shot_id") or "") == shot_id]
+    if not shot_id or not matched:
+        return []
+    proj = db.get(ProjectModel, run.project_id)
+    sfx_res = resolve_capability_engine("audio.sfx", project_settings=(proj.settings if proj else None), run_inputs=(run.inputs or {}))
+    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all()
+    if not aux_workers and not bool((run.inputs or {}).get("require_aux_audio", False)):
+        outs["pending_sfx_cues"] = [c for c in pending if str(c.get("shot_id") or "") != shot_id]
+        run.outputs = outs
+        return []
+    a_state = "queued" if aux_workers else "WAITING_DEVICE"
+    created: list[JobModel] = []
+    for cue in matched:
+        dedup_key = f"{shot_id}:{cue.get('cue_index', 0)}:{video_job.outputs[0]}"
+        if dedup_key in dispatched_keys:
+            continue
+        dispatched_keys.add(dedup_key)
+        sjob = JobModel(
+            project_id=run.project_id, kind="audio.sfx",
+            input_digest=canonical_sha256({"sfx": cue["text"], "shot_id": shot_id, "idx": cue.get("cue_index", 0), "vid": video_job.outputs[0], "model": sfx_res["model_id"]}),
+            input_assets=[video_job.outputs[0]], model_ids=sfx_res["model_ids"],
+            params={**(sfx_res["engine_spec"].get("default_params") or {}), "shot_id": shot_id, "workflow_run_id": run.id, "prompt": str(cue["text"]), "duration_seconds": float(cue.get("duration_seconds") or 4.0), "timeline_start_frame": int(cue.get("timeline_start_frame") or 0), "target_duration_frames": int(cue.get("target_duration_frames") or 96), "track_id": "A3", "engine_spec": sfx_res["engine_spec"]},
+            budget={"retries": 2}, state=a_state, wait_reason=None if a_state == "queued" else "等待 RTX 3050 辅助机执行画面同步音效",
+            idempotency_key=f"auto-sfx-vid-{run.id[:8]}-{shot_id[:8]}-{cue.get('cue_index', 0)}-{uuid.uuid4().hex[:4]}",
+        )
+        db.add(sjob)
+        db.flush()
+        created.append(sjob)
+    outs["pending_sfx_cues"] = [c for c in pending if str(c.get("shot_id") or "") != shot_id]
+    outs["dispatched_sfx_keys"] = sorted(dispatched_keys)
+    outs["dispatched_job_ids"] = [*list(outs.get("dispatched_job_ids") or []), *(j.id for j in created)]
+    outs["audio_jobs"] = int(outs.get("audio_jobs") or 0) + len(created)
+    run.outputs = outs
+    if created:
+        run.state = "RUNNING" if aux_workers else "WAITING_DEVICE"
+    return created

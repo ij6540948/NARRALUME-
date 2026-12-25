@@ -144,6 +144,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [compareInfo, setCompareInfo] = useState<string | null>(null);
   const [mainScrolled, setMainScrolled] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
+  const sseCursorRef = useRef<number>(0);
 
   const openStudioTool = (tab: 'image' | 'video' | 'audio' | 'camera' = 'image') => {
     openStudioDrawer(tab, null);
@@ -352,10 +353,45 @@ export const AppShell: React.FC<AppShellProps> = ({
     let es: EventSource | null = null;
     if (tasksOpen) {
       try {
-        es = new EventSource('/api/v1/events');
-        es.onmessage = () => {
+        const cursorQ = sseCursorRef.current > 0 ? `?cursor=${sseCursorRef.current}` : '';
+        es = new EventSource(`/api/v1/events${cursorQ}`);
+        const onSseEvent = (ev: Event) => {
+          const msg = ev as MessageEvent;
+          const evId = Number(msg.lastEventId || 0);
+          if (evId > 0) {
+            if (evId <= sseCursorRef.current) return;
+            sseCursorRef.current = evId;
+          }
           if (active) loadJobs(true);
         };
+        es.addEventListener('heartbeat', (ev: Event) => {
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data || '{}') as { cursor?: number };
+            if (typeof parsed.cursor === 'number' && parsed.cursor > sseCursorRef.current) {
+              sseCursorRef.current = parsed.cursor;
+            }
+          } catch {
+            // ignore malformed heartbeat
+          }
+        });
+        es.onmessage = onSseEvent;
+        for (const evName of [
+          'job.created',
+          'job.updated',
+          'job.leased',
+          'job.committed',
+          'job.failed',
+          'job.cancelled',
+          'workflow.run.started',
+          'workflow.run.completed',
+          'workflow.dag.progressed',
+          'workflow.shot.qc_retry',
+          'workflow.shot.promoted_upscale',
+          'workflow.shot.lipsync_dispatched',
+          'worker.registered',
+        ]) {
+          es.addEventListener(evName, onSseEvent);
+        }
       } catch {
         // fallback polling active
       }
