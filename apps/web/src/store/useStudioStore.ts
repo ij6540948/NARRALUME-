@@ -164,6 +164,66 @@ export interface StudioDrawerContext {
   cameraPreset?: Record<string, unknown>;
 }
 
+export type StudioPackType = 'character' | 'product' | 'scene' | 'style';
+
+export interface StudioObjectPackData {
+  id: string;
+  project_id?: string | null;
+  pack_type: StudioPackType;
+  name: string;
+  description?: string;
+  ref_asset_ids?: string[];
+  ref_weights?: Record<string, number>;
+  attributes?: Record<string, unknown>;
+  shot_states?: Array<{ shot_label: string; wardrobe: string; expression: string; note: string }>;
+}
+
+export type StudioObjectSelection =
+  | {
+      kind: 'pack';
+      id: string;
+      packType: StudioPackType;
+      name: string;
+      projectId?: string;
+      pack?: StudioObjectPackData;
+    }
+  | {
+      kind: 'character_bible';
+      id: string;
+      name: string;
+      role?: string;
+      appearance?: string;
+      costume?: string;
+      voice?: string;
+      expression?: string;
+      projectId: string;
+    }
+  | {
+      kind: 'asset';
+      id: string;
+      mediaKind: 'image' | 'video' | 'audio';
+      name: string;
+      previewUrl?: string;
+      mime?: string;
+      projectId?: string;
+      tags?: string[];
+      collection?: string;
+      favorite?: boolean;
+    }
+  | {
+      kind: 'shot';
+      id: string;
+      projectId: string;
+      title: string;
+      prompt?: string;
+      assetId?: string;
+      previewUrl?: string;
+      mime?: string;
+      status?: string;
+      locked?: boolean;
+      durationFrames?: number;
+    };
+
 interface StudioState {
   theme: ThemeMode;
   uiScale: UiScaleMode;
@@ -185,6 +245,8 @@ interface StudioState {
   studioDrawerOpen: boolean;
   studioDrawerTab: 'image' | 'video' | 'audio' | 'camera';
   studioDrawerContext: StudioDrawerContext | null;
+  selectedStudioObject: StudioObjectSelection | null;
+  studioObjectsVersion: number;
   copilotOpen: boolean;
   copilotInitialQuery: string;
   viralCampaign: {
@@ -221,6 +283,9 @@ interface StudioState {
     ctx?: StudioDrawerContext | null,
   ) => void;
   closeStudioDrawer: () => void;
+  inspectStudioObject: (obj: StudioObjectSelection | null) => void;
+  closeObjectInspector: () => void;
+  bumpStudioObjectsVersion: () => void;
   openCopilot: (query?: string) => void;
   closeCopilot: () => void;
   setViralCampaign: (patch: Partial<StudioState['viralCampaign']>) => void;
@@ -314,6 +379,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   studioDrawerOpen: false,
   studioDrawerTab: 'image',
   studioDrawerContext: null,
+  selectedStudioObject: null,
+  studioObjectsVersion: 0,
   copilotOpen: false,
   copilotInitialQuery: '',
   viralCampaign: (() => {
@@ -488,6 +555,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }),
 
   closeStudioDrawer: () => set({ studioDrawerOpen: false }),
+
+  inspectStudioObject: (obj) => set({ selectedStudioObject: obj }),
+
+  closeObjectInspector: () => set({ selectedStudioObject: null }),
+
+  bumpStudioObjectsVersion: () => set((s) => ({ studioObjectsVersion: s.studioObjectsVersion + 1 })),
 
   openCopilot: (query = '') => set({ copilotOpen: true, copilotInitialQuery: query }),
 

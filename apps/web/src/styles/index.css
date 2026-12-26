@@ -1,57 +1,59 @@
 @import "tailwindcss";
 
 /*
- * NARRALUME · 叙光 — Flagship Cinema Studio Design System (v3.8)
- * Architectural monochrome editorial craft inspired by Runway Studio / Kling Omni / Apple Pro / Frame.io v4.
- * Zero purple/neon SaaS clichés, zero decorative gold. Moving film imagery & optical light-shadow lead the canvas.
- * Default: Warm Gallery Alabaster (#F8F7F4) + Matte Obsidian Ink.
- * Darkroom: Leica Matte Carbon (#0D0D0C) + Crisp Ivory.
+ * NARRALUME · 叙光 — Commercial Cinema Studio Design System (v4.0 Clean-Sheet)
+ * Inspired by Kling 3.0 Studio, Runway Gen-4 Workspace, CapCut Pro Web & Figma:
+ * - Tonal surface elevation with whisper-thin hairlines (zero harsh box-inside-box borders)
+ * - Visual-first edge-to-edge cinema stages & gallery surfaces
+ * - Default Light: Warm Gallery Alabaster (#F8F7F4) + Matte Obsidian Ink
+ * - Darkroom: Leica Matte Carbon (#0D0D0C) + Soft Ivory
+ * - Zero decorative amber/gold hexes, zero purple/neon SaaS clichés
  */
 :root,
 [data-theme="light"] {
   --bg: #F8F7F4;
   --surface: #FFFFFF;
-  --surface-raised: #F2F0EB;
-  --surface-hover: #E7E4DC;
-  --text: #131312;
-  --muted: #5F5D57;
-  --muted-dim: #928F87;
-  --border: #DDDAD2;
-  --border-subtle: rgba(19, 19, 18, 0.08);
-  --accent: #141413;
+  --surface-raised: #F1EFEA;
+  --surface-hover: #E8E5DE;
+  --text: #121211;
+  --muted: #62605A;
+  --muted-dim: #95928B;
+  --border: rgba(18, 18, 17, 0.13);
+  --border-subtle: rgba(18, 18, 17, 0.065);
+  --accent: #121211;
   --accent-strong: #000000;
-  --accent-soft: rgba(20, 20, 19, 0.068);
+  --accent-soft: rgba(18, 18, 17, 0.06);
   --on-accent: #FFFFFF;
   --cinema-mark: #C84B31;
   --preview: #0E0E0D;
-  --success: #227850;
+  --success: #1F7A52;
   --warning: #B5691A;
   --error: #C03B3B;
-  --info: #141413;
-  --rail-bg: rgba(252, 251, 248, 0.78);
-  --header-bg: rgba(248, 247, 244, 0.84);
-  --shadow-card: 0 1px 2px rgba(19, 19, 18, 0.035), 0 18px 42px -24px rgba(19, 19, 18, 0.14);
-  --shadow-card-hover: 0 2px 6px rgba(19, 19, 18, 0.05), 0 24px 48px -20px rgba(19, 19, 18, 0.22);
-  --shadow-float: 0 22px 60px -16px rgba(19, 19, 18, 0.28), 0 1px 3px rgba(19, 19, 18, 0.07);
-  --glass-bg: rgba(255, 255, 255, 0.88);
-  --glass-dark: rgba(16, 16, 15, 0.82);
+  --info: #121211;
+  --rail-bg: #F4F3EF;
+  --header-bg: rgba(248, 247, 244, 0.9);
+  --shadow-card: 0 1px 2px rgba(18, 18, 17, 0.03), 0 8px 24px -16px rgba(18, 18, 17, 0.12);
+  --shadow-card-hover: 0 2px 6px rgba(18, 18, 17, 0.05), 0 18px 36px -18px rgba(18, 18, 17, 0.2);
+  --shadow-float: 0 16px 48px -14px rgba(18, 18, 17, 0.22), 0 1px 3px rgba(18, 18, 17, 0.06);
+  --glass-bg: rgba(255, 255, 255, 0.92);
+  --glass-dark: rgba(16, 16, 15, 0.86);
   --specular-edge: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   color-scheme: light;
 }
 
 [data-theme="dark"] {
   --bg: #0D0D0C;
-  --surface: #151514;
-  --surface-raised: #1E1E1C;
-  --surface-hover: #282825;
+  --surface: #141413;
+  --surface-raised: #1B1B19;
+  --surface-hover: #242422;
   --text: #F4F3EF;
-  --muted: #B8B5AC;
-  --muted-dim: #807D76;
-  --border: #2C2B28;
-  --border-subtle: rgba(244, 243, 239, 0.09);
+  --muted: #A9A69E;
+  --muted-dim: #73706A;
+  --border: rgba(244, 243, 239, 0.11);
+  --border-subtle: rgba(244, 243, 239, 0.055);
   --accent: #F4F3EF;
   --accent-strong: #FFFFFF;
-  --accent-soft: rgba(244, 243, 239, 0.11);
+  --accent-soft: rgba(244, 243, 239, 0.09);
   --on-accent: #111110;
   --cinema-mark: #E05A3F;
   --preview: #080807;
@@ -59,14 +61,14 @@
   --warning: #D89448;
   --error: #DF6666;
   --info: #F4F3EF;
-  --rail-bg: rgba(16, 16, 15, 0.86);
-  --header-bg: rgba(13, 13, 12, 0.86);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36), 0 20px 46px -22px rgba(0, 0, 0, 0.68);
-  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.82);
-  --shadow-float: 0 24px 64px -14px rgba(0, 0, 0, 0.84), 0 0 0 1px rgba(244, 243, 239, 0.09);
-  --glass-bg: rgba(20, 20, 19, 0.88);
-  --glass-dark: rgba(14, 14, 13, 0.86);
-  --specular-edge: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --rail-bg: #10100F;
+  --header-bg: rgba(13, 13, 12, 0.9);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 12px 28px -18px rgba(0, 0, 0, 0.62);
+  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.4), 0 20px 44px -18px rgba(0, 0, 0, 0.78);
+  --shadow-float: 0 24px 60px -16px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(244, 243, 239, 0.08);
+  --glass-bg: rgba(20, 20, 19, 0.92);
+  --glass-dark: rgba(14, 14, 13, 0.88);
+  --specular-edge: inset 0 1px 0 rgba(255, 255, 255, 0.045);
   color-scheme: dark;
 }
 
@@ -84,7 +86,7 @@ body,
   overflow-x: hidden;
   background-color: var(--bg);
   color: var(--text);
-  font-family: "Inter", "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Inter", "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   letter-spacing: -0.01em;
@@ -93,18 +95,17 @@ body,
 .timecode {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
-  letter-spacing: 0.025em;
+  letter-spacing: 0.02em;
 }
 
 .eyebrow-label {
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--muted-dim);
 }
 
-/* Instantaneous zero-flash theme swap (prevents mid-transition gray-on-gray header/icon frames) */
 html.theme-switching *,
 html.theme-switching *::before,
 html.theme-switching *::after {
@@ -122,20 +123,20 @@ html.theme-switching *::after {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 98, 93, 0.22);
+  background: rgba(120, 118, 112, 0.22);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 98, 93, 0.48);
+  background: rgba(120, 118, 112, 0.45);
 }
 
-/* Signature Flagship Monochrome Primary Action (Obsidian in Light / Matte Ivory in Dark) */
+/* Primary Monochrome Action */
 .btn-iris {
   background-color: var(--accent) !important;
   color: var(--on-accent) !important;
   border: 1px solid transparent;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
   transition: transform 120ms ease, opacity 140ms ease, box-shadow 180ms ease;
 }
 
@@ -146,7 +147,7 @@ html.theme-switching *::after {
 
 .btn-iris:hover:not(:disabled) {
   background-color: var(--accent-strong) !important;
-  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.34);
   transform: translateY(-0.5px);
 }
 
@@ -163,18 +164,17 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
-/* Frameless inputs nested inside floating glass composer cards rely on parent focus-within ring */
 .composer-input:focus-visible {
   outline: none !important;
 }
 
-/* Architectural Studio Surface with Hairline Border & Specular Top Rim */
+/* Clean Studio Surface — Whisper-thin hairline, zero noisy wireframe contrast */
 .surface-card {
   background-color: var(--surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 18px;
+  border-radius: 16px;
   box-shadow: var(--specular-edge), var(--shadow-card);
-  transition: border-color 180ms ease, box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: border-color 160ms ease, box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .surface-card-interactive:hover {
@@ -183,28 +183,46 @@ select:focus-visible {
   transform: translateY(-1px);
 }
 
+/* Frameless Edge-to-Edge Studio Pane (CapCut / Runway / Figma workbench panels) */
+.studio-pane {
+  background-color: var(--surface);
+  border-color: var(--border-subtle);
+}
+
+/* Floating Flagship Composer Pod */
+.studio-composer {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: var(--specular-edge), var(--shadow-float);
+  transition: border-color 160ms ease, box-shadow 200ms ease;
+}
+
+.studio-composer:focus-within {
+  border-color: var(--accent);
+}
+
 /* Broadcast Cinema Monitor Bezel */
 .cinema-monitor {
   background-color: var(--preview);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), 0 18px 46px -22px rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5), 0 14px 36px -20px rgba(0, 0, 0, 0.65);
 }
 
-/* Ultra-fine 35mm Optical Film Grain Overlay for Editorial Cinema Stages */
 .cinema-grain {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
   mix-blend-mode: overlay;
-  opacity: 0.075;
+  opacity: 0.05;
 }
 
 .mode-card-active {
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 1.5px var(--accent), 0 18px 38px -18px rgba(20, 20, 19, 0.28) !important;
+  box-shadow: 0 0 0 1.5px var(--accent), 0 14px 32px -18px rgba(18, 18, 17, 0.24) !important;
 }
 
 @keyframes cinemaHeroPan {
   0% { transform: scale(1.02) translate3d(0, 0, 0); }
-  50% { transform: scale(1.085) translate3d(-1.6%, -0.9%, 0); }
+  50% { transform: scale(1.07) translate3d(-1.2%, -0.7%, 0); }
   100% { transform: scale(1.02) translate3d(0, 0, 0); }
 }
 

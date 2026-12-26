@@ -33,8 +33,8 @@ import {
 
 import { AppShell } from '@/components/AppShell';
 import { AssetLibraryPanel, type LibraryAsset } from '@/components/AssetLibraryPanel';
-import { MediaPreview } from '@/components/MediaPreview';
 import { ReferencePackPanel } from '@/components/ReferencePackPanel';
+import { StudioSelect, StudioTooltip } from '@/components/StudioControls';
 import {
   formatFriendlyAssetName,
   VisualAssetPicker,
@@ -47,7 +47,6 @@ import { PublishMonitorPanel } from '@/components/viral/PublishMonitorPanel';
 import {
   ViralBatchRunPanel,
   ViralBeatMapperCard,
-  ViralOriginalityAuditCard,
   type ReferencePackOption,
 } from '@/components/viral/ViralBeatMapperAndMatrix';
 import {
@@ -1898,6 +1897,20 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
   );
   const sanitizedVideoMd = useMemo(() => sanitizeRawEnumText(videoMd), [videoMd]);
 
+  const projectSelectOptions = useMemo(() => {
+    if (projects.length === 0) {
+      return [{ value: pid || 'coast-light', label: '蓝本工程：当前空白工程' }];
+    }
+    const base = projects.map((p) => ({
+      value: p.id,
+      label: `蓝本工程：${p.title}（${(p.shots || []).length} 镜 · ${String(p.settings?.aspect || '16:9')}）`,
+    }));
+    if (pid && !projects.some((p) => p.id === pid)) {
+      return [{ value: pid, label: `蓝本工程：${sourceProject?.title || pid}` }, ...base];
+    }
+    return base;
+  }, [projects, pid, sourceProject?.title]);
+
   if (isLegacyViralRedirect && rawTab) {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('tab');
@@ -1907,89 +1920,129 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
 
   const videoLibraryAssets = libraryAssets.filter((a) => String(a.mime || '').startsWith('video/'));
 
+  const resolvedSelectPid = projectSelectOptions.some((o) => o.value === pid)
+    ? pid
+    : projectSelectOptions[0]?.value || 'coast-light';
+
   const innerContent = (
-      <div className={zoneMode === 'viral' ? 'space-y-5' : 'mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8'}>
-        {zoneMode === 'viral' && (tab === 'breakdown' || tab === 'adapt' || tab === 'shorts') && projects.length > 0 && (
+      <div className={zoneMode === 'viral' ? 'space-y-3.5' : 'mx-auto max-w-[1380px] space-y-6 px-4 py-6 md:px-8'}>
+        {/* Slim Frameless Project Strip for Breakdown & Shorts only (Adapt unifies it directly in its Top Studio Bar) */}
+        {zoneMode === 'viral' && (tab === 'breakdown' || (tab === 'shorts' && projects.length > 0)) && (
           <div
             data-testid="viral-bound-project-bar"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-2.5 text-[12px] shadow-2xs"
+            className="flex flex-wrap items-center justify-between gap-2 text-[12px]"
           >
-            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <div className="flex shrink-0 items-center gap-1.5 font-semibold text-[var(--text)]">
-                <FolderOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span className="whitespace-nowrap">当前绑定工程：</span>
-              </div>
-              <select
-                data-testid="viral-bound-project-select"
-                aria-label="当前绑定工程"
-                value={pid}
-                onChange={(e) => handleBindProjectChange(e.target.value)}
-                className="min-w-[180px] max-w-[340px] rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[12px] font-medium text-[var(--text)] outline-none transition focus:border-[var(--accent)]"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}（{(p.shots || []).length} 镜 · {String(p.settings?.aspect || '16:9')}）
-                  </option>
-                ))}
-              </select>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                {assetsRefreshing && <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />}
-                <span>
-                  本工程素材 {boundProjectAssetCount} 条 · 视频库 {videoLibraryAssets.length} 条 · 参考包 {referencePacks.length} 个
+            {projects.length > 0 ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                <StudioSelect
+                  testId="viral-bound-project-select"
+                  ariaLabel="当前绑定工程"
+                  value={resolvedSelectPid}
+                  onValueChange={handleBindProjectChange}
+                  options={projectSelectOptions}
+                  className="h-8 min-w-[200px] max-w-[320px] rounded-lg border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1 text-[12px] [&>span:first-child]:truncate"
+                />
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
+                  {assetsRefreshing && <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />}
+                  <span>
+                    素材 {boundProjectAssetCount} · 视频 {videoLibraryAssets.length} · 参考包 {referencePacks.length}
+                  </span>
                 </span>
-              </span>
-            </div>
-            {sourceProject && (
-              <button
-                type="button"
-                onClick={() => navigate(`/projects/${sourceProject.id}/${sourceProject.active_mode || 'guided'}`)}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)]"
-              >
-                <span>返回工程</span>
-                <ArrowRight className="h-3 w-3" />
-              </button>
+                {sourceProject && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/projects/${sourceProject.id}/${sourceProject.active_mode || 'guided'}`)}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11.5px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                  >
+                    <span>返回工程</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div />
+            )}
+            {tab === 'breakdown' && (
+              <WorkstationAgentStrip
+                compact
+                station="viral-breakdown"
+                projectId={pid}
+                className="border-[var(--border-subtle)]/80 bg-[var(--surface)]/60"
+                agents={[
+                  {
+                    role: 'viral_breakdown',
+                    label: '爆款拆解分析师',
+                    actionLabel: 'AI 镜头钩子归因',
+                    hint: '逆向剖析当前参考视频的黄金 3 秒钩子、情绪反转点与景别节奏规律',
+                  },
+                  {
+                    role: 'recipe_synthesizer',
+                    label: '配方合成仲裁官',
+                    actionLabel: '多参考配方融合建议',
+                    hint: '从多部参考拆解中抽取共性胜率骨架，化解节奏冲突并给出可迁移创作规则',
+                  },
+                ]}
+                buildPrompt={(role) => {
+                  if (role === 'recipe_synthesizer') {
+                    return `当前已拆解 ${analyzedRefIds.length} 条参考视频（当前拆解模式：${GOAL_PROFILE_META[breakdownProfile].shortLabel}，已提取特征 ${recipeTraits.length} 项，冲突 ${recipeConflicts.length} 项）。请帮助汇总可迁移的原创结构配方，并解决风格/节奏冲突。`;
+                  }
+                  return `请对当前参考视频拆解结果（已实测 ${analyzedShotsList.length} 镜，覆盖度：${coverageInfo.label}，链接/来源：${refUrl || selectedRefAssetId || '本地参考视频'}）进行黄金 3 秒钩子、节奏卡点与景别情绪归因。`;
+                }}
+                buildContext={() => ({
+                  ref_id: refId,
+                  analyzed_count: analyzedRefIds.length,
+                  shots_count: analyzedShotsList.length,
+                  goal_profile: breakdownProfile,
+                })}
+              />
             )}
           </div>
         )}
         {zoneMode === 'assets' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-[19px] font-semibold tracking-tight text-[var(--text)]">素材与角色库</h1>
-              <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[12px] shadow-2xs">
-                {[
-                  { id: 'assets', label: '本地素材与生成视频', icon: Film },
-                  { id: 'packs', label: '角色 · 服装 · 场景参考包', icon: Layers },
-                ].map((t) => {
-                  const Icon = t.icon;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      data-testid={`media-tab-${t.id}`}
-                      onClick={() => setTab(t.id as 'assets' | 'packs')}
-                      className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1 font-medium transition-colors duration-150 ${
-                        tab === t.id
-                          ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
-                          : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{t.label}</span>
-                    </button>
-                  );
-                })}
+          <div className="space-y-2 border-b border-[var(--border-subtle)] pb-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-[19px] font-semibold tracking-tight text-[var(--text)]">创作对象库</h1>
+                <div className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[12px] shadow-2xs">
+                  {[
+                    { id: 'packs', label: '角色 · 道具 · 场景', icon: Layers },
+                    { id: 'assets', label: '全部图片与视听素材', icon: Film },
+                  ].map((t) => {
+                    const Icon = t.icon;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        data-testid={`media-tab-${t.id}`}
+                        onClick={() => setTab(t.id as 'assets' | 'packs')}
+                        className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1 font-medium transition-colors duration-150 ${
+                          tab === t.id
+                            ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
+                            : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+              <button
+                type="button"
+                data-testid="assets-goto-viral-btn"
+                onClick={() => navigate('/viral')}
+                className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]"
+              >
+                <SplitSquareHorizontal className="h-3.5 w-3.5 text-[var(--muted)]" />
+                <span>爆款复刻</span>
+                <ArrowRight className="h-3.5 w-3.5 text-[var(--muted)]" />
+              </button>
             </div>
-            <button
-              type="button"
-              data-testid="assets-goto-viral-btn"
-              onClick={() => navigate('/viral')}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]"
-            >
-              <SplitSquareHorizontal className="h-3.5 w-3.5 text-[var(--muted)]" />
-              <span>爆款复刻</span>
-              <ArrowRight className="h-3.5 w-3.5 text-[var(--muted)]" />
-            </button>
+            <p className="text-[12px] text-[var(--muted)]">
+              点选任意角色、道具、场景或音视频素材，右侧自动展开专属操控台（锁脸 / 服装 / 声线 / 表情 / 原地精修）
+            </p>
           </div>
         )}
 
@@ -2073,33 +2126,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           const marketDisplayName: Record<string, string> = { CN: '国内', US: '北美', EU: '欧洲', JP: '日本', KR: '韩国', SEA: '东南亚' };
 
           return (
-            <div className="space-y-5">
-              <WorkstationAgentStrip
-                compact
-                station="viral-radar"
-                projectId={pid}
-                agents={[
-                  {
-                    role: 'trend_analyst',
-                    label: '全球热点商业分析师',
-                    actionLabel: 'AI 爆款归因与选题策划',
-                    hint: '基于当前地区榜单与播放高低分位对照，提炼高完播爆款规律与原创选题立项建议',
-                  },
-                ]}
-                buildPrompt={() => {
-                  const topTitles = candidates
-                    .slice(0, 8)
-                    .map((c) => `《${String(c.title || '')}》(${String(c.platform || '')})`)
-                    .join('、');
-                  return `目标市场：${marketDisplayName[targetMarket] || targetMarket}（${targetMarket}），当前赛道：${collectNiche}，已收录 ${candidates.length} 条样本（代表条目：${topTitles || '暂未抓取'}）。请提炼当前爆款共同胜出模式，并给出 3 个可直接开拍的原创短剧/短片选题。`;
-                }}
-                buildContext={() => ({
-                  market: targetMarket,
-                  niche: collectNiche,
-                  candidates_count: candidates.length,
-                })}
-              />
-
+            <div className="space-y-3.5">
               {/* Compact Single-Row Radar Top Bar — 16:9 Viral Video Card Wall Leads Above the Fold */}
               <div className="surface-card space-y-2.5 p-3.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -2166,6 +2193,32 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                       <span>清理新闻 ({searchCount})</span>
                     </button>
                   )}
+                  <WorkstationAgentStrip
+                    compact
+                    station="viral-radar"
+                    projectId={pid}
+                    className="border-[var(--border-subtle)]/80 bg-[var(--bg)]/60"
+                    agents={[
+                      {
+                        role: 'trend_analyst',
+                        label: '全球热点商业分析师',
+                        actionLabel: 'AI 爆款归因与选题策划',
+                        hint: '基于当前地区榜单与播放高低分位对照，提炼高完播爆款规律与原创选题立项建议',
+                      },
+                    ]}
+                    buildPrompt={() => {
+                      const topTitles = candidates
+                        .slice(0, 8)
+                        .map((c) => `《${String(c.title || '')}》(${String(c.platform || '')})`)
+                        .join('、');
+                      return `目标市场：${marketDisplayName[targetMarket] || targetMarket}（${targetMarket}），当前赛道：${collectNiche}，已收录 ${candidates.length} 条样本（代表条目：${topTitles || '暂未抓取'}）。请提炼当前爆款共同胜出模式，并给出 3 个可直接开拍的原创短剧/短片选题。`;
+                    }}
+                    buildContext={() => ({
+                      market: targetMarket,
+                      niche: collectNiche,
+                      candidates_count: candidates.length,
+                    })}
+                  />
                 </div>
 
                 {/* Collapsible Advanced Criteria & Deep Analytics (Default Closed so Cards Appear First Screen!) */}
@@ -2993,38 +3046,6 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
 
         {tab === 'breakdown' && (
           <div className="space-y-4">
-            <WorkstationAgentStrip
-              compact
-              station="viral-breakdown"
-              projectId={pid}
-              agents={[
-                {
-                  role: 'viral_breakdown',
-                  label: '爆款拆解分析师',
-                  actionLabel: 'AI 镜头钩子归因',
-                  hint: '逆向剖析当前参考视频的黄金 3 秒钩子、情绪反转点与景别节奏规律',
-                },
-                {
-                  role: 'recipe_synthesizer',
-                  label: '配方合成仲裁官',
-                  actionLabel: '多参考配方融合建议',
-                  hint: '从多部参考拆解中抽取共性胜率骨架，化解节奏冲突并给出可迁移创作规则',
-                },
-              ]}
-              buildPrompt={(role) => {
-                if (role === 'recipe_synthesizer') {
-                  return `当前已拆解 ${analyzedRefIds.length} 条参考视频（当前拆解模式：${GOAL_PROFILE_META[breakdownProfile].shortLabel}，已提取特征 ${recipeTraits.length} 项，冲突 ${recipeConflicts.length} 项）。请帮助汇总可迁移的原创结构配方，并解决风格/节奏冲突。`;
-                }
-                return `请对当前参考视频拆解结果（已实测 ${analyzedShotsList.length} 镜，覆盖度：${coverageInfo.label}，链接/来源：${refUrl || selectedRefAssetId || '本地参考视频'}）进行黄金 3 秒钩子、节奏卡点与景别情绪归因。`;
-              }}
-              buildContext={() => ({
-                ref_id: refId,
-                analyzed_count: analyzedRefIds.length,
-                shots_count: analyzedShotsList.length,
-                goal_profile: breakdownProfile,
-              })}
-            />
-
             {/* Primary Hero Above the Fold: Dual-Video Sync Breakdown & OOUX Shot Logsheet */}
             <ViralBreakdownLogsheet
               projectId={pid}
@@ -3729,14 +3750,23 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         )}
 
         {tab === 'adapt' && (() => {
-          const marketCards = [
-            { code: 'US', lang: 'en-US', title: '北美市场', langLabel: '美式英语 · 本土改写', style: '强钩子快节奏 · TikTok / Reels / Shorts' },
-            { code: 'JP', lang: 'ja-JP', title: '日本市场', langLabel: '日语短剧语境', style: '细腻情绪留白 · 悬疑反转张力' },
-            { code: 'KR', lang: 'ko-KR', title: '韩国市场', langLabel: '韩语情感短剧', style: '高戏剧冲突 · 特写情绪推进' },
-            { code: 'EU', lang: 'en-GB', title: '欧洲市场', langLabel: '欧式英语母版', style: '电影质感叙事 · 品牌高级克制' },
-            { code: 'SEA', lang: 'id-ID', title: '东南亚市场', langLabel: '印尼/泰语本土化', style: '直给爽感开场 · 高互动完播节奏' },
-            { code: 'CN', lang: 'zh-CN', title: '中文市场', langLabel: '中文原创短剧', style: '3 秒黄金悬念 · 抖音/红果竖屏' },
-          ];
+          const marketPills = [
+            { code: 'US', lang: 'en-US', shortLabel: '北美 US', langLabel: '美式英语 · 本土改写', style: '强钩子快节奏 · TikTok / Reels / Shorts' },
+            { code: 'JP', lang: 'ja-JP', shortLabel: '日本 JP', langLabel: '日语短剧语境', style: '细腻情绪留白 · 悬疑反转张力' },
+            { code: 'KR', lang: 'ko-KR', shortLabel: '韩国 KR', langLabel: '韩语情感短剧', style: '高戏剧冲突 · 特写情绪推进' },
+            { code: 'EU', lang: 'en-GB', shortLabel: '欧洲 EU', langLabel: '欧式英语母版', style: '电影质感叙事 · 品牌高级克制' },
+            { code: 'SEA', lang: 'id-ID', shortLabel: '东南亚 SEA', langLabel: '印尼/泰语本土化', style: '直给爽感开场 · 高互动完播节奏' },
+            { code: 'CN', lang: 'zh-CN', shortLabel: '中文 CN', langLabel: '中文原创短剧', style: '3 秒黄金悬念 · 抖音/红果竖屏' },
+          ] as const;
+          const adaptModes = [
+            { id: 'structure_borrow', title: '结构借鉴', desc: '保留节奏骨架，全新原创剧情' },
+            { id: 'theme_swap', title: '题材替换', desc: '平移高完播结构至新行业或产品' },
+            { id: 'deep_rewrite', title: '深度重构', desc: '全面重写冲突、人设与台词' },
+            { id: 'localize', title: '跨文化改编', desc: '按目标海外市场重写语境与表达' },
+            { id: 'multi_ref_fusion', title: '多参考融合', desc: '融合多部爆款钩子与转折节奏' },
+            { id: 'creative_upgrade', title: '创意升级', desc: '强化画面视觉冲击与评论钩子' },
+          ] as const;
+          const activeModeMeta = adaptModes.find((m) => m.id === adaptMode) || adaptModes[3];
           const hookPool = ['视觉悬念开场', '人物台词冲突', '结果倒叙直击', '情绪特写切入'];
           const endingPool = ['留白反转', '下集预告', '互动提问引导', '品牌行动号召'];
           const matrixLangPool = ['en-US', 'ja-JP', 'ko-KR', 'es-ES', 'zh-CN'];
@@ -3747,433 +3777,769 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
           const estReusePct = Math.max(0, Math.min(88, Math.round((1 - uniqueSlots / Math.max(1, totalSlots)) * 100)));
           const isSimilarityBlocked = adpQaState === 'SIMILARITY_WARNING_REQUIRES_REWRITE' || adpQaState === 'BLOCKED_SIMILARITY';
 
+          // Compact Originality Summary Calculation (Replaces heavy stacked audit walls)
+          const simDims = (similarityReport?.dimensions as Record<string, Record<string, unknown>> | undefined) || {};
+          const simStatus = String(similarityReport?.status || '');
+          const simIsWarn = simStatus === 'WARN_HIGH_OVERLAP' || isSimilarityBlocked;
+          const simIsIncomplete = simStatus === 'INCOMPLETE_AUDIT' || adpQaState === 'ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE';
+          const maxSimPct =
+            similarityReport && typeof similarityReport.max_similarity === 'number'
+              ? Math.round(similarityReport.max_similarity * 100)
+              : null;
+          const auditDimSpecs: Array<{ key: string; shortLabel: string; label: string }> = [
+            { key: 'text_tfidf', shortLabel: '台词', label: '剧本与台词原创度' },
+            { key: 'plot_structure', shortLabel: '节拍', label: '叙事节拍差异度' },
+            { key: 'visual_dhash', shortLabel: '画面', label: '画面构图视觉指纹' },
+            { key: 'audio_rhythm', shortLabel: '声画', label: '配乐与人声节奏独立性' },
+            ...(simDims.anti_reskin
+              ? [{ key: 'anti_reskin', shortLabel: '反洗稿', label: '反“换名洗稿”事件骨架' }]
+              : []),
+          ];
+          const auditRows = auditDimSpecs.map((d) => {
+            const info = simDims[d.key];
+            let numSim: number | null = null;
+            if (info) {
+              for (const k of ['similarity', 'max_similarity', 'skeleton_similarity', 'semantic_similarity_score', 'bpm_similarity']) {
+                if (typeof info[k] === 'number' && Number.isFinite(info[k] as number)) {
+                  numSim = info[k] as number;
+                  break;
+                }
+              }
+            }
+            const st = info ? String(info.status || info.verdict || '').toUpperCase() : '';
+            const risk = info ? String(info.reskin_risk || '').toLowerCase() : '';
+            const unmeasured = st === 'UNOBSERVED' || st === 'NOT_MEASURED' || st === 'UNMEASURED';
+            let origPct: number | null = numSim !== null ? Math.max(0, Math.min(100, Math.round((1 - numSim) * 100))) : null;
+            if (d.key === 'anti_reskin' && origPct === null && !unmeasured && (st || risk)) {
+              if (st === 'PASS' || risk === 'low') origPct = 92;
+              else if (risk === 'medium' || st === 'WARN_REVIEW') origPct = 58;
+              else if (risk === 'high' || st === 'BLOCKED_SIMILARITY' || st === 'WARN_HIGH_OVERLAP' || st === 'WARN_RESKIN_DETECTED') origPct = 28;
+            }
+            const isRowWarn =
+              st === 'WARN_HIGH_OVERLAP' ||
+              st === 'WARN_RESKIN_DETECTED' ||
+              st === 'BLOCKED_SIMILARITY' ||
+              risk === 'high' ||
+              (origPct !== null && origPct < 55);
+            return {
+              ...d,
+              origPct,
+              measured: origPct !== null && !unmeasured,
+              isRowWarn,
+            };
+          });
+
           return (
-            <div className="space-y-5">
-              <WorkstationAgentStrip
-                compact
-                station="viral-adapt"
-                projectId={pid}
-                agents={[
-                  {
-                    role: 'adaptation',
-                    label: '跨文化改编编剧',
-                    actionLabel: '跨文化改写建议',
-                    hint: '针对目标发行市场给出本土化人名地名、文化梗与对白重塑方案',
-                  },
-                  {
-                    role: 'ab_variant_strategist',
-                    label: 'A/B 变体策划师',
-                    actionLabel: '设计高复用变体矩阵',
-                    hint: '在算力预算内推荐最具区分度的前 3 秒钩子与结尾组合',
-                  },
-                  {
-                    role: 'originality_compliance_auditor',
-                    label: '原创合规审核官',
-                    actionLabel: '原创边界排查',
-                    hint: '评估当前改编与参考原片的差异化程度与海外平台审核红线',
-                  },
-                  {
-                    role: 'performance_growth_analyst',
-                    label: '回流增长分析师',
-                    actionLabel: '投放回流复盘',
-                    hint: '分析已回流的播放/留存数据，指明下一批变体权重调整方向',
-                  },
-                ]}
-                buildPrompt={(role) => {
-                  const baseTitle = sourceProject?.title || '原创短片';
-                  const loglineText = editLogline || sourceProject?.prompt || baseTitle;
-                  if (role === 'ab_variant_strategist') {
-                    return `请为《${baseTitle}》（目标市场 ${targetMarket}/${targetLang}，画幅 ${adaptAspect}，时长 ${adaptSeconds}s，算力上限 ${adaptBudgetMin} 分钟）设计高复用率的 A/B 变体实验矩阵（当前钩子：${selectedHooks.join('、')}；结尾：${selectedEndings.join('、')}）。`;
-                  }
-                  if (role === 'originality_compliance_auditor') {
-                    return `请审查《${baseTitle}》面向 ${targetMarket} 的改编主线「${loglineText}」（共 ${adaptScenesDraft.length} 场）的原创差异化边界与目标市场内容合规风险。`;
-                  }
-                  if (role === 'performance_growth_analyst') {
-                    return `请结合当前投放平台 ${feedbackPlatform}、变体 ${feedbackVariantId}（播放 ${feedbackViews || '待补录'}，3秒留存 ${feedbackRetention3s || '待补录'}%，完播 ${feedbackCompletion || '待补录'}%）给出回流归因与下一轮钩子迭代方向。`;
-                  }
-                  return `请以「${adaptMode}」模式，将《${baseTitle}》（主线：${loglineText}）面向 ${targetMarket}（${targetLang}，受众：${adaptAudience}）做深度文化本土化改写，突出前 3 秒钩子与情绪张力。`;
-                }}
-                buildContext={() => ({
-                  project_id: pid,
-                  target_market: targetMarket,
-                  target_lang: targetLang,
-                  adapt_mode: adaptMode,
-                  combo_count: comboCount,
-                })}
-                onApplyResult={(role, data) => {
-                  if (role === 'adaptation' && data.summary) {
-                    setEditLogline(data.summary);
-                  }
-                }}
-                applyLabel="填入改编主线"
-              />
+            <div className="space-y-4">
+              {/* ONE Razor-Clean Top Configuration Bar (Replaces 18-Card Wall: 6 Projects + 6 Modes + 6 Markets) */}
+              <section
+                data-testid="viral-adapt-config-bar"
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 shadow-2xs"
+              >
+                {/* Row 1: Blueprint Project Dropdown + Compact Segmented Market Pills + Aspect & Duration */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                    <StudioSelect
+                      testId="viral-bound-project-select"
+                      ariaLabel="选择蓝本工程"
+                      value={resolvedSelectPid}
+                      onValueChange={handleBindProjectChange}
+                      options={projectSelectOptions}
+                      className="h-8 min-w-[200px] max-w-[280px] rounded-xl border-[var(--border)] bg-[var(--bg)]/80 px-2.5 py-1 text-[12px] [&>span:first-child]:truncate"
+                    />
 
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.55fr_1fr]">
-              {/* Left: Clean Single-Screen Original Adaptation Studio (Zero 18-Card Wall) */}
-              <div className="space-y-4">
-                <section className="surface-card space-y-4 p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-[16px] font-semibold text-[var(--text)]">深度原创改编（保留爆款节奏 · 重建新故事）</h2>
-                      <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                        {recipeId ? `已关联拆解配方（${coverageInfo.label}）` : '将自动提取当前绑定工程的节奏结构作为骨架'}
-                      </p>
-                    </div>
-                    {recipeId && (
-                      <button
-                        type="button"
-                        data-testid="viral-adapt-sync-aux-btn"
-                        disabled={viralOpsBusy !== null}
-                        onClick={() => void handleSyncRecipeAuxResults()}
-                        className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
-                      >
-                        {viralOpsBusy === 'sync_aux' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-                        <span>同步配音/字幕到配方</span>
-                      </button>
-                    )}
-                  </div>
+                    <span className="hidden h-4 w-px bg-[var(--border-subtle)] xl:inline-block" />
 
-                  {/* Row 1: Compact Single-Line Mode Pills (replaces 6 giant cards) */}
-                  <div className="space-y-1.5">
-                    <div className="text-[11.5px] font-medium text-[var(--muted)]">改编方式</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          { id: 'structure_borrow', title: '结构借鉴', desc: '保留节奏骨架，全新原创剧情' },
-                          { id: 'theme_swap', title: '题材替换', desc: '平移高完播结构至新行业或产品' },
-                          { id: 'deep_rewrite', title: '深度重构', desc: '全面重写冲突、人设与台词' },
-                          { id: 'localize', title: '跨文化出海', desc: '按目标海外市场重写语境与表达' },
-                          { id: 'multi_ref_fusion', title: '多参考融合', desc: '融合多部爆款钩子与转折节奏' },
-                          { id: 'creative_upgrade', title: '创意升级', desc: '强化画面视觉冲击与评论钩子' },
-                        ] as const
-                      ).map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          title={m.desc}
-                          onClick={() => setAdaptMode(m.id)}
-                          className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
-                            adaptMode === m.id
-                              ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
-                              : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
-                          }`}
-                        >
-                          {m.title}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Row 2: Compact Single-Line Market + Aspect + Duration Bar (replaces 6 giant market cards + 2 grids) */}
-                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3.5 py-2.5 text-[12px]">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium text-[var(--muted)]">目标市场</span>
-                      {marketCards.map((mc) => {
+                    <div
+                      role="group"
+                      aria-label="目标发行市场"
+                      className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--surface-raised)] p-0.5"
+                    >
+                      {marketPills.map((mc) => {
                         const selected = targetMarket === mc.code;
                         return (
-                          <button
-                            key={mc.code}
-                            type="button"
-                            title={`${mc.langLabel} · ${mc.style}`}
-                            onClick={() => {
-                              setTargetMarket(mc.code);
-                              setTargetLang(mc.lang);
-                            }}
-                            className={`rounded-full px-2.5 py-0.5 text-[11.5px] transition-colors ${
-                              selected
-                                ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
-                                : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-                            }`}
-                          >
-                            {mc.title.replace('市场', '')}
-                          </button>
+                          <StudioTooltip key={mc.code} content={`${mc.langLabel} · ${mc.style}`}>
+                            <button
+                              type="button"
+                              data-testid={`adapt-market-${mc.code}`}
+                              onClick={() => {
+                                setTargetMarket(mc.code);
+                                setTargetLang(mc.lang);
+                              }}
+                              className={`rounded-lg px-2.5 py-1 text-[11.5px] transition-all ${
+                                selected
+                                  ? 'bg-[var(--surface)] font-semibold text-[var(--text)] shadow-2xs'
+                                  : 'text-[var(--muted)] hover:text-[var(--text)]'
+                              }`}
+                            >
+                              {mc.shortLabel}
+                            </button>
+                          </StudioTooltip>
                         );
                       })}
                     </div>
-                    <span className="hidden h-4 w-px bg-[var(--border)] sm:inline-block" />
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-medium text-[var(--muted)]">画幅</span>
+                  </div>
+
+                  {/* Aspect & Duration Compact Selector + Return to Project */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      role="group"
+                      aria-label="成片画幅"
+                      className="inline-flex items-center gap-0.5 rounded-xl bg-[var(--surface-raised)] p-0.5"
+                    >
                       {(['9:16', '16:9', '1:1'] as const).map((r) => (
                         <button
                           key={r}
                           type="button"
                           onClick={() => setAdaptAspect(r)}
-                          className={`timecode rounded-full px-2.5 py-0.5 text-[11.5px] transition-colors ${
+                          className={`timecode rounded-lg px-2 py-1 text-[11.5px] transition-all ${
                             adaptAspect === r
-                              ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
-                              : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                              ? 'bg-[var(--surface)] font-semibold text-[var(--text)] shadow-2xs'
+                              : 'text-[var(--muted)] hover:text-[var(--text)]'
                           }`}
                         >
                           {r}
                         </button>
                       ))}
                     </div>
-                    <span className="hidden h-4 w-px bg-[var(--border)] sm:inline-block" />
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-medium text-[var(--muted)]">时长</span>
-                      {[15, 30, 60, 90].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          onClick={() => setAdaptSeconds(sec)}
-                          className={`timecode rounded-full px-2 py-0.5 text-[11.5px] transition-colors ${
-                            adaptSeconds === sec
-                              ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
-                              : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-                          }`}
-                        >
-                          {sec}s
-                        </button>
-                      ))}
-                    </div>
+
+                    <StudioSelect
+                      ariaLabel="成片时长"
+                      value={String(adaptSeconds)}
+                      onValueChange={(v) => setAdaptSeconds(Number(v))}
+                      options={[
+                        { value: '15', label: '15s' },
+                        { value: '30', label: '30s' },
+                        { value: '60', label: '60s' },
+                        { value: '90', label: '90s' },
+                      ]}
+                      className="timecode h-8 min-w-[72px] rounded-xl border-[var(--border)] bg-[var(--bg)]/80 px-2.5 py-1 text-[12px]"
+                    />
+
+                    {sourceProject && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/projects/${sourceProject.id}/${sourceProject.active_mode || 'guided'}`)}
+                        title="返回当前蓝本工程"
+                        className="inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-[11.5px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+                      >
+                        <span>返回工程</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Row 2: 6 Crisp 1-Line Adapt Mode Pills (with Hover Tooltip) + Compact Agent & Sync Utilities */}
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-0.5 text-[11.5px] font-medium text-[var(--muted)]">改编模式</span>
+                    {adaptModes.map((m) => {
+                      const active = adaptMode === m.id;
+                      return (
+                        <StudioTooltip key={m.id} content={m.desc}>
+                          <button
+                            type="button"
+                            data-testid={`adapt-mode-${m.id}`}
+                            onClick={() => setAdaptMode(m.id)}
+                            className={`rounded-full px-3 py-1 text-[11.5px] transition-all ${
+                              active
+                                ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                                : 'bg-[var(--surface-raised)]/80 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                            }`}
+                          >
+                            {m.title}
+                          </button>
+                        </StudioTooltip>
+                      );
+                    })}
+                    {recipeId && (
+                      <button
+                        type="button"
+                        data-testid="viral-adapt-sync-aux-btn"
+                        disabled={viralOpsBusy !== null}
+                        onClick={() => void handleSyncRecipeAuxResults()}
+                        title={`已关联拆解配方（${coverageInfo.label}），点击同步异步配音/字幕`}
+                        className="ml-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-raised)] hover:text-[var(--text)] disabled:opacity-45"
+                      >
+                        {viralOpsBusy === 'sync_aux' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                        <span>同步配音/字幕</span>
+                      </button>
+                    )}
                   </div>
 
-                  {/* Centerpiece Above the Fold: Original Story Brief (No Scrolling!) */}
-                  <div
-                    data-testid="viral-deep-brief-card"
-                    className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)]/55 p-4 text-[12px]"
-                  >
-                    <label className="block space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-semibold text-[var(--text)]">新故事 / 新产品构想（拒绝简单改名换皮）</span>
-                        <span className="text-[11px] text-[var(--muted)]">{targetMarket} · {targetLang}</span>
-                      </div>
-                      <textarea
-                        rows={3}
-                        data-testid="viral-user-story-brief-input"
-                        value={userStoryBrief}
-                        onChange={(e) => setUserStoryBrief(e.target.value)}
-                        placeholder="写下你想拍的新故事、新产品或新题材，例如：改为赛博夜市里的旧钟表匠用一块倒走的怀表揭穿记忆黑市阴谋…"
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--text)] outline-none transition focus:border-[var(--accent)]"
-                      />
-                    </label>
+                  <WorkstationAgentStrip
+                    compact
+                    station="viral-adapt"
+                    projectId={pid}
+                    className="border-[var(--border-subtle)]/75 bg-[var(--bg)]/55"
+                    agents={[
+                      {
+                        role: 'adaptation',
+                        label: '跨文化改编编剧',
+                        actionLabel: '跨文化改写建议',
+                        hint: '针对目标发行市场给出本土化人名地名、文化梗与对白重塑方案',
+                      },
+                      {
+                        role: 'ab_variant_strategist',
+                        label: 'A/B 变体策划师',
+                        actionLabel: '设计高复用变体矩阵',
+                        hint: '在算力预算内推荐最具区分度的前 3 秒钩子与结尾组合',
+                      },
+                      {
+                        role: 'originality_compliance_auditor',
+                        label: '原创合规审核官',
+                        actionLabel: '原创边界排查',
+                        hint: '评估当前改编与参考原片的差异化程度与海外平台审核红线',
+                      },
+                      {
+                        role: 'performance_growth_analyst',
+                        label: '回流增长分析师',
+                        actionLabel: '投放回流复盘',
+                        hint: '分析已回流的播放/留存数据，指明下一批变体权重调整方向',
+                      },
+                    ]}
+                    buildPrompt={(role) => {
+                      const baseTitle = sourceProject?.title || '原创短片';
+                      const loglineText = editLogline || sourceProject?.prompt || baseTitle;
+                      if (role === 'ab_variant_strategist') {
+                        return `请为《${baseTitle}》（目标市场 ${targetMarket}/${targetLang}，画幅 ${adaptAspect}，时长 ${adaptSeconds}s，算力上限 ${adaptBudgetMin} 分钟）设计高复用率的 A/B 变体实验矩阵（当前钩子：${selectedHooks.join('、')}；结尾：${selectedEndings.join('、')}）。`;
+                      }
+                      if (role === 'originality_compliance_auditor') {
+                        return `请审查《${baseTitle}》面向 ${targetMarket} 的改编主线「${loglineText}」（共 ${adaptScenesDraft.length} 场）的原创差异化边界与目标市场内容合规风险。`;
+                      }
+                      if (role === 'performance_growth_analyst') {
+                        return `请结合当前投放平台 ${feedbackPlatform}、变体 ${feedbackVariantId}（播放 ${feedbackViews || '待补录'}，3秒留存 ${feedbackRetention3s || '待补录'}%，完播 ${feedbackCompletion || '待补录'}%）给出回流归因与下一轮钩子迭代方向。`;
+                      }
+                      return `请以「${adaptMode}」模式，将《${baseTitle}》（主线：${loglineText}）面向 ${targetMarket}（${targetLang}，受众：${adaptAudience}）做深度文化本土化改写，突出前 3 秒钩子与情绪张力。`;
+                    }}
+                    buildContext={() => ({
+                      project_id: pid,
+                      target_market: targetMarket,
+                      target_lang: targetLang,
+                      adapt_mode: adaptMode,
+                      combo_count: comboCount,
+                    })}
+                    onApplyResult={(role, data) => {
+                      if (role === 'adaptation' && data.summary) {
+                        setEditLogline(data.summary);
+                      }
+                    }}
+                    applyLabel="填入改编主线"
+                  />
+                </div>
+              </section>
 
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      <label className="space-y-1">
-                        <span className="text-[11.5px] font-medium text-[var(--muted)]">新题材 / 主打商品</span>
-                        <input
-                          type="text"
-                          data-testid="viral-new-theme-input"
-                          value={newThemeOrProduct}
-                          onChange={(e) => setNewThemeOrProduct(e.target.value)}
-                          placeholder="如：民国悬疑 / 新中式茶饮"
-                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[11.5px] font-medium text-[var(--muted)]">新时空与场景设定</span>
-                        <input
-                          type="text"
-                          data-testid="viral-new-world-input"
-                          value={newWorldSetting}
-                          onChange={(e) => setNewWorldSetting(e.target.value)}
-                          placeholder="如：雨夜重庆老缆车站"
-                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[11.5px] font-medium text-[var(--muted)]">主角与对手关系（选填）</span>
-                        <input
-                          type="text"
-                          data-testid="viral-new-characters-input"
-                          value={newCharactersHint}
-                          onChange={(e) => setNewCharactersHint(e.target.value)}
-                          placeholder="如：古董修复师 vs 拍卖行女总裁"
-                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
-                        />
-                      </label>
+              {/* Breathable 2-Column Stage: Spacious Flex-1 Composer & Scene Canvas + 340px Calm Audit & Production Rail */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+                {/* Main Left/Center Stage (flex-1) */}
+                <div className="min-w-0 space-y-5">
+                  {/* Original Reconstruction Story Composer */}
+                  <section
+                    data-testid="viral-deep-brief-card"
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-5 shadow-2xs"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div>
+                        <h2 className="text-[15.5px] font-semibold tracking-tight text-[var(--text)]">
+                          原创故事重构台
+                        </h2>
+                        <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                          {recipeId
+                            ? `保留拆解骨架（${coverageInfo.label}）· 彻底重建新故事与角色`
+                            : `基于「${sourceProject?.title || '当前蓝本工程'}」节奏骨架，重写原创剧情与语境`}
+                        </p>
+                      </div>
+                      <span className="timecode text-[11.5px] text-[var(--muted)]">
+                        {targetMarket} · {targetLang} · {adaptAspect} · {adaptSeconds}s
+                      </span>
                     </div>
 
-                    {/* Collapsible Power Controls: Audience, Goal, Localization Switches & 6 Reconstruction Axes */}
-                    <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/70 px-3.5 py-2.5">
-                      <summary className="cursor-pointer select-none text-[12px] font-medium text-[var(--muted)] hover:text-[var(--text)]">
-                        高级设置：受众画像、重构维度（{reconstructAxes.length}/{DEEP_RECONSTRUCT_AXES.length}）与本地化选项
-                      </summary>
-                      <div className="mt-3 space-y-3 border-t border-[var(--border-subtle)] pt-3">
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <label className="space-y-1">
-                            <span className="font-medium text-[var(--muted)]">目标受众画像</span>
-                            <input
-                              type="text"
-                              value={adaptAudience}
-                              onChange={(e) => setAdaptAudience(e.target.value)}
-                              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--text)]"
-                            />
-                          </label>
-                          <div className="space-y-1">
-                            <span className="font-medium text-[var(--muted)]">核心投放目标</span>
-                            <div className="grid grid-cols-4 gap-1">
-                              {(
-                                [
-                                  ['completion_rate', '高完播'],
-                                  ['hook_3s', '3秒停留'],
-                                  ['conversion', '涨粉转化'],
-                                  ['brand_story', '品牌质感'],
-                                ] as const
-                              ).map(([gid, glbl]) => (
-                                <button
-                                  key={gid}
-                                  type="button"
-                                  onClick={() => setAdaptGoal(gid)}
-                                  className={`rounded-lg border py-1.5 text-[11px] font-medium transition-colors ${
-                                    adaptGoal === gid
-                                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
-                                      : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
-                                  }`}
-                                >
-                                  {glbl}
-                                </button>
-                              ))}
+                    <div className="mt-4 space-y-3.5">
+                      <label className="block space-y-1.5">
+                        <span className="text-[12px] font-medium text-[var(--text)]">
+                          新故事 / 新产品核心构想
+                        </span>
+                        <textarea
+                          rows={3}
+                          data-testid="viral-user-story-brief-input"
+                          value={userStoryBrief}
+                          onChange={(e) => setUserStoryBrief(e.target.value)}
+                          placeholder="写下你想拍的新故事、新产品或新题材，例如：改为赛博夜市里的旧钟表匠用一块倒走的怀表揭穿记忆黑市阴谋…"
+                          className="w-full resize-y rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--text)] outline-none transition focus:border-[var(--accent)] focus:bg-[var(--surface)]"
+                        />
+                      </label>
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        <label className="space-y-1">
+                          <span className="text-[11.5px] font-medium text-[var(--muted)]">新题材 / 主打商品</span>
+                          <input
+                            type="text"
+                            data-testid="viral-new-theme-input"
+                            value={newThemeOrProduct}
+                            onChange={(e) => setNewThemeOrProduct(e.target.value)}
+                            placeholder="如：民国悬疑 / 新中式茶饮"
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-1.5 text-[12px] text-[var(--text)] outline-none transition focus:border-[var(--accent)] focus:bg-[var(--surface)]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11.5px] font-medium text-[var(--muted)]">新时空与场景设定</span>
+                          <input
+                            type="text"
+                            data-testid="viral-new-world-input"
+                            value={newWorldSetting}
+                            onChange={(e) => setNewWorldSetting(e.target.value)}
+                            placeholder="如：雨夜重庆老缆车站"
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-1.5 text-[12px] text-[var(--text)] outline-none transition focus:border-[var(--accent)] focus:bg-[var(--surface)]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11.5px] font-medium text-[var(--muted)]">主角与对手关系（选填）</span>
+                          <input
+                            type="text"
+                            data-testid="viral-new-characters-input"
+                            value={newCharactersHint}
+                            onChange={(e) => setNewCharactersHint(e.target.value)}
+                            placeholder="如：古董修复师 vs 拍卖行女总裁"
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-1.5 text-[12px] text-[var(--text)] outline-none transition focus:border-[var(--accent)] focus:bg-[var(--surface)]"
+                          />
+                        </label>
+                      </div>
+
+                      {/* ONE Collapsible Progressive-Disclosure Panel for All Advanced 6-Axis & Delivery Constraints */}
+                      <details
+                        data-testid="viral-advanced-constraints-details"
+                        className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3.5 py-2.5 text-[12px]"
+                      >
+                        <summary className="flex cursor-pointer list-none select-none items-center justify-between gap-2 text-[var(--muted)] hover:text-[var(--text)]">
+                          <span className="flex items-center gap-1.5 font-medium text-[var(--text)]">
+                            <Settings2 className="h-3.5 w-3.5 text-[var(--muted)]" />
+                            <span>高级六轴与投放约束</span>
+                          </span>
+                          <span className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+                            <span className="timecode">
+                              {reconstructAxes.length}/{DEEP_RECONSTRUCT_AXES.length} 轴 · 算力上限 {adaptBudgetMin}m
+                            </span>
+                            <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                          </span>
+                        </summary>
+
+                        <div className="mt-3.5 space-y-3.5 border-t border-[var(--border-subtle)] pt-3.5">
+                          <div className="space-y-1.5">
+                            <div className="text-[11.5px] font-medium text-[var(--muted)]">六轴深度重构维度</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {DEEP_RECONSTRUCT_AXES.map((axis) => {
+                                const on = reconstructAxes.includes(axis.id);
+                                return (
+                                  <button
+                                    key={axis.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setReconstructAxes((prev) =>
+                                        prev.includes(axis.id)
+                                          ? prev.length > 1
+                                            ? prev.filter((x) => x !== axis.id)
+                                            : prev
+                                          : [...prev, axis.id],
+                                      )
+                                    }
+                                    className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                                      on
+                                        ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                                        : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                                    }`}
+                                  >
+                                    {on ? '✓ ' : '+ '}
+                                    {axis.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <label className="space-y-1">
+                              <span className="text-[11.5px] font-medium text-[var(--muted)]">目标受众画像</span>
+                              <input
+                                type="text"
+                                value={adaptAudience}
+                                onChange={(e) => setAdaptAudience(e.target.value)}
+                                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                              />
+                            </label>
+                            <div className="space-y-1">
+                              <span className="text-[11.5px] font-medium text-[var(--muted)]">核心投放目标</span>
+                              <div className="grid grid-cols-4 gap-1">
+                                {(
+                                  [
+                                    ['completion_rate', '高完播'],
+                                    ['hook_3s', '3秒停留'],
+                                    ['conversion', '涨粉转化'],
+                                    ['brand_story', '品牌质感'],
+                                  ] as const
+                                ).map(([gid, glbl]) => (
+                                  <button
+                                    key={gid}
+                                    type="button"
+                                    onClick={() => setAdaptGoal(gid)}
+                                    className={`rounded-lg border py-1.5 text-[11px] font-medium transition-colors ${
+                                      adaptGoal === gid
+                                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                                        : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                                    }`}
+                                  >
+                                    {glbl}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="text-[11.5px] font-medium text-[var(--muted)]">配音、口型与本地化选项</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                '多语种原生配音与口型同步',
+                                '双语硬字幕烧录',
+                                '文化背景与人名地名本地化',
+                                '保留原片视觉与角色设定',
+                                '自动剔除原片水印与字幕',
+                                '按当地合规尺度过滤台词',
+                              ].map((opt) => {
+                                const on = adaptConstraints.includes(opt);
+                                return (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    onClick={() =>
+                                      setAdaptConstraints((prev) =>
+                                        prev.includes(opt) ? prev.filter((x) => x !== opt) : [...prev, opt],
+                                      )
+                                    }
+                                    className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                                      on
+                                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--text)]'
+                                        : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                                    }`}
+                                  >
+                                    {on ? '✓ ' : '+ '}
+                                    {opt}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Compute Budget Hard Cap & Anti-Reskin Auto Rewrite Switches */}
+                          <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between text-[11.5px]">
+                                <span className="font-medium text-[var(--muted)]">单批算力预算上限</span>
+                                <span className="timecode font-semibold text-[var(--text)]">{adaptBudgetMin} 分钟</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={10}
+                                max={120}
+                                step={5}
+                                value={adaptBudgetMin}
+                                onChange={(e) => setAdaptBudgetMin(Number(e.target.value))}
+                                className="w-full accent-[var(--accent)]"
+                              />
+                              <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--text)]">
+                                <input
+                                  type="checkbox"
+                                  checked={enforceHardBudget}
+                                  onChange={(e) => setEnforceHardBudget(e.target.checked)}
+                                  className="accent-[var(--accent)]"
+                                />
+                                <span>超出预算上限时自动拦截（硬预算保护）</span>
+                              </label>
+                            </div>
+                            <div className="flex flex-col justify-center space-y-2">
+                              <label className="flex cursor-pointer items-start gap-2 text-[11.5px] text-[var(--text)]">
+                                <input
+                                  type="checkbox"
+                                  checked={autoRewriteOnReskin}
+                                  onChange={(e) => setAutoRewriteOnReskin(e.target.checked)}
+                                  className="mt-0.5 accent-[var(--accent)]"
+                                />
+                                <span>检测到换名洗稿风险时自动触发二轮深度重构</span>
+                              </label>
                             </div>
                           </div>
                         </div>
+                      </details>
 
-                        <div className="space-y-1.5">
-                          <div className="text-[11.5px] font-medium text-[var(--muted)]">深度重构维度</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {DEEP_RECONSTRUCT_AXES.map((axis) => {
-                              const on = reconstructAxes.includes(axis.id);
-                              return (
-                                <button
-                                  key={axis.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setReconstructAxes((prev) =>
-                                      prev.includes(axis.id)
-                                        ? prev.length > 1
-                                          ? prev.filter((x) => x !== axis.id)
-                                          : prev
-                                        : [...prev, axis.id],
-                                    )
-                                  }
-                                  className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
-                                    on
-                                      ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
-                                      : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
-                                  }`}
-                                >
-                                  {on ? '✓ ' : '+ '}
-                                  {axis.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <div className="text-[11.5px] font-medium text-[var(--muted)]">配音、口型与字幕选项</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {[
-                              '多语种原生配音与口型同步',
-                              '双语硬字幕烧录',
-                              '文化背景与人名地名本地化',
-                              '保留原片视觉与角色设定',
-                              '自动剔除原片水印与字幕',
-                              '按当地合规尺度过滤台词',
-                            ].map((opt) => {
-                              const on = adaptConstraints.includes(opt);
-                              return (
-                                <button
-                                  key={opt}
-                                  type="button"
-                                  onClick={() =>
-                                    setAdaptConstraints((prev) =>
-                                      prev.includes(opt) ? prev.filter((x) => x !== opt) : [...prev, opt],
-                                    )
-                                  }
-                                  className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
-                                    on
-                                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--text)]'
-                                      : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
-                                  }`}
-                                >
-                                  {on ? '✓ ' : '+ '}
-                                  {opt}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--text)]">
-                          <input
-                            type="checkbox"
-                            checked={autoRewriteOnReskin}
-                            onChange={(e) => setAutoRewriteOnReskin(e.target.checked)}
-                            className="accent-[var(--accent)]"
-                          />
-                          <span>检测到换名洗稿风险时自动触发二轮深度重构</span>
-                        </label>
+                      {/* Clean Primary Action Row */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <span className="text-[11.5px] text-[var(--muted)]">
+                          <strong className="font-medium text-[var(--text)]">{activeModeMeta.title}</strong> · {activeModeMeta.desc}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="viral-generate-adaptation-btn"
+                          disabled={adaptBusy}
+                          onClick={handleGenerateAdaptationScript}
+                          className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2 text-[13px] font-semibold disabled:opacity-60"
+                        >
+                          {adaptBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                          <span>{adaptBusy ? '正在重构与查重…' : '生成六轴深度原创剧本'}</span>
+                        </button>
                       </div>
-                    </details>
-
-                    {/* Primary Action Bar Right Inside First Screen */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <span className="text-[11.5px] text-[var(--muted)]">
-                        将按 <strong className="text-[var(--text)]">{targetMarket} · {adaptAspect} · {adaptSeconds}s</strong> 生成原创剧本与四维查重
-                      </span>
-                      <button
-                        type="button"
-                        disabled={adaptBusy}
-                        onClick={handleGenerateAdaptationScript}
-                        className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2 text-[13px] font-semibold disabled:opacity-60"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        <span>{adaptBusy ? '正在改写与查重…' : '生成原创改编剧本'}</span>
-                      </button>
                     </div>
-                  </div>
+                  </section>
 
-                  {/* Interactive Left-Skeleton vs Right-New-Shot Beat Mapper (X05-04 / X05-06) */}
+                  {/* Immediate Visual Results Area: Scene-by-Scene Beat Mapper + 1-Click Promote (Guided / Assisted / Manual / Auto) */}
                   {adaptedScript && (
-                    <ViralBeatMapperCard
-                      adaptationId={adaptationId}
-                      adpRevision={adpRevision}
-                      qaState={adpQaState}
-                      editLogline={editLogline}
-                      adaptAlternatives={adaptAlternatives}
-                      adaptScenesDraft={adaptScenesDraft}
-                      recipeTraits={sanitizedRecipeTraits}
-                      referencePacks={referencePacks}
-                      backendOnline={backendOnline}
-                      savingScript={savingScript}
-                      worldBible={worldBible}
-                      reconstructionMatrix={reconstructionMatrix}
-                      adaptedCharacters={adaptedCharacters}
-                      antiReskinAudit={antiReskinAudit}
-                      autoRewritten={autoRewritten}
-                      rewritingSceneIdx={rewritingSceneIdx}
-                      promotingMode={promotingMode}
-                      onEditLogline={setEditLogline}
-                      onScenesChange={setAdaptScenesDraft}
-                      onSaveAllChanges={handleSaveAllAdaptationEdits}
-                      onRewriteScene={handleRewriteAdaptationScene}
-                      onPromoteToProject={handlePromoteAdaptationToProject}
-                      onApplyAlternativeHook={(nextHook, label) => {
-                        setAdaptScenesDraft((prev) =>
-                          prev.map((sc, idx) => (idx === 0 ? { ...sc, purpose: nextHook } : sc)),
-                        );
-                        setToast(`已将方案 ${label} 应用至第 1 场开场，点击「保存全部修改」即可落库复检`);
-                      }}
-                    />
+                    <div className="space-y-2.5">
+                      <ViralBeatMapperCard
+                        adaptationId={adaptationId}
+                        adpRevision={adpRevision}
+                        qaState={adpQaState}
+                        editLogline={editLogline}
+                        adaptAlternatives={adaptAlternatives}
+                        adaptScenesDraft={adaptScenesDraft}
+                        recipeTraits={sanitizedRecipeTraits}
+                        referencePacks={referencePacks}
+                        backendOnline={backendOnline}
+                        savingScript={savingScript}
+                        worldBible={worldBible}
+                        reconstructionMatrix={reconstructionMatrix}
+                        adaptedCharacters={adaptedCharacters}
+                        antiReskinAudit={antiReskinAudit}
+                        autoRewritten={autoRewritten}
+                        rewritingSceneIdx={rewritingSceneIdx}
+                        promotingMode={promotingMode}
+                        onEditLogline={setEditLogline}
+                        onScenesChange={setAdaptScenesDraft}
+                        onSaveAllChanges={handleSaveAllAdaptationEdits}
+                        onRewriteScene={handleRewriteAdaptationScene}
+                        onPromoteToProject={handlePromoteAdaptationToProject}
+                        onApplyAlternativeHook={(nextHook, label) => {
+                          setAdaptScenesDraft((prev) =>
+                            prev.map((sc, idx) => (idx === 0 ? { ...sc, purpose: nextHook } : sc)),
+                          );
+                          setToast(`已将方案 ${label} 应用至第 1 场开场，点击「保存全部修改」即可落库复检`);
+                        }}
+                      />
+                      {adaptationId && backendOnline && (
+                        <div className="flex items-center justify-end px-1">
+                          <button
+                            type="button"
+                            data-testid="viral-promote-manual-btn"
+                            disabled={Boolean(promotingMode)}
+                            onClick={() => void handlePromoteAdaptationToProject('manual')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-1.5 text-[11.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-50"
+                          >
+                            {promotingMode === 'manual' ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Film className="h-3 w-3" />
+                            )}
+                            <span>{promotingMode === 'manual' ? '正在建项…' : '或直接转入专业手动剪辑台'}</span>
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
-                </section>
+                </div>
 
-                {/* Collapsible Step 2: Multi-Variant Batch Production Matrix (Auto-opens after script is ready) */}
-                <details
-                  open={Boolean(adaptedScript || variants.length > 0)}
-                  className="surface-card p-5"
-                >
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
-                    <span className="text-[14.5px] font-semibold text-[var(--text)]">多版本批量变体生产（共享中段镜头）</span>
-                    <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)]">
-                      {comboCount} 组变体 · 省算力 {estReusePct}%
-                    </span>
-                  </summary>
-                  <div className="mt-4 space-y-4 border-t border-[var(--border-subtle)] pt-4">
-                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <div className="text-[12px] font-medium text-[var(--muted)]">前 3 秒黄金钩子（多选组合）</div>
+                {/* Slim Right Audit & Production Rail (340px, Calm & Progressive) */}
+                <aside className="w-full space-y-3.5 lg:sticky lg:top-4">
+                  {/* Top: Compact 原创度安全摘要 + 1-Click AI 合规深度复审 */}
+                  <section
+                    data-testid="viral-ai-compliance-verify-card"
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 shadow-2xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text)]">
+                        <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
+                        <span>原创度安全摘要</span>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                          !similarityReport
+                            ? 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                            : simIsWarn
+                              ? 'bg-[var(--error)]/12 text-[var(--error)]'
+                              : simIsIncomplete
+                                ? 'bg-[var(--surface-raised)] text-[var(--text)]'
+                                : 'bg-[var(--success)]/12 text-[var(--success)]'
+                        }`}
+                      >
+                        {!similarityReport
+                          ? '待生成校验'
+                          : simIsWarn
+                            ? `高相似拦截 (${maxSimPct ?? '--'}%)`
+                            : simIsIncomplete
+                              ? '待成片补测'
+                              : `通过 · 相似 ${maxSimPct ?? 0}%`}
+                      </span>
+                    </div>
+
+                    {similarityReport ? (
+                      <div className="mt-3 space-y-2">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {auditRows.map((row) => (
+                            <div
+                              key={row.key}
+                              className="flex items-center justify-between rounded-lg bg-[var(--bg)]/70 px-2.5 py-1.5 text-[11px]"
+                            >
+                              <span className="text-[var(--muted)]">{row.shortLabel}</span>
+                              <span
+                                className={`timecode font-semibold ${
+                                  row.isRowWarn
+                                    ? 'text-[var(--error)]'
+                                    : row.measured
+                                      ? 'text-[var(--text)]'
+                                      : 'text-[var(--muted-dim)]'
+                                }`}
+                              >
+                                {row.measured ? `${row.origPct}%` : '待测'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <details className="group text-[11.5px]">
+                          <summary className="flex cursor-pointer list-none items-center justify-between py-0.5 text-[var(--muted)] hover:text-[var(--text)]">
+                            <span>查看逐维原创度细项</span>
+                            <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
+                          </summary>
+                          <div className="mt-2 space-y-2 border-t border-[var(--border-subtle)] pt-2">
+                            {auditRows.map((row) => (
+                              <div key={row.key} className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-[var(--text)]">{row.label}</span>
+                                  <span className={`timecode ${row.isRowWarn ? 'text-[var(--error)]' : 'text-[var(--muted)]'}`}>
+                                    {row.measured ? `${row.origPct}% 原创` : '待成片实测'}
+                                  </span>
+                                </div>
+                                <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-raised)]">
+                                  <div
+                                    style={{ width: `${row.measured && row.origPct !== null ? Math.max(8, row.origPct) : 14}%` }}
+                                    className={`h-full rounded-full transition-all ${
+                                      !row.measured
+                                        ? 'bg-[var(--border)]'
+                                        : row.isRowWarn
+                                          ? 'bg-[var(--error)]'
+                                          : 'bg-[var(--success)]'
+                                    }`}
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--muted)]">
+                        生成剧本后自动执行台词、节拍、画面、声画与反换名洗稿校验。
+                      </p>
+                    )}
+
+                    {simIsWarn && (
+                      <div className="mt-2.5 rounded-xl border border-[var(--error)]/35 bg-[var(--error)]/8 px-3 py-2 text-[11px] leading-relaxed text-[var(--error)]">
+                        已触发高相似拦截：请在左侧修改主线或单场改写，保存复检通过后再批量投产。
+                      </div>
+                    )}
+
+                    {/* Integrated 1-Click AI 合规深度复审 Strip */}
+                    <div className="mt-3.5 border-t border-[var(--border-subtle)] pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] text-[var(--muted)]">
+                          版权水印词与海外红线复核
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="viral-ai-compliance-verify-btn"
+                          disabled={complianceBusy}
+                          title={
+                            complianceBusy
+                              ? '正在调用原创合规审核官执行复审…'
+                              : '调用独立原创合规审核官对当前改编剧本做因果、原创边界与平台规范深度复审'
+                          }
+                          onClick={() => void handleRunAiComplianceVerify()}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-50"
+                        >
+                          {complianceBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                          <span>{complianceBusy ? '复审中…' : 'AI 合规深度复审'}</span>
+                        </button>
+                      </div>
+
+                      {complianceResult && (() => {
+                        const vUp = String(complianceResult.verdict || '').toUpperCase();
+                        const verdictLabel =
+                          vUp === 'PASS'
+                            ? '复审通过'
+                            : vUp === 'BLOCK'
+                              ? '合规拦截'
+                              : vUp === 'DEFERRED_NO_LIVE_AI'
+                                ? '基础通过 · 待连在线 AI'
+                                : '建议人工复核';
+                        return (
+                          <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3 text-[11.5px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-[var(--text)]">复审结论</span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                                  vUp === 'PASS'
+                                    ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                                    : vUp === 'BLOCK'
+                                      ? 'bg-[var(--error)]/15 text-[var(--error)]'
+                                      : 'bg-[var(--surface-raised)] text-[var(--text)]'
+                                }`}
+                              >
+                                {verdictLabel}
+                              </span>
+                            </div>
+                            {(complianceResult.findings || []).length > 0 && (
+                              <ul className="space-y-1 text-[11px] text-[var(--muted)]">
+                                {complianceResult.findings.map((f, idx) => (
+                                  <li key={idx} className="flex items-start gap-1.5">
+                                    <span
+                                      className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                                        f.severity === 'block'
+                                          ? 'bg-[var(--error)]'
+                                          : f.severity === 'warning'
+                                            ? 'bg-[var(--muted)]'
+                                            : 'bg-[var(--success)]'
+                                      }`}
+                                    />
+                                    <span className="text-[var(--text)]">{f.detail || f.check}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </section>
+
+                  {/* Collapsible 1: 批量多语变体量产 (Hidden until needed or variants running) */}
+                  <details
+                    open={variants.length > 0}
+                    data-testid="viral-batch-production-details"
+                    className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] shadow-2xs transition-colors open:border-[var(--border)]"
+                  >
+                    <summary className="flex cursor-pointer list-none select-none items-center justify-between gap-2 px-4 py-3 text-[13px] font-semibold text-[var(--text)]">
+                      <span className="flex items-center gap-1.5">
+                        <Globe2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>批量多语变体量产</span>
+                      </span>
+                      <span className="flex items-center gap-1.5 text-[11px] font-normal text-[var(--muted)]">
+                        <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text)]">
+                          {comboCount} 组 · 省 {estReusePct}%
+                        </span>
+                        <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                      </span>
+                    </summary>
+
+                    <div className="space-y-3.5 border-t border-[var(--border-subtle)] px-4 pb-4 pt-3 text-[12px]">
+                      <div className="space-y-1.5">
+                        <div className="text-[11.5px] font-medium text-[var(--muted)]">前 3 秒黄金钩子</div>
                         <div className="flex flex-wrap gap-1.5">
                           {hookPool.map((h) => {
                             const on = selectedHooks.includes(h);
@@ -4186,10 +4552,10 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                                     prev.includes(h) ? (prev.length > 1 ? prev.filter((x) => x !== h) : prev) : [...prev, h],
                                   )
                                 }
-                                className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
+                                className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
                                   on
-                                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)] font-medium'
-                                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                                    ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
                                 }`}
                               >
                                 {h}
@@ -4199,8 +4565,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <div className="text-[12px] font-medium text-[var(--muted)]">结尾反转与互动引导（多选组合）</div>
+                      <div className="space-y-1.5">
+                        <div className="text-[11.5px] font-medium text-[var(--muted)]">结尾反转与引导</div>
                         <div className="flex flex-wrap gap-1.5">
                           {endingPool.map((e) => {
                             const on = selectedEndings.includes(e);
@@ -4213,10 +4579,10 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                                     prev.includes(e) ? (prev.length > 1 ? prev.filter((x) => x !== e) : prev) : [...prev, e],
                                   )
                                 }
-                                className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
+                                className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
                                   on
-                                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)] font-medium'
-                                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                                    ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
                                 }`}
                               >
                                 {e}
@@ -4225,321 +4591,215 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                           })}
                         </div>
                       </div>
-                    </div>
 
-                    <div className="space-y-1.5">
-                      <div className="text-[12px] font-medium text-[var(--muted)]">多语种同步变体</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {matrixLangPool.map((lg) => {
-                          const on = selectedMatrixLangs.includes(lg);
-                          return (
-                            <button
-                              key={lg}
-                              type="button"
-                              onClick={() =>
-                                setSelectedMatrixLangs((prev) => (prev.includes(lg) ? prev.filter((x) => x !== lg) : [...prev, lg]))
-                              }
-                              className={`timecode rounded-full border px-3 py-1 text-[11.5px] transition-colors ${
-                                on
-                                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)] font-medium'
-                                  : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
-                              }`}
-                            >
-                              {on ? '✓ ' : '+ '}
-                              {lg}
-                            </button>
-                          );
-                        })}
+                      <div className="space-y-1.5">
+                        <div className="text-[11.5px] font-medium text-[var(--muted)]">多语种同步变体</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {matrixLangPool.map((lg) => {
+                            const on = selectedMatrixLangs.includes(lg);
+                            return (
+                              <button
+                                key={lg}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedMatrixLangs((prev) => (prev.includes(lg) ? prev.filter((x) => x !== lg) : [...prev, lg]))
+                                }
+                                className={`timecode rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                                  on
+                                    ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                                }`}
+                              >
+                                {on ? '✓ ' : '+ '}
+                                {lg}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.3fr_1fr]">
-                      <div className="rounded-xl bg-[var(--surface-raised)] p-3.5 text-[12px]">
+                      <div className="rounded-xl bg-[var(--surface-raised)]/80 p-3 text-[11.5px]">
                         <div className="mb-1.5 flex items-center justify-between">
-                          <span className="font-medium text-[var(--text)]">共享中段镜头复用率</span>
-                          <span className="timecode font-semibold text-[var(--success)]">{estReusePct}% 算力节省</span>
+                          <span className="font-medium text-[var(--text)]">共享中段镜头复用</span>
+                          <span className="timecode font-semibold text-[var(--success)]">省 {estReusePct}% 算力</span>
                         </div>
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]">
                           <div style={{ width: `${Math.max(12, estReusePct)}%` }} className="h-full rounded-full bg-[var(--accent)] transition-all" />
                         </div>
                         <div className="mt-1.5 text-[11px] text-[var(--muted)]">
-                          {comboCount} 组视频仅需生成 {uniqueSlots} 个独立镜头（原需 {totalSlots} 个）。
+                          {comboCount} 组仅生成 {uniqueSlots} 镜（原 {totalSlots} 镜）· 预算上限 {adaptBudgetMin}m
                         </div>
                       </div>
 
-                      <div className="flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5 text-[12px]">
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium text-[var(--text)]">单批算力预算上限</span>
-                          <span className="timecode font-semibold text-[var(--text)]">{adaptBudgetMin} 分钟</span>
+                      {isSimilarityBlocked && (
+                        <div className="rounded-xl border border-[var(--error)]/35 bg-[var(--error)]/8 px-3 py-2 text-[11px] text-[var(--error)]">
+                          原创查重拦截中：请先改写并保存复检通过后再展开批量生产。
                         </div>
-                        <input
-                          type="range"
-                          min={10}
-                          max={120}
-                          step={5}
-                          value={adaptBudgetMin}
-                          onChange={(e) => setAdaptBudgetMin(Number(e.target.value))}
-                          className="my-1.5 w-full accent-[var(--accent)]"
-                        />
-                        <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[var(--muted)]">
-                          <input
-                            type="checkbox"
-                            checked={enforceHardBudget}
-                            onChange={(e) => setEnforceHardBudget(e.target.checked)}
-                            className="accent-[var(--accent)]"
-                          />
-                          <span>超出预算上限时自动拦截</span>
-                        </label>
-                      </div>
-                    </div>
+                      )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 px-4 py-3">
-                      <div className="text-[12px] text-[var(--muted)]">
-                        {isSimilarityBlocked ? (
-                          <span className="font-medium text-[var(--error)]">原创查重拦截中：请先改写并保存复检通过后再展开批量生产</span>
-                        ) : (
-                          <>
-                            已配置 <strong className="timecode text-[var(--text)]">{comboCount} 组变体</strong> · 预计节省{' '}
-                            <strong className="timecode text-[var(--success)]">{estReusePct}%</strong> 算力
-                          </>
-                        )}
-                      </div>
                       <button
                         type="button"
                         disabled={batchBusy || isSimilarityBlocked}
                         title={
                           isSimilarityBlocked
-                            ? '当前原创查重未通过，请先在上方改写分场台词并保存复检后再投产'
+                            ? '当前原创查重未通过，请先在左侧改写分场台词并保存复检后再投产'
                             : batchBusy
                               ? '正在编译多版本拍摄计划并派发，请稍候'
                               : '批准已审剧本并按共享中段镜头方案展开批量生产'
                         }
                         onClick={handleRunAdaptAndBatch}
-                        className="btn-iris flex shrink-0 items-center gap-2 rounded-full px-5 py-2 text-[12.5px] font-semibold disabled:opacity-50"
+                        className="btn-iris flex w-full items-center justify-center gap-1.5 rounded-full py-2 text-[12px] font-semibold disabled:opacity-50"
                       >
-                        <Globe2 className="h-3.5 w-3.5" />
-                        <span>
-                          {batchBusy
-                            ? '正在编译并派发…'
-                            : `批准并展开 ${comboCount} 组批量生产`}
-                        </span>
+                        {batchBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe2 className="h-3.5 w-3.5" />}
+                        <span>{batchBusy ? '正在编译并派发…' : `批准并展开 ${comboCount} 组批量生产`}</span>
                       </button>
+
+                      {variants.length > 0 && (
+                        <div className="pt-1 [&_.grid]:!grid-cols-1">
+                          <ViralBatchRunPanel
+                            prodRunId={prodRunId || ''}
+                            prodRunState={prodRunState}
+                            variants={variants}
+                            selectedVariantIds={selectedVariantIds}
+                            onTogglePickVariant={(vid) =>
+                              setSelectedVariantIds((prev) => (prev.includes(vid) ? prev.filter((x) => x !== vid) : [...prev, vid]))
+                            }
+                            onRunCommand={handleBatchRunCmd}
+                            onOpenInNle={handleOpenVariantInNle}
+                          />
+                        </div>
+                      )}
                     </div>
+                  </details>
 
-                    {variants.length > 0 && (
-                      <ViralBatchRunPanel
-                        prodRunId={prodRunId || ''}
-                        prodRunState={prodRunState}
-                        variants={variants}
-                        selectedVariantIds={selectedVariantIds}
-                        onTogglePickVariant={(vid) =>
-                          setSelectedVariantIds((prev) => (prev.includes(vid) ? prev.filter((x) => x !== vid) : [...prev, vid]))
-                        }
-                        onRunCommand={handleBatchRunCmd}
-                        onOpenInNle={handleOpenVariantInNle}
-                      />
-                    )}
-                  </div>
-                </details>
-              </div>
+                  {/* Collapsible 2: 变体赛马数据回流与胜率排行 (Hidden until needed) */}
+                  <details
+                    data-testid="viral-feedback-loop-details"
+                    className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] shadow-2xs transition-colors open:border-[var(--border)]"
+                  >
+                    <summary className="flex cursor-pointer list-none select-none items-center justify-between gap-2 px-4 py-3 text-[13px] font-semibold text-[var(--text)]">
+                      <span className="flex items-center gap-1.5">
+                        <BarChart3 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>变体赛马数据回流与胜率排行</span>
+                      </span>
+                      <span className="flex items-center gap-1.5 text-[11px] font-normal text-[var(--muted)]">
+                        {topWinningFactors.length > 0 && (
+                          <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px]">
+                            {topWinningFactors.length} 因子
+                          </span>
+                        )}
+                        <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                      </span>
+                    </summary>
 
-              {/* Right: Clean Originality Check + Compliance Verify + Collapsible Post-Publish Feedback */}
-              <div className="space-y-4">
-                <ViralOriginalityAuditCard similarityReport={similarityReport} qaState={adpQaState} />
+                    <div className="space-y-3 border-t border-[var(--border-subtle)] px-4 pb-4 pt-3 text-[12px]">
+                      {variants.length > 0 && (
+                        <label className="block space-y-1 text-[11.5px]">
+                          <span className="font-medium text-[var(--muted)]">选择回流变体</span>
+                          <select
+                            value={feedbackVariantId}
+                            onChange={(e) => setFeedbackVariantId(e.target.value)}
+                            className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+                          >
+                            {variants.map((v) => {
+                              const vid = String(v.variant_id);
+                              const asgn = (v.assignments as Record<string, unknown> | undefined) || {};
+                              return (
+                                <option key={vid} value={vid}>
+                                  {vid} · {Object.values(asgn).join(' / ')}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </label>
+                      )}
 
-                <section
-                  data-testid="viral-ai-compliance-verify-card"
-                  className="surface-card space-y-3 p-4 text-[12px]"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
-                      <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-                      <span>AI 合规深度复审</span>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="viral-ai-compliance-verify-btn"
-                      disabled={complianceBusy}
-                      title={
-                        complianceBusy
-                          ? '正在调用原创合规审核官执行复审…'
-                          : '调用独立原创合规审核官对当前改编剧本做因果、原创边界与平台规范深度复审'
-                      }
-                      onClick={() => void handleRunAiComplianceVerify()}
-                      className="btn-iris flex items-center gap-1 rounded-full px-3.5 py-1 text-[11.5px] font-medium disabled:opacity-50"
-                    >
-                      {complianceBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-                      <span>{complianceBusy ? '复审中…' : '执行复审'}</span>
-                    </button>
-                  </div>
-                  <p className="text-[11.5px] text-[var(--muted)]">
-                    排查版权水印词、剧情结构相似度与目标市场投放规范。
-                  </p>
-                  {complianceResult && (() => {
-                    const vUp = String(complianceResult.verdict || '').toUpperCase();
-                    const verdictLabel =
-                      vUp === 'PASS'
-                        ? '复审通过'
-                        : vUp === 'BLOCK'
-                          ? '合规拦截'
-                          : vUp === 'DEFERRED_NO_LIVE_AI'
-                            ? '基础规则通过（待连在线 AI 深审）'
-                            : '建议人工复核';
-                    return (
-                      <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-[var(--text)]">审核结论</span>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
-                              vUp === 'PASS'
-                                ? 'bg-[var(--success)]/15 text-[var(--success)]'
-                                : vUp === 'BLOCK'
-                                  ? 'bg-[var(--error)]/15 text-[var(--error)]'
-                                  : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                      <div className="grid grid-cols-4 gap-1">
+                        {(['TikTok', 'Shorts', 'Reels', '抖音'] as const).map((pl) => (
+                          <button
+                            key={pl}
+                            type="button"
+                            onClick={() => setFeedbackPlatform(pl)}
+                            className={`rounded-lg border py-1.5 text-[11px] font-medium transition-colors ${
+                              feedbackPlatform === pl
+                                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
                             }`}
                           >
-                            {verdictLabel}
-                          </span>
-                        </div>
-                        {(complianceResult.findings || []).length > 0 && (
-                          <ul className="space-y-1 text-[11.5px] text-[var(--muted)]">
-                            {complianceResult.findings.map((f, idx) => (
-                              <li key={idx} className="flex items-start gap-1.5">
-                                <span
-                                  className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
-                                    f.severity === 'block'
-                                      ? 'bg-[var(--error)]'
-                                      : f.severity === 'warning'
-                                        ? 'bg-[var(--warning)]'
-                                        : 'bg-[var(--success)]'
-                                  }`}
-                                />
-                                <span className="text-[var(--text)]">{f.detail || f.check}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </section>
-
-                <details className="surface-card p-4">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[13.5px] font-semibold text-[var(--text)]">
-                    <span className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
-                      <span>发布后数据回流与胜率记录</span>
-                    </span>
-                    <span className="text-[11px] font-normal text-[var(--muted)]">展开</span>
-                  </summary>
-                  <div className="mt-3 space-y-3 border-t border-[var(--border-subtle)] pt-3">
-                    {variants.length > 0 && (
-                      <label className="block space-y-1 text-[11.5px]">
-                        <span className="font-medium text-[var(--muted)]">选择回流变体</span>
-                        <select
-                          value={feedbackVariantId}
-                          onChange={(e) => setFeedbackVariantId(e.target.value)}
-                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px]"
-                        >
-                          {variants.map((v) => {
-                            const vid = String(v.variant_id);
-                            const asgn = (v.assignments as Record<string, unknown> | undefined) || {};
-                            return (
-                              <option key={vid} value={vid}>
-                                {vid} · {Object.values(asgn).join(' / ')}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </label>
-                    )}
-
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {(['TikTok', 'Shorts', 'Reels', '抖音'] as const).map((pl) => (
-                        <button
-                          key={pl}
-                          type="button"
-                          onClick={() => setFeedbackPlatform(pl)}
-                          className={`rounded-lg border py-1.5 text-[11.5px] font-medium transition-colors ${
-                            feedbackPlatform === pl
-                              ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
-                              : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
-                          }`}
-                        >
-                          {pl}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 text-[11.5px]">
-                      <label className="space-y-1">
-                        <span className="text-[var(--muted)]">24h 播放</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={feedbackViews}
-                          onChange={(e) => setFeedbackViews(e.target.value)}
-                          placeholder="18400"
-                          className="timecode w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[var(--muted)]">3s 留存 %</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={feedbackRetention3s}
-                          onChange={(e) => setFeedbackRetention3s(e.target.value)}
-                          placeholder="68"
-                          className="timecode w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[var(--muted)]">完播率 %</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={feedbackCompletion}
-                          onChange={(e) => setFeedbackCompletion(e.target.value)}
-                          placeholder="48"
-                          className="timecode w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px]"
-                        />
-                      </label>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleSubmitFeedback}
-                      className="btn-iris w-full rounded-full py-2 text-[12.5px] font-medium"
-                    >
-                      记录 {feedbackPlatform} 变体表现并更新权重
-                    </button>
-
-                    {feedbackReceipt && (
-                      <div className="rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 px-3 py-2 text-[11.5px] text-[var(--text)]">
-                        {feedbackReceipt}
-                      </div>
-                    )}
-
-                    {topWinningFactors.length > 0 && (
-                      <div className="space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[11.5px]">
-                        <div className="font-semibold text-[var(--text)]">高胜率因子排行</div>
-                        {topWinningFactors.map((tf) => (
-                          <div key={tf.factor} className="flex items-center justify-between text-[var(--muted)]">
-                            <span className="truncate text-[var(--text)]">{tf.factor}</span>
-                            <span className="timecode shrink-0">
-                              均播 {Math.round(tf.avg_views).toLocaleString()} ({tf.count}次)
-                            </span>
-                          </div>
+                            {pl}
+                          </button>
                         ))}
                       </div>
-                    )}
-                  </div>
-                </details>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <label className="space-y-1">
+                          <span className="text-[var(--muted)]">24h 播放</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={feedbackViews}
+                            onChange={(e) => setFeedbackViews(e.target.value)}
+                            placeholder="18400"
+                            className="timecode w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[var(--muted)]">3s 留存 %</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={feedbackRetention3s}
+                            onChange={(e) => setFeedbackRetention3s(e.target.value)}
+                            placeholder="68"
+                            className="timecode w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[var(--muted)]">完播率 %</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={feedbackCompletion}
+                            onChange={(e) => setFeedbackCompletion(e.target.value)}
+                            placeholder="48"
+                            className="timecode w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+                          />
+                        </label>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleSubmitFeedback}
+                        className="btn-iris w-full rounded-full py-2 text-[12px] font-medium"
+                      >
+                        记录 {feedbackPlatform} 变体表现并更新权重
+                      </button>
+
+                      {feedbackReceipt && (
+                        <div className="rounded-xl border border-[var(--success)]/35 bg-[var(--success)]/10 px-3 py-2 text-[11px] text-[var(--text)]">
+                          {feedbackReceipt}
+                        </div>
+                      )}
+
+                      {topWinningFactors.length > 0 && (
+                        <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[11px]">
+                          <div className="font-semibold text-[var(--text)]">高胜率因子排行</div>
+                          {topWinningFactors.map((tf) => (
+                            <div key={tf.factor} className="flex items-center justify-between gap-2 text-[var(--muted)]">
+                              <span className="truncate text-[var(--text)]">{tf.factor}</span>
+                              <span className="timecode shrink-0">
+                                均播 {Math.round(tf.avg_views).toLocaleString()} ({tf.count}次)
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                </aside>
               </div>
-            </div>
             </div>
           );
         })()}

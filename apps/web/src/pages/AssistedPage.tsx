@@ -25,6 +25,7 @@ import {
   RotateCcw,
   SkipBack,
   SkipForward,
+  Sliders,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -32,6 +33,7 @@ import {
   Unlock,
   Upload,
   User,
+  UserCheck,
   Volume2,
   VolumeX,
   Wand2,
@@ -53,7 +55,7 @@ import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
-import { isBackendProjectId, useStudioStore } from '@/store/useStudioStore';
+import { isBackendProjectId, useStudioStore, type StudioObjectPackData } from '@/store/useStudioStore';
 import type { DirectorMessage, RealTakeItem, ShotItem } from '@/lib/types';
 
 interface TakeCandidate {
@@ -71,8 +73,19 @@ interface CharacterBibleItem {
   appearance: string;
   costume: string;
   voice: string;
+  expression?: string;
   packType?: 'character' | 'scene' | 'product' | 'style';
+  rawPack?: StudioObjectPackData;
 }
+
+const VOICE_PRESET_LABELS: Record<string, string> = {
+  cool_female: '清冷女声',
+  warm_narrator: '温柔旁白',
+  steady_male: '沉稳男声',
+  youth_bright: '少年清亮',
+  noir_deep: '低沉悬疑',
+  anchor_clear: '清晰口播',
+};
 
 const DEFAULT_CHARACTERS: CharacterBibleItem[] = [];
 
@@ -301,6 +314,9 @@ export const AssistedPage: React.FC = () => {
     reorderShots,
     submitShotGenerate,
     openStudioDrawer,
+    inspectStudioObject,
+    selectedStudioObject,
+    studioObjectsVersion,
     activeShotId,
     setActiveShotId,
     sharedPlayheadFrame,
@@ -402,13 +418,32 @@ export const AssistedPage: React.FC = () => {
                   : '风格预设',
           appearance: String(pk.description || '已在参考资产包锁定视觉特征'),
           costume: String(attrs.costume || pk.description || '随参考包保持一致'),
-          voice: '跟随项目配音设定',
+          voice: attrs.voice_profile ? String(attrs.voice_profile) : '跟随项目配音设定',
+          expression: attrs.default_expression ? String(attrs.default_expression) : undefined,
           packType: pType,
+          rawPack: {
+            id: String(pk.id),
+            project_id: pk.project_id ? String(pk.project_id) : project.id,
+            pack_type: pType,
+            name: String(pk.name || '未命名设定'),
+            description: pk.description ? String(pk.description) : '',
+            ref_asset_ids: Array.isArray(pk.ref_asset_ids)
+              ? (pk.ref_asset_ids as unknown[]).map((x) => String(x || '')).filter(Boolean)
+              : [],
+            ref_weights:
+              pk.ref_weights && typeof pk.ref_weights === 'object'
+                ? (pk.ref_weights as Record<string, number>)
+                : {},
+            attributes: attrs,
+            shot_states: Array.isArray(pk.shot_states)
+              ? (pk.shot_states as Array<{ shot_label: string; wardrobe: string; expression: string; note: string }>)
+              : [],
+          },
         });
       }
       setCharacters(merged);
     });
-  }, [backendOnline, project?.id, rightTab]);
+  }, [backendOnline, project?.id, rightTab, studioObjectsVersion]);
 
   // Adaptive real-time job polling: 4s when jobs are active, 18s when idle, paused in background tabs
   useEffect(() => {
@@ -894,26 +929,23 @@ export const AssistedPage: React.FC = () => {
   return (
     <AppShell inWorkspace>
       <div
-        className={`mx-auto flex min-h-[calc(100vh-56px)] max-w-[1840px] flex-col gap-3 px-4 pt-3 md:px-6 ${
-          dockIsActive ? 'pb-24' : 'pb-5'
+        className={`flex min-h-[calc(100vh-48px)] flex-col overflow-hidden bg-[var(--bg)] lg:h-[calc(100vh-48px)] ${
+          dockIsActive ? 'pb-20' : ''
         }`}
       >
-        {/* Slim Single-Row Header: Title + Inline Collapsible AI Crew Pill + Rollback & Pro Editor */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-[19px] font-semibold tracking-tight text-[var(--text)]">AI 导演 · 对话式创作</h1>
-                <span className="hidden truncate rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11.5px] text-[var(--muted)] sm:inline-block">
-                  《{project.title}》
-                </span>
-              </div>
-            </div>
-
+        {/* Ultra-Slim 40px Single Hairline Stage Bar (Zero stacked header under AppShell) */}
+        <div className="flex min-h-[40px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)]/85 px-3.5 py-1 text-[12px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-tight text-[var(--text)]">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>AI 导演工作台</span>
+            </span>
+            <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
             <WorkstationAgentStrip
               compact
               station="assisted_director"
               projectId={project.id}
+              className="!rounded-lg !border-[var(--border-subtle)] !bg-[var(--bg)]/60 !py-0.5"
               agents={[
                 { role: 'director', label: '总导演调度', actionLabel: '总导演拆解', hint: '结合当前镜头与连续性锁定，提出调度与叙事升级方案' },
                 { role: 'character_designer', label: '角色服装圣经', actionLabel: '角色定妆锁', hint: '审查并补全出场角色的外貌、服装与跨镜锚点' },
@@ -960,14 +992,14 @@ export const AssistedPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => toggleLockTag('跨镜角色与光影锁')}
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition-colors ${
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                 continuityLocks.includes('跨镜角色与光影锁') || continuityLocks.length > 0
-                  ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--text)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)]'
+                  ? 'bg-[var(--accent-soft)] text-[var(--text)]'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
               title="开启后 AI 导演提案自动保持跨镜角色外貌、服装与影调一致"
             >
@@ -985,7 +1017,7 @@ export const AssistedPage: React.FC = () => {
                   ? '撤销上一次 AI 方案采纳，恢复改前镜头序列'
                   : '当前处于初始版本，采纳导演方案或修改镜头后才可撤销回滚'
               }
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-40"
+              className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:bg-[var(--surface-raised)] disabled:opacity-40"
             >
               <Undo2 className="h-3.5 w-3.5" />
               <span>撤销回滚</span>
@@ -993,20 +1025,57 @@ export const AssistedPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => navigate(`/projects/${project.id}/manual`)}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+              data-testid="ai-shot-inspector-btn"
+              disabled={!activeShot}
+              title={
+                activeShot
+                  ? '原地打开镜头操控台（局部精修、末帧续写、配音口型、4K 超分或存为角色包）'
+                  : '请先新增或选中一个镜头再打开镜头操控台'
+              }
+              onClick={() => {
+                if (!activeShot) return;
+                inspectStudioObject({
+                  kind: 'shot',
+                  id: activeShot.id,
+                  projectId: project.id,
+                  title: activeShot.title,
+                  prompt: activeShot.prompt,
+                  assetId: activeShotAssetId,
+                  previewUrl: activeShotPreviewUrl,
+                  mime: activeTake?.mime || undefined,
+                  status: activeShot.status,
+                  locked: activeShot.locked,
+                  durationFrames: activeShot.duration_frames,
+                });
+              }}
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition disabled:opacity-40 ${
+                activeShot && selectedStudioObject?.kind === 'shot' && selectedStudioObject.id === activeShot.id
+                  ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                  : 'bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]'
+              }`}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <Sliders className="h-3 w-3" />
+              <span>镜头操控台</span>
+            </button>
+
+            <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+
+            <button
+              type="button"
+              onClick={() => navigate(`/projects/${project.id}/manual`)}
+              className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-medium text-[var(--muted)] transition hover:bg-[var(--surface-raised)] hover:text-[var(--text)]"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
               <span>专业精剪</span>
             </button>
           </div>
         </div>
 
-        {/* 3-Column Cinema Director Cockpit (Aligned with 03_AI辅助.png · Maximized Central Video Monitor) */}
-        <div className="grid min-h-[500px] flex-1 grid-cols-1 gap-3.5 lg:h-[calc(100vh-204px)] lg:grid-cols-[172px_1fr_396px] xl:grid-cols-[184px_1fr_420px]">
+        {/* True Edge-to-Edge 3-Pane CapCut / Runway Hairline Workspace (Zero box-in-box borders) */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-0 lg:grid-cols-[188px_1fr_388px] xl:grid-cols-[204px_1fr_412px]">
           {/* Left Shot Filmstrip (FIRST <aside> inside <main>, first span.timecode = shots.length) */}
-          <aside className="surface-card flex flex-row gap-2.5 overflow-x-auto p-2.5 lg:h-full lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
-            <div className="flex shrink-0 items-center justify-between px-1 text-[12px] font-semibold text-[var(--muted)]">
+          <aside className="studio-pane flex flex-row gap-2 overflow-x-auto border-b border-[var(--border-subtle)] p-2.5 lg:h-full lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:border-b-0 lg:border-r">
+            <div className="flex shrink-0 items-center justify-between px-1 pb-0.5 text-[11.5px] font-semibold text-[var(--muted)]">
               <span>镜头列表</span>
               <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">{shots.length}</span>
             </div>
@@ -1046,16 +1115,17 @@ export const AssistedPage: React.FC = () => {
             <button
               type="button"
               onClick={() => addShot(project.id)}
-              className="flex shrink-0 items-center justify-center gap-1 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-raised)]/70 px-3 py-2 text-[12px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] lg:mt-auto lg:w-full"
+              className="flex shrink-0 items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg)]/60 px-3 py-2 text-[12px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] lg:mt-auto lg:w-full"
             >
               <Plus className="h-3.5 w-3.5" />
               <span className="whitespace-nowrap">新增镜头</span>
             </button>
           </aside>
 
-          {/* Center Maximized Unobstructed Broadcast Monitor + Sleek Single-Row Transport & Director Tools */}
-          <section className="surface-card flex flex-col overflow-hidden p-3 lg:h-full">
-            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-[320px] flex-1 items-center justify-center overflow-hidden rounded-[14px]">
+          {/* Center Maximized Unobstructed Broadcast Monitor + Integrated Transport & Bottom Sequence Rail */}
+          <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg)] lg:h-full">
+            <div className="flex min-h-[180px] flex-1 flex-col p-2.5 pb-2">
+            <div ref={previewWrapRef} className="cinema-monitor relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl">
               {hasActiveAssistedJobs && livePreview.activeJobId && livePreview.activeJobId !== 'preview-paused' && (
                 <LiveSamplingOverlay preview={livePreview} shotId={activeShot?.id} />
               )}
@@ -1152,9 +1222,10 @@ export const AssistedPage: React.FC = () => {
                 </div>
               )}
             </div>
+            </div>
 
-            {/* Clean Single-Row Transport + Focused Director Tool Strip (Below Monitor, Never Covering Footage) */}
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 px-0.5 text-[12px] text-[var(--muted)]">
+            {/* Clean Single-Row Hairline Transport + Focused Director Tool Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface)]/75 px-3.5 py-2 text-[12px] text-[var(--muted)]">
               {/* Left: Transport Scrub Bar */}
               <div className="flex min-w-[220px] flex-1 items-center gap-2.5">
                 <button
@@ -1352,7 +1423,7 @@ export const AssistedPage: React.FC = () => {
 
             {/* Object-Oriented Shot Contextual Action Strip (Directly below monitor, zero page leave!) */}
             {activeShot && (
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface)]/50 px-3.5 py-1.5">
                 <ContextualActionBar
                   compact
                   projectId={project.id}
@@ -1374,7 +1445,7 @@ export const AssistedPage: React.FC = () => {
 
             {/* Inline Collapsible Drawers (Only Rendered When Actively Opened) */}
             {cloudFlowOpen && activeShot && (
-              <div className="mt-2.5 space-y-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
+              <div className="max-h-[220px] shrink-0 space-y-2 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3.5 py-2.5 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
                     <Cloud className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -1469,7 +1540,7 @@ export const AssistedPage: React.FC = () => {
             )}
 
             {quickEditOpen && activeShot && (
-              <div data-testid="ai-quick-edit-drawer" className="mt-2.5 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3 text-[12px]">
+              <div data-testid="ai-quick-edit-drawer" className="max-h-[220px] shrink-0 space-y-2 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3.5 py-2.5 text-[12px]">
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_165px]">
                   <input
                     type="text"
@@ -1516,7 +1587,7 @@ export const AssistedPage: React.FC = () => {
 
             {/* Multi-Take Candidate Comparison Drawer */}
             {takesOpen && (
-              <div data-testid="ai-takes-compare-drawer" className="mt-2.5 space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-raised)] p-3 text-[12px]">
+              <div data-testid="ai-takes-compare-drawer" className="max-h-[240px] shrink-0 space-y-2.5 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3.5 py-2.5 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-[var(--text)]">
                     {activeShot ? `镜头 ${safeIdx + 1} · 多 Take 候选对比挑选` : '多 Take 候选对比挑选'}
@@ -1625,9 +1696,9 @@ export const AssistedPage: React.FC = () => {
             )}
           </section>
 
-          {/* Right Pure Conversational Panel: AI 导演 | 角色与世界观 | 版本历史 */}
-          <aside className="surface-card flex min-h-[380px] flex-col overflow-hidden p-3.5 lg:h-full">
-            <div className="mb-2.5 flex shrink-0 items-center gap-1 rounded-xl bg-[var(--bg)] p-1 text-[12px]">
+          {/* Right Edge-to-Edge Conversational Panel: AI 导演 | 角色与世界观 | 版本历史 */}
+          <aside className="studio-pane flex min-h-[380px] flex-col overflow-hidden border-t border-[var(--border-subtle)] lg:h-full lg:border-l lg:border-t-0">
+            <div className="flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[12px]">
               {[
                 { id: 'chat', label: 'AI 导演', icon: Sparkles },
                 { id: 'bible', label: '角色与世界观', icon: BookOpen },
@@ -1641,7 +1712,7 @@ export const AssistedPage: React.FC = () => {
                     type="button"
                     data-testid={`ai-right-tab-${t.id}`}
                     onClick={() => setRightTab(t.id as 'chat' | 'bible' | 'history')}
-                    className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 font-medium transition-colors ${
+                    className={`flex flex-1 items-center justify-center gap-1 rounded-md py-1.5 font-medium transition-colors ${
                       active ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
                     }`}
                   >
@@ -1653,7 +1724,7 @@ export const AssistedPage: React.FC = () => {
             </div>
 
             {rightTab === 'chat' && (
-              <>
+              <div className="flex min-h-0 flex-1 flex-col p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--bg)] p-0.5 text-[11px]">
                     <button
@@ -1970,81 +2041,194 @@ export const AssistedPage: React.FC = () => {
                   </button>
                 </div>
                 </div>
-              </>
+              </div>
             )}
 
             {rightTab === 'bible' && (
-              <div className="flex flex-1 flex-col gap-3 overflow-y-auto text-[12.5px]">
+              <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3 text-[12.5px]">
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
                   <div className="font-semibold text-[var(--text)]">跨集角色、服装与音色锁</div>
                   <p className="mt-1 text-[11.5px] text-[var(--muted)]">
                     无需跳页即可核对并锁定全系列人物外形、服装与声线，AI 导演提案与单镜重拍将自动遵循。
                   </p>
                 </div>
-                {characters.map((ch) => (
-                  <div key={ch.id} className="space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[var(--text)]">
-                        {ch.name} <span className="text-[11px] font-normal text-[var(--muted)]">· {ch.role}</span>
-                      </span>
-                      <span className="flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] text-[var(--accent)]">
-                        <Lock className="h-2.5 w-2.5" />
-                        已锁
-                      </span>
-                    </div>
-                    <div className="text-[11.5px] text-[var(--muted)]">形象：{ch.appearance}</div>
-                    <div className="text-[11.5px] text-[var(--muted)]">服装：{ch.costume}</div>
-                    <div className="text-[11.5px] text-[var(--muted)]">音色：{ch.voice}</div>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const mention = `@${ch.name} `;
-                          setChatInput((prev) => (prev.endsWith(mention) ? prev : `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${mention}`));
-                          setRightTab('chat');
-                          setToast(`已将 @${ch.name} 引用填入导演对话`, 'info');
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                {(() => {
+                  const savedSettingsChars = Array.isArray((project.settings as Record<string, unknown> | undefined)?.characters)
+                    ? ((project.settings as Record<string, unknown>).characters as Array<Record<string, unknown>>)
+                    : [];
+                  return characters.map((ch) => {
+                    const savedMeta = savedSettingsChars.find(
+                      (sc) =>
+                        String(sc.id || '').trim() === String(ch.id || '').trim() ||
+                        String(sc.name || '').trim().toLowerCase() === ch.name.trim().toLowerCase(),
+                    );
+                    const effectiveCostume =
+                      (savedMeta?.costume ? String(savedMeta.costume).trim() : '') || ch.costume;
+                    const effectiveVoiceRaw =
+                      (savedMeta?.voice ? String(savedMeta.voice).trim() : '') || ch.voice;
+                    const effectiveExpression =
+                      (savedMeta?.expression ? String(savedMeta.expression).trim() : '') || ch.expression;
+                    const charKeyId = ch.id || ch.name;
+                    const isInspectingThis =
+                      (selectedStudioObject?.kind === 'character_bible' &&
+                        (selectedStudioObject.id === charKeyId || selectedStudioObject.name === ch.name)) ||
+                      (selectedStudioObject?.kind === 'pack' &&
+                        ch.rawPack &&
+                        selectedStudioObject.id === ch.rawPack.id);
+
+                    return (
+                      <div
+                        key={ch.id}
+                        className={`space-y-1 rounded-xl border bg-[var(--surface-raised)] p-3 transition ${
+                          isInspectingThis
+                            ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/35'
+                            : 'border-[var(--border-subtle)]'
+                        }`}
                       >
-                        <AtSign className="h-3 w-3" />
-                        <span>@ 引用进导演对话</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openStudioDrawer('image', {
-                            shotId: activeShot?.id,
-                            promptPrefill: `角色定妆照：${ch.name}（${ch.role}），外观：${ch.appearance}，服装：${ch.costume}，电影棚拍半身肖像，干净中性背景，面部清晰且跨镜一致`,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
-                      >
-                        <ImageIcon className="h-3 w-3" />
-                        <span>AI 生成定妆照</span>
-                      </button>
-                      {(!ch.packType || ch.packType === 'character') && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!backendOnline) {
-                              setToast(`已登记角色「${ch.name}」专属形象模型训练请求（连接主控端后执行）`);
-                              return;
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-[var(--text)]">
+                            {ch.name} <span className="text-[11px] font-normal text-[var(--muted)]">· {ch.role}</span>
+                          </span>
+                          <span className="flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] text-[var(--accent)]">
+                            <Lock className="h-2.5 w-2.5" />
+                            已锁
+                          </span>
+                        </div>
+                        <div className="text-[11.5px] text-[var(--muted)]">形象：{ch.appearance}</div>
+                        <div className="text-[11.5px] text-[var(--muted)]">服装：{effectiveCostume}</div>
+                        <div className="text-[11.5px] text-[var(--muted)]">
+                          音色：{VOICE_PRESET_LABELS[effectiveVoiceRaw] || effectiveVoiceRaw}
+                          {effectiveExpression ? ` · 表情：${effectiveExpression}` : ''}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                          <button
+                            type="button"
+                            data-testid={`assisted-char-inspector-btn-${charKeyId}`}
+                            title="在导演工作台右侧原地微调锁脸强度、服装造型、专属声线与演出表情"
+                            onClick={() => {
+                              if (ch.rawPack) {
+                                inspectStudioObject({
+                                  kind: 'pack',
+                                  id: ch.rawPack.id,
+                                  packType: ch.rawPack.pack_type,
+                                  name: ch.rawPack.name,
+                                  projectId: project.id,
+                                  pack: ch.rawPack,
+                                });
+                                return;
+                              }
+                              const existingSettingsChars = Array.isArray(
+                                (project.settings as Record<string, unknown> | undefined)?.characters,
+                              )
+                                ? ((project.settings as Record<string, unknown>).characters as Array<Record<string, unknown>>)
+                                : [];
+                              const alreadyPresent = existingSettingsChars.some(
+                                (c) =>
+                                  String(c.id || c.name || '') === charKeyId ||
+                                  String(c.name || '') === ch.name,
+                              );
+                              if (!alreadyPresent) {
+                                useStudioStore.setState((s) => ({
+                                  projects: s.projects.map((p) =>
+                                    p.id === project.id
+                                      ? {
+                                          ...p,
+                                          settings: {
+                                            ...p.settings,
+                                            characters: [
+                                              ...existingSettingsChars,
+                                              {
+                                                id: charKeyId,
+                                                name: ch.name,
+                                                role: ch.role,
+                                                appearance: ch.appearance,
+                                                costume: effectiveCostume,
+                                                voice: effectiveVoiceRaw,
+                                                ...(effectiveExpression ? { expression: effectiveExpression } : {}),
+                                              },
+                                            ],
+                                          },
+                                        }
+                                      : p,
+                                  ),
+                                }));
+                              }
+                              inspectStudioObject({
+                                kind: 'character_bible',
+                                id: charKeyId,
+                                name: ch.name,
+                                role: ch.role,
+                                appearance: ch.appearance,
+                                costume: effectiveCostume,
+                                voice: effectiveVoiceRaw,
+                                expression: effectiveExpression,
+                                projectId: project.id,
+                              });
+                            }}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                              isInspectingThis
+                                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                                : 'border-[var(--accent)]/60 bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]'
+                            }`}
+                          >
+                            <UserCheck className="h-3 w-3" />
+                            <span>
+                              {ch.rawPack && ch.rawPack.pack_type !== 'character'
+                                ? '对象操控台'
+                                : '人物操控台（锁脸/服装/声线/表情）'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const mention = `@${ch.name} `;
+                              setChatInput((prev) => (prev.endsWith(mention) ? prev : `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${mention}`));
+                              setRightTab('chat');
+                              setToast(`已将 @${ch.name} 引用填入导演对话`, 'info');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                          >
+                            <AtSign className="h-3 w-3" />
+                            <span>@ 引用进导演对话</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openStudioDrawer('image', {
+                                shotId: activeShot?.id,
+                                promptPrefill: `角色定妆照：${ch.name}（${ch.role}），外观：${ch.appearance}，服装：${effectiveCostume}，电影棚拍半身肖像，干净中性背景，面部清晰且跨镜一致`,
+                              })
                             }
-                            try {
-                              const res = await narralumeApi.trainCharacterLora(ch.id, 500);
-                              setToast(`已为角色「${ch.name}」派发专属身份模型训练任务（状态：${String(res.state || 'queued')}）`);
-                            } catch (err) {
-                              setToast(`专属模型训练提示：${formatApiError(err)}`);
-                            }
-                          }}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                        >
-                          训练角色专属身份模型
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                          >
+                            <ImageIcon className="h-3 w-3" />
+                            <span>AI 生成定妆照</span>
+                          </button>
+                          {(!ch.packType || ch.packType === 'character') && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!backendOnline) {
+                                  setToast(`已登记角色「${ch.name}」专属形象模型训练请求（连接主控端后执行）`);
+                                  return;
+                                }
+                                try {
+                                  const res = await narralumeApi.trainCharacterLora(ch.id, 500);
+                                  setToast(`已为角色「${ch.name}」派发专属身份模型训练任务（状态：${String(res.state || 'queued')}）`);
+                                } catch (err) {
+                                  setToast(`专属模型训练提示：${formatApiError(err)}`);
+                                }
+                              }}
+                              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                            >
+                              训练角色专属身份模型
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
                 <div className="mt-auto space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
                   <div className="text-[12px] font-medium text-[var(--text)]">新增跨集角色锁</div>
                   <input
@@ -2069,7 +2253,7 @@ export const AssistedPage: React.FC = () => {
             )}
 
             {rightTab === 'history' && (
-              <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto text-[12.5px]">
+              <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3 text-[12.5px]">
                 <div className="flex items-center gap-1 rounded-lg bg-[var(--bg)] p-0.5 text-[11px]">
                   <button
                     type="button"
@@ -2251,8 +2435,8 @@ export const AssistedPage: React.FC = () => {
           </Dialog.Portal>
         </Dialog.Root>
 
-        {/* Clean Single Bottom Sequence & Generate Bar (Aligned with 03_AI辅助.png · Zero Duplicate Track Stack) */}
-        <div className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        {/* Flush Edge-to-Edge Bottom Sequence & Generate Bar (Zero floating card gap) */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2">
           <div className="flex items-center gap-2">
             <button
               type="button"

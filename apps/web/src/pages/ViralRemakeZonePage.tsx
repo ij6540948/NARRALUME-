@@ -86,13 +86,14 @@ export const ViralRemakeZonePage: React.FC = () => {
 
   return (
     <AppShell>
-      <div data-testid="viral-remake-zone-page" className="mx-auto max-w-[1440px] space-y-4 px-4 py-4 md:px-8">
-        {/* Single Compact Studio Header + Slim 5-Tab Bar (Zero Bulky 5-Card Wall) */}
-        <header className="space-y-3 border-b border-[var(--border-subtle)] pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-[19px] font-semibold tracking-tight text-[var(--text)]">爆款复刻</h1>
-              <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] p-1 text-[12px]">
+      <div data-testid="viral-remake-zone-page" className="mx-auto max-w-[1440px] space-y-4 px-4 pb-8 pt-1.5 md:px-8">
+        {/* Frameless 44px Single-Row Studio Header (Zero Heavy Pill Clutter) */}
+        <header className="border-b border-[var(--border-subtle)]">
+          <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <div className="flex flex-wrap items-center gap-4">
+              <h1 className="text-[15px] font-semibold tracking-tight text-[var(--text)]">爆款复刻</h1>
+              <span className="hidden h-3.5 w-px bg-[var(--border)] sm:inline-block" />
+              <nav aria-label="爆款复刻工作区" className="flex flex-wrap items-center gap-1">
                 {VIRAL_ENTRIES.map((entry) => {
                   const Icon = entry.icon;
                   const active = activeView === entry.id;
@@ -103,10 +104,10 @@ export const ViralRemakeZonePage: React.FC = () => {
                       data-testid={`media-tab-${entry.id}`}
                       onClick={() => selectView(entry.id)}
                       title={entry.desc}
-                      className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-medium transition-colors ${
+                      className={`relative flex h-[44px] items-center gap-1.5 whitespace-nowrap px-2.5 text-[12.5px] transition-colors ${
                         active
-                          ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-2xs'
-                          : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                          ? 'font-semibold text-[var(--text)] after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[var(--accent)]'
+                          : 'font-medium text-[var(--muted)] hover:text-[var(--text)]'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" />
@@ -114,16 +115,16 @@ export const ViralRemakeZonePage: React.FC = () => {
                     </button>
                   );
                 })}
-              </div>
+              </nav>
             </div>
             <button
               type="button"
               data-testid="viral-guide-toggle-btn"
               onClick={() => setShowGuide((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors ${
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors ${
                 showGuide
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+                  ? 'bg-[var(--accent-soft)] text-[var(--text)]'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -136,17 +137,17 @@ export const ViralRemakeZonePage: React.FC = () => {
           {showGuide && (
             <div
               data-testid="viral-beginner-guide"
-              className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 md:grid-cols-3 lg:grid-cols-6"
+              className="mb-3 grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5 md:grid-cols-3 lg:grid-cols-6"
             >
               {BEGINNER_SIX_STEPS.map((st) => (
                 <button
                   key={st.step}
                   type="button"
                   onClick={() => selectView(st.view)}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5 text-left transition hover:border-[var(--accent)]"
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5 text-left transition hover:border-[var(--border)] hover:bg-[var(--surface-raised)]/50"
                 >
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="timecode font-semibold text-[var(--accent)]">STEP {st.step}</span>
+                  <div className="flex items-center justify-between text-[10.5px]">
+                    <span className="timecode font-semibold text-[var(--muted)]">STEP {st.step}</span>
                   </div>
                   <div className="mt-1 text-[12.5px] font-semibold text-[var(--text)]">{st.title}</div>
                   <div className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{st.detail}</div>

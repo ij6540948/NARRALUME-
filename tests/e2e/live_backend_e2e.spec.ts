@@ -237,25 +237,30 @@ test.describe('NARRALUME Real Live-Backend Full-Stack E2E', () => {
     await page.getByTestId('auto-consistency-check-btn').click();
     await expect(page.getByTestId('auto-consistency-result')).toBeVisible();
 
-    // Global accessibility landmarks, skip link, keyboard shortcuts (Ctrl+K, ?), i18n toggle & collapsible Task Drawer
+    // Global accessibility landmarks, skip link, keyboard shortcuts (Ctrl+K, ?), i18n toggle & collapsible Task Drawer via clean Workspace Menu
     await expect(page.getByTestId('skip-to-main-link')).toBeAttached();
     await expect(page.locator('main[role="main"]')).toBeVisible();
+    await page.getByTestId('workspace-menu-btn').click();
     await page.getByTestId('topbar-command-btn').click();
     await expect(page.getByTestId('command-palette-modal')).toBeVisible();
     await page.keyboard.press('Escape');
 
+    await page.getByTestId('workspace-menu-btn').click();
     await page.getByTestId('topbar-help-btn').click();
     await expect(page.getByTestId('shortcuts-help-modal')).toBeVisible();
     await page.keyboard.press('Escape');
 
+    await page.getByTestId('workspace-menu-btn').click();
     await page.getByTestId('topbar-tasks-btn').click();
     await expect(page.getByTestId('collapsible-task-drawer')).toBeVisible();
-    await page.getByTestId('topbar-tasks-btn').click();
+    await page.keyboard.press('Escape');
 
+    await page.getByTestId('workspace-menu-btn').click();
     await page.getByTestId('locale-toggle').click();
     await expect(page.getByTestId('locale-toggle')).toContainText('EN');
     await page.getByTestId('locale-toggle').click();
     await expect(page.getByTestId('locale-toggle')).toContainText('中');
+    await page.keyboard.press('Escape');
 
     // Settings (5 clean category tabs): Models & Queue Ops, 30-Agent Brain Panel, Diagnostics & Portable Backup
     await page.goto(`${LIVE_URL}/settings?tab=models`, { waitUntil: 'networkidle' });

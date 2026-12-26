@@ -17,6 +17,7 @@ import {
   Music,
   Scissors,
   Search,
+  SlidersHorizontal,
   Sparkles,
   SplitSquareHorizontal,
   Square,
@@ -119,7 +120,17 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   onAddToRefPack,
 }) => {
   const navigate = useNavigate();
-  const { projects, backendOnline, setToast, openStudioDrawer, appendClipToTrack } = useStudioStore();
+  const {
+    projects,
+    backendOnline,
+    setToast,
+    openStudioDrawer,
+    appendClipToTrack,
+    selectedStudioObject,
+    inspectStudioObject,
+    closeObjectInspector,
+    studioObjectsVersion,
+  } = useStudioStore();
   const [assets, setAssets] = useState<LibraryAsset[]>([]);
   const [knownCollections, setKnownCollections] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -226,7 +237,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   useEffect(() => {
     loadAssets(semanticMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backendOnline, mimeFilter, collectionFilter, onlyFavorites]);
+  }, [backendOnline, mimeFilter, collectionFilter, onlyFavorites, studioObjectsVersion]);
 
   useEffect(() => {
     const closeMenu = () => setContextMenu(null);
@@ -316,6 +327,21 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     }
   };
 
+  const handleInspectAsset = (asset: LibraryAsset) => {
+    inspectStudioObject({
+      kind: 'asset',
+      id: asset.id,
+      mediaKind: getAssetKind(asset),
+      name: formatCleanAssetTitle(asset),
+      previewUrl: getAssetMediaUrl(asset),
+      mime: asset.mime,
+      projectId: asset.project_id || projectId,
+      tags: asset.tags,
+      collection: asset.collection,
+      favorite: asset.favorite,
+    });
+  };
+
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
@@ -331,6 +357,9 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     }
     if (!backendOnline) {
       if (action === 'delete') {
+        if (selectedStudioObject?.kind === 'asset' && selectedIds.includes(selectedStudioObject.id)) {
+          closeObjectInspector();
+        }
         setAssets((prev) => prev.filter((a) => !selectedIds.includes(a.id)));
         setSelectedIds([]);
         setToast('已删除选中素材', 'success');
@@ -355,6 +384,9 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
             : `已批量更新 ${res.affected_count} 项素材`,
         'success',
       );
+      if (action === 'delete' && selectedStudioObject?.kind === 'asset' && selectedIds.includes(selectedStudioObject.id)) {
+        closeObjectInspector();
+      }
       setSelectedIds([]);
       setBatchTagInput('');
       setBatchCollectionInput('');
@@ -384,6 +416,9 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     }
     const target = pendingDelete.asset;
     if (!backendOnline) {
+      if (selectedStudioObject?.kind === 'asset' && selectedStudioObject.id === target.id) {
+        closeObjectInspector();
+      }
       setAssets((prev) => prev.filter((x) => x.id !== target.id));
       setSelectedIds((prev) => prev.filter((id) => id !== target.id));
       setToast('已移除本地预览素材', 'success');
@@ -391,6 +426,9 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     }
     try {
       await narralumeApi.batchAssets({ asset_ids: [target.id], action: 'delete' });
+      if (selectedStudioObject?.kind === 'asset' && selectedStudioObject.id === target.id) {
+        closeObjectInspector();
+      }
       setSelectedIds((prev) => prev.filter((id) => id !== target.id));
       setToast('已删除素材记录', 'success');
       await loadAssets();
@@ -564,6 +602,14 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
       ];
     }
 
+    const inspectEntry: AssetActionEntry = {
+      id: 'open-inspector',
+      label: '打开专属操控台',
+      desc: '在右侧原地展开精修、超分、转存对象与时间线调度',
+      icon: <SlidersHorizontal className="h-3.5 w-3.5" />,
+      run: () => handleInspectAsset(asset),
+    };
+
     const management: AssetActionEntry[] = [
       {
         id: 'mgr-lightbox',
@@ -603,18 +649,19 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
       },
     ];
 
-    return { creation, management };
+    return { creation: [inspectEntry, ...creation], management };
   };
 
   const buildDropdownItems = (asset: LibraryAsset): StudioDropdownMenuItem[] => {
     const { creation, management } = buildAssetActionGroups(asset);
     const items: StudioDropdownMenuItem[] = [];
-    creation.forEach((entry) => {
+    creation.forEach((entry, idx) => {
       items.push({
         id: entry.id,
         label: entry.label,
         desc: entry.desc,
         icon: entry.icon,
+        separatorBefore: idx === 1,
         onSelect: entry.run,
       });
     });
@@ -1147,6 +1194,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
           <div data-testid="asset-grid-view" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visibleAssets.slice(0, visibleLimit).map((a) => {
               const checked = selectedIds.includes(a.id);
+              const isInspected = selectedStudioObject?.kind === 'asset' && selectedStudioObject.id === a.id;
               const isVisual = a.mime.startsWith('image/') || a.mime.startsWith('video/');
               const thumb = a.thumb_url || (isVisual && a.content_url ? a.content_url : null);
               const friendlyTitle = formatCleanAssetTitle(a);
@@ -1156,18 +1204,29 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
               return (
                 <div
                   key={a.id}
+                  data-testid={`asset-card-${a.id}`}
+                  onClick={() => handleInspectAsset(a)}
+                  onDoubleClick={() => setLightboxAsset(a)}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setContextMenu({ x: e.clientX, y: e.clientY, asset: a });
                   }}
-                  className={`surface-card group relative overflow-hidden transition-all ${
-                    checked ? 'ring-2 ring-[var(--accent)]' : 'hover:border-[var(--accent)]/60'
+                  className={`surface-card group relative cursor-pointer overflow-hidden transition-all ${
+                    isInspected
+                      ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/25 shadow-sm'
+                      : checked
+                        ? 'ring-2 ring-[var(--accent)]'
+                        : 'hover:border-[var(--accent)]/60'
                   }`}
                 >
                   {/* Top-left selection checkbox */}
                   <button
                     type="button"
-                    onClick={() => toggleSelect(a.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSelect(a.id);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
                     aria-label={`选择 ${friendlyTitle}`}
                     className={`absolute left-2.5 top-2.5 z-20 rounded-md p-1 transition ${
                       checked ? 'bg-white text-[#111318] shadow' : 'bg-black/60 text-white/90 hover:bg-black/80'
@@ -1179,14 +1238,18 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                   {/* Top-right quick lightbox + full Object-First action menu (···) */}
                   <div
                     className={`absolute right-2.5 top-2.5 z-20 flex items-center gap-1 transition-opacity ${
-                      isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                      isMenuOpen || isInspected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
                     }`}
                     onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
                   >
                     <button
                       type="button"
-                      onClick={() => setLightboxAsset(a)}
-                      title="全屏预览与标签编辑"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLightboxAsset(a);
+                      }}
+                      title="全屏预览与标签编辑（或双击卡片）"
                       aria-label="全屏预览"
                       className="rounded-md bg-black/65 p-1.5 text-white/90 backdrop-blur-xs transition hover:bg-black/85"
                     >
@@ -1204,7 +1267,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                         <button
                           type="button"
                           aria-label={`更多操作：${friendlyTitle}`}
-                          title="展开全部 AI 创作与管理能力"
+                          title="打开专属操控台或展开全部 AI 创作与管理能力"
                           className="rounded-md bg-black/65 p-1.5 text-white/90 backdrop-blur-xs transition hover:bg-black/85"
                         >
                           <MoreHorizontal className="h-3.5 w-3.5" />
@@ -1217,8 +1280,12 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                   <div
                     role="button"
                     tabIndex={0}
-                    onClick={() => setLightboxAsset(a)}
-                    onKeyDown={(e) => e.key === 'Enter' && setLightboxAsset(a)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleInspectAsset(a);
+                      }
+                    }}
                     className="relative flex aspect-[16/10] w-full cursor-pointer items-center justify-center overflow-hidden bg-[#151515]"
                   >
                     {thumb ? (
@@ -1244,6 +1311,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                     <div
                       data-testid={`asset-card-quick-actions-${a.id}`}
                       onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
                       className={`absolute inset-x-0 bottom-0 z-10 flex items-center gap-1.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2.5 pb-2.5 pt-7 transition-opacity ${
                         isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
                       }`}
@@ -1275,7 +1343,15 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                       <div className="truncate text-[13px] font-medium text-[var(--text)]" title={a.original_name}>
                         {friendlyTitle}
                       </div>
-                      {a.favorite ? <Star className="h-3.5 w-3.5 shrink-0 fill-[var(--accent)] text-[var(--accent)]" /> : null}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {isInspected && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                            <SlidersHorizontal className="h-2.5 w-2.5" />
+                            <span>操控台</span>
+                          </span>
+                        )}
+                        {a.favorite ? <Star className="h-3.5 w-3.5 shrink-0 fill-[var(--accent)] text-[var(--accent)]" /> : null}
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1 text-[10.5px] text-[var(--muted)]">
                       <span className="rounded-full bg-[var(--bg)] px-2 py-0.5">{a.collection || '未分类素材'}</span>
@@ -1323,29 +1399,50 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {visibleAssets.map((a) => {
                 const checked = selectedIds.includes(a.id);
+                const isInspected = selectedStudioObject?.kind === 'asset' && selectedStudioObject.id === a.id;
                 const quickActions = getPrimaryHoverActions(a);
                 return (
                   <tr
                     key={a.id}
-                    onClick={() => setLightboxAsset(a)}
+                    onClick={() => handleInspectAsset(a)}
+                    onDoubleClick={() => setLightboxAsset(a)}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       setContextMenu({ x: e.clientX, y: e.clientY, asset: a });
                     }}
-                    className="cursor-pointer hover:bg-[var(--surface-raised)]/40"
+                    className={`cursor-pointer transition-colors ${
+                      isInspected
+                        ? 'bg-[var(--accent-soft)]/55 ring-1 ring-inset ring-[var(--accent)]/40'
+                        : 'hover:bg-[var(--surface-raised)]/40'
+                    }`}
                   >
-                    <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <td
+                      className="px-3 py-2.5"
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    >
                       <input type="checkbox" checked={checked} onChange={() => toggleSelect(a.id)} />
                     </td>
                     <td className="px-3 py-2.5 font-medium text-[var(--text)]">
-                      <button
-                        type="button"
-                        onClick={() => setLightboxAsset(a)}
-                        title={a.original_name}
-                        className="hover:text-[var(--accent)]"
-                      >
-                        {formatCleanAssetTitle(a)}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleInspectAsset(a);
+                          }}
+                          title={`${a.original_name}（单击在右侧打开操控台，双击全屏预览）`}
+                          className="truncate text-left hover:text-[var(--accent)]"
+                        >
+                          {formatCleanAssetTitle(a)}
+                        </button>
+                        {isInspected && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                            <SlidersHorizontal className="h-2.5 w-2.5" />
+                            <span>操控台</span>
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-3 py-2.5 text-[var(--muted)]">
                       <span className="rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px]">{getAssetMediaKindLabel(a.mime)}</span>
@@ -1360,7 +1457,11 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                         ))}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                    <td
+                      className="px-3 py-2.5 text-right"
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    >
                       <div className="inline-flex items-center gap-1.5">
                         {quickActions.map((act) => (
                           <button
@@ -1374,6 +1475,15 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                             <span>{act.label}</span>
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => setLightboxAsset(a)}
+                          title="全屏预览与标签编辑"
+                          aria-label={`全屏预览：${formatCleanAssetTitle(a)}`}
+                          className="rounded-lg border border-[var(--border)] p-1 text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
+                        </button>
                         <StudioDropdownMenu
                           align="end"
                           side="bottom"

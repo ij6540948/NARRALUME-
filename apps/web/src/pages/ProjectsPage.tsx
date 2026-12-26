@@ -43,6 +43,15 @@ function getModeLabel(mode?: string): string {
   return MODE_OPTIONS.find((m) => m.id === mode)?.label || '引导制作';
 }
 
+const PROJECT_FALLBACK_ART = [
+  '/studio-art/cinema-coast-hero.jpg',
+  '/studio-art/cinema-rain-drama.jpg',
+  '/studio-art/cinema-brand-gallery.jpg',
+  '/studio-art/cinema-portrait-actress.jpg',
+  '/studio-art/cinema-scifi-station.jpg',
+  '/studio-art/cinema-wuxia-inn.jpg',
+] as const;
+
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
   const { projects, createProjectFromPrompt, selectProject, bootstrap, backendOnline, setToast } = useStudioStore();
@@ -446,9 +455,10 @@ export const ProjectsPage: React.FC = () => {
             </div>
           ) : (
             <div data-testid="projects-grid" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {filteredProjects.map((p) => {
+              {filteredProjects.map((p, idx) => {
                 const lastMode: CreationMode = p.active_mode || 'guided';
                 const isCompleted = p.status === 'completed';
+                const resolvedCover = p.cover_url || p.shots?.[0]?.preview_url || PROJECT_FALLBACK_ART[idx % PROJECT_FALLBACK_ART.length];
 
                 const overflowItems: StudioDropdownMenuItem[] = [
                   {
@@ -517,7 +527,7 @@ export const ProjectsPage: React.FC = () => {
                       onKeyDown={(e) => e.key === 'Enter' && void handleOpenProject(p, lastMode)}
                       className="relative aspect-[16/9] w-full cursor-pointer overflow-hidden bg-[#151515]"
                     >
-                      <MediaPreview src={p.cover_url} alt={p.title} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
+                      <MediaPreview src={resolvedCover} alt={p.title} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
                       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-gradient-to-b from-black/65 to-transparent p-2.5 text-[10.5px]">
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-0.5 font-medium text-white backdrop-blur-xs">
                           <span className={`h-1.5 w-1.5 rounded-full ${isCompleted ? 'bg-[var(--success)]' : 'bg-[var(--accent)]'}`} />

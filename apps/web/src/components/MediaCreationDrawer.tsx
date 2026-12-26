@@ -426,6 +426,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       } else if (sub === 'video') {
         setStudioTab('video');
         setVideoMode('generate');
+      } else if (sub === 'audio_tts') {
+        setStudioTab('audio');
+        setAudioOp('tts');
       } else if (sub === 'audio_lipsync') {
         setStudioTab('audio');
         setAudioOp('lipsync');
@@ -434,7 +437,13 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         setAudioOp('asr_clean');
       } else if (sub === 'audio') {
         setStudioTab('audio');
-        if (ctxAid) setAudioOp('lipsync');
+        if (ctxAid) {
+          const matchedAudioCtx = projectAssets.find((a) => String(a.id) === ctxAid);
+          const audioCtxMime = String(matchedAudioCtx?.mime || '').toLowerCase();
+          if (!audioCtxMime.startsWith('image/')) {
+            setAudioOp('lipsync');
+          }
+        }
       }
       if (ctxAid) {
         const matched = projectAssets.find((a) => String(a.id) === ctxAid);
@@ -458,12 +467,19 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           setSourceVideoAssetId(ctxAid);
         } else if (sub === 'audio_clean') {
           setCleanMediaAssetId(ctxAid);
+        } else if (sub === 'audio_tts') {
+          // TTS voice generation takes prompt/pack context rather than binding an image into lip-sync slots
         } else if (sub === 'audio' || sub === 'audio_lipsync' || initialTab === 'audio') {
-          const isVideoForAudio = mime.startsWith('video/') || (!mime && sub === 'audio');
-          if (isVideoForAudio) {
+          const lowerMime = mime.toLowerCase();
+          const previewLooksImage = /\.(png|jpe?g|webp|gif|bmp|avif|svg)(\?.*)?$/i.test(
+            String(studioDrawerContext?.previewUrl || ''),
+          );
+          if (lowerMime.startsWith('image/') || previewLooksImage) {
+            // Never route a portrait PNG/JPG into audio or video lip-sync slots
+          } else if (lowerMime.startsWith('video/') || (!lowerMime && sub === 'audio')) {
             setSourceVideoAssetId(ctxAid);
             setLipAudioAssetId((prev) => (prev === ctxAid ? '' : prev));
-          } else {
+          } else if (lowerMime.startsWith('audio/') || sub === 'audio_lipsync') {
             setLipAudioAssetId(ctxAid);
           }
         } else if (sub === 'video' || initialTab === 'video') {

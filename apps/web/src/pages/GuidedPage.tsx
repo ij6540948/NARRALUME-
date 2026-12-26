@@ -14,18 +14,24 @@ import {
   Image as ImageIcon,
   Layers,
   Lock,
+  MapPin,
   MessageSquarePlus,
   MoreHorizontal,
+  Package,
+  Palette,
   Pause,
   Pencil,
   Play,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
+  Smile,
   Sparkles,
   Trash2,
   Unlock,
   UserCheck,
   Users,
+  Volume2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -43,8 +49,46 @@ import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
-import { isBackendProjectId, useStudioStore } from '@/store/useStudioStore';
+import {
+  isBackendProjectId,
+  useStudioStore,
+  type StudioObjectPackData,
+  type StudioPackType,
+} from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
+
+const GUIDED_PACK_META: Record<
+  StudioPackType,
+  { label: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  character: { label: '角色', icon: UserCheck },
+  scene: { label: '场景', icon: MapPin },
+  product: { label: '道具', icon: Package },
+  style: { label: '风格', icon: Palette },
+};
+
+const MOOD_STAGE_ATMOSPHERE: Record<string, { gradient: string; note: string; artwork: string }> = {
+  冷调电影感: {
+    gradient: 'radial-gradient(ellipse at 25% 18%, rgba(100, 132, 168, 0.28), transparent 62%), radial-gradient(ellipse at 82% 88%, rgba(42, 62, 84, 0.34), transparent 58%), linear-gradient(155deg, #10151C 0%, #0C0F14 54%, #111316 100%)',
+    note: '低饱和冷青电影胶片 · 克制逆光层次',
+    artwork: '/studio-art/cinema-coast-hero.jpg',
+  },
+  纪录片自然光: {
+    gradient: 'radial-gradient(ellipse at 30% 20%, rgba(168, 176, 172, 0.24), transparent 60%), radial-gradient(ellipse at 78% 85%, rgba(88, 96, 92, 0.25), transparent 58%), linear-gradient(155deg, #161817 0%, #101211 56%, #141514 100%)',
+    note: '真实自然日光质感 · 手持纪实呼吸感',
+    artwork: '/studio-art/cinema-wuxia-inn.jpg',
+  },
+  都市悬疑短剧: {
+    gradient: 'radial-gradient(ellipse at 75% 22%, rgba(44, 134, 140, 0.28), transparent 58%), radial-gradient(ellipse at 22% 84%, rgba(200, 75, 49, 0.22), transparent 55%), linear-gradient(155deg, #0D1417 0%, #0A0D10 55%, #121011 100%)',
+    note: '高对比暗调都市霓虹 · 强情绪钩子切镜',
+    artwork: '/studio-art/cinema-rain-drama.jpg',
+  },
+  温暖抒情胶片: {
+    gradient: 'radial-gradient(ellipse at 28% 24%, rgba(196, 118, 92, 0.24), transparent 60%), radial-gradient(ellipse at 80% 82%, rgba(118, 86, 74, 0.26), transparent 58%), linear-gradient(155deg, #1B1513 0%, #12100F 56%, #161312 100%)',
+    note: '柔和胶片暗部过渡 · 细腻人像情感张力',
+    artwork: '/studio-art/cinema-portrait-actress.jpg',
+  },
+};
 
 const STEPS = [
   { num: 1, label: '创意' },
@@ -68,7 +112,18 @@ interface CharacterLockItem {
   role: string;
   appearance: string;
   costume: string;
+  voice?: string;
+  expression?: string;
 }
+
+const VOICE_PRESET_LABELS: Record<string, string> = {
+  cool_female: '清冷女声',
+  warm_narrator: '温柔旁白',
+  steady_male: '沉稳男声',
+  youth_bright: '少年清亮',
+  noir_deep: '低沉悬疑',
+  anchor_clear: '清晰口播',
+};
 
 function getShotBoundCharacterNames(shot: ShotItem): string[] {
   const fromCamera = Array.isArray((shot.camera as Record<string, unknown> | undefined)?.cast_character_names)
@@ -130,6 +185,8 @@ const DraggableShotCard: React.FC<{
   onRefineShot?: () => void;
   onDecomposeLayers?: () => void;
   onOpenDirector?: () => void;
+  onInspectShot?: () => void;
+  isInspecting?: boolean;
   onDeleteShot?: () => void;
   onGoToCharacters?: () => void;
   onDropReorder: (fromId: string, toId: string) => void;
@@ -149,6 +206,8 @@ const DraggableShotCard: React.FC<{
   onRefineShot,
   onDecomposeLayers,
   onOpenDirector,
+  onInspectShot,
+  isInspecting,
   onDeleteShot,
   onGoToCharacters,
   onDropReorder,
@@ -213,9 +272,11 @@ const DraggableShotCard: React.FC<{
       className={`surface-card-interactive group overflow-hidden rounded-2xl border bg-[var(--surface)] transition-all ${
         over
           ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
-          : shot.locked
-            ? 'border-[var(--accent)]/70'
-            : 'border-[var(--border-subtle)]'
+          : isInspecting
+            ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/40'
+            : shot.locked
+              ? 'border-[var(--accent)]/70'
+              : 'border-[var(--border-subtle)]'
       }`}
     >
       <div className="cinema-monitor relative aspect-[16/9] w-full overflow-hidden">
@@ -232,6 +293,25 @@ const DraggableShotCard: React.FC<{
             <Lock className="h-3 w-3" />
             <span>已锁定</span>
           </span>
+        )}
+        {onInspectShot && (
+          <button
+            type="button"
+            data-testid={`guided-shot-inspector-btn-${shot.id}`}
+            title="原地打开镜头操控台（调运镜、换装精修、超分或存为角色包）"
+            onClick={(e) => {
+              e.stopPropagation();
+              onInspectShot();
+            }}
+            className={`absolute bottom-2 left-2.5 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium backdrop-blur-md transition ${
+              isInspecting
+                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                : 'border-white/20 bg-black/68 text-white/92 hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]'
+            }`}
+          >
+            <SlidersHorizontal className="h-3 w-3" />
+            <span>镜头操控台</span>
+          </button>
         )}
         <span className="timecode pointer-events-none absolute bottom-2 right-2.5 rounded bg-black/68 px-1.5 py-0.5 text-[10px] text-white/88 backdrop-blur-sm">
           {formatShortDuration(shot.duration_frames)}
@@ -509,6 +589,9 @@ export const GuidedPage: React.FC = () => {
     updateScriptOutline,
     updateProjectSettings,
     openStudioDrawer,
+    inspectStudioObject,
+    selectedStudioObject,
+    studioObjectsVersion,
     setActiveShotId,
     workflowRuns,
     backendOnline,
@@ -550,6 +633,8 @@ export const GuidedPage: React.FC = () => {
   const [charCostumeInput, setCharCostumeInput] = useState('');
   const [charSaving, setCharSaving] = useState(false);
   const [projectAssets, setProjectAssets] = useState<Array<{ id: string; mime?: string; name?: string }>>([]);
+  const [studioPacks, setStudioPacks] = useState<StudioObjectPackData[]>([]);
+  const [studioPacksLoading, setStudioPacksLoading] = useState(false);
 
   const [scenes, setScenes] = useState<EditableScene[]>([]);
   const loadedProjectIdRef = useRef<string | null>(null);
@@ -651,13 +736,83 @@ export const GuidedPage: React.FC = () => {
         setToast(`读取角色定妆锁列表失败：${formatApiError(err)}`, 'warning');
       }
     }
+    const settingsChars = (project?.settings as Record<string, unknown> | undefined)?.characters;
+    if (Array.isArray(settingsChars)) {
+      for (let i = 0; i < settingsChars.length; i++) {
+        const sc = settingsChars[i] as Record<string, unknown>;
+        const nm = String(sc?.name || '').trim();
+        if (!nm) continue;
+        const key = nm.toLowerCase();
+        const prev = mergedByName.get(key);
+        mergedByName.set(key, {
+          id: prev?.id || String(sc?.id || `settings-char-${i}-${nm}`),
+          name: nm,
+          role: prev?.role || String(sc?.role || '角色'),
+          appearance: prev?.appearance || String(sc?.appearance || ''),
+          costume: String(sc?.costume || '') || prev?.costume || '',
+          voice: sc?.voice ? String(sc.voice) : prev?.voice,
+          expression: sc?.expression ? String(sc.expression) : prev?.expression,
+        });
+      }
+    }
     setCharacters(Array.from(mergedByName.values()));
   };
 
   useEffect(() => {
     void loadCharacters(project?.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project?.id, backendOnline, project?.script_data]);
+  }, [project?.id, backendOnline, project?.script_data, project?.settings?.characters]);
+
+  // Load real studio character/scene/product/style packs for Step 1 Live Cast & Scene Binder
+  useEffect(() => {
+    if (!backendOnline) {
+      setStudioPacks([]);
+      return;
+    }
+    let alive = true;
+    setStudioPacksLoading(true);
+    narralumeApi
+      .listReferencePacks()
+      .then((res) => {
+        if (!alive) return;
+        const parsed: StudioObjectPackData[] = (res.items || [])
+          .map((raw) => {
+            const pt = String(raw.pack_type || 'character');
+            const packType: StudioPackType =
+              pt === 'character' || pt === 'product' || pt === 'scene' || pt === 'style' ? pt : 'character';
+            return {
+              id: String(raw.id || ''),
+              project_id: raw.project_id ? String(raw.project_id) : null,
+              pack_type: packType,
+              name: String(raw.name || '未命名对象包'),
+              description: raw.description ? String(raw.description) : '',
+              ref_asset_ids: Array.isArray(raw.ref_asset_ids)
+                ? (raw.ref_asset_ids as unknown[]).map((x) => String(x || '')).filter(Boolean)
+                : [],
+              ref_weights:
+                raw.ref_weights && typeof raw.ref_weights === 'object'
+                  ? (raw.ref_weights as Record<string, number>)
+                  : {},
+              attributes:
+                raw.attributes && typeof raw.attributes === 'object'
+                  ? (raw.attributes as Record<string, unknown>)
+                  : {},
+              shot_states: Array.isArray(raw.shot_states)
+                ? (raw.shot_states as Array<{ shot_label: string; wardrobe: string; expression: string; note: string }>)
+                : [],
+            };
+          })
+          .filter((p) => Boolean(p.id));
+        setStudioPacks(parsed);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setStudioPacksLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [backendOnline, studioObjectsVersion]);
 
   // Hydrate real project asset metadata in Steps 4 & 5 so ContextualActionBar receives accurate MIME & real assetId
   useEffect(() => {
@@ -811,6 +966,45 @@ export const GuidedPage: React.FC = () => {
   const durationSec = String(project.settings.duration_seconds || 60);
   const durationNum = Math.max(5, Number(durationSec) || 60);
   const estimatedShotCount = Math.max(3, Math.round(durationNum / 5));
+  const boundPackIds = Array.isArray((project.settings as Record<string, unknown> | undefined)?.bound_pack_ids)
+    ? ((project.settings as Record<string, unknown>).bound_pack_ids as unknown[]).map((x) => String(x || '')).filter(Boolean)
+    : [];
+  const moodAtmosphere = MOOD_STAGE_ATMOSPHERE[mood] || MOOD_STAGE_ATMOSPHERE['冷调电影感'];
+  const aspectResolutionLabel = aspect === '9:16' ? '1080×1920' : aspect === '1:1' ? '1080×1080' : '1920×1080';
+
+  const handleToggleBindPack = async (pack: StudioObjectPackData) => {
+    const exists = boundPackIds.includes(pack.id);
+    const nextIds = exists ? boundPackIds.filter((id) => id !== pack.id) : [...boundPackIds, pack.id];
+    await updateProjectSettings(project.id, { bound_pack_ids: nextIds });
+    if (!exists && pack.pack_type === 'character') {
+      const hasChar = characters.some((c) => c.name.trim().toLowerCase() === pack.name.trim().toLowerCase());
+      if (!hasChar) {
+        const attrs = (pack.attributes || {}) as Record<string, unknown>;
+        const costume = String(attrs.costume || pack.description || '随角色参考包保持一致');
+        const appearance = String(pack.description || '已在工作室角色参考包锁定五官与造型');
+        if (backendOnline && isBackendProjectId(project.id)) {
+          try {
+            await narralumeApi.createCharacter({
+              project_id: project.id,
+              name: pack.name,
+              role: '绑定角色',
+              appearance,
+              costume,
+            });
+            await loadCharacters(project.id);
+          } catch {
+            // fallback local character state below
+          }
+        }
+        setCharacters((prev) =>
+          prev.some((c) => c.name.trim().toLowerCase() === pack.name.trim().toLowerCase())
+            ? prev
+            : [...prev, { id: pack.id, name: pack.name, role: '绑定角色', appearance, costume }],
+        );
+      }
+    }
+    setToast(exists ? `已取消绑定「${pack.name}」` : `已将「${pack.name}」绑定至当前工程，剧本与分镜将自动沿用`, 'success');
+  };
 
   const openNewCharacterForm = () => {
     setEditingCharName(null);
@@ -1248,116 +1442,93 @@ export const GuidedPage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className={`mx-auto flex max-w-[1520px] flex-col gap-5 px-4 py-5 md:px-7 ${step === 4 && hasActiveGuidedJobs ? 'pb-28' : 'pb-12'}`}>
-        {/* Clean Single 5-Step Production Wizard Bar (Aligned with 02_引导制作.png) */}
-        <div className="surface-card flex items-center justify-between gap-2 overflow-x-auto px-4 py-3 md:px-8">
-          {STEPS.map((s, idx) => {
-            const done = s.num < step && isStepReallyDone(s.num);
-            const skipped = s.num < step && !isStepReallyDone(s.num);
-            const current = s.num === step;
-            return (
-              <React.Fragment key={s.num}>
-                <button
-                  type="button"
-                  data-testid={`guided-step-${s.num}`}
-                  onClick={() => void handleGoToStep(s.num)}
-                  title={skipped ? `「${s.label}」尚未补齐内容，点击可返回完善` : undefined}
-                  className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-all ${
-                    current
-                      ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-sm'
-                      : done
-                        ? 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
-                        : skipped
-                          ? 'text-[var(--warning)] hover:bg-[var(--surface-raised)]'
-                          : 'text-[var(--muted-dim)] hover:text-[var(--muted)]'
-                  }`}
-                >
-                  <span
-                    className={`timecode flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold ${
+      <div className={`flex min-h-full flex-col bg-[var(--bg)] ${step === 4 && hasActiveGuidedJobs ? 'pb-24' : ''}`}>
+        {/* Razor-Slim 44px Unified Hairline Stepper Bar (Zero stacked ribbons above workspace) */}
+        <div className="sticky top-0 z-20 flex h-[44px] shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface)]/80 px-5 backdrop-blur-md">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+            {STEPS.map((s, idx) => {
+              const done = s.num < step && isStepReallyDone(s.num);
+              const skipped = s.num < step && !isStepReallyDone(s.num);
+              const current = s.num === step;
+              return (
+                <React.Fragment key={s.num}>
+                  <button
+                    type="button"
+                    data-testid={`guided-step-${s.num}`}
+                    onClick={() => void handleGoToStep(s.num)}
+                    title={skipped ? `「${s.label}」尚未补齐内容，点击可返回完善` : undefined}
+                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-medium transition-colors ${
                       current
-                        ? 'bg-white/20 text-[var(--on-accent)]'
+                        ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-2xs'
                         : done
-                          ? 'bg-[var(--success)] text-white'
+                          ? 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
                           : skipped
-                            ? 'border border-[var(--warning)] bg-[var(--warning)]/15 text-[var(--warning)]'
-                            : 'border border-[var(--border)] text-[var(--muted-dim)]'
+                            ? 'text-[var(--warning)] hover:bg-[var(--surface-raised)]'
+                            : 'text-[var(--muted-dim)] hover:text-[var(--muted)]'
                     }`}
                   >
-                    {done ? <Check className="h-3 w-3" /> : s.num}
-                  </span>
-                  <span className="whitespace-nowrap">{s.label}</span>
-                </button>
-                {idx < STEPS.length - 1 && (
-                  <div
-                    className={`h-[1.5px] min-w-[20px] flex-1 rounded-full transition-colors ${
-                      s.num < step ? 'bg-[var(--accent)]/65' : 'bg-[var(--border-subtle)]'
-                    }`}
-                  />
-                )}
-              </React.Fragment>
-            );
-          })}
+                    <span
+                      className={`timecode flex h-4.5 w-4.5 items-center justify-center rounded-full text-[10px] font-semibold ${
+                        current
+                          ? 'bg-white/20 text-[var(--on-accent)]'
+                          : done
+                            ? 'bg-[var(--success)] text-white'
+                            : skipped
+                              ? 'border border-[var(--warning)] bg-[var(--warning)]/15 text-[var(--warning)]'
+                              : 'border border-[var(--border)] text-[var(--muted-dim)]'
+                      }`}
+                    >
+                      {done ? <Check className="h-2.5 w-2.5" /> : s.num}
+                    </span>
+                    <span className="whitespace-nowrap">{s.label}</span>
+                  </button>
+                  {idx < STEPS.length - 1 && (
+                    <div
+                      className={`h-px w-5 shrink-0 transition-colors sm:w-8 ${
+                        s.num < step ? 'bg-[var(--accent)]/55' : 'bg-[var(--border-subtle)]'
+                      }`}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+          <div className="hidden shrink-0 items-center gap-2.5 text-[11.5px] text-[var(--muted)] md:flex">
+            <span className="timecode">{aspect} · {durationNum}s</span>
+            <span className="h-3 w-px bg-[var(--border-subtle)]" />
+            <span>第 {project.episode_number || 1} 集</span>
+            {boundPackIds.length > 0 && (
+              <>
+                <span className="h-3 w-px bg-[var(--border-subtle)]" />
+                <span className="text-[var(--text)]">已绑 {boundPackIds.length} 对象</span>
+              </>
+            )}
+          </div>
         </div>
 
-        {/* Step 1: Idea, Series & Living Cinema Treatment Board (Audit §3.2) */}
+        {/* Workspace Stage Container */}
+        <div className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col gap-5 px-5 py-6 md:px-7">
+        {/* Step 1: Spacious Editorial Brief Canvas + Live Aspect Preview & Real Studio Cast/Scene Binder */}
         {step === 1 && (
-          <div className="space-y-4">
-          <WorkstationAgentStrip
-            compact
-            station="guided_step1"
-            projectId={project.id}
-            agents={[
-              {
-                role: 'creative_ideator',
-                label: '爆款创意策划',
-                actionLabel: 'AI 创意策划专家',
-                hint: '根据当前题材、画幅与目标时长，生成高完播率创意方向与 3 秒开场钩子',
-              },
-            ]}
-            buildPrompt={() =>
-              `项目名称：《${seriesTitle || project.title}》\n题材：${genre}，氛围：${mood}，画幅：${aspect}，目标时长：${durationNum} 秒（约 ${estimatedShotCount} 镜）。\n当前创意文案：${ideaText || project.prompt || '尚未填写具体故事'}\n请帮我提炼更具视觉冲突与情绪钩子的创意方向与开场画面。`
-            }
-            buildContext={() => ({
-              title: seriesTitle,
-              genre,
-              mood,
-              aspect,
-              duration_seconds: durationNum,
-              estimated_shots: estimatedShotCount,
-            })}
-            onApplyResult={(_role, data) => {
-              const sd = data.structured_data || {};
-              const concepts = Array.isArray(sd.concepts) ? (sd.concepts as Array<Record<string, unknown>>) : [];
-              const first = concepts[0];
-              let nextText = '';
-              if (first) {
-                const logline = String(first.logline || first.summary || '').trim();
-                const hook = String(first.hook_3s || first.hook || '').trim();
-                nextText = [logline, hook ? `开场钩子：${hook}` : ''].filter(Boolean).join('\n');
-              } else {
-                nextText = [data.summary, ...(data.suggestions || []).slice(0, 2)].filter(Boolean).join('\n');
-              }
-              if (nextText) {
-                ideaDirtyRef.current = true;
-                ideaTextRef.current = nextText;
-                setIdeaText(nextText);
-                setStep1ChangedForScript(true);
-                void updateProjectSettings(project.id, { prompt: nextText, aspect, duration_seconds: durationNum });
-              }
-            }}
-            applyLabel="一键填入创意文案"
-          />
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-            <div className="surface-card space-y-4 p-6">
+          <div className="mx-auto w-full max-w-[1280px] space-y-6">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_380px] lg:items-start">
+            {/* Left: Clean Editorial Brief Canvas (Zero heavy nested boxes) */}
+            <div className="min-w-0 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[18px] font-semibold text-[var(--text)]">1. 核心创意与系列题材设定</h2>
-                <span className="rounded-full bg-[var(--accent-soft)] px-3 py-0.5 text-[12px] text-[var(--accent)]">
-                  第 {project.episode_number || 1} 集
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-[20px] font-semibold tracking-tight text-[var(--text)]">1. 核心创意与系列题材设定</h2>
+                  <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--muted)]">
+                    第 {project.episode_number || 1} 集
+                  </span>
+                </div>
+                <span className="text-[11.5px] text-[var(--muted-dim)]">
+                  自动按剧本节奏与本机算力拆解单镜（3–5 秒/镜）
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <label className="space-y-1 text-[12px] text-[var(--muted)]">
+              {/* Single Crisp 4-Field Metadata Row */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <label className="space-y-1.5 text-[11.5px] text-[var(--muted)]">
                   <span>所属系列 / 短剧名称</span>
                   <input
                     type="text"
@@ -1375,10 +1546,10 @@ export const GuidedPage: React.FC = () => {
                         });
                       }
                     }}
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[13px] text-[var(--text)]"
+                    className="h-[34px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 text-[13px] text-[var(--text)] transition focus:border-[var(--accent)]"
                   />
                 </label>
-                <div className="space-y-1 text-[12px] text-[var(--muted)]">
+                <div className="space-y-1.5 text-[11.5px] text-[var(--muted)]">
                   <span>作品题材</span>
                   <StudioSelect
                     value={genre}
@@ -1396,109 +1567,89 @@ export const GuidedPage: React.FC = () => {
                     ]}
                   />
                 </div>
-                <div className="space-y-1 text-[12px] text-[var(--muted)]">
-                  <span>输出画幅与单集总时长</span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <StudioSelect
-                      testId="guided-aspect-select"
-                      value={aspect}
-                      onValueChange={(v) => {
-                        setStep1ChangedForScript(true);
-                        setScriptChangedForStoryboard(true);
-                        void updateProjectSettings(project.id, {
-                          aspect: v,
-                          prompt: ideaText,
-                          title: seriesTitle,
-                          genre,
-                          style_mood: mood,
-                        });
-                      }}
-                      className="w-full whitespace-nowrap"
-                      options={[
-                        { value: '16:9', label: '16:9 横屏' },
-                        { value: '9:16', label: '9:16 竖屏' },
-                        { value: '1:1', label: '1:1 方屏' },
-                      ]}
-                    />
-                    <StudioSelect
-                      testId="guided-duration-select"
-                      value={durationSec}
-                      onValueChange={(v) => {
-                        setStep1ChangedForScript(true);
-                        setScriptChangedForStoryboard(true);
-                        void updateProjectSettings(project.id, {
-                          duration_seconds: Number(v),
-                          prompt: ideaText,
-                          title: seriesTitle,
-                          genre,
-                          style_mood: mood,
-                        });
-                      }}
-                      className="w-full whitespace-nowrap"
-                      options={(() => {
-                        const base = [
-                          { value: '15', label: '15 秒' },
-                          { value: '30', label: '30 秒' },
-                          { value: '60', label: '60 秒' },
-                          { value: '90', label: '90 秒' },
-                          { value: '180', label: '3 分钟' },
-                        ];
-                        return base.some((o) => o.value === durationSec)
-                          ? base
-                          : [{ value: durationSec, label: `${durationSec} 秒` }, ...base];
-                      })()}
-                    />
-                  </div>
-                  <p className="text-[11px] text-[var(--muted-dim)]">
-                    所选为整集目标时长；系统会按剧本节奏与本机算力自动拆分单镜长度（通常 3–5 秒/镜）
-                  </p>
+                <div className="space-y-1.5 text-[11.5px] text-[var(--muted)]">
+                  <span>输出画幅</span>
+                  <StudioSelect
+                    testId="guided-aspect-select"
+                    value={aspect}
+                    onValueChange={(v) => {
+                      setStep1ChangedForScript(true);
+                      setScriptChangedForStoryboard(true);
+                      void updateProjectSettings(project.id, {
+                        aspect: v,
+                        prompt: ideaText,
+                        title: seriesTitle,
+                        genre,
+                        style_mood: mood,
+                      });
+                    }}
+                    className="w-full whitespace-nowrap"
+                    options={[
+                      { value: '16:9', label: '16:9 横屏' },
+                      { value: '9:16', label: '9:16 竖屏' },
+                      { value: '1:1', label: '1:1 方屏' },
+                    ]}
+                  />
+                </div>
+                <div className="space-y-1.5 text-[11.5px] text-[var(--muted)]">
+                  <span>单集总时长</span>
+                  <StudioSelect
+                    testId="guided-duration-select"
+                    value={durationSec}
+                    onValueChange={(v) => {
+                      setStep1ChangedForScript(true);
+                      setScriptChangedForStoryboard(true);
+                      void updateProjectSettings(project.id, {
+                        duration_seconds: Number(v),
+                        prompt: ideaText,
+                        title: seriesTitle,
+                        genre,
+                        style_mood: mood,
+                      });
+                    }}
+                    className="w-full whitespace-nowrap"
+                    options={(() => {
+                      const base = [
+                        { value: '15', label: '15 秒' },
+                        { value: '30', label: '30 秒' },
+                        { value: '60', label: '60 秒' },
+                        { value: '90', label: '90 秒' },
+                        { value: '180', label: '3 分钟' },
+                      ];
+                      return base.some((o) => o.value === durationSec)
+                        ? base
+                        : [{ value: durationSec, label: `${durationSec} 秒` }, ...base];
+                    })()}
+                  />
                 </div>
               </div>
 
-              <textarea
-                rows={5}
-                data-testid="guided-idea-textarea"
-                value={ideaText}
-                onChange={(e) => {
-                  ideaDirtyRef.current = true;
-                  setStep1ChangedForScript(true);
-                  setIdeaText(e.target.value);
-                }}
-                onBlur={() => {
-                  if (ideaDirtyRef.current) {
-                    const snapshot = ideaTextRef.current;
-                    void updateProjectSettings(project.id, { prompt: snapshot }).then(() => {
-                      if (ideaTextRef.current === snapshot) ideaDirtyRef.current = false;
-                    });
-                  }
-                }}
-                placeholder="用自然语言描述你想拍的故事、情绪与核心画面……"
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 text-[14.5px] leading-relaxed text-[var(--text)]"
-              />
-              <div>
-                <div className="mb-2 text-[13px] font-medium text-[var(--muted)]">影片氛围定调</div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-2">
-                  {['冷调电影感', '纪录片自然光', '都市悬疑短剧', '温暖抒情胶片'].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => {
-                        setMood(m);
-                        setStep1ChangedForScript(true);
-                        void updateProjectSettings(project.id, { style_mood: m, prompt: ideaText, title: seriesTitle });
-                      }}
-                      className={`rounded-full px-4 py-1.5 text-[13px] ${
-                        mood === m
-                          ? 'btn-iris'
-                          : 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--muted)] hover:text-[var(--text)]'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
+              {/* Generous Editorial Story Brief Surface */}
+              <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] transition focus-within:border-[var(--accent)]">
+                <textarea
+                  rows={7}
+                  data-testid="guided-idea-textarea"
+                  value={ideaText}
+                  onChange={(e) => {
+                    ideaDirtyRef.current = true;
+                    setStep1ChangedForScript(true);
+                    setIdeaText(e.target.value);
+                  }}
+                  onBlur={() => {
+                    if (ideaDirtyRef.current) {
+                      const snapshot = ideaTextRef.current;
+                      void updateProjectSettings(project.id, { prompt: snapshot }).then(() => {
+                        if (ideaTextRef.current === snapshot) ideaDirtyRef.current = false;
+                      });
+                    }
+                  }}
+                  placeholder="用自然语言描述你想拍的故事、人物关系、情绪起伏与关键视觉画面……"
+                  className="composer-input w-full resize-y bg-transparent px-5 pt-4 pb-3 text-[15px] leading-relaxed text-[var(--text)] placeholder:text-[var(--muted-dim)] focus:outline-none"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg)]/40 px-4 py-2 text-[11.5px] text-[var(--muted)]">
+                  <span className="timecode">
+                    目标 {durationNum}s · 预估 ~{estimatedShotCount} 镜 · {ideaText.trim().length} 字
+                  </span>
                   <div ref={voiceDictationWrapRef} className="inline-flex">
                     <VoiceDictationButton
                       value={ideaText}
@@ -1523,18 +1674,70 @@ export const GuidedPage: React.FC = () => {
                       testId="guided-voice-dictation-btn"
                     />
                   </div>
+                </div>
+              </div>
+
+              {/* Mood Chips */}
+              <div className="space-y-2">
+                <div className="text-[12px] font-medium text-[var(--muted)]">影片氛围定调</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {['冷调电影感', '纪录片自然光', '都市悬疑短剧', '温暖抒情胶片'].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setMood(m);
+                        setStep1ChangedForScript(true);
+                        void updateProjectSettings(project.id, { style_mood: m, prompt: ideaText, title: seriesTitle });
+                      }}
+                      className={`rounded-full px-4 py-1.5 text-[12.5px] font-medium transition ${
+                        mood === m
+                          ? 'btn-iris'
+                          : 'border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Primary Step 1 Actions right in reach (No duplicate bottom footer on Step 1) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await flushCurrentStepEdits();
+                      navigate('/');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--muted)] transition hover:border-[var(--border)] hover:text-[var(--text)]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>返回首页</span>
+                  </button>
                   <button
                     type="button"
                     disabled={aiBusy}
                     title={aiBusy ? 'AI 正在构思创意方向，请稍候…' : '由 AI 结合当前题材生成 3 组可选创意'}
                     onClick={handleAiIdeate}
-                    className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] disabled:opacity-40"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
                     <span>{aiBusy ? '构思中…' : 'AI 构思 3 组创意'}</span>
                   </button>
                 </div>
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={handleConfirmNext}
+                  className="btn-iris inline-flex items-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium disabled:opacity-50"
+                >
+                  <span>{aiBusy ? '正在保存并同步…' : '保存并进入下一步'}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
               </div>
+
               {aiConcepts.length > 0 && (
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
                   {aiConcepts.map((c) => (
@@ -1549,81 +1752,274 @@ export const GuidedPage: React.FC = () => {
                         void updateProjectSettings(project.id, { prompt: nextTxt });
                         setToast(`已选用创意方向：${c.title}`, 'success');
                       }}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-left text-[12px] hover:border-[var(--accent)]"
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5 text-left text-[12px] transition hover:border-[var(--accent)]"
                     >
                       <div className="font-semibold text-[var(--text)]">{c.title}</div>
-                      <p className="mt-1 line-clamp-3 text-[var(--muted)]">{c.logline}</p>
+                      <p className="mt-1 line-clamp-3 leading-relaxed text-[var(--muted)]">{c.logline}</p>
                     </button>
                   ))}
                 </div>
               )}
-              </div>
             </div>
-            <aside className="surface-card flex flex-col justify-between gap-4 p-5">
-              <div className="space-y-3.5">
+
+            {/* Right (380px): Live Interactive Aspect Preview + Real Studio Cast/Scene Binder */}
+            <aside className="space-y-5">
+              {/* Live Interactive Aspect Composition Stage */}
+              <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-[15px] font-semibold text-[var(--text)]">实时成片画幅与视觉氛围监看</div>
-                  <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                    {aspect} · {durationNum}s
+                  <span className="text-[13px] font-semibold text-[var(--text)]">实时画幅与视觉定调</span>
+                  <span className="timecode text-[11px] text-[var(--muted)]">
+                    {aspect} · {aspectResolutionLabel}
                   </span>
                 </div>
-                <div className="cinema-monitor relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#0C0C0B] p-3">
+                <div className="flex min-h-[218px] items-center justify-center overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
                   <div
-                    className={`relative overflow-hidden rounded-lg border border-white/15 bg-black shadow-2xl ${
-                      aspect === '9:16' ? 'aspect-[9/16] h-[250px]' : aspect === '1:1' ? 'aspect-square h-[230px]' : 'aspect-[16/9] w-full'
+                    className={`relative overflow-hidden rounded-xl border border-white/12 shadow-xl transition-all duration-300 ${
+                      aspect === '9:16'
+                        ? 'aspect-[9/16] h-[236px]'
+                        : aspect === '1:1'
+                          ? 'aspect-square h-[214px]'
+                          : 'aspect-[16/9] w-full'
                     }`}
+                    style={
+                      shots[0]?.preview_url || project.cover_url
+                        ? undefined
+                        : { background: moodAtmosphere.gradient }
+                    }
                   >
-                    <MediaPreview src={shots[0]?.preview_url || project.cover_url} alt="视觉氛围" className="h-full w-full object-cover" />
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent p-3 text-white">
-                      <div className="text-[11px] text-white/70">{mood} · 第 {project.episode_number || 1} 集</div>
-                      <div className="mt-0.5 truncate text-[13px] font-semibold">{seriesTitle || project.title}</div>
+                    {shots[0]?.preview_url || project.cover_url ? (
+                      <MediaPreview src={shots[0]?.preview_url || project.cover_url} alt={seriesTitle || project.title} className="h-full w-full object-cover" />
+                    ) : (
+                      <>
+                        <img
+                          src={moodAtmosphere.artwork}
+                          alt={mood}
+                          className="absolute inset-0 h-full w-full object-cover opacity-55 transition-opacity duration-500"
+                        />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/78 via-black/28 to-black/35" />
+                        {/* Subtle Rule-of-Thirds Cinema Composition Guides */}
+                        <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 opacity-20">
+                          <div className="border-r border-b border-white/25" />
+                          <div className="border-r border-b border-white/25" />
+                          <div className="border-b border-white/25" />
+                          <div className="border-r border-b border-white/25" />
+                          <div className="border-r border-b border-white/25" />
+                          <div className="border-b border-white/25" />
+                          <div className="border-r border-white/25" />
+                          <div className="border-r border-white/25" />
+                          <div />
+                        </div>
+                        <div className="pointer-events-none absolute left-3 top-2.5 flex items-center gap-1.5 text-[10px] text-white/75">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[var(--cinema-mark)]" />
+                          <span className="timecode font-medium tracking-wider">{aspect} · {durationNum}s</span>
+                        </div>
+                        <div className="pointer-events-none absolute inset-x-3.5 top-1/2 -translate-y-1/2 space-y-1 text-center">
+                          <div className="text-[10.5px] font-medium tracking-wide text-white/60">{moodAtmosphere.note}</div>
+                          {ideaText.trim() && (
+                            <p className="mx-auto line-clamp-2 max-w-[92%] text-[11.5px] leading-relaxed text-white/85">
+                              “{ideaText.trim()}”
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 via-black/35 to-transparent px-3.5 pb-2.5 pt-7 text-white">
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] text-white/70">
+                        <span>{mood}</span>
+                        <span>第 {project.episode_number || 1} 集</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[13.5px] font-semibold tracking-tight">
+                        {seriesTitle || project.title}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Live Director Pacing & Shot Budget Estimate */}
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-2.5 py-2">
-                    <div className="text-[10.5px] text-[var(--muted)]">预估镜头数</div>
-                    <div data-testid="guided-estimated-shots" className="timecode mt-0.5 text-[14px] font-semibold text-[var(--text)]">
+                {/* Single Quiet Pacing Readout Strip */}
+                <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] py-2 text-center">
+                  <div className="px-2">
+                    <div className="text-[10.5px] text-[var(--muted)]">预估镜头</div>
+                    <div data-testid="guided-estimated-shots" className="timecode mt-0.5 text-[13.5px] font-semibold text-[var(--text)]">
                       ~{estimatedShotCount} 镜
                     </div>
-                    {shots.length > 0 && shots.length !== estimatedShotCount && (
-                      <div className="mt-0.5 text-[10px] text-[var(--muted-dim)]">现有 {shots.length} 镜</div>
-                    )}
                   </div>
-                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-2.5 py-2">
+                  <div className="px-2">
                     <div className="text-[10.5px] text-[var(--muted)]">单镜节奏</div>
-                    <div className="timecode mt-0.5 text-[14px] font-semibold text-[var(--text)]">3–5 秒</div>
+                    <div className="timecode mt-0.5 text-[13.5px] font-semibold text-[var(--text)]">3–5 秒</div>
                   </div>
-                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-2.5 py-2">
+                  <div className="px-2">
                     <div className="text-[10.5px] text-[var(--muted)]">分场剧本</div>
-                    <div className="timecode mt-0.5 text-[14px] font-semibold text-[var(--text)]">{scenes.length} 场</div>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[12px] text-[var(--muted)]">
-                  <div><strong className="text-[var(--text)]">系列：</strong>{seriesTitle}</div>
-                  <div><strong className="text-[var(--text)]">基调：</strong>{mood} · {aspect} · {durationNum} 秒</div>
-                  <div>
-                    <strong className="text-[var(--text)]">角色锁：</strong>
-                    {characters.length > 0
-                      ? characters.slice(0, 3).map((c) => `${c.name}${c.costume ? `（${c.costume.slice(0, 12)}）` : ''}`).join('、')
-                      : isCoastProject
-                        ? '主角 · 锈棕连帽大衣'
-                        : '第 2 步可查看并编辑角色外观与服装锁'}
+                    <div className="timecode mt-0.5 text-[13.5px] font-semibold text-[var(--text)]">{scenes.length} 场</div>
                   </div>
                 </div>
               </div>
-              <p className="text-[12px] leading-relaxed text-[var(--muted)]">
-                确定创意后，叙光将全程保留角色服装、光影与美术基调，平滑过渡至剧本、分镜与多轨成片。
-              </p>
+
+              {/* Real Studio Cast / Scene Pack Binder (narralumeApi.listReferencePacks) */}
+              <div
+                data-testid="guided-step1-cast-binder"
+                className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Users className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span className="text-[13px] font-semibold text-[var(--text)]">角色与场景参考绑定</span>
+                    {studioPacks.length > 0 && (
+                      <span className="timecode rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
+                        {studioPacks.length}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/media?tab=packs')}
+                    className="inline-flex items-center gap-1 text-[11.5px] text-[var(--muted)] transition hover:text-[var(--text)]"
+                  >
+                    <span>参考库</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                </div>
+
+                {studioPacksLoading && studioPacks.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border-subtle)] px-3 py-4 text-center text-[11.5px] text-[var(--muted)]">
+                    正在同步工作室角色与场景参考包…
+                  </div>
+                ) : studioPacks.length > 0 ? (
+                  <div className="max-h-[250px] space-y-1.5 overflow-y-auto pr-0.5">
+                    {studioPacks.slice(0, 8).map((pack) => {
+                      const meta = GUIDED_PACK_META[pack.pack_type] || GUIDED_PACK_META.character;
+                      const PackIcon = meta.icon;
+                      const coverAssetId = pack.ref_asset_ids?.[0];
+                      const coverUrl = coverAssetId ? `/api/v1/assets/${coverAssetId}/content` : undefined;
+                      const isBound = boundPackIds.includes(pack.id);
+                      const isInspectingPack = selectedStudioObject?.kind === 'pack' && selectedStudioObject.id === pack.id;
+                      return (
+                        <div
+                          key={pack.id}
+                          data-testid={`guided-step1-pack-${pack.id}`}
+                          className={`group flex items-center gap-2.5 rounded-xl border p-2 transition ${
+                            isInspectingPack
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border)]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              inspectStudioObject({
+                                kind: 'pack',
+                                id: pack.id,
+                                packType: pack.pack_type,
+                                name: pack.name,
+                                projectId: project.id,
+                                pack,
+                              })
+                            }
+                            title="点击打开对象操控台预览或微调角色/场景设定"
+                            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                          >
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[var(--surface-raised)]">
+                              {coverUrl ? (
+                                <MediaPreview compact src={coverUrl} alt={pack.name} className="h-full w-full object-cover" />
+                              ) : (
+                                <PackIcon className="h-4 w-4 text-[var(--muted)]" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-[12.5px] font-medium text-[var(--text)]">{pack.name}</span>
+                                <span className="shrink-0 rounded bg-[var(--surface-raised)] px-1.5 py-0.5 text-[9.5px] text-[var(--muted)]">
+                                  {meta.label}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 truncate text-[11px] text-[var(--muted-dim)]">
+                                {pack.description || (pack.ref_asset_ids?.length ? `${pack.ref_asset_ids.length} 张参考图 · 点击精调` : '点击打开对象操控台')}
+                              </div>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleBindPack(pack)}
+                            className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                              isBound
+                                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                                : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent)]'
+                            }`}
+                          >
+                            {isBound ? '已绑定' : '绑定'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface)]/60 p-3.5 text-[11.5px] text-[var(--muted)]">
+                    {characters.length > 0 ? (
+                      <div className="space-y-1.5">
+                        <div className="font-medium text-[var(--text)]">当前工程已登记角色锁</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {characters.slice(0, 4).map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() =>
+                                inspectStudioObject({
+                                  kind: 'character_bible',
+                                  id: c.id || c.name,
+                                  name: c.name,
+                                  role: c.role,
+                                  appearance: c.appearance,
+                                  costume: c.costume,
+                                  voice: c.voice,
+                                  expression: c.expression,
+                                  projectId: project.id,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                            >
+                              <Lock className="h-2.5 w-2.5 text-[var(--accent)]" />
+                              <span>{c.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="leading-relaxed">
+                        {isCoastProject
+                          ? '可在参考库创建主角与场景参考包，从第 1 步即锁定跨镜人物外形与视觉基调。'
+                          : '从第 1 步即可绑定已有角色、服装或场景参考包；若暂未建库，第 2 步也会按剧本自动生成角色锁。'}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/media?tab=packs')}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>新建角色 / 场景包</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openStudioDrawer('image', {
+                            promptPrefill: `${seriesTitle || project.title} 概念定妆与视觉氛围图：${ideaText || mood}`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-3 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                      >
+                        <ImageIcon className="h-3 w-3" />
+                        <span>AI 生成氛围图</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </aside>
           </div>
 
           {/* Living Project Filmstrip Blueprint below Step 1 so the user sees their actual work at a glance */}
           {shots.length > 0 && (
-            <section className="surface-card space-y-2.5 p-4">
+            <section className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
               <div className="flex items-center justify-between gap-2 text-[12.5px]">
                 <span className="font-semibold text-[var(--text)]">当前工程已建立分镜蓝图（共 {shots.length} 镜）</span>
                 <button
@@ -1653,12 +2049,61 @@ export const GuidedPage: React.FC = () => {
               </div>
             </section>
           )}
+
+          {/* Quiet Collapsible Footer Slot for AI Creative Ideator (Zero stacked top ribbon) */}
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <WorkstationAgentStrip
+              compact
+              station="guided_step1"
+              projectId={project.id}
+              agents={[
+                {
+                  role: 'creative_ideator',
+                  label: '爆款创意策划',
+                  actionLabel: 'AI 创意策划专家',
+                  hint: '根据当前题材、画幅与目标时长，生成高完播率创意方向与 3 秒开场钩子',
+                },
+              ]}
+              buildPrompt={() =>
+                `项目名称：《${seriesTitle || project.title}》\n题材：${genre}，氛围：${mood}，画幅：${aspect}，目标时长：${durationNum} 秒（约 ${estimatedShotCount} 镜）。\n当前创意文案：${ideaText || project.prompt || '尚未填写具体故事'}\n请帮我提炼更具视觉冲突与情绪钩子的创意方向与开场画面。`
+              }
+              buildContext={() => ({
+                title: seriesTitle,
+                genre,
+                mood,
+                aspect,
+                duration_seconds: durationNum,
+                estimated_shots: estimatedShotCount,
+              })}
+              onApplyResult={(_role, data) => {
+                const sd = data.structured_data || {};
+                const concepts = Array.isArray(sd.concepts) ? (sd.concepts as Array<Record<string, unknown>>) : [];
+                const first = concepts[0];
+                let nextText = '';
+                if (first) {
+                  const logline = String(first.logline || first.summary || '').trim();
+                  const hook = String(first.hook_3s || first.hook || '').trim();
+                  nextText = [logline, hook ? `开场钩子：${hook}` : ''].filter(Boolean).join('\n');
+                } else {
+                  nextText = [data.summary, ...(data.suggestions || []).slice(0, 2)].filter(Boolean).join('\n');
+                }
+                if (nextText) {
+                  ideaDirtyRef.current = true;
+                  ideaTextRef.current = nextText;
+                  setIdeaText(nextText);
+                  setStep1ChangedForScript(true);
+                  void updateProjectSettings(project.id, { prompt: nextText, aspect, duration_seconds: durationNum });
+                }
+              }}
+              applyLabel="一键填入创意文案"
+            />
+          </div>
           </div>
         )}
 
         {/* Step 2: Editable Multi-Scene, Dialogue Script Editor & Character/Costume Lock */}
         {step === 2 && (
-          <div className="space-y-4 pt-1">
+          <div className="space-y-4">
             {step1ChangedForScript && scenes.length > 0 && (
               <div className="surface-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/50 bg-[var(--accent-soft)]/50 px-4 py-3 text-[12.5px]">
                 <span className="text-[var(--text)]">
@@ -1675,146 +2120,6 @@ export const GuidedPage: React.FC = () => {
                 </button>
               </div>
             )}
-
-            <WorkstationAgentStrip
-              compact
-              station="guided_step2"
-              projectId={project.id}
-              agents={[
-                { role: 'scriptwriter', label: '首席编剧', actionLabel: '首席编剧建议', hint: '审阅并扩充当前分场结构与戏剧转折' },
-                { role: 'dialogue_coach', label: '对白润色', actionLabel: '对白润色指导', hint: '打磨角色台词的口语节奏、潜台词与情绪张力，支持一键填入首场对白' },
-                { role: 'character_designer', label: '角色服装圣经', actionLabel: '角色定妆设计', hint: '提取或细化主角与配角的外貌、服装与辨识特征，支持一键写入角色锁' },
-              ]}
-              buildPrompt={(role) => {
-                const sceneDigest = scenes.map((sc, i) => `第${i + 1}场 ${sc.title}（${sc.location}）：${sc.summary}；台词：${sc.dialogues.map((d) => `${d.speaker}：「${d.line}」`).join(' / ')}`).join('\n');
-                const charDigest = characters.map((c) => `${c.name}（${c.role}）- 外观：${c.appearance}；服装：${c.costume}`).join('；');
-                return `作品：《${seriesTitle || project.title}》（${aspect} · ${durationNum}秒 · ${mood}）\n核心创意：${ideaText || project.prompt}\n现有角色：${charDigest || '暂无'}\n现有分场剧本：\n${sceneDigest || '尚未拆场'}\n请以【${role}】身份给出可直接落地的专业方案。`;
-              }}
-              buildContext={() => ({
-                aspect,
-                duration_seconds: durationNum,
-                mood,
-                scene_count: scenes.length,
-                characters: characters.map((c) => ({ name: c.name, role: c.role, costume: c.costume })),
-              })}
-              onApplyResult={(role, data) => {
-                const sd = data.structured_data || {};
-                if (role === 'dialogue_coach') {
-                  const rawDlgs = Array.isArray(sd.dialogues) ? (sd.dialogues as Array<Record<string, unknown> | string>) : [];
-                  const parsedDlgs = rawDlgs
-                    .map((item) => {
-                      if (typeof item === 'string') {
-                        const parts = item.split(/[：:]/);
-                        return parts.length >= 2
-                          ? { speaker: parts[0].trim() || '主角', line: parts.slice(1).join('：').trim() }
-                          : { speaker: '主角', line: item.trim() };
-                      }
-                      return {
-                        speaker: String(item.speaker || item.character || '主角').trim(),
-                        line: String(item.line || item.text || item.dialogue || '').trim(),
-                      };
-                    })
-                    .filter((d) => Boolean(d.line));
-                  const fallbackLines =
-                    parsedDlgs.length > 0
-                      ? parsedDlgs
-                      : (data.suggestions || [])
-                          .map((s) => s.replace(/^[\d.\-、\s]+/, '').trim())
-                          .filter(Boolean)
-                          .slice(0, 3)
-                          .map((line) => ({ speaker: characters[0]?.name || '主角', line }));
-                  if (fallbackLines.length > 0) {
-                    scenesDirtyRef.current = true;
-                    setScriptChangedForStoryboard(true);
-                    setScenes((prev) => {
-                      if (prev.length === 0) {
-                        return [
-                          {
-                            scene_id: 'scene-01',
-                            title: '第一场 · 对白精修',
-                            location: '主场景',
-                            summary: ideaText || data.summary,
-                            dialogues: fallbackLines,
-                          },
-                        ];
-                      }
-                      return prev.map((sc, i) => (i === 0 ? { ...sc, dialogues: fallbackLines } : sc));
-                    });
-                  }
-                } else if (role === 'character_designer') {
-                  const rawChars = Array.isArray(sd.characters) ? (sd.characters as Array<Record<string, unknown>>) : [];
-                  const parsed = rawChars
-                    .map((c, idx) => ({
-                      id: `agent-char-${Date.now()}-${idx}`,
-                      name: String(c.name || '').trim(),
-                      role: String(c.role || '主角').trim(),
-                      appearance: String(c.appearance || c.look || '保持人物轮廓与发型一致').trim(),
-                      costume: String(c.costume || c.wardrobe || '保持标志服装一致').trim(),
-                    }))
-                    .filter((c) => Boolean(c.name));
-                  if (parsed.length > 0) {
-                    setCharacters((prev) => {
-                      const map = new Map(prev.map((c) => [c.name.toLowerCase(), c]));
-                      for (const p of parsed) map.set(p.name.toLowerCase(), p);
-                      return Array.from(map.values());
-                    });
-                    if (backendOnline && project.id !== 'workspace-default' && project.id !== 'coast-light' && !project.id.startsWith('proj-')) {
-                      void Promise.allSettled(
-                        parsed.map((p) =>
-                          narralumeApi.createCharacter({
-                            project_id: project.id,
-                            name: p.name,
-                            role: p.role,
-                            appearance: p.appearance,
-                            costume: p.costume,
-                          }),
-                        ),
-                      ).then(() => loadCharacters(project.id));
-                    }
-                  } else {
-                    setEditingCharName(null);
-                    setCharNameInput(characters[0]?.name || '主角');
-                    setCharAppearanceInput(data.summary.slice(0, 80));
-                    setCharCostumeInput((data.suggestions[0] || '').slice(0, 80));
-                    setCharFormOpen(true);
-                  }
-                } else if (role === 'scriptwriter') {
-                  const rawScenes = Array.isArray(sd.scenes) ? (sd.scenes as Array<Record<string, unknown>>) : [];
-                  if (rawScenes.length > 0) {
-                    scenesDirtyRef.current = true;
-                    setScriptChangedForStoryboard(true);
-                    setScenes(
-                      rawScenes.map((sc, idx) => ({
-                        scene_id: String(sc.scene_id || `scene-0${idx + 1}`),
-                        title: String(sc.title || `第 ${idx + 1} 场`),
-                        location: String(sc.location || '主场景'),
-                        summary: String(sc.summary || ''),
-                        dialogues: Array.isArray(sc.dialogues) && sc.dialogues.length > 0
-                          ? (sc.dialogues as Array<Record<string, unknown>>).map((d) => ({
-                              speaker: String(d.speaker || '主角'),
-                              line: String(d.line || ''),
-                            }))
-                          : [{ speaker: '旁白', line: String(sc.summary || '') }],
-                      })),
-                    );
-                  } else if (data.summary) {
-                    scenesDirtyRef.current = true;
-                    setScriptChangedForStoryboard(true);
-                    setScenes((prev) => [
-                      ...prev,
-                      {
-                        scene_id: `scene-0${prev.length + 1}`,
-                        title: `第 ${prev.length + 1} 场 · AI 编剧建议场次`,
-                        location: '主场景',
-                        summary: data.summary,
-                        dialogues: [{ speaker: characters[0]?.name || '主角', line: data.suggestions[0] || '' }],
-                      },
-                    ]);
-                  }
-                }
-              }}
-              applyLabel="一键填入剧本/角色"
-            />
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_290px]">
             <div className="space-y-3.5">
@@ -1919,62 +2224,171 @@ export const GuidedPage: React.FC = () => {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {characters.map((ch) => (
-                      <div
-                        key={ch.id}
-                        className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12px]"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              <Lock className="h-3 w-3 shrink-0 text-[var(--accent)]" />
-                              <span className="truncate font-semibold text-[var(--text)]">{ch.name}</span>
-                              <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
-                                {ch.role}
-                              </span>
+                    {(() => {
+                      const savedSettingsChars = Array.isArray((project.settings as Record<string, unknown> | undefined)?.characters)
+                        ? ((project.settings as Record<string, unknown>).characters as Array<Record<string, unknown>>)
+                        : [];
+                      return characters.map((ch) => {
+                        const savedChar = savedSettingsChars.find(
+                          (sc) =>
+                            String(sc.id || '').trim() === String(ch.id || '').trim() ||
+                            String(sc.name || '').trim().toLowerCase() === ch.name.trim().toLowerCase(),
+                        );
+                        const chRaw = ch as unknown as Record<string, unknown>;
+                        const savedVoice =
+                          (savedChar?.voice ? String(savedChar.voice).trim() : '') ||
+                          (chRaw.voice ? String(chRaw.voice).trim() : '') ||
+                          undefined;
+                        const savedExpression =
+                          (savedChar?.expression ? String(savedChar.expression).trim() : '') ||
+                          (chRaw.expression ? String(chRaw.expression).trim() : '') ||
+                          undefined;
+                        const effectiveCostume =
+                          (savedChar?.costume ? String(savedChar.costume).trim() : '') || ch.costume;
+                        const charKeyId = ch.id || ch.name;
+                        const isInspectingChar =
+                          selectedStudioObject?.kind === 'character_bible' &&
+                          (selectedStudioObject.id === charKeyId || selectedStudioObject.name === ch.name);
+                        return (
+                          <div
+                            key={ch.id}
+                            className={`flex flex-col justify-between gap-2 rounded-xl border bg-[var(--bg)]/60 p-3 text-[12px] transition ${
+                              isInspectingChar
+                                ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/35'
+                                : 'border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  <Lock className="h-3 w-3 shrink-0 text-[var(--accent)]" />
+                                  <span className="truncate font-semibold text-[var(--text)]">{ch.name}</span>
+                                  <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
+                                    {ch.role}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditCharacterForm({ ...ch, costume: effectiveCostume })}
+                                  className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-[var(--muted)] hover:text-[var(--accent)]"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  <span>编辑</span>
+                                </button>
+                              </div>
+                              <div className="text-[11.5px] text-[var(--muted)]">
+                                <strong className="text-[var(--text)]/85">外观：</strong>
+                                {ch.appearance || '保持人物五官与发色跨镜一致'}
+                              </div>
+                              <div className="text-[11.5px] text-[var(--muted)]">
+                                <strong className="text-[var(--text)]/85">服装：</strong>
+                                {effectiveCostume || '保持标志性服装款式一致'}
+                              </div>
+                              {(savedVoice || savedExpression) && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                  {savedVoice && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent)]">
+                                      <Volume2 className="h-2.5 w-2.5" />
+                                      <span>声线：{VOICE_PRESET_LABELS[savedVoice] || savedVoice}</span>
+                                    </span>
+                                  )}
+                                  {savedExpression && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">
+                                      <Smile className="h-2.5 w-2.5 text-[var(--accent)]" />
+                                      <span>表情：{savedExpression}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => openEditCharacterForm(ch)}
-                              className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-[var(--muted)] hover:text-[var(--accent)]"
-                            >
-                              <Pencil className="h-3 w-3" />
-                              <span>编辑</span>
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2">
+                              <button
+                                type="button"
+                                data-testid={`guided-char-inspector-btn-${charKeyId}`}
+                                title="原地调锁脸强度、服装造型、专属声线与表情"
+                                onClick={() => {
+                                  const existingSettingsChars = Array.isArray(
+                                    (project.settings as Record<string, unknown> | undefined)?.characters,
+                                  )
+                                    ? ((project.settings as Record<string, unknown>).characters as Array<Record<string, unknown>>)
+                                    : [];
+                                  const alreadyPresent = existingSettingsChars.some(
+                                    (c) =>
+                                      String(c.id || c.name || '') === charKeyId ||
+                                      String(c.name || '') === ch.name,
+                                  );
+                                  if (!alreadyPresent) {
+                                    useStudioStore.setState((s) => ({
+                                      projects: s.projects.map((p) =>
+                                        p.id === project.id
+                                          ? {
+                                              ...p,
+                                              settings: {
+                                                ...p.settings,
+                                                characters: [
+                                                  ...existingSettingsChars,
+                                                  {
+                                                    id: charKeyId,
+                                                    name: ch.name,
+                                                    role: ch.role,
+                                                    appearance: ch.appearance,
+                                                    costume: effectiveCostume,
+                                                    ...(savedVoice ? { voice: savedVoice } : {}),
+                                                    ...(savedExpression ? { expression: savedExpression } : {}),
+                                                  },
+                                                ],
+                                              },
+                                            }
+                                          : p,
+                                      ),
+                                    }));
+                                  }
+                                  inspectStudioObject({
+                                    kind: 'character_bible',
+                                    id: charKeyId,
+                                    name: ch.name,
+                                    role: ch.role,
+                                    appearance: ch.appearance,
+                                    costume: effectiveCostume,
+                                    voice: savedVoice,
+                                    expression: savedExpression,
+                                    projectId: project.id,
+                                  });
+                                }}
+                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                                  isInspectingChar
+                                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                                    : 'border-[var(--accent)]/60 bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]'
+                                }`}
+                              >
+                                <SlidersHorizontal className="h-3 w-3" />
+                                <span>人物操控台</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openStudioDrawer('image', {
+                                    promptPrefill: `角色定妆图：${ch.name}（${ch.role}），外观：${ch.appearance || '五官清晰、气质鲜明'}，服装：${effectiveCostume || '标志性服装'}，电影人物设定图，半身正面棚拍柔光，跨镜外观一致`,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                              >
+                                <ImageIcon className="h-3 w-3" />
+                                <span>AI 生成定妆图</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => navigate('/media?tab=packs')}
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                <span>前往角色参考库</span>
+                              </button>
+                            </div>
                           </div>
-                          <div className="text-[11.5px] text-[var(--muted)]">
-                            <strong className="text-[var(--text)]/85">外观：</strong>
-                            {ch.appearance || '保持人物五官与发色跨镜一致'}
-                          </div>
-                          <div className="text-[11.5px] text-[var(--muted)]">
-                            <strong className="text-[var(--text)]/85">服装：</strong>
-                            {ch.costume || '保持标志性服装款式一致'}
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openStudioDrawer('image', {
-                                promptPrefill: `角色定妆图：${ch.name}（${ch.role}），外观：${ch.appearance || '五官清晰、气质鲜明'}，服装：${ch.costume || '标志性服装'}，电影人物设定图，半身正面棚拍柔光，跨镜外观一致`,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/55 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
-                          >
-                            <ImageIcon className="h-3 w-3" />
-                            <span>AI 生成定妆图</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => navigate('/media?tab=packs')}
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                            <span>前往角色参考库</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                        );
+                      });
+                    })()}
                   </div>
                 )}
               </section>
@@ -2191,6 +2605,147 @@ export const GuidedPage: React.FC = () => {
               </div>
             </aside>
           </div>
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <WorkstationAgentStrip
+              compact
+              station="guided_step2"
+              projectId={project.id}
+              agents={[
+                { role: 'scriptwriter', label: '首席编剧', actionLabel: '首席编剧建议', hint: '审阅并扩充当前分场结构与戏剧转折' },
+                { role: 'dialogue_coach', label: '对白润色', actionLabel: '对白润色指导', hint: '打磨角色台词的口语节奏、潜台词与情绪张力，支持一键填入首场对白' },
+                { role: 'character_designer', label: '角色服装圣经', actionLabel: '角色定妆设计', hint: '提取或细化主角与配角的外貌、服装与辨识特征，支持一键写入角色锁' },
+              ]}
+              buildPrompt={(role) => {
+                const sceneDigest = scenes.map((sc, i) => `第${i + 1}场 ${sc.title}（${sc.location}）：${sc.summary}；台词：${sc.dialogues.map((d) => `${d.speaker}：「${d.line}」`).join(' / ')}`).join('\n');
+                const charDigest = characters.map((c) => `${c.name}（${c.role}）- 外观：${c.appearance}；服装：${c.costume}`).join('；');
+                return `作品：《${seriesTitle || project.title}》（${aspect} · ${durationNum}秒 · ${mood}）\n核心创意：${ideaText || project.prompt}\n现有角色：${charDigest || '暂无'}\n现有分场剧本：\n${sceneDigest || '尚未拆场'}\n请以【${role}】身份给出可直接落地的专业方案。`;
+              }}
+              buildContext={() => ({
+                aspect,
+                duration_seconds: durationNum,
+                mood,
+                scene_count: scenes.length,
+                characters: characters.map((c) => ({ name: c.name, role: c.role, costume: c.costume })),
+              })}
+              onApplyResult={(role, data) => {
+                const sd = data.structured_data || {};
+                if (role === 'dialogue_coach') {
+                  const rawDlgs = Array.isArray(sd.dialogues) ? (sd.dialogues as Array<Record<string, unknown> | string>) : [];
+                  const parsedDlgs = rawDlgs
+                    .map((item) => {
+                      if (typeof item === 'string') {
+                        const parts = item.split(/[：:]/);
+                        return parts.length >= 2
+                          ? { speaker: parts[0].trim() || '主角', line: parts.slice(1).join('：').trim() }
+                          : { speaker: '主角', line: item.trim() };
+                      }
+                      return {
+                        speaker: String(item.speaker || item.character || '主角').trim(),
+                        line: String(item.line || item.text || item.dialogue || '').trim(),
+                      };
+                    })
+                    .filter((d) => Boolean(d.line));
+                  const fallbackLines =
+                    parsedDlgs.length > 0
+                      ? parsedDlgs
+                      : (data.suggestions || [])
+                          .map((s) => s.replace(/^[\d.\-、\s]+/, '').trim())
+                          .filter(Boolean)
+                          .slice(0, 3)
+                          .map((line) => ({ speaker: characters[0]?.name || '主角', line }));
+                  if (fallbackLines.length > 0) {
+                    scenesDirtyRef.current = true;
+                    setScriptChangedForStoryboard(true);
+                    setScenes((prev) => {
+                      if (prev.length === 0) {
+                        return [
+                          {
+                            scene_id: 'scene-01',
+                            title: '第一场 · 对白精修',
+                            location: '主场景',
+                            summary: ideaText || data.summary,
+                            dialogues: fallbackLines,
+                          },
+                        ];
+                      }
+                      return prev.map((sc, i) => (i === 0 ? { ...sc, dialogues: fallbackLines } : sc));
+                    });
+                  }
+                } else if (role === 'character_designer') {
+                  const rawChars = Array.isArray(sd.characters) ? (sd.characters as Array<Record<string, unknown>>) : [];
+                  const parsed = rawChars
+                    .map((c, idx) => ({
+                      id: `agent-char-${Date.now()}-${idx}`,
+                      name: String(c.name || '').trim(),
+                      role: String(c.role || '主角').trim(),
+                      appearance: String(c.appearance || c.look || '保持人物轮廓与发型一致').trim(),
+                      costume: String(c.costume || c.wardrobe || '保持标志服装一致').trim(),
+                    }))
+                    .filter((c) => Boolean(c.name));
+                  if (parsed.length > 0) {
+                    setCharacters((prev) => {
+                      const map = new Map(prev.map((c) => [c.name.toLowerCase(), c]));
+                      for (const p of parsed) map.set(p.name.toLowerCase(), p);
+                      return Array.from(map.values());
+                    });
+                    if (backendOnline && project.id !== 'workspace-default' && project.id !== 'coast-light' && !project.id.startsWith('proj-')) {
+                      void Promise.allSettled(
+                        parsed.map((p) =>
+                          narralumeApi.createCharacter({
+                            project_id: project.id,
+                            name: p.name,
+                            role: p.role,
+                            appearance: p.appearance,
+                            costume: p.costume,
+                          }),
+                        ),
+                      ).then(() => loadCharacters(project.id));
+                    }
+                  } else {
+                    setEditingCharName(null);
+                    setCharNameInput(characters[0]?.name || '主角');
+                    setCharAppearanceInput(data.summary.slice(0, 80));
+                    setCharCostumeInput((data.suggestions[0] || '').slice(0, 80));
+                    setCharFormOpen(true);
+                  }
+                } else if (role === 'scriptwriter') {
+                  const rawScenes = Array.isArray(sd.scenes) ? (sd.scenes as Array<Record<string, unknown>>) : [];
+                  if (rawScenes.length > 0) {
+                    scenesDirtyRef.current = true;
+                    setScriptChangedForStoryboard(true);
+                    setScenes(
+                      rawScenes.map((sc, idx) => ({
+                        scene_id: String(sc.scene_id || `scene-0${idx + 1}`),
+                        title: String(sc.title || `第 ${idx + 1} 场`),
+                        location: String(sc.location || '主场景'),
+                        summary: String(sc.summary || ''),
+                        dialogues: Array.isArray(sc.dialogues) && sc.dialogues.length > 0
+                          ? (sc.dialogues as Array<Record<string, unknown>>).map((d) => ({
+                              speaker: String(d.speaker || '主角'),
+                              line: String(d.line || ''),
+                            }))
+                          : [{ speaker: '旁白', line: String(sc.summary || '') }],
+                      })),
+                    );
+                  } else if (data.summary) {
+                    scenesDirtyRef.current = true;
+                    setScriptChangedForStoryboard(true);
+                    setScenes((prev) => [
+                      ...prev,
+                      {
+                        scene_id: `scene-0${prev.length + 1}`,
+                        title: `第 ${prev.length + 1} 场 · AI 编剧建议场次`,
+                        location: '主场景',
+                        summary: data.summary,
+                        dialogues: [{ speaker: characters[0]?.name || '主角', line: data.suggestions[0] || '' }],
+                      },
+                    ]);
+                  }
+                }
+              }}
+              applyLabel="一键填入剧本/角色"
+            />
+          </div>
           </div>
         )}
 
@@ -2213,62 +2768,6 @@ export const GuidedPage: React.FC = () => {
                 </button>
               </div>
             )}
-
-            <WorkstationAgentStrip
-              compact
-              station="guided_step3"
-              projectId={project.id}
-              agents={[
-                { role: 'storyboard', label: '分镜运镜导演', actionLabel: '分镜运镜建议', hint: '审视当前分镜景别、运镜衔接与总时长节奏' },
-                { role: 'prompt_engineer', label: '画面提示词精修', actionLabel: '提示词精修专家', hint: '强化当前选中/编辑镜头的电影光影、材质与镜头语言，支持一键填入' },
-              ]}
-              buildPrompt={(role) => {
-                const focusShot = shots.find((s) => s.id === editingShotId) || suggestedTipShot || shots[0];
-                const charList = characters.map((c) => `${c.name}（${c.costume || c.appearance}）`).join('、');
-                return `作品：《${seriesTitle || project.title}》（${aspect} · ${durationNum}秒 · ${mood}）\n角色锁：${charList || '无'}\n当前共 ${shots.length} 镜；焦点镜头：${focusShot ? `「${focusShot.title}」描述：${focusShot.prompt}` : '尚未拆镜'}\n请以【${role}】身份给出可直接填入镜头的电影感画面描述与运镜优化建议。`;
-              }}
-              buildContext={() => ({
-                aspect,
-                duration_seconds: durationNum,
-                mood,
-                shot_count: shots.length,
-                editing_shot_id: editingShotId,
-              })}
-              onApplyResult={(role, data) => {
-                const sd = data.structured_data || {};
-                const targetShot = shots.find((s) => s.id === editingShotId) || suggestedTipShot || shots[0];
-                if (role === 'prompt_engineer') {
-                  const refined =
-                    (typeof sd.optimized_prompt === 'string' && sd.optimized_prompt.trim()) ||
-                    (data.suggestions[0] && data.suggestions[0].trim()) ||
-                    data.summary.trim();
-                  if (targetShot && refined) {
-                    void updateShot(project.id, targetShot.id, { prompt: refined });
-                    setEditingShotId(targetShot.id);
-                  } else if (!targetShot) {
-                    setToast('请先添加或拆解至少一个镜头，再填入精修提示词', 'warning');
-                  }
-                } else if (role === 'storyboard') {
-                  const rawShots = Array.isArray(sd.shots) ? (sd.shots as Array<Record<string, unknown>>) : [];
-                  if (rawShots.length > 0 && rawShots[0]?.prompt) {
-                    const first = rawShots[0];
-                    if (targetShot && !targetShot.locked) {
-                      void updateShot(project.id, targetShot.id, {
-                        title: String(first.title || targetShot.title),
-                        prompt: String(first.prompt),
-                      });
-                    } else {
-                      void addShot(project.id, String(first.title || 'AI 建议新镜头'), String(first.prompt));
-                    }
-                  } else if (targetShot && !targetShot.locked && (data.suggestions[0] || data.summary)) {
-                    void updateShot(project.id, targetShot.id, {
-                      prompt: `${targetShot.prompt}；${(data.suggestions[0] || data.summary).slice(0, 120)}`,
-                    });
-                  }
-                }
-              }}
-              applyLabel="一键填入当前镜头"
-            />
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_270px]">
             {/* T10 Real-Time Sampling Broadcast Monitor for Step 3 Active Generation */}
@@ -2399,6 +2898,22 @@ export const GuidedPage: React.FC = () => {
                     setActiveShotId(shot.id);
                     navigate(`/projects/${project.id}/assisted`);
                   }}
+                  isInspecting={selectedStudioObject?.kind === 'shot' && selectedStudioObject.id === shot.id}
+                  onInspectShot={() => {
+                    setActiveShotId(shot.id);
+                    inspectStudioObject({
+                      kind: 'shot',
+                      id: shot.id,
+                      projectId: project.id,
+                      title: shot.title,
+                      prompt: shot.prompt,
+                      assetId: resolveShotRealAssetId(shot),
+                      previewUrl: shot.preview_url || undefined,
+                      status: shot.status,
+                      locked: shot.locked,
+                      durationFrames: shot.duration_frames,
+                    });
+                  }}
                   onDeleteShot={() => void handleDeleteGuidedShot(shot)}
                   onGoToCharacters={() => void handleGoToStep(2)}
                   onDropReorder={handleDropReorder}
@@ -2463,6 +2978,63 @@ export const GuidedPage: React.FC = () => {
                 </p>
               </div>
             </aside>
+          </div>
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <WorkstationAgentStrip
+              compact
+              station="guided_step3"
+              projectId={project.id}
+              agents={[
+                { role: 'storyboard', label: '分镜运镜导演', actionLabel: '分镜运镜建议', hint: '审视当前分镜景别、运镜衔接与总时长节奏' },
+                { role: 'prompt_engineer', label: '画面提示词精修', actionLabel: '提示词精修专家', hint: '强化当前选中/编辑镜头的电影光影、材质与镜头语言，支持一键填入' },
+              ]}
+              buildPrompt={(role) => {
+                const focusShot = shots.find((s) => s.id === editingShotId) || suggestedTipShot || shots[0];
+                const charList = characters.map((c) => `${c.name}（${c.costume || c.appearance}）`).join('、');
+                return `作品：《${seriesTitle || project.title}》（${aspect} · ${durationNum}秒 · ${mood}）\n角色锁：${charList || '无'}\n当前共 ${shots.length} 镜；焦点镜头：${focusShot ? `「${focusShot.title}」描述：${focusShot.prompt}` : '尚未拆镜'}\n请以【${role}】身份给出可直接填入镜头的电影感画面描述与运镜优化建议。`;
+              }}
+              buildContext={() => ({
+                aspect,
+                duration_seconds: durationNum,
+                mood,
+                shot_count: shots.length,
+                editing_shot_id: editingShotId,
+              })}
+              onApplyResult={(role, data) => {
+                const sd = data.structured_data || {};
+                const targetShot = shots.find((s) => s.id === editingShotId) || suggestedTipShot || shots[0];
+                if (role === 'prompt_engineer') {
+                  const refined =
+                    (typeof sd.optimized_prompt === 'string' && sd.optimized_prompt.trim()) ||
+                    (data.suggestions[0] && data.suggestions[0].trim()) ||
+                    data.summary.trim();
+                  if (targetShot && refined) {
+                    void updateShot(project.id, targetShot.id, { prompt: refined });
+                    setEditingShotId(targetShot.id);
+                  } else if (!targetShot) {
+                    setToast('请先添加或拆解至少一个镜头，再填入精修提示词', 'warning');
+                  }
+                } else if (role === 'storyboard') {
+                  const rawShots = Array.isArray(sd.shots) ? (sd.shots as Array<Record<string, unknown>>) : [];
+                  if (rawShots.length > 0 && rawShots[0]?.prompt) {
+                    const first = rawShots[0];
+                    if (targetShot && !targetShot.locked) {
+                      void updateShot(project.id, targetShot.id, {
+                        title: String(first.title || targetShot.title),
+                        prompt: String(first.prompt),
+                      });
+                    } else {
+                      void addShot(project.id, String(first.title || 'AI 建议新镜头'), String(first.prompt));
+                    }
+                  } else if (targetShot && !targetShot.locked && (data.suggestions[0] || data.summary)) {
+                    void updateShot(project.id, targetShot.id, {
+                      prompt: `${targetShot.prompt}；${(data.suggestions[0] || data.summary).slice(0, 120)}`,
+                    });
+                  }
+                }
+              }}
+              applyLabel="一键填入当前镜头"
+            />
           </div>
           </div>
         )}
@@ -2605,7 +3177,7 @@ export const GuidedPage: React.FC = () => {
                         </span>
                       </div>
                       <p className="line-clamp-1 text-[12px] text-[var(--muted)]">{shot.prompt}</p>
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         <button
                           type="button"
                           disabled={shot.locked}
@@ -2623,6 +3195,35 @@ export const GuidedPage: React.FC = () => {
                         >
                           {shot.locked ? <Lock className="h-3.5 w-3.5 text-[var(--accent)]" /> : <Unlock className="h-3.5 w-3.5" />}
                           <span>{shot.locked ? '已锁定' : '锁定镜头'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`guided-step4-shot-inspector-btn-${shot.id}`}
+                          title="原地打开镜头操控台（精修、补帧超分、配音或存为参考包）"
+                          onClick={() => {
+                            setActiveShotId(shot.id);
+                            inspectStudioObject({
+                              kind: 'shot',
+                              id: shot.id,
+                              projectId: project.id,
+                              title: shot.title,
+                              prompt: shot.prompt,
+                              assetId: shotAssetId,
+                              previewUrl: shot.preview_url || undefined,
+                              mime: shotMime,
+                              status: shot.status,
+                              locked: shot.locked,
+                              durationFrames: shot.duration_frames,
+                            });
+                          }}
+                          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition ${
+                            selectedStudioObject?.kind === 'shot' && selectedStudioObject.id === shot.id
+                              ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
+                          }`}
+                        >
+                          <SlidersHorizontal className="h-3 w-3" />
+                          <span>镜头操控台</span>
                         </button>
                       </div>
                     </div>
@@ -2820,43 +3421,53 @@ export const GuidedPage: React.FC = () => {
           </div>
         )}
 
-        {/* Bottom Stepper Navigation Bar */}
-        <div className="flex items-center justify-between pt-1">
-          <button
-            type="button"
-            onClick={async () => {
-              await flushCurrentStepEdits();
-              if (step > 1) {
-                await updateGuidedStep(project.id, step - 1);
-              } else {
-                navigate('/');
-              }
-            }}
-            className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 py-2 text-[13.5px] font-medium text-[var(--text)] hover:bg-[var(--surface-raised)]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>上一步</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={aiBusy}
-            title={aiBusy ? 'AI 正在同步生成内容，请稍候…' : undefined}
-            onClick={handleConfirmNext}
-            className="btn-iris flex items-center gap-2 rounded-full px-6 py-2.5 text-[14px] font-medium disabled:opacity-50"
-          >
-            <span>
-              {step === 3
-                ? `确认分镜，进入生成准备（${shots.filter((s) => !s.locked).length} 镜）`
-                : step < 5
-                  ? aiBusy
-                    ? '正在保存并同步…'
-                    : '保存并进入下一步'
-                  : '进入专业精剪'}
-            </span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
         </div>
+
+        {/* Hairline Docked Bottom Stepper Footer (Steps 2-5; Step 1 has primary actions inline in brief canvas) */}
+        {step > 1 && (
+        <div className="mt-auto border-t border-[var(--border-subtle)] bg-[var(--surface)]/65 px-5 py-3 md:px-7">
+          <div className="mx-auto flex w-full max-w-[1280px] items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={async () => {
+                await flushCurrentStepEdits();
+                if (step > 1) {
+                  await updateGuidedStep(project.id, step - 1);
+                } else {
+                  navigate('/');
+                }
+              }}
+              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--surface-raised)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>上一步</span>
+            </button>
+
+            <span className="hidden text-[12px] text-[var(--muted)] sm:inline">
+              第 {step} / 5 步 · {STEPS[step - 1]?.label}
+            </span>
+
+            <button
+              type="button"
+              disabled={aiBusy}
+              title={aiBusy ? 'AI 正在同步生成内容，请稍候…' : undefined}
+              onClick={handleConfirmNext}
+              className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-1.5 text-[13.5px] font-medium disabled:opacity-50"
+            >
+              <span>
+                {step === 3
+                  ? `确认分镜，进入生成准备（${shots.filter((s) => !s.locked).length} 镜）`
+                  : step < 5
+                    ? aiBusy
+                      ? '正在保存并同步…'
+                      : '保存并进入下一步'
+                    : '进入专业精剪'}
+              </span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+        )}
 
         <ExportModal
           open={exportOpen}

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {
   Box,
@@ -16,11 +16,13 @@ import {
   Image as ImageIcon,
   Lock,
   Magnet,
+  MapPin,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   MousePointer2,
   Music,
+  Package,
   Palette,
   Pause,
   Play,
@@ -32,11 +34,13 @@ import {
   SkipBack,
   SkipForward,
   Sliders,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Undo2,
   Unlock,
   Upload,
+  UserCheck,
   Volume2,
   VolumeX,
   Wand2,
@@ -69,8 +73,23 @@ import {
   probeMediaWithMediabunny,
   removeTrackGapsWithOpenReel,
 } from '@/lib/nleCore';
-import { isBackendProjectId, useStudioStore } from '@/store/useStudioStore';
+import {
+  isBackendProjectId,
+  useStudioStore,
+  type StudioObjectPackData,
+  type StudioPackType,
+} from '@/store/useStudioStore';
 import type { TimelineClip, TimelineState, TimelineTrack } from '@/lib/types';
+
+const MANUAL_PACK_META: Record<
+  StudioPackType,
+  { label: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  character: { label: '角色', icon: UserCheck },
+  product: { label: '道具', icon: Package },
+  scene: { label: '场景', icon: MapPin },
+  style: { label: '风格', icon: Palette },
+};
 
 interface BinItem {
   id: string;
@@ -571,6 +590,9 @@ export const ManualEditorPage: React.FC = () => {
     redoTimeline,
     addTimelineMarker,
     openStudioDrawer,
+    inspectStudioObject,
+    selectedStudioObject,
+    studioObjectsVersion,
     backendOnline,
     sharedPlayheadFrame,
     setSharedPlayheadFrame,
@@ -581,9 +603,11 @@ export const ManualEditorPage: React.FC = () => {
   const pid = projectId || activeProjectId || projects[0]?.id || 'coast-light';
   const project = projects.find((p) => p.id === pid) || projects[0];
 
-  const [binTab, setBinTab] = useState<'media' | 'shots' | 'music'>('media');
+  const [binTab, setBinTab] = useState<'media' | 'shots' | 'music' | 'packs'>('media');
   const [binSearch, setBinSearch] = useState('');
   const [uploadedAssets, setUploadedAssets] = useState<BinItem[]>([]);
+  const [studioPacks, setStudioPacks] = useState<StudioObjectPackData[]>([]);
+  const [packsLoading, setPacksLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const otioInputRef = useRef<HTMLInputElement | null>(null);
@@ -866,6 +890,56 @@ export const ManualEditorPage: React.FC = () => {
     void refreshLibraryAssets(project.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendOnline, project?.id]);
+
+  useEffect(() => {
+    if (!backendOnline) {
+      setStudioPacks([]);
+      return;
+    }
+    let alive = true;
+    setPacksLoading(true);
+    narralumeApi
+      .listReferencePacks()
+      .then((res) => {
+        if (!alive) return;
+        const parsed: StudioObjectPackData[] = (res.items || [])
+          .map((raw) => {
+            const pt = String(raw.pack_type || 'character');
+            const packType: StudioPackType =
+              pt === 'character' || pt === 'product' || pt === 'scene' || pt === 'style' ? pt : 'character';
+            return {
+              id: String(raw.id || ''),
+              project_id: raw.project_id ? String(raw.project_id) : null,
+              pack_type: packType,
+              name: String(raw.name || '未命名对象包'),
+              description: raw.description ? String(raw.description) : '',
+              ref_asset_ids: Array.isArray(raw.ref_asset_ids)
+                ? (raw.ref_asset_ids as unknown[]).map((x) => String(x || '')).filter(Boolean)
+                : [],
+              ref_weights:
+                raw.ref_weights && typeof raw.ref_weights === 'object'
+                  ? (raw.ref_weights as Record<string, number>)
+                  : {},
+              attributes:
+                raw.attributes && typeof raw.attributes === 'object'
+                  ? (raw.attributes as Record<string, unknown>)
+                  : {},
+              shot_states: Array.isArray(raw.shot_states)
+                ? (raw.shot_states as Array<{ shot_label: string; wardrobe: string; expression: string; note: string }>)
+                : [],
+            };
+          })
+          .filter((p) => Boolean(p.id));
+        setStudioPacks(parsed);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setPacksLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [backendOnline, studioObjectsVersion]);
 
   useEffect(() => {
     const cc = project?.timeline_data?.color_config;
@@ -1825,10 +1899,10 @@ export const ManualEditorPage: React.FC = () => {
           filter: invert(1) brightness(1.65) !important;
         }
       `}</style>
-      <div className="flex min-h-[calc(100vh-52px)] flex-col gap-1.5 px-3 py-1 lg:h-[calc(100vh-52px)] lg:overflow-hidden lg:px-3.5">
-        {/* Single 36px Minimal Commercial NLE Toolbar (Layout Presets + Smart Tools) */}
-        <div className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-x-auto px-0.5 text-[11px] [scrollbar-width:none]">
-          <div className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/85 p-0.5">
+      <div className="flex min-h-[calc(100vh-48px)] flex-col bg-[var(--bg)] lg:h-[calc(100vh-48px)] lg:overflow-hidden">
+        {/* ONE Razor-Slim 38px Edge-to-Edge Hairline Bar (Layout Presets + Smart Tools) */}
+        <div className="flex h-[38px] shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--surface)]/90 px-3 text-[11.5px] [scrollbar-width:none]">
+          <div className="flex shrink-0 items-center gap-0.5">
             {(
               [
                 ['standard', '标准精剪'],
@@ -1842,7 +1916,7 @@ export const ManualEditorPage: React.FC = () => {
                 type="button"
                 data-testid={`manual-layout-${id}`}
                 onClick={() => applyLayoutPreset(id)}
-                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition-colors ${
+                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
                   !nativeOpenReelMode && layoutPreset === id
                     ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
@@ -1852,24 +1926,27 @@ export const ManualEditorPage: React.FC = () => {
               </button>
             ))}
             {openReelAvailable && (
-              <button
-                type="button"
-                data-testid="manual-openreel-native-toggle"
-                onClick={() => setNativeOpenReelMode((v) => !v)}
-                className={`ml-0.5 shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition-colors ${
-                  nativeOpenReelMode
-                    ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                    : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
-                }`}
-              >
-                {nativeOpenReelMode ? '← 返回叙光剪辑' : '独立专业工作台'}
-              </button>
+              <>
+                <span className="mx-1 h-3.5 w-px bg-[var(--border-subtle)]" />
+                <button
+                  type="button"
+                  data-testid="manual-openreel-native-toggle"
+                  onClick={() => setNativeOpenReelMode((v) => !v)}
+                  className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    nativeOpenReelMode
+                      ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                      : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {nativeOpenReelMode ? '← 返回叙光剪辑' : '独立专业工作台'}
+                </button>
+              </>
             )}
           </div>
 
           <div
             data-testid="manual-reinforce-strip"
-            className="flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)]/85 p-0.5"
+            className="flex shrink-0 items-center gap-0.5"
           >
             {(
               [
@@ -1886,7 +1963,7 @@ export const ManualEditorPage: React.FC = () => {
                   type="button"
                   data-testid={item.testId}
                   onClick={() => toggleReinforceTool(item.id)}
-                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition-colors ${
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
                     active
                       ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                       : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
@@ -1925,8 +2002,8 @@ export const ManualEditorPage: React.FC = () => {
           }}
         />
         {nativeOpenReelMode ? (
-          <div data-testid="native-openreel-studio-container" className="flex min-h-0 flex-1 flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[11.5px]">
+          <div data-testid="native-openreel-studio-container" className="flex min-h-0 flex-1 flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-1.5 text-[11.5px]">
               <span className="text-[var(--muted)]">
                 <strong className="text-[var(--text)]">工程互通指引（《{project.title}》）：</strong>
                 ① 点右侧「导出 .otio 工程」保存当前时间线 → ② 在下方 OpenReel 导入或拖入本地素材精剪 → ③ 剪完导出后再点「导入回叙光」同步时间线。
@@ -1962,17 +2039,17 @@ export const ManualEditorPage: React.FC = () => {
             <iframe
               src="/openreel-studio/"
               title="OpenReel 原生专业非编引擎"
-              className="min-h-[560px] flex-1 w-full rounded-xl border border-[var(--border)] bg-[#0f1014]"
+              className="min-h-[560px] flex-1 w-full bg-[#0f1014]"
               allow="clipboard-read; clipboard-write"
             />
           </div>
         ) : (
         <>
-        {/* Top Half: DaVinci / Final Cut Pro Adaptable 3-Column NLE Workspace */}
+        {/* Top Half: True Edge-to-Edge CapCut Pro / DaVinci Resolve 3-Column NLE Stage */}
         <div className="relative min-h-0 flex-1">
-        <div className={`grid h-full min-h-0 grid-cols-1 gap-2.5 ${gridColsClass}`}>
-          {/* Left Media Bin (素材 / 镜头 / 音乐 with distinct real items + real upload) */}
-          <aside className="surface-card flex min-h-0 flex-col overflow-hidden p-3">
+        <div className={`grid h-full min-h-0 grid-cols-1 gap-0 ${gridColsClass}`}>
+          {/* Left Media Bin (Edge-to-edge hairline pane) */}
+          <aside className="studio-pane flex min-h-0 flex-col overflow-hidden border-b border-[var(--border-subtle)] p-2.5 lg:border-b-0 lg:border-r">
             <input
               ref={uploadInputRef}
               type="file"
@@ -1980,11 +2057,12 @@ export const ManualEditorPage: React.FC = () => {
               onChange={handleUploadLocalFile}
               className="hidden"
             />
-            <div role="tablist" aria-label="媒体库分类" className="mb-2.5 flex items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12.5px]">
+            <div role="tablist" aria-label="媒体库分类" className="mb-2.5 flex items-center gap-0.5 rounded-lg bg-[var(--bg)] p-1 text-[11.5px]">
               {[
                 { id: 'media', label: '素材' },
                 { id: 'shots', label: '镜头' },
                 { id: 'music', label: '音乐' },
+                { id: 'packs', label: '角色包' },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -1992,8 +2070,8 @@ export const ManualEditorPage: React.FC = () => {
                   role="tab"
                   aria-selected={binTab === t.id}
                   data-testid={`manual-bin-tab-${t.id}`}
-                  onClick={() => setBinTab(t.id as 'media' | 'shots' | 'music')}
-                  className={`flex-1 rounded-md py-1 font-medium transition-colors ${
+                  onClick={() => setBinTab(t.id as 'media' | 'shots' | 'music' | 'packs')}
+                  className={`flex-1 whitespace-nowrap rounded-md px-1 py-1 font-medium transition-colors ${
                     binTab === t.id ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
                 >
@@ -2009,7 +2087,15 @@ export const ManualEditorPage: React.FC = () => {
                   type="search"
                   value={binSearch}
                   onChange={(e) => setBinSearch(e.target.value)}
-                  placeholder={binTab === 'shots' ? '搜索分镜' : binTab === 'music' ? '搜索配乐/音效' : '搜索素材'}
+                  placeholder={
+                    binTab === 'shots'
+                      ? '搜索分镜'
+                      : binTab === 'music'
+                        ? '搜索配乐/音效'
+                        : binTab === 'packs'
+                          ? '搜索角色/道具/场景包'
+                          : '搜索素材'
+                  }
                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] py-1.5 pl-8 pr-2.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
                 />
               </div>
@@ -2026,10 +2112,113 @@ export const ManualEditorPage: React.FC = () => {
                   <span>{uploading ? '上传中' : '导入'}</span>
                 </button>
               )}
+              {binTab === 'packs' && (
+                <Link
+                  to="/media?tab=packs"
+                  data-testid="manual-bin-add-pack-link"
+                  title="前往角色与视觉参考库新建或批量管理角色/道具/场景包"
+                  className="flex h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--accent)]/55 bg-[var(--accent-soft)] px-2.5 text-[11.5px] font-medium text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                >
+                  <span>+ 角色包</span>
+                </Link>
+              )}
             </div>
 
             <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
-              {filteredBinItems.length === 0 ? (
+              {binTab === 'packs' ? (() => {
+                const q = binSearch.trim().toLowerCase();
+                const filteredPacks = studioPacks.filter((pk) => {
+                  if (!q) return true;
+                  const catLabel = MANUAL_PACK_META[pk.pack_type]?.label || '';
+                  return (
+                    pk.name.toLowerCase().includes(q) ||
+                    (pk.description || '').toLowerCase().includes(q) ||
+                    catLabel.toLowerCase().includes(q)
+                  );
+                });
+                if (packsLoading && studioPacks.length === 0) {
+                  return (
+                    <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg)]/40 px-3 py-6 text-center text-[11.5px] text-[var(--muted)]">
+                      正在同步全站角色与场景参考包…
+                    </div>
+                  );
+                }
+                if (filteredPacks.length === 0) {
+                  return (
+                    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg)]/40 px-3 py-6 text-center text-[11.5px] text-[var(--muted)]">
+                      <span>
+                        {!backendOnline
+                          ? '连接主控服务后即可在此调用角色、道具与场景参考包'
+                          : q
+                            ? '未找到匹配的对象参考包'
+                            : '暂无角色、道具或场景参考包'}
+                      </span>
+                      <Link
+                        to="/media?tab=packs"
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/55 bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                      >
+                        <span>+ 角色包</span>
+                      </Link>
+                    </div>
+                  );
+                }
+                return filteredPacks.map((pack) => {
+                  const meta = MANUAL_PACK_META[pack.pack_type] || MANUAL_PACK_META.character;
+                  const PackIcon = meta.icon;
+                  const coverAssetId = pack.ref_asset_ids?.[0];
+                  const coverUrl = coverAssetId ? `/api/v1/assets/${coverAssetId}/content` : undefined;
+                  const isSelectedPack =
+                    selectedStudioObject?.kind === 'pack' && selectedStudioObject.id === pack.id;
+                  return (
+                    <button
+                      key={pack.id}
+                      type="button"
+                      data-testid={`manual-bin-pack-card-${pack.id}`}
+                      title="点击在右侧原地打开对象操控台（调锁脸强度、服装造型、声线表情或直接生成新镜头）"
+                      onClick={() =>
+                        inspectStudioObject({
+                          kind: 'pack',
+                          id: pack.id,
+                          packType: pack.pack_type,
+                          name: pack.name,
+                          projectId: project.id,
+                          pack,
+                        })
+                      }
+                      className={`group flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition-colors ${
+                        isSelectedPack
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]/70 ring-1 ring-[var(--accent)]/35'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg)]/55 hover:border-[var(--accent)]/60'
+                      }`}
+                    >
+                      <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#151515]">
+                        {coverUrl ? (
+                          <MediaPreview compact src={coverUrl} alt={pack.name} className="h-full w-full object-cover" />
+                        ) : (
+                          <PackIcon className="h-4.5 w-4.5 text-[var(--accent)]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-[12px] font-medium text-[var(--text)]" title={pack.name}>
+                            {pack.name}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--accent)]">
+                            <PackIcon className="h-2.5 w-2.5" />
+                            <span>{meta.label}</span>
+                          </span>
+                          <span className="truncate text-[10px] text-[var(--muted-dim)]">
+                            {pack.ref_asset_ids?.length ? `${pack.ref_asset_ids.length} 张参考图` : '点击原地精调'}
+                          </span>
+                        </div>
+                      </div>
+                      <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition group-hover:text-[var(--accent)]" />
+                    </button>
+                  );
+                });
+              })() : filteredBinItems.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg)]/40 px-3 py-6 text-center text-[11.5px] text-[var(--muted)]">
                   <span>
                     {binTab === 'music'
@@ -2097,16 +2286,16 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </aside>
 
-          {/* Center Broadcast Preview Monitor (aspect-ratio locked + GPU zoom/pan + dynamic 2D/3D/Map + fullscreen ready) */}
-          <section className="surface-card flex min-h-0 flex-col justify-between overflow-hidden p-2">
+          {/* Center Full-Bleed Broadcast Monitor (Edge-to-edge dark cinema stage) */}
+          <section className="flex min-h-0 flex-col justify-between overflow-hidden bg-[var(--preview)]">
             <div
               ref={previewMonitorRef}
-              className={`cinema-monitor relative flex min-h-[180px] flex-1 flex-col overflow-hidden ${
-                isMonitorFullscreen ? 'h-screen w-screen rounded-none bg-[#090A0D]' : 'rounded-[12px]'
+              className={`relative flex min-h-[180px] flex-1 flex-col overflow-hidden bg-[var(--preview)] ${
+                isMonitorFullscreen ? 'h-screen w-screen bg-[#090A0D]' : ''
               }`}
             >
-              {/* Clean Dedicated Monitor Top Header Bar (Strict fixed h-9 across all 4 views: 0px shift!) */}
-              <div className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-white/10 bg-[#0B0C0F]/95 px-2.5 text-[11px] text-[#E5E7EB]">
+              {/* Slim 32px Integrated Monitor Control Bar (Zero double box border) */}
+              <div className="flex h-8 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-white/[0.07] bg-black/35 px-2.5 text-[11px] text-[#E5E7EB]">
                 <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                   {previsOpen === 'none' ? (
                     <>
@@ -2464,7 +2653,7 @@ export const ManualEditorPage: React.FC = () => {
               )}
             </div>
 
-            <div className="mt-1.5 space-y-1">
+            <div className="shrink-0 space-y-1 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5">
               <input
                 type="range"
                 min={0}
@@ -2472,9 +2661,9 @@ export const ManualEditorPage: React.FC = () => {
                 value={playheadFrame}
                 onChange={(e) => setPlayheadFrame(snapFrameIfEnabled(Number(e.target.value)))}
                 aria-label="播放头帧位置"
-                className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
+                className="h-1 w-full cursor-pointer accent-[var(--accent)]"
               />
-              <div className="flex items-center justify-between gap-2 pr-2 text-[12px] text-[var(--muted)]">
+              <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--muted)]">
                 <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                   <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[11px]">
                     {String(project.settings.aspect || '16:9')}
@@ -2546,11 +2735,11 @@ export const ManualEditorPage: React.FC = () => {
             </div>
           </section>
 
-          {/* Right Inspector Panel (画面 / 声音 / 字幕 / 品牌 — clean commercial layout) */}
+          {/* Right Inspector Panel (Edge-to-edge hairline pane) */}
           <aside
             data-testid="manual-inspector-aside"
-            className={`surface-card flex min-h-0 flex-col overflow-y-auto p-3 ${
-              layoutPreset === 'color' ? 'ring-1 ring-[var(--accent)]/35' : ''
+            className={`studio-pane flex min-h-0 flex-col overflow-y-auto border-t border-[var(--border-subtle)] p-2.5 lg:border-l lg:border-t-0 ${
+              layoutPreset === 'color' ? 'bg-[var(--surface)]' : ''
             }`}
           >
             <div role="tablist" aria-label="属性面板分类" className="mb-3 flex shrink-0 items-center gap-1 rounded-lg bg-[var(--bg)] p-1 text-[12px]">
@@ -2578,40 +2767,75 @@ export const ManualEditorPage: React.FC = () => {
 
             {contextTargetClip &&
               contextTargetTrackKind !== 'subtitle' &&
-              (inspectorTab === 'video' || inspectorTab === 'audio' || (inspectorTab === 'brand' && selectedTrackKind === 'graphic')) && (
+              (inspectorTab === 'video' || inspectorTab === 'audio' || (inspectorTab === 'brand' && selectedTrackKind === 'graphic')) && (() => {
+                const targetAssetId = resolveRealClipAssetId(contextTargetClip);
+                const targetMediaKind: 'image' | 'video' | 'audio' =
+                  contextTargetTrackKind === 'audio'
+                    ? 'audio'
+                    : isClipImage(contextTargetClip)
+                      ? 'image'
+                      : 'video';
+                const targetMatchedAsset = targetAssetId ? uploadedAssets.find((a) => a.id === targetAssetId) : undefined;
+                const targetInspectorId = targetAssetId || contextTargetClip.id;
+                const isInspectingClip =
+                  selectedStudioObject?.kind === 'asset' && selectedStudioObject.id === targetInspectorId;
+                return (
                 <div className="mb-3 shrink-0 space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2">
-                  <div className="flex items-center justify-between gap-2 text-[10.5px] text-[var(--muted)]">
-                    <span className="truncate">
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] text-[var(--muted)]">
+                    <span className="min-w-0 truncate">
                       当前片段 ·{' '}
                       <strong className="text-[var(--text)]">
                         {formatFriendlyAssetName({ original_name: contextTargetClip.label })}
                       </strong>
                     </span>
-                    <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-1.5 py-0.5 text-[9.5px] text-[var(--muted)]">
-                      {contextTargetTrackKind === 'audio'
-                        ? '音频'
-                        : isClipImage(contextTargetClip)
-                          ? '图片'
-                          : '视频'}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-1.5 py-0.5 text-[9.5px] text-[var(--muted)]">
+                        {targetMediaKind === 'audio'
+                          ? '音频'
+                          : targetMediaKind === 'image'
+                            ? '图片'
+                            : '视频'}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="manual-open-object-inspector-btn"
+                        title="原地打开完整对象操控台（AI 读图诊断 / 9:16 智能构图 / 4K 超分 / 配音口型 / 存入角色包）"
+                        onClick={() =>
+                          inspectStudioObject({
+                            kind: 'asset',
+                            id: targetInspectorId,
+                            mediaKind: targetMediaKind,
+                            name: formatFriendlyAssetName({ original_name: contextTargetClip.label }),
+                            previewUrl:
+                              contextTargetClip.preview_url ||
+                              (targetAssetId ? `/api/v1/assets/${targetAssetId}/content` : undefined),
+                            mime: targetMatchedAsset?.mime,
+                            projectId: project.id,
+                          })
+                        }
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                          isInspectingClip
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                            : 'border-[var(--accent)]/55 bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-2.5 w-2.5" />
+                        <span>完整操控台</span>
+                      </button>
+                    </div>
                   </div>
                   <ContextualActionBar
                     compact
                     projectId={project.id}
-                    objectType={
-                      contextTargetTrackKind === 'audio'
-                        ? 'audio'
-                        : isClipImage(contextTargetClip)
-                          ? 'image'
-                          : 'video'
-                    }
-                    assetId={resolveRealClipAssetId(contextTargetClip)}
+                    objectType={targetMediaKind}
+                    assetId={targetAssetId}
                     shotId={contextTargetClip.shot_id}
                     previewUrl={contextTargetClip.preview_url || undefined}
                     label={contextTargetClip.label}
                   />
                 </div>
-              )}
+                );
+              })()}
 
             {inspectorTab === 'video' ? (
               <div className="flex flex-col gap-3.5 text-[12px]">
@@ -3775,24 +3999,24 @@ export const ManualEditorPage: React.FC = () => {
         )}
         </div>
 
-        {/* Interactive Draggable Workspace Splitter (Audit §3.4) */}
+        {/* Hairline Draggable Workspace Splitter (Edge-to-Edge) */}
         <div
           role="separator"
           aria-orientation="horizontal"
           aria-label="上下拖动调整监看画布与时间线比例"
           data-testid="manual-timeline-splitter"
           onMouseDown={startTimelineSplitterDrag}
-          className="group hidden h-2 shrink-0 cursor-row-resize items-center justify-center lg:flex"
+          className="group hidden h-[6px] shrink-0 cursor-row-resize items-center justify-center border-y border-[var(--border-subtle)] bg-[var(--bg)] lg:flex"
         >
-          <span className="h-1 w-14 rounded-full bg-[var(--border)] transition-colors group-hover:bg-[var(--accent)]" />
+          <span className="h-[2px] w-12 rounded-full bg-[var(--border)] transition-colors group-hover:bg-[var(--accent)]" />
         </div>
 
-        {/* Bottom Half: Full-Width Multi-Track NLE Timeline powered by @openreel/core & wavesurfer.js */}
+        {/* Bottom Half: Full-Width Edge-to-Edge Multi-Track NLE Timeline powered by @openreel/core & wavesurfer.js */}
         <section
           style={{ height: `${timelineHeightPx}px` }}
-          className="surface-card flex shrink-0 flex-col overflow-hidden"
+          className="studio-pane flex shrink-0 flex-col overflow-hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2 text-[12px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1 text-[11.5px]">
             <div className="flex flex-wrap items-center gap-1.5">
               <button type="button" title="撤销 (Ctrl+Z)" onClick={() => undoTimeline(project.id)} className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]">
                 <Undo2 className="h-3.5 w-3.5" />

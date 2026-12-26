@@ -680,13 +680,13 @@ export const AutoProducePage: React.FC = () => {
 
   return (
     <AppShell inWorkspace>
-      <div className="mx-auto flex max-w-[1840px] flex-col gap-3.5 px-5 pb-10 pt-3.5">
-        {/* Unified Commercial Single-Row Top Bar: Scope + Sub-Tabs + Restrained Service & Cluster Status */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)]/85 px-2.5 py-1.5 shadow-2xs">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex min-h-full flex-col bg-[var(--bg)]">
+        {/* ONE Razor-Slim 44px Full-Bleed Hairline Top Bar: Scope + Sub-Tabs + Cluster Status */}
+        <div className="sticky top-0 z-20 flex h-[44px] shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--surface)]/85 px-5 backdrop-blur-md [scrollbar-width:none]">
+          <div className="flex min-w-0 shrink-0 items-center gap-2.5">
             <div
               data-testid="auto-scope-switcher"
-              className="flex items-center gap-0.5 rounded-full bg-[var(--bg)]/80 p-0.5 text-[12px]"
+              className="flex items-center gap-0.5 text-[12px]"
             >
               {(
                 [
@@ -703,9 +703,9 @@ export const AutoProducePage: React.FC = () => {
                     type="button"
                     data-testid={`auto-scope-${sc.id}`}
                     onClick={() => handleScopeChange(sc.id)}
-                    className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-medium transition-all ${
+                    className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-medium transition-colors ${
                       active
-                        ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs'
+                        ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-2xs'
                         : 'text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]'
                     }`}
                   >
@@ -718,8 +718,8 @@ export const AutoProducePage: React.FC = () => {
 
             {prodScope === 'single' && (
               <>
-                <span className="hidden h-4 w-px bg-[var(--border-subtle)] lg:inline-block" aria-hidden="true" />
-                <div className="flex flex-wrap items-center gap-0.5 rounded-full bg-[var(--bg)]/60 p-0.5 text-[12px]">
+                <span className="h-4 w-px shrink-0 bg-[var(--border-subtle)]" aria-hidden="true" />
+                <div className="flex items-center gap-0.5 text-[12px]">
                   {[
                     { id: 'pipeline', label: '流水线全景', icon: Layers },
                     { id: 'dag', label: '自由编排', icon: SlidersHorizontal },
@@ -734,9 +734,9 @@ export const AutoProducePage: React.FC = () => {
                         type="button"
                         data-testid={`auto-subtab-${t.id}`}
                         onClick={() => setSubTab(t.id as 'pipeline' | 'dag' | 'variants' | 'quality')}
-                        className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-medium transition-all ${
+                        className={`flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
                           active
-                            ? 'bg-[var(--surface-raised)] text-[var(--text)] shadow-2xs ring-1 ring-[var(--border)]'
+                            ? 'bg-[var(--surface-raised)] text-[var(--text)]'
                             : 'text-[var(--muted)] hover:text-[var(--text)]'
                         }`}
                       >
@@ -750,14 +750,14 @@ export const AutoProducePage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {backendOnline && temporalConnected === false && (
               <button
                 type="button"
                 data-testid="auto-durable-status-pill"
                 onClick={() => navigate('/settings?tab=system')}
                 title="点击前往「设置 → 系统与引擎」启动后台耐久调度服务"
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg)]/80 px-2.5 py-1 text-[11.5px] font-medium text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg)]/80 px-2.5 py-1 text-[11.5px] font-medium text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
               >
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--muted-dim)]" />
                 <span>后台耐久调度：待启动 · 去设置</span>
@@ -783,6 +783,9 @@ export const AutoProducePage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Main Production Workspace Content (Zero stacked headers above stage!) */}
+        <div className="mx-auto flex w-full max-w-[1840px] flex-1 flex-col gap-3 px-5 pb-8 pt-3">
 
         {/* Gentle On-Demand Guidance Dialog when launching Auto-Produce while durable scheduler is offline */}
         {showDurableGuide && (
@@ -901,64 +904,20 @@ export const AutoProducePage: React.FC = () => {
           />
         )}
 
-        {/* SUB-TAB 1: PIPELINE PANORAMA */}
-        {prodScope === 'single' && project && (
-          <WorkstationAgentStrip
-            compact
-            station="auto-produce"
-            projectId={project.id}
-            agents={[
-              { role: 'qc_inspector', label: '成片质检官', actionLabel: 'AI 质检评估', hint: '对当前流水线成片画质、节奏与瑕疵做快速复核建议' },
-              { role: 'consistency_auditor', label: '角色一致性复审', actionLabel: '一致性复审', hint: '核查跨镜头人物脸部、服装与光影风格连贯性' },
-              { role: 'take_critic', label: '多候选审片选优', actionLabel: '审片选优', hint: '评估多候选镜头表演张力、构图与提示词贴合度' },
-              { role: 'workflow_architect', label: '编排架构师', actionLabel: '优化流程编排', hint: '基于当前项目目标推荐更高效的自动化流水线拓扑' },
-            ]}
-            buildPrompt={(role) => {
-              const title = project.title || '当前短片工程';
-              const brief = inlineBrief || project.prompt || title;
-              if (role === 'workflow_architect') {
-                return `请为项目《${title}》（${shots.length} 镜，${aspect}，${resolution}，主题：${brief}）给出最优自动化流水线编排与卡点优化建议。`;
-              }
-              if (role === 'consistency_auditor') {
-                return `请复审项目《${title}》（共 ${shots.length} 个分镜，已锁定 ${lockedCount} 镜）的角色外观、服装与全片色调一致性风险及修正建议。`;
-              }
-              if (role === 'take_critic') {
-                return `请围绕项目《${title}》当前 ${shots.length} 个分镜（主题：${brief}），给出多候选镜头筛选标准与重点抽检维度。`;
-              }
-              return `请对项目《${title}》（流水线进度 ${realProgressPct}%，状态 ${activeRunStateUpper || '待命'}）给出成片视觉与音画质检复核要点。`;
-            }}
-            buildContext={() => ({
-              project_title: project.title,
-              shots_count: shots.length,
-              locked_count: lockedCount,
-              run_state: activeRunStateUpper || 'IDLE',
-              aspect,
-              resolution,
-            })}
-            onApplyResult={(role, data) => {
-              if (role === 'workflow_architect') {
-                setSubTab('dag');
-              } else {
-                setReviewNote((prev) => (prev.trim() ? `${prev.trim()}\n${data.summary}` : data.summary));
-              }
-            }}
-            applyLabel="写入复核意见 / 应用建议"
-          />
-        )}
-
+        {/* SUB-TAB 1: PIPELINE PANORAMA (Tight 1080p-native visual stage — all 5/6 stage cards comfortably unclipped) */}
         {prodScope === 'single' && project && subTab === 'pipeline' && (
-          <div className="space-y-4 pb-4">
-            {/* Top Row: Hero Pipeline Status + Production Settings */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
-              <section className="surface-card grid grid-cols-1 gap-5 p-4 md:grid-cols-[1.28fr_1fr]">
+          <div className="space-y-3 pb-2">
+            {/* Top Row: Compact Hero Pipeline Monitor + Production Settings */}
+            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1fr_304px]">
+              <section className="surface-card grid grid-cols-1 items-center gap-4 p-3.5 md:grid-cols-[1.12fr_1fr]">
                 {/* Interactive Shot-by-Shot Broadcast Monitor + Real Live Sampling Stream (T10) */}
-                <div ref={previewWrapRef} className="cinema-monitor relative overflow-hidden rounded-[14px]">
+                <div ref={previewWrapRef} className="cinema-monitor relative h-[226px] overflow-hidden rounded-xl xl:h-[248px]">
                   <MediaPreview
                     src={run?.outputs?.download_url || activePreviewShot?.preview_url}
                     alt={activePreviewShot?.title || '成片预览'}
                     playing={previewPlaying}
                     muted={previewMuted}
-                    className="aspect-[16/9] h-full w-full object-cover"
+                    className="h-full w-full object-cover"
                   />
                   <LiveSamplingOverlay preview={effectiveLivePreview} />
                   <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
@@ -1051,9 +1010,9 @@ export const AutoProducePage: React.FC = () => {
                 </div>
 
                 {/* Honest Run Status & Instant Human Intervention Controls */}
-                <div className="flex flex-col justify-center gap-4 px-2 py-2">
+                <div className="flex flex-col justify-center gap-3 px-1.5 py-1">
                   <div>
-                    <h1 className="text-[24px] font-semibold text-[var(--text)]">
+                    <h1 className="text-[21px] font-semibold tracking-tight text-[var(--text)]">
                       {isPaused
                         ? '已暂停 · 人工接管中'
                         : isWaitingApproval
@@ -1071,19 +1030,19 @@ export const AutoProducePage: React.FC = () => {
                                     : '全自动生产待命 · 等待算力机上线'}
                     </h1>
 
-                    <div className="mt-3 flex items-center gap-3">
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
+                    <div className="mt-2.5 flex items-center gap-3">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-raised)]">
                         <div
                           style={{ width: `${Math.max(isActivelyRunning ? 8 : 0, realProgressPct)}%` }}
                           className={`h-full rounded-full bg-[var(--accent)] transition-all duration-500 ${isActivelyRunning ? 'cinema-sweep' : ''}`}
                         />
                       </div>
-                      <span className="timecode text-[15px] font-semibold text-[var(--text)]">
+                      <span className="timecode text-[14px] font-semibold text-[var(--text)]">
                         {realProgressPct}%
                       </span>
                     </div>
 
-                    <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
+                    <p className="mt-2 line-clamp-2 text-[12.5px] leading-relaxed text-[var(--muted)]">
                       {isPaused
                         ? '流水线已安全暂停在当前检查点，可锁定满意镜头、在当前页直接修改任意阶段或单镜后继续。'
                         : isRunCompleted
@@ -1178,14 +1137,14 @@ export const AutoProducePage: React.FC = () => {
                 </div>
               </section>
 
-              {/* Right Production Settings Card — 100% Commercial Radix Select & Switch */}
-              <aside className="surface-card flex flex-col justify-between gap-4 p-5">
-                <div className="space-y-3.5">
-                  <h2 className="text-[16px] font-semibold text-[var(--text)]">制作设置</h2>
+              {/* Right Production Settings Card — Compact 100% Commercial Radix Select & Switch */}
+              <aside className="surface-card flex flex-col justify-between gap-2.5 p-3.5">
+                <div className="space-y-2">
+                  <h2 className="text-[14px] font-semibold text-[var(--text)]">制作设置</h2>
 
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <SlidersHorizontal className="h-4 w-4" />
+                  <div className="flex items-center justify-between text-[12.5px]">
+                    <span className="flex items-center gap-1.5 text-[var(--muted)]">
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
                       <span>输出画幅</span>
                     </span>
                     <StudioSelect
@@ -1201,10 +1160,10 @@ export const AutoProducePage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <Monitor className="h-4 w-4" />
-                      <span>成片输出分辨率</span>
+                  <div className="flex items-center justify-between text-[12.5px]">
+                    <span className="flex items-center gap-1.5 text-[var(--muted)]">
+                      <Monitor className="h-3.5 w-3.5" />
+                      <span>输出分辨率</span>
                     </span>
                     <StudioSelect
                       testId="auto-resolution-select"
@@ -1224,10 +1183,10 @@ export const AutoProducePage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <Zap className="h-4 w-4" />
-                      <span>素材生成策略</span>
+                  <div className="flex items-center justify-between text-[12.5px]">
+                    <span className="flex items-center gap-1.5 text-[var(--muted)]">
+                      <Zap className="h-3.5 w-3.5" />
+                      <span>生成策略</span>
                     </span>
                     <StudioSelect
                       testId="auto-gen-strategy-select"
@@ -1247,9 +1206,9 @@ export const AutoProducePage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <Clock className="h-4 w-4" />
+                  <div className="flex items-center justify-between text-[12.5px]">
+                    <span className="flex items-center gap-1.5 text-[var(--muted)]">
+                      <Clock className="h-3.5 w-3.5" />
                       <span>成片时长</span>
                     </span>
                     <StudioSelect
@@ -1272,9 +1231,9 @@ export const AutoProducePage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between pt-1 text-[13px]">
-                    <span className="flex items-center gap-2 text-[var(--muted)]">
-                      <Film className="h-4 w-4" />
+                  <div className="flex items-center justify-between pt-0.5 text-[12.5px]">
+                    <span className="flex items-center gap-1.5 text-[var(--muted)]">
+                      <Film className="h-3.5 w-3.5" />
                       <span>生成前确认分镜</span>
                     </span>
                     <StudioSwitch
@@ -1291,7 +1250,7 @@ export const AutoProducePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/settings')}
-                  className="flex items-center gap-2 border-t border-[var(--border-subtle)] pt-3 text-left text-[12.5px] text-[var(--muted)] hover:text-[var(--text)]"
+                  className="flex items-center gap-2 border-t border-[var(--border-subtle)] pt-2 text-left text-[11.5px] text-[var(--muted)] hover:text-[var(--text)]"
                 >
                   <span
                     className={`h-2 w-2 rounded-full ${
@@ -1325,8 +1284,8 @@ export const AutoProducePage: React.FC = () => {
               title="全自动工厂实时装配轨（画面 · 对白 · 配乐 · 字幕）"
             />
 
-            {/* Middle 5/6/7-Stage Pipeline Cards (Click ANY stage to expand inline workspace without leaving page) */}
-            <div className={`grid grid-cols-2 items-stretch gap-3 ${steps.length >= 7 ? 'lg:grid-cols-7' : steps.length === 6 ? 'lg:grid-cols-6' : 'md:grid-cols-5'}`}>
+            {/* Middle 5/6/7-Stage Pipeline Cards (Fitted cleanly inside 1080p viewport without bottom clipping!) */}
+            <div className={`grid grid-cols-2 items-stretch gap-2.5 ${steps.length >= 7 ? 'lg:grid-cols-7' : steps.length === 6 ? 'lg:grid-cols-6' : 'md:grid-cols-5'}`}>
               {steps.map((st, idx) => {
                 const done = st.state === 'SUCCEEDED';
                 const active = ['RUNNING', 'WAITING_DEVICE', 'WAITING_APPROVAL', 'WAITING_MANUAL'].includes(st.state);
@@ -1357,14 +1316,18 @@ export const AutoProducePage: React.FC = () => {
                   <div
                     key={st.step_id}
                     onClick={() => openStageWorkspace(true)}
-                    className={`surface-card surface-card-interactive flex cursor-pointer flex-col overflow-hidden p-3.5 transition-all ${
-                      selected || active ? 'mode-card-active bg-[var(--surface-raised)]' : ''
+                    className={`surface-card surface-card-interactive flex cursor-pointer flex-col overflow-hidden p-2.5 transition-all ${
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--surface-raised)] ring-1 ring-[var(--accent)]/35'
+                        : active
+                          ? 'border-[var(--accent)]/60 bg-[var(--surface-raised)]'
+                          : ''
                     }`}
                   >
-                    <div className="mb-2.5 flex items-center justify-between gap-2 text-[14px] font-semibold text-[var(--text)]">
-                      <div className="flex items-center gap-2">
+                    <div className="mb-2 flex items-center justify-between gap-1.5 text-[13px] font-semibold text-[var(--text)]">
+                      <div className="flex min-w-0 items-center gap-1.5">
                         <span
-                          className={`timecode flex h-5 w-5 items-center justify-center rounded-full text-[10.5px] ${
+                          className={`timecode flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full text-[10px] ${
                             done
                               ? 'bg-[var(--success)] text-white'
                               : active
@@ -1374,9 +1337,9 @@ export const AutoProducePage: React.FC = () => {
                         >
                           {done ? '✓' : idx + 1}
                         </span>
-                        <span>{humanizePipelineText(st.title)}</span>
+                        <span className="truncate">{humanizePipelineText(st.title)}</span>
                       </div>
-                      <span className="timecode text-[10px] font-medium text-[var(--muted-dim)]">0{idx + 1}</span>
+                      <span className="timecode shrink-0 text-[10px] font-medium text-[var(--muted-dim)]">0{idx + 1}</span>
                     </div>
 
                     <button
@@ -1385,18 +1348,19 @@ export const AutoProducePage: React.FC = () => {
                         e.stopPropagation();
                         openStageWorkspace(true);
                       }}
-                      className="cinema-monitor mb-3 aspect-[16/9.5] overflow-hidden rounded-xl"
+                      className="cinema-monitor mb-2 aspect-[16/8.2] max-h-[108px] overflow-hidden rounded-lg"
                     >
                       <MediaPreview
+                        compact
                         src={shots[idx]?.preview_url}
                         alt={st.title}
-                        className={`h-full w-full object-cover ${done || active ? 'opacity-95' : 'opacity-55'}`}
+                        className={`h-full w-full object-cover ${done || active ? 'opacity-95' : 'opacity-60'}`}
                       />
                     </button>
 
-                    <div className="mb-1 flex items-center gap-1.5 text-[12px]">
+                    <div className="mb-0.5 flex items-center gap-1.5 text-[11.5px]">
                       <span
-                        className={`h-2 w-2 rounded-full ${
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                           done ? 'bg-[var(--success)]' : active ? 'bg-[var(--accent)]' : 'bg-[var(--muted-dim)]'
                         }`}
                       />
@@ -1404,7 +1368,7 @@ export const AutoProducePage: React.FC = () => {
                         {statusText}
                       </span>
                     </div>
-                    <div className="mb-2 truncate text-[10.5px] text-[var(--muted-dim)]">
+                    <div className="mb-1.5 truncate text-[10.5px] text-[var(--muted-dim)]">
                       {st.step_id === 'idea'
                         ? 'AI 策划编剧 · 故事大纲与卖点'
                         : st.step_id === 'script'
@@ -1425,13 +1389,13 @@ export const AutoProducePage: React.FC = () => {
                         e.stopPropagation();
                         openStageWorkspace(false);
                       }}
-                      className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+                      className="mt-auto flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5 text-[11.5px] text-[var(--muted)] hover:text-[var(--text)]"
                     >
-                      <span className="flex items-center gap-1.5">
-                        <Pencil className="h-3 w-3" />
-                        <span>{humanizePipelineText(st.subtitle)}</span>
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Pencil className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{humanizePipelineText(st.subtitle)}</span>
                       </span>
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   </div>
                 );
@@ -2367,6 +2331,53 @@ export const AutoProducePage: React.FC = () => {
           </div>
         )}
 
+        {/* Quiet Collapsible AI Specialist Strip Footer (Below Main Stage — ZERO stacked top ribbons!) */}
+        {prodScope === 'single' && project && (
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <WorkstationAgentStrip
+              compact
+              station="auto-produce"
+              projectId={project.id}
+              agents={[
+                { role: 'qc_inspector', label: '成片质检官', actionLabel: 'AI 质检评估', hint: '对当前流水线成片画质、节奏与瑕疵做快速复核建议' },
+                { role: 'consistency_auditor', label: '角色一致性复审', actionLabel: '一致性复审', hint: '核查跨镜头人物脸部、服装与光影风格连贯性' },
+                { role: 'take_critic', label: '多候选审片选优', actionLabel: '审片选优', hint: '评估多候选镜头表演张力、构图与提示词贴合度' },
+                { role: 'workflow_architect', label: '编排架构师', actionLabel: '优化流程编排', hint: '基于当前项目目标推荐更高效的自动化流水线拓扑' },
+              ]}
+              buildPrompt={(role) => {
+                const title = project.title || '当前短片工程';
+                const brief = inlineBrief || project.prompt || title;
+                if (role === 'workflow_architect') {
+                  return `请为项目《${title}》（${shots.length} 镜，${aspect}，${resolution}，主题：${brief}）给出最优自动化流水线编排与卡点优化建议。`;
+                }
+                if (role === 'consistency_auditor') {
+                  return `请复审项目《${title}》（共 ${shots.length} 个分镜，已锁定 ${lockedCount} 镜）的角色外观、服装与全片色调一致性风险及修正建议。`;
+                }
+                if (role === 'take_critic') {
+                  return `请围绕项目《${title}》当前 ${shots.length} 个分镜（主题：${brief}），给出多候选镜头筛选标准与重点抽检维度。`;
+                }
+                return `请对项目《${title}》（流水线进度 ${realProgressPct}%，状态 ${activeRunStateUpper || '待命'}）给出成片视觉与音画质检复核要点。`;
+              }}
+              buildContext={() => ({
+                project_title: project.title,
+                shots_count: shots.length,
+                locked_count: lockedCount,
+                run_state: activeRunStateUpper || 'IDLE',
+                aspect,
+                resolution,
+              })}
+              onApplyResult={(role, data) => {
+                if (role === 'workflow_architect') {
+                  setSubTab('dag');
+                } else {
+                  setReviewNote((prev) => (prev.trim() ? `${prev.trim()}\n${data.summary}` : data.summary));
+                }
+              }}
+              applyLabel="写入复核意见 / 应用建议"
+            />
+          </div>
+        )}
+
         {project && <ExportModal open={exportOpen} onOpenChange={setExportOpen} project={project} />}
 
         {/* Live Execution Floating Dock: only shown on non-pipeline subtabs when a real run is active/waiting so pipeline tracks & 6-stage cards are NEVER occluded */}
@@ -2475,6 +2486,7 @@ export const AutoProducePage: React.FC = () => {
               .catch((err) => setToast(`取消任务失败：${formatApiError(err)}`));
           }}
         />}
+        </div>
       </div>
     </AppShell>
   );

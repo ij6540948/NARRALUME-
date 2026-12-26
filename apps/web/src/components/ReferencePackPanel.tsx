@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
-  ChevronRight,
   ChevronUp,
   Copy,
   Film,
@@ -13,10 +12,13 @@ import {
   Package,
   Palette,
   Plus,
+  SlidersHorizontal,
+  Smile,
   Sparkles,
   Trash2,
   UserCheck,
   UserSquare2,
+  Volume2,
   Wand2,
 } from 'lucide-react';
 
@@ -119,15 +121,18 @@ const PACK_META: Array<{
   },
 ];
 
-const WEIGHT_LEVELS: Array<{ label: string; value: number; hint: string }> = [
-  { label: '轻度参考', value: 0.6, hint: '保留创意自由度' },
-  { label: '标准均衡', value: 1.0, hint: '日常推荐' },
-  { label: '强力锁定', value: 1.4, hint: '严格一致' },
-];
+const VOICE_LABELS: Record<string, string> = {
+  cool_female: '清冷女声',
+  warm_narrator: '温柔旁白',
+  steady_male: '沉稳男声',
+  youth_bright: '少年清亮',
+  noir_deep: '低沉悬疑',
+  anchor_clear: '清晰口播',
+};
 
 /**
  * Commercial 4-Category Visual Reference Pack Studio (Character / Product / Scene / Style).
- * Gallery-First + OOUX Object-First: existing packs surface first with 1-click studio creation actions.
+ * Gallery-First + OOUX Object-First: click any card to dock its dedicated controls in StudioObjectInspector.
  */
 export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
   projectId,
@@ -137,14 +142,21 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
   onAssetUploaded,
 }) => {
   const navigate = useNavigate();
-  const { backendOnline, setToast, openStudioDrawer } = useStudioStore();
+  const {
+    backendOnline,
+    setToast,
+    openStudioDrawer,
+    selectedStudioObject,
+    inspectStudioObject,
+    closeObjectInspector,
+    studioObjectsVersion,
+  } = useStudioStore();
   const [packType, setPackType] = useState<'character' | 'product' | 'scene' | 'style'>('character');
   const [packs, setPacks] = useState<ReferencePackRecord[]>([]);
   const [localAssets, setLocalAssets] = useState<LibraryAsset[]>([]);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
-  const [stateDrafts, setStateDrafts] = useState<Record<string, { shot: string; wardrobe: string }>>({});
   const [createPanelOverride, setCreatePanelOverride] = useState<boolean | null>(null);
   const [pendingDeletePack, setPendingDeletePack] = useState<ReferencePackRecord | null>(null);
 
@@ -176,7 +188,7 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
   useEffect(() => {
     void loadPacks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backendOnline, projectId, packType]);
+  }, [backendOnline, projectId, packType, studioObjectsVersion]);
 
   // Self-load project visual assets if user navigated directly to Reference Packs tab
   useEffect(() => {
@@ -199,6 +211,29 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
     }
   }, [pendingAsset, onClearPendingAsset]);
 
+  const handleInspectPack = (pack: ReferencePackRecord) => {
+    inspectStudioObject({
+      kind: 'pack',
+      id: pack.id,
+      packType: pack.pack_type,
+      name: pack.name,
+      projectId,
+      pack,
+    });
+  };
+
+  const resolveRefPreviewSrc = (aid: string): { src: string; mime?: string } => {
+    const matched = mergedAssets.find((x) => x.id === aid);
+    if (matched) {
+      const url = matched.thumb_url || matched.content_url || (backendOnline ? `/api/v1/assets/${aid}/content` : '');
+      return { src: url, mime: matched.mime };
+    }
+    if (backendOnline && aid && !aid.startsWith('local-')) {
+      return { src: `/api/v1/assets/${aid}/content` };
+    }
+    return { src: '' };
+  };
+
   const handleCreatePack = async () => {
     if (!name.trim()) {
       setToast(`请先给「${activeMeta.shortName}」参考包起一个容易记住的名字`);
@@ -210,29 +245,28 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
       weights[aid] = 1.0;
     });
     if (!backendOnline) {
-      setPacks((prev) => [
-        {
-          id: `pack-${Date.now()}`,
-          project_id: projectId,
-          pack_type: packType,
-          name: createdName,
-          description: description.trim(),
-          ref_asset_ids: selectedAssetIds,
-          ref_weights: weights,
-          attributes: {},
-          shot_states: [],
-        },
-        ...prev,
-      ]);
+      const localPack: ReferencePackRecord = {
+        id: `pack-${Date.now()}`,
+        project_id: projectId,
+        pack_type: packType,
+        name: createdName,
+        description: description.trim(),
+        ref_asset_ids: selectedAssetIds,
+        ref_weights: weights,
+        attributes: { costume: description.trim(), consistency_weight: 1.0 },
+        shot_states: [],
+      };
+      setPacks((prev) => [localPack, ...prev]);
       setName('');
       setDescription('');
       setSelectedAssetIds([]);
       setCreatePanelOverride(false);
+      handleInspectPack(localPack);
       setToast(`已创建「${createdName}」参考包`);
       return;
     }
     try {
-      await narralumeApi.createReferencePack({
+      const createdRaw = await narralumeApi.createReferencePack({
         project_id: projectId,
         pack_type: packType,
         name: createdName,
@@ -245,8 +279,19 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
       setDescription('');
       setSelectedAssetIds([]);
       setCreatePanelOverride(false);
-      setToast(`已建好「${createdName}」，可直接点击卡片生图/生视频或输入 @ 锁定外观`);
+      setToast(`已建好「${createdName}」，可直接点选卡片在右侧细调属性或一键生图/生视频`);
       await loadPacks();
+      const createdPack = createdRaw as unknown as ReferencePackRecord | undefined;
+      if (createdPack?.id) {
+        inspectStudioObject({
+          kind: 'pack',
+          id: String(createdPack.id),
+          packType: createdPack.pack_type || packType,
+          name: createdPack.name || createdName,
+          projectId,
+          pack: createdPack,
+        });
+      }
     } catch (err) {
       setToast(`创建参考包失败：${formatApiError(err)}`);
     }
@@ -260,61 +305,30 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
         await narralumeApi.deleteReferencePack(pack.id);
       }
       setPacks((prev) => prev.filter((x) => x.id !== pack.id));
+      if (selectedStudioObject?.kind === 'pack' && selectedStudioObject.id === pack.id) {
+        closeObjectInspector();
+      }
       setToast(`已删除参考包「${pack.name}」`, 'success');
     } catch (err) {
       setToast(`删除参考包失败：${formatApiError(err)}`, 'error');
     }
   };
 
-  const handleUpdateWeight = async (pack: ReferencePackRecord, assetId: string, weight: number) => {
-    const nextWeights = { ...(pack.ref_weights || {}), [assetId]: weight };
-    setPacks((prev) => prev.map((p) => (p.id === pack.id ? { ...p, ref_weights: nextWeights } : p)));
-    if (backendOnline) {
-      try {
-        await narralumeApi.updateReferencePack(pack.id, { ref_weights: nextWeights });
-      } catch (err) {
-        setToast(`更新参考权重失败：${formatApiError(err)}`);
-      }
-    }
-  };
-
-  const handleAppendShotState = async (pack: ReferencePackRecord) => {
-    const draft = stateDrafts[pack.id] || { shot: '镜 01', wardrobe: '' };
-    if (!draft.wardrobe.trim()) {
-      setToast('请先填写该镜头的服装、发饰或道具变化说明再记录', 'warning');
-      return;
-    }
-    const nextStates = [
-      ...(pack.shot_states || []),
-      { shot_label: draft.shot || '镜 01', wardrobe: draft.wardrobe.trim(), expression: '延续主状态', note: '跨镜头一致性锁定' },
-    ];
-    if (backendOnline) {
-      try {
-        await narralumeApi.updateReferencePack(pack.id, { shot_states: nextStates });
-      } catch (err) {
-        setToast(`保存镜头造型备注失败：${formatApiError(err)}`, 'error');
-        return;
-      }
-    }
-    setPacks((prev) => prev.map((p) => (p.id === pack.id ? { ...p, shot_states: nextStates } : p)));
-    setStateDrafts((prev) => ({ ...prev, [pack.id]: { shot: draft.shot, wardrobe: '' } }));
-    setToast(`已记录「${pack.name}」的镜头造型备注`, 'success');
-  };
-
   const buildPackPromptPrefill = (pack: ReferencePackRecord, mode: 'image' | 'video' | 'digital_human'): string => {
     const mention = `@[${pack.name}](${pack.id})`;
-    const desc = (pack.description || '').trim();
+    const attrs = (pack.attributes || {}) as Record<string, unknown>;
+    const desc = (pack.description || String(attrs.costume || '')).trim();
+    const expr = typeof attrs.default_expression === 'string' ? attrs.default_expression.trim() : '';
+    const mood = typeof attrs.mood === 'string' ? attrs.mood.trim() : '';
+    const voiceId = typeof attrs.voice_profile === 'string' ? attrs.voice_profile : '';
+    const voiceLabel = voiceId ? VOICE_LABELS[voiceId] || voiceId : '';
     if (mode === 'digital_human') {
-      return desc ? `${mention}，${desc}，正对镜头自然口播表达` : `${mention}，正对镜头自然口播表达`;
+      return `${mention}${desc ? `，${desc}` : ''}${expr ? `，神情${expr}` : ''}${voiceLabel ? `，声线偏向${voiceLabel}` : ''}，正对镜头自然口播表达`;
     }
     if (mode === 'video') {
-      return desc
-        ? `${mention}，${desc}，电影级动态运镜，保持跨镜外观一致`
-        : `${mention}，电影级动态运镜，保持跨镜外观一致`;
+      return `${mention}${desc ? `，${desc}` : ''}${expr && pack.pack_type === 'character' ? `，神情${expr}` : ''}${mood ? `，${mood}` : ''}，电影级动态运镜，保持跨镜外观一致`;
     }
-    return desc
-      ? `${mention}，${desc}，高质感电影构图与光线`
-      : `${mention}，高质感电影构图与光线`;
+    return `${mention}${desc ? `，${desc}` : ''}${expr && pack.pack_type === 'character' ? `，神情${expr}` : ''}${mood ? `，${mood}` : ''}，高质感电影构图与光线`;
   };
 
   const visiblePacks = packs.filter((p) => p.pack_type === packType);
@@ -520,20 +534,46 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
           <p className="max-w-md text-[12px] text-[var(--muted)]">{activeMeta.emptyDesc}</p>
         </div>
       ) : (
-        <div data-testid="refpack-gallery-grid" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div data-testid="refpack-gallery-grid" className="grid grid-cols-1 gap-3.5 md:grid-cols-2 2xl:grid-cols-3">
           {visiblePacks.map((pack) => {
-            const draft = stateDrafts[pack.id] || { shot: '镜 01', wardrobe: '' };
-            const firstAssetId = pack.ref_asset_ids?.[0];
-            const firstAsset = firstAssetId ? mergedAssets.find((x) => x.id === firstAssetId) : undefined;
-            const coverSrc = firstAsset ? firstAsset.thumb_url || firstAsset.content_url || '' : '';
+            const refIds = pack.ref_asset_ids || [];
+            const firstAssetId = refIds[0];
+            const previewItems = refIds.slice(0, 3).map((aid) => ({
+              aid,
+              ...resolveRefPreviewSrc(aid),
+            }));
+            const extraCount = Math.max(0, refIds.length - 3);
+            const attrs = (pack.attributes || {}) as Record<string, unknown>;
+            const firstWeight = firstAssetId ? Number(pack.ref_weights?.[firstAssetId]) : NaN;
+            const attrWeight = Number(attrs.consistency_weight);
+            const rawWeight = Number.isFinite(firstWeight)
+              ? firstWeight
+              : Number.isFinite(attrWeight)
+                ? attrWeight
+                : 1.0;
+            const strengthPct = Math.round(Math.min(1.5, Math.max(0.4, rawWeight)) * 100);
+            const voiceId = typeof attrs.voice_profile === 'string' ? attrs.voice_profile : '';
+            const voiceLabel = voiceId ? VOICE_LABELS[voiceId] || voiceId : '';
+            const exprLabel = typeof attrs.default_expression === 'string' ? attrs.default_expression.trim() : '';
+            const moodLabel = typeof attrs.mood === 'string' ? attrs.mood.trim() : '';
+            const displayDesc = (pack.description || String(attrs.costume || '')).trim();
             const shotStateCount = (pack.shot_states || []).length;
+            const isInspected = selectedStudioObject?.kind === 'pack' && selectedStudioObject.id === pack.id;
 
             const secondaryItems: StudioDropdownMenuItem[] = [
+              {
+                id: 'open-inspector',
+                label: '打开专属操控台',
+                desc: '在右侧调节锁脸强度、服装造型、声线表情与多角度参考图',
+                icon: <SlidersHorizontal className="h-3.5 w-3.5" />,
+                onSelect: () => handleInspectPack(pack),
+              },
               {
                 id: 'copy-mention',
                 label: '复制 @ 引用',
                 desc: '粘贴至导演、生图或生视频提示词自动锁定外观',
                 icon: <Copy className="h-3.5 w-3.5" />,
+                separatorBefore: true,
                 onSelect: () => {
                   const token = `@[${pack.name}](${pack.id})`;
                   navigator.clipboard?.writeText(token).catch(() => {});
@@ -570,227 +610,244 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
             ];
 
             return (
-              <div key={pack.id} data-testid={`refpack-card-${pack.id}`} className="surface-card space-y-3.5 p-4 sm:p-5">
-                {/* Identity Row + Compact Overflow Menu */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[#151515]">
-                      {coverSrc ? (
+              <div
+                key={pack.id}
+                role="button"
+                tabIndex={0}
+                data-testid={`refpack-card-${pack.id}`}
+                onClick={() => handleInspectPack(pack)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    handleInspectPack(pack);
+                  }
+                }}
+                className={`surface-card group relative flex cursor-pointer flex-col overflow-hidden transition-all duration-150 ${
+                  isInspected
+                    ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/20 shadow-sm'
+                    : 'hover:border-[var(--accent)]/55 hover:shadow-xs'
+                }`}
+              >
+                {/* Visual Cover / Multi-Angle Strip (Up to 3 Bound Images) */}
+                <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-[var(--border-subtle)] bg-[#141414]">
+                  {previewItems.length === 0 ? (
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[var(--surface-raised)]/40 px-4 text-center">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--accent)]">
+                        <activeMeta.icon className="h-5 w-5" />
+                      </div>
+                      <span className="text-[11.5px] text-[var(--muted)]">
+                        点选卡片在右侧追加{activeMeta.shortName}参考图
+                      </span>
+                    </div>
+                  ) : previewItems.length === 1 ? (
+                    <MediaPreview
+                      src={previewItems[0].src}
+                      mime={previewItems[0].mime}
+                      alt={pack.name}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    />
+                  ) : previewItems.length === 2 ? (
+                    <div className="grid h-full w-full grid-cols-2 gap-0.5 bg-black/50">
+                      {previewItems.map((item, idx) => (
+                        <div key={item.aid} className="h-full w-full overflow-hidden bg-[#141414]">
+                          <MediaPreview
+                            src={item.src}
+                            mime={item.mime}
+                            alt={`${pack.name} 角度 ${idx + 1}`}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid h-full w-full grid-cols-[1.55fr_1fr] gap-0.5 bg-black/50">
+                      <div className="h-full w-full overflow-hidden bg-[#141414]">
                         <MediaPreview
-                          src={coverSrc}
-                          mime={firstAsset?.mime}
-                          alt={pack.name}
-                          className="h-full w-full object-cover"
+                          src={previewItems[0].src}
+                          mime={previewItems[0].mime}
+                          alt={`${pack.name} 主参考`}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                         />
+                      </div>
+                      <div className="grid h-full grid-rows-2 gap-0.5">
+                        <div className="h-full w-full overflow-hidden bg-[#141414]">
+                          <MediaPreview
+                            src={previewItems[1].src}
+                            mime={previewItems[1].mime}
+                            alt={`${pack.name} 角度 2`}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="relative h-full w-full overflow-hidden bg-[#141414]">
+                          <MediaPreview
+                            src={previewItems[2].src}
+                            mime={previewItems[2].mime}
+                            alt={`${pack.name} 角度 3`}
+                            className="h-full w-full object-cover"
+                          />
+                          {extraCount > 0 && (
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/55 text-[12px] font-semibold text-white backdrop-blur-[1px]">
+                              +{extraCount}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Top-Left Reference Count Badge */}
+                  <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
+                      <activeMeta.icon className="h-3 w-3" />
+                      <span>{refIds.length} 张参考</span>
+                    </span>
+                    {shotStateCount > 0 && (
+                      <span className="rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
+                        {shotStateCount} 镜防穿帮
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Top-Right Active / Inspect Hint Badge */}
+                  <div className="pointer-events-none absolute right-2.5 top-2.5">
+                    {isInspected ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10.5px] font-semibold text-[var(--on-accent)] shadow-xs">
+                        <SlidersHorizontal className="h-3 w-3" />
+                        <span>操控台已展开</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-0.5 text-[10.5px] font-medium text-white/90 backdrop-blur-sm transition group-hover:bg-[var(--accent)] group-hover:text-[var(--on-accent)]">
+                        <span>点选调属性 →</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Clean Object Identity + Live Saved Summary Pills + Direct OOUX Bar */}
+                <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-[14.5px] font-semibold text-[var(--text)]" title={pack.name}>
+                          {pack.name}
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-[var(--muted)]">
+                          {displayDesc || '已在创作工作台就绪，点选卡片即可在右侧细调外观与锁定参数'}
+                        </p>
+                      </div>
+
+                      <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                        <StudioDropdownMenu
+                          align="end"
+                          side="bottom"
+                          contentClassName="w-[244px]"
+                          testId={`refpack-more-menu-${pack.id}`}
+                          items={secondaryItems}
+                          trigger={
+                            <button
+                              type="button"
+                              data-testid={`refpack-more-btn-${pack.id}`}
+                              aria-label={`更多操作：${pack.name}`}
+                              title="打开专属操控台、复制 @ 引用、设为爆款替换目标或删除"
+                              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-1.5 text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    {/* Live Saved Attribute Summary Pills (auto-synced with StudioObjectInspector) */}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+                        <UserCheck className="h-3 w-3" />
+                        <span>{pack.pack_type === 'character' ? `锁脸 ${strengthPct}%` : `锁定 ${strengthPct}%`}</span>
+                      </span>
+                      {pack.pack_type === 'character' ? (
+                        <>
+                          {voiceLabel && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[var(--text)]">
+                              <Volume2 className="h-3 w-3 text-[var(--muted)]" />
+                              <span>{voiceLabel}</span>
+                            </span>
+                          )}
+                          {exprLabel && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[var(--text)]">
+                              <Smile className="h-3 w-3 text-[var(--muted)]" />
+                              <span>{exprLabel}</span>
+                            </span>
+                          )}
+                        </>
                       ) : (
-                        <activeMeta.icon className="h-5 w-5 text-[var(--accent)]" />
+                        moodLabel && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[var(--text)]">
+                            <Sparkles className="h-3 w-3 text-[var(--muted)]" />
+                            <span>{moodLabel}</span>
+                          </span>
+                        )
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-[15px] font-semibold text-[var(--text)]">{pack.name}</span>
-                        <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
-                          {(pack.ref_asset_ids || []).length} 张参考图
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--muted)]">
-                        {pack.description || '已在创作工作台就绪，点击下方按钮即可直接锁定外观生成画面'}
-                      </p>
-                    </div>
                   </div>
 
-                  <StudioDropdownMenu
-                    align="end"
-                    side="bottom"
-                    contentClassName="w-[240px]"
-                    testId={`refpack-more-menu-${pack.id}`}
-                    items={secondaryItems}
-                    trigger={
-                      <button
-                        type="button"
-                        data-testid={`refpack-more-btn-${pack.id}`}
-                        aria-label={`更多操作：${pack.name}`}
-                        title="复制 @ 引用、设为爆款替换目标或删除"
-                        className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] p-1.5 text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-                    }
-                  />
-                </div>
-
-                {/* OOUX Object-Native Direct Creation Bar (No Workflow Interruption) */}
-                <div
-                  data-testid={`refpack-ooux-actions-${pack.id}`}
-                  className="flex flex-wrap items-center gap-2 border-y border-[var(--border-subtle)] py-2.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openStudioDrawer('image', {
-                        subMode: 'image',
-                        packIds: [pack.id],
-                        assetId: firstAssetId,
-                        promptPrefill: buildPackPromptPrefill(pack, 'image'),
-                      })
-                    }
-                    className="btn-iris inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium"
+                  {/* OOUX Object-Native Direct Creation Bar (No Workflow Interruption) */}
+                  <div
+                    data-testid={`refpack-ooux-actions-${pack.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2.5"
                   >
-                    <ImageIcon className="h-3.5 w-3.5" />
-                    <span>以此{activeMeta.actionShort}生图</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openStudioDrawer('video', {
-                        subMode: 'video',
-                        packIds: [pack.id],
-                        assetId: firstAssetId,
-                        promptPrefill: buildPackPromptPrefill(pack, 'video'),
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
-                  >
-                    <Film className="h-3.5 w-3.5" />
-                    <span>以此{activeMeta.actionShort}生视频</span>
-                  </button>
-                  {pack.pack_type === 'character' && (
                     <button
                       type="button"
-                      onClick={() =>
-                        openStudioDrawer('video', {
-                          subMode: 'digital_human',
-                          assetId: firstAssetId,
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openStudioDrawer('image', {
+                          subMode: 'image',
                           packIds: [pack.id],
-                          promptPrefill: buildPackPromptPrefill(pack, 'digital_human'),
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                          assetId: firstAssetId,
+                          promptPrefill: buildPackPromptPrefill(pack, 'image'),
+                        });
+                      }}
+                      className="btn-iris inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-medium"
                     >
-                      <UserSquare2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      <span>数字人口播</span>
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      <span>以此{activeMeta.actionShort}生图</span>
                     </button>
-                  )}
-                </div>
-
-                {/* Bound Visual Thumbnails + Beginner-Friendly Influence Strength Buttons */}
-                {(pack.ref_asset_ids || []).length > 0 && (
-                  <div className="space-y-2 rounded-xl bg-[var(--bg)]/60 p-3">
-                    <div className="text-[11.5px] font-medium text-[var(--muted)]">绑定参考画面与锁脸/参考强度</div>
-                    <div className="space-y-2">
-                      {pack.ref_asset_ids.map((aid) => {
-                        const matched = mergedAssets.find((x) => x.id === aid);
-                        const w = Number(pack.ref_weights?.[aid] ?? 1.0);
-                        const previewSrc = matched ? (matched.thumb_url || matched.content_url || '') : '';
-                        const friendlyName = matched ? formatFriendlyAssetName(matched) : '已绑定参考图';
-                        return (
-                          <div
-                            key={aid}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/80 p-2"
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <div className="h-10 w-14 shrink-0 overflow-hidden rounded-lg bg-[#151515]">
-                                <MediaPreview
-                                  src={previewSrc}
-                                  mime={matched?.mime}
-                                  alt={friendlyName}
-                                  className="h-full w-full object-cover"
-                                />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="truncate text-[12px] font-medium text-[var(--text)]" title={matched?.original_name}>
-                                  {friendlyName}
-                                </div>
-                                <div className="text-[10.5px] text-[var(--muted)]">
-                                  {w >= 1.25 ? '强力锁定外观特征' : w <= 0.75 ? '轻度参考氛围' : '标准均衡还原'}
-                                </div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] p-0.5 text-[11px]">
-                              {WEIGHT_LEVELS.map((lvl) => {
-                                const isNear = Math.abs(w - lvl.value) < 0.25;
-                                return (
-                                  <button
-                                    key={lvl.label}
-                                    type="button"
-                                    title={lvl.hint}
-                                    onClick={() => handleUpdateWeight(pack, aid, lvl.value)}
-                                    className={`rounded-full px-2 py-0.5 transition ${
-                                      isNear
-                                        ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
-                                        : 'text-[var(--muted)] hover:text-[var(--text)]'
-                                    }`}
-                                  >
-                                    {lvl.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Collapsible Cross-Shot Continuity Notes (<details> collapsed by default to eliminate card clutter) */}
-                <details className="group/notes rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/40 text-[12px]">
-                  <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 px-3 py-2 text-[var(--muted)] transition-colors hover:text-[var(--text)] [&::-webkit-details-marker]:hidden">
-                    <span className="flex items-center gap-1.5 font-medium text-[var(--text)]">
-                      <ChevronRight className="h-3.5 w-3.5 text-[var(--muted)] transition-transform group-open/notes:rotate-90" />
-                      <span>分镜造型连贯备忘</span>
-                      <span className="rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] font-normal text-[var(--muted)]">
-                        已记录 {shotStateCount} 条
-                      </span>
-                    </span>
-                    <span className="text-[11px] text-[var(--muted)]">防穿帮记录</span>
-                  </summary>
-                  <div className="space-y-2 border-t border-[var(--border-subtle)] px-3 py-2.5">
-                    {(pack.shot_states || []).length === 0 ? (
-                      <div className="text-[11.5px] text-[var(--muted)]">
-                        暂无造型变化记录，可在下方补充各镜头的服装、发饰或道具细节防穿帮。
-                      </div>
-                    ) : (
-                      (pack.shot_states || []).map((st, idx) => (
-                        <div
-                          key={`${st.shot_label}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface)] px-3 py-1.5 text-[11.5px]"
-                        >
-                          <span className="font-semibold text-[var(--accent)]">{st.shot_label}</span>
-                          <span className="flex-1 truncate text-[var(--text)]">{st.wardrobe}</span>
-                          <span className="text-[var(--muted)]">{st.expression}</span>
-                        </div>
-                      ))
-                    )}
-                    <div className="flex gap-1.5 pt-1">
-                      <input
-                        type="text"
-                        value={draft.shot}
-                        onChange={(e) =>
-                          setStateDrafts((prev) => ({ ...prev, [pack.id]: { ...draft, shot: e.target.value } }))
-                        }
-                        placeholder="镜号"
-                        className="w-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px]"
-                      />
-                      <input
-                        type="text"
-                        value={draft.wardrobe}
-                        onChange={(e) =>
-                          setStateDrafts((prev) => ({ ...prev, [pack.id]: { ...draft, wardrobe: e.target.value } }))
-                        }
-                        placeholder="记录该镜头服装/发饰/道具变化（如：淋雨湿发、手持怀表）"
-                        className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px]"
-                      />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openStudioDrawer('video', {
+                          subMode: 'video',
+                          packIds: [pack.id],
+                          assetId: firstAssetId,
+                          promptPrefill: buildPackPromptPrefill(pack, 'video'),
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                    >
+                      <Film className="h-3.5 w-3.5" />
+                      <span>以此生视频</span>
+                    </button>
+                    {pack.pack_type === 'character' && (
                       <button
                         type="button"
-                        onClick={() => handleAppendShotState(pack)}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openStudioDrawer('video', {
+                            subMode: 'digital_human',
+                            assetId: firstAssetId,
+                            packIds: [pack.id],
+                            promptPrefill: buildPackPromptPrefill(pack, 'digital_human'),
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
                       >
-                        记录
+                        <UserSquare2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>数字人口播</span>
                       </button>
-                    </div>
+                    )}
                   </div>
-                </details>
+                </div>
               </div>
             );
           })}

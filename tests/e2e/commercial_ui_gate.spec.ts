@@ -54,7 +54,9 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质�
       const currentTheme = await page.evaluate(() => document.documentElement.dataset.theme || 'dark');
       const wantTheme = sc.light ? 'light' : 'dark';
       if (currentTheme !== wantTheme) {
+        await page.getByTestId('workspace-menu-btn').click();
         await page.getByTestId('theme-toggle').click();
+        await page.keyboard.press('Escape');
         await page.waitForTimeout(150);
       }
 
@@ -90,6 +92,7 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质�
     const initBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(initBg).toMatch(/rgb\(248,\s*247,\s*244\)|rgb\(13,\s*13,\s*12\)/);
 
+    await page.getByTestId('workspace-menu-btn').click();
     const themeToggle = page.getByTestId('theme-toggle');
     await expect(themeToggle).toBeVisible();
     await themeToggle.click();
@@ -98,6 +101,7 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质�
     expect(toggledBg).not.toBe(initBg);
     expect(toggledBg).toMatch(/rgb\(248,\s*247,\s*244\)|rgb\(13,\s*13,\s*12\)/);
 
+    await page.getByTestId('workspace-menu-btn').click();
     await page.getByTestId('theme-toggle').click();
   });
 
