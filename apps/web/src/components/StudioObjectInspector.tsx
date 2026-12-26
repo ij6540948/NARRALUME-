@@ -275,7 +275,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
   const activePackMeta = PACK_TYPE_META[packType];
   const refAssetIds = packRecord?.ref_asset_ids || [];
   const primaryPackAssetId = refAssetIds[0];
-  const primaryPackPreview = primaryPackAssetId ? `/api/v1/assets/${primaryPackAssetId}/content` : undefined;
+  const primaryPackPreview = primaryPackAssetId ? `/api/v1/assets/${primaryPackAssetId}/thumbnail` : undefined;
 
   const resolvedMediaAssetId =
     selectedStudioObject.kind === 'asset'
@@ -848,7 +848,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
                         className="aspect-square overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[#141414]"
                       >
                         <MediaPreview
-                          src={`/api/v1/assets/${aid}/content`}
+                          src={`/api/v1/assets/${aid}/thumbnail`}
                           alt={selectedStudioObject.name}
                           className="h-full w-full object-cover"
                         />

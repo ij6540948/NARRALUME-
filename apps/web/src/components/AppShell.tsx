@@ -414,14 +414,29 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (!backendOnline) return;
     let active = true;
     let projectRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let jobsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let leaderHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    let sseHydrated = false;
+    const tabId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const LEASE_KEY = 'narralume_sse_leader_v1';
+    const LEASE_TTL_MS = 10000;
+    const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('narralume-sse-v1') : null;
+
     const loadJobs = (force = false) => {
-      if (!force && typeof document !== 'undefined' && document.hidden) return;
+      if (!active || (!force && typeof document !== 'undefined' && document.hidden)) return;
       narralumeApi
         .listJobs()
         .then((res) => {
           if (active) setLiveJobs((res.items ?? []).slice(0, 20));
         })
         .catch(() => {});
+    };
+    const scheduleJobsRefresh = () => {
+      if (!active || jobsRefreshTimer) return;
+      jobsRefreshTimer = setTimeout(() => {
+        jobsRefreshTimer = null;
+        loadJobs(true);
+      }, 450);
     };
     const scheduleProjectSync = () => {
       if (!active || projectRefreshTimer) return;
@@ -433,23 +448,86 @@ export const AppShell: React.FC<AppShellProps> = ({
           void selectProject(curPid);
         }
         bumpStudioObjectsVersion();
-      }, 280);
+      }, 350);
+    };
+
+    const handleRealtimeEvent = (evType: string, rawData?: string) => {
+      if (!active) return;
+      scheduleJobsRefresh();
+      if (
+        evType === 'job.committed' ||
+        evType === 'project.updated' ||
+        evType === 'reference_pack.created' ||
+        evType === 'reference_pack.updated' ||
+        evType === 'workflow.run.completed' ||
+        (typeof rawData === 'string' && /(job\.committed|project\.updated|reference_pack\.created)/.test(rawData))
+      ) {
+        scheduleProjectSync();
+      }
+    };
+
+    if (bc) {
+      bc.onmessage = (ev: MessageEvent) => {
+        const d = ev.data as { type?: string; evType?: string; rawData?: string; cursor?: number } | null;
+        if (!d || d.type !== 'sse_event') return;
+        if (typeof d.cursor === 'number' && d.cursor > sseCursorRef.current) {
+          sseCursorRef.current = d.cursor;
+        }
+        handleRealtimeEvent(String(d.evType || 'message'), d.rawData);
+      };
+    }
+
+    const tryAcquireLeader = (): boolean => {
+      try {
+        const now = Date.now();
+        const raw = window.localStorage.getItem(LEASE_KEY);
+        const parsed = raw ? (JSON.parse(raw) as { id?: string; exp?: number }) : null;
+        if (!parsed || !parsed.exp || parsed.exp < now || parsed.id === tabId) {
+          window.localStorage.setItem(LEASE_KEY, JSON.stringify({ id: tabId, exp: now + LEASE_TTL_MS }));
+          return true;
+        }
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    const releaseLeader = () => {
+      try {
+        const raw = window.localStorage.getItem(LEASE_KEY);
+        const parsed = raw ? (JSON.parse(raw) as { id?: string }) : null;
+        if (parsed?.id === tabId) window.localStorage.removeItem(LEASE_KEY);
+      } catch {
+        // ignore
+      }
     };
 
     loadJobs(true);
-    const timer = window.setInterval(() => loadJobs(false), tasksOpen ? 4000 : 15000);
+    const timer = window.setInterval(() => loadJobs(false), 15000);
     let es: EventSource | null = null;
     const closeSse = () => {
       if (es) {
         es.close();
         es = null;
       }
+      sseHydrated = false;
+      if (leaderHeartbeatTimer) {
+        clearInterval(leaderHeartbeatTimer);
+        leaderHeartbeatTimer = null;
+      }
+      releaseLeader();
     };
     const openSse = () => {
       if (!active || es || (typeof document !== 'undefined' && document.hidden)) return;
+      if (!tryAcquireLeader()) return;
       try {
+        sseHydrated = false;
         const cursorQ = sseCursorRef.current > 0 ? `?cursor=${sseCursorRef.current}` : '';
         const source = new EventSource(`/api/v1/events${cursorQ}`);
+        leaderHeartbeatTimer = setInterval(() => {
+          if (active && es && !(typeof document !== 'undefined' && document.hidden)) {
+            tryAcquireLeader();
+          }
+        }, 4000);
         const onSseEvent = (ev: Event) => {
           const msg = ev as MessageEvent;
           const evId = Number(msg.lastEventId || 0);
@@ -457,22 +535,14 @@ export const AppShell: React.FC<AppShellProps> = ({
             if (evId <= sseCursorRef.current) return;
             sseCursorRef.current = evId;
           }
-          if (!active) return;
-          loadJobs(true);
-          const evType = ev.type;
-          if (
-            evType === 'job.committed' ||
-            evType === 'project.updated' ||
-            evType === 'reference_pack.created' ||
-            evType === 'reference_pack.updated' ||
-            evType === 'workflow.run.completed'
-          ) {
-            scheduleProjectSync();
-          } else if (typeof msg.data === 'string' && /(job\.committed|project\.updated|reference_pack\.created)/.test(msg.data)) {
-            scheduleProjectSync();
-          }
+          // Skip historical replay burst before initial heartbeat so page load never triggers a 50-request storm
+          if (!active || !sseHydrated) return;
+          const rawData = typeof msg.data === 'string' ? msg.data : undefined;
+          handleRealtimeEvent(ev.type, rawData);
+          bc?.postMessage({ type: 'sse_event', evType: ev.type, rawData, cursor: sseCursorRef.current });
         };
         source.addEventListener('heartbeat', (ev: Event) => {
+          sseHydrated = true;
           try {
             const parsed = JSON.parse((ev as MessageEvent).data || '{}') as { cursor?: number };
             if (typeof parsed.cursor === 'number' && parsed.cursor > sseCursorRef.current) {
@@ -502,7 +572,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         }
         es = source;
       } catch {
-        // fallback polling
+        releaseLeader();
       }
     };
 
@@ -515,15 +585,30 @@ export const AppShell: React.FC<AppShellProps> = ({
         openSse();
       }
     };
+    const onPageHide = () => closeSse();
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onPageHide);
     return () => {
       active = false;
       window.clearInterval(timer);
       if (projectRefreshTimer) clearTimeout(projectRefreshTimer);
+      if (jobsRefreshTimer) clearTimeout(jobsRefreshTimer);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onPageHide);
       closeSse();
+      bc?.close();
     };
-  }, [tasksOpen, backendOnline, selectProject, bumpStudioObjectsVersion]);
+  }, [backendOnline, selectProject, bumpStudioObjectsVersion]);
+
+  useEffect(() => {
+    if (!tasksOpen || !backendOnline) return;
+    narralumeApi
+      .listJobs()
+      .then((res) => setLiveJobs((res.items ?? []).slice(0, 20)))
+      .catch(() => {});
+  }, [tasksOpen, backendOnline]);
 
   const isStudioRoute =
     inWorkspace ||

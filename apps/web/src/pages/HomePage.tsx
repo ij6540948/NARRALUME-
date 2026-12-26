@@ -798,7 +798,7 @@ export const HomePage: React.FC = () => {
                               <div className="flex min-w-0 items-center gap-2">
                                 <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--bg)]">
                                   {firstAid ? (
-                                    <MediaPreview src={`/api/v1/assets/${firstAid}/content`} alt={pack.name} className="h-full w-full object-cover" />
+                                    <MediaPreview src={`/api/v1/assets/${firstAid}/thumbnail`} alt={pack.name} className="h-full w-full object-cover" />
                                   ) : (
                                     <PIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
                                   )}
@@ -1052,7 +1052,11 @@ export const HomePage: React.FC = () => {
                     const v1Count =
                       (proj.timeline_data?.tracks || []).find((t) => t.id === 'V1' || t.kind === 'video')?.clips?.length || 0;
                     const fallbackArt = STUDIO_FALLBACK_COVERS[idx % STUDIO_FALLBACK_COVERS.length];
-                    const visualSrc = proj.cover_url || proj.shots?.[0]?.preview_url || fallbackArt;
+                    const rawCover = proj.cover_url || proj.shots?.[0]?.preview_url || '';
+                    // Use lightweight JPEG /thumbnail for gallery cards instead of spawning concurrent <video> streams
+                    const visualSrc = rawCover
+                      ? rawCover.replace(/(\/api\/v1\/assets\/[^/?#]+)\/content\b/i, '$1/thumbnail')
+                      : fallbackArt;
                     return (
                       <div
                         key={proj.id}
@@ -1068,6 +1072,7 @@ export const HomePage: React.FC = () => {
                         <div className="relative aspect-[16/9] w-full overflow-hidden">
                           <MediaPreview
                             src={visualSrc}
+                            fallbackSrc={fallbackArt}
                             alt={proj.title}
                             className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
                           />
@@ -1194,7 +1199,7 @@ export const HomePage: React.FC = () => {
                     >
                       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--preview)]">
                         {firstAid ? (
-                          <MediaPreview src={`/api/v1/assets/${firstAid}/content`} alt={pack.name} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
+                          <MediaPreview src={`/api/v1/assets/${firstAid}/thumbnail`} alt={pack.name} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center bg-[var(--surface-raised)] text-[var(--muted)]">
                             <PIcon className="h-8 w-8" />

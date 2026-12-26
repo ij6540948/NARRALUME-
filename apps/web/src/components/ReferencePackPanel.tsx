@@ -225,11 +225,13 @@ export const ReferencePackPanel: React.FC<ReferencePackPanelProps> = ({
   const resolveRefPreviewSrc = (aid: string): { src: string; mime?: string } => {
     const matched = mergedAssets.find((x) => x.id === aid);
     if (matched) {
-      const url = matched.thumb_url || matched.content_url || (backendOnline ? `/api/v1/assets/${aid}/content` : '');
+      const url =
+        matched.thumb_url ||
+        (backendOnline && aid && !aid.startsWith('local-') ? `/api/v1/assets/${aid}/thumbnail` : matched.content_url || '');
       return { src: url, mime: matched.mime };
     }
     if (backendOnline && aid && !aid.startsWith('local-')) {
-      return { src: `/api/v1/assets/${aid}/content` };
+      return { src: `/api/v1/assets/${aid}/thumbnail` };
     }
     return { src: '' };
   };

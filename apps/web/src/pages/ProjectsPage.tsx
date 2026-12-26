@@ -458,7 +458,11 @@ export const ProjectsPage: React.FC = () => {
               {filteredProjects.map((p, idx) => {
                 const lastMode: CreationMode = p.active_mode || 'guided';
                 const isCompleted = p.status === 'completed';
-                const resolvedCover = p.cover_url || p.shots?.[0]?.preview_url || PROJECT_FALLBACK_ART[idx % PROJECT_FALLBACK_ART.length];
+                const fallbackArt = PROJECT_FALLBACK_ART[idx % PROJECT_FALLBACK_ART.length];
+                const rawCover = p.cover_url || p.shots?.[0]?.preview_url || '';
+                const resolvedCover = rawCover
+                  ? rawCover.replace(/(\/api\/v1\/assets\/[^/?#]+)\/content(\?.*)?$/i, '$1/thumbnail$2')
+                  : fallbackArt;
 
                 const overflowItems: StudioDropdownMenuItem[] = [
                   {
@@ -527,7 +531,7 @@ export const ProjectsPage: React.FC = () => {
                       onKeyDown={(e) => e.key === 'Enter' && void handleOpenProject(p, lastMode)}
                       className="relative aspect-[16/9] w-full cursor-pointer overflow-hidden bg-[#151515]"
                     >
-                      <MediaPreview src={resolvedCover} alt={p.title} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
+                      <MediaPreview src={resolvedCover} fallbackSrc={fallbackArt} alt={p.title} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
                       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-gradient-to-b from-black/65 to-transparent p-2.5 text-[10.5px]">
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-0.5 font-medium text-white backdrop-blur-xs">
                           <span className={`h-1.5 w-1.5 rounded-full ${isCompleted ? 'bg-[var(--success)]' : 'bg-[var(--accent)]'}`} />

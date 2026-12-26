@@ -3,6 +3,7 @@ import { Clapperboard } from 'lucide-react';
 
 interface MediaPreviewProps {
   src?: string | null;
+  fallbackSrc?: string | null;
   mime?: string | null;
   alt?: string;
   compact?: boolean;
@@ -22,6 +23,7 @@ const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?|#|$)/i;
  */
 export const MediaPreview: React.FC<MediaPreviewProps> = ({
   src,
+  fallbackSrc,
   mime,
   alt = '待生成媒体',
   compact = false,
@@ -33,17 +35,20 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
   style,
 }) => {
   const url = (src || '').trim();
+  const isThumbEndpoint = /\/api\/v1\/assets\/[^/]+\/thumbnail(\?|#|$)/i.test(url);
   const explicitVideo = Boolean(
-    url && ((mime && mime.startsWith('video/')) || VIDEO_EXT_RE.test(url) || url.startsWith('/api/v1/assets/')),
+    url && !isThumbEndpoint && ((mime && mime.startsWith('video/')) || VIDEO_EXT_RE.test(url) || url.startsWith('/api/v1/assets/')),
   );
   const [fallbackImage, setFallbackImage] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [fallbackImgFailed, setFallbackImgFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     setFallbackImage(false);
     setImgFailed(false);
-  }, [url, mime]);
+    setFallbackImgFailed(false);
+  }, [url, mime, fallbackSrc]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -79,6 +84,19 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
     }
   }, [seekTimeSec, playing, url]);
 
+  if ((!url || imgFailed) && fallbackSrc && !fallbackImgFailed) {
+    return (
+      <img
+        src={fallbackSrc}
+        alt={alt}
+        loading="lazy"
+        style={style}
+        className={className}
+        onError={() => setFallbackImgFailed(true)}
+      />
+    );
+  }
+
   if (!url || imgFailed) {
     return (
       <div
@@ -108,6 +126,7 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
       <video
         ref={videoRef}
         src={url}
+        preload="metadata"
         muted={muted}
         loop
         playsInline
@@ -119,5 +138,5 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({
     );
   }
 
-  return <img src={url} alt={alt} style={style} className={className} onError={() => setImgFailed(true)} />;
+  return <img src={url} alt={alt} loading="lazy" style={style} className={className} onError={() => setImgFailed(true)} />;
 };
