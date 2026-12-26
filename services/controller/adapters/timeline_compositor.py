@@ -160,11 +160,13 @@ def _summarize_timeline_features(render_plan: dict[str, Any], asset_resolver: di
                     sfx += 1
                 else:
                     dlg += 1
+    audio_cfg = render_plan.get("audio_config") if isinstance(render_plan.get("audio_config"), dict) else {}
     return {
         "v1_segments": v1_segs, "v1_gaps_filled": v1_gaps, "v2_overlays": v2_ov,
         "xfade_transitions": xfades, "speed_or_reverse_clips": spd_rev, "keyframed_clips": kfs,
         "burn_subtitles": burn_subtitles, "dialogue_clips": dlg, "music_clips": mus, "sfx_clips": sfx,
-        "sidechain_ducking": bool(dlg and mus), "dialogue_eq": bool(dlg), "loudness_lufs": lufs,
+        "sidechain_ducking": bool(dlg and mus and audio_cfg.get("sidechain_ducking", True)),
+        "dialogue_eq": bool(dlg and audio_cfg.get("dialogue_eq", True)), "loudness_lufs": lufs,
     }
 
 
@@ -186,7 +188,8 @@ def composite_multitrack_mlt(
     """Render multi-track timeline natively via locked Shotcut MLT `melt.exe` (with minimal CI fallback if melt absent)."""
     cfg = load_studio_settings()
     tl_cfg = cfg.get("timeline_defaults") or {}
-    lufs = float(loudness_lufs if loudness_lufs is not None else tl_cfg.get("default_loudness_lufs", -14.0))
+    audio_cfg = render_plan.get("audio_config") if isinstance(render_plan.get("audio_config"), dict) else {}
+    lufs = float(loudness_lufs if loudness_lufs is not None else (audio_cfg.get("loudness_lufs") if audio_cfg.get("loudness_lufs") is not None else tl_cfg.get("default_loudness_lufs", -14.0)))
     width, height = resolve_preset_geometry(preset, render_plan)
     fps_obj = render_plan.get("fps") or {"num": 24, "den": 1}
     fps = max(1.0, float(fps_obj.get("num", 24)) / max(1.0, float(fps_obj.get("den", 1)))) if isinstance(fps_obj, dict) else 24.0

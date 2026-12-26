@@ -207,6 +207,12 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质�
     const initialCount = Number((await shotCountBadge.innerText()).trim());
     expect(initialCount).toBeGreaterThanOrEqual(1);
 
+    // AI 导演全过程透视条可见，可展开查看决策依据/调用能力/中间成果/质检与人工接管
+    await expect(page.getByTestId('assisted-ai-process-bar')).toBeVisible();
+    await page.getByTestId('director-process-toggle-btn').click();
+    await expect(page.getByTestId('assisted-ai-process-bar')).toContainText('决策依据');
+    await expect(page.getByTestId('director-inline-takeover-btn')).toBeVisible();
+
     // 多 Take 对比与故事圣经切换
     await page.getByTestId('ai-takes-compare-btn').click();
     await expect(page.locator('body')).toContainText('多 Take 候选对比挑选');
@@ -233,10 +239,19 @@ test.describe('NARRALUME 商业级前端体验红线验收 (N01-N18 + 7 项质�
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto(`${BASE_URL}/auto`, { waitUntil: 'networkidle' });
 
-    // Radix Switch 与内联 5 阶段介入面板
+    // Radix Switch、AI 全过程透视板与显式停止/人工接管介入
     await expect(page.getByTestId('auto-confirm-switch')).toBeVisible();
+    await expect(page.getByTestId('auto-ai-process-panel')).toBeVisible();
+    await expect(page.getByTestId('auto-ai-process-panel')).toContainText('正在做什么 · 决策依据');
+    await expect(page.getByTestId('auto-ai-process-panel')).toContainText('调用的专业能力');
+    await expect(page.getByTestId('auto-ai-process-panel')).toContainText('已产出成果');
+    await expect(page.getByTestId('auto-ai-process-panel')).toContainText('质检返工 · 下一步');
+    await page.getByTestId('ai-deliverable-script').click();
+    await expect(page.getByTestId('auto-inline-stage-panel')).toContainText('原地保存剧本大纲');
+
     await page.getByTestId('auto-takeover-btn').click();
     await expect(page.locator('h1')).toContainText('已暂停 · 人工接管中');
+    await expect(page.getByTestId('auto-stop-btn')).toBeVisible();
 
     const lockShot0 = page.getByTestId('auto-lock-shot-0');
     if (await lockShot0.isVisible()) {

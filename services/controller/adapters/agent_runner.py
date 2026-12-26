@@ -14,8 +14,13 @@ class SpecialistAgentState(TypedDict, total=False):
     role: str
     user_prompt: str
     market: str
+    genre: str | None
     extra_rules: str
     active_provider: dict[str, Any] | None
+    provider_model: str | None
+    session_id: str | None
+    allow_handoff: bool | None
+    raise_on_scoped_rate_limit: bool
     history: list[dict[str, str]] | None
     image_paths: list[Path] | None
     media_paths: list[Path] | None
@@ -38,6 +43,7 @@ def _st_load_profile(state: SpecialistAgentState) -> SpecialistAgentState:
     sys_p, skills, prof = compose_agent_system_prompt(
         state["role"],
         market=state.get("market") or "CN",
+        genre=state.get("genre"),
         extra_rules=state.get("extra_rules") or "",
     )
     req_keys = list(state.get("required_keys") or prof.get("required_keys") or [])
@@ -79,15 +85,26 @@ def _st_invoke_brain(state: SpecialistAgentState) -> SpecialistAgentState:
     from adapters import agent_registry as _ar
 
     _invoker = getattr(_ar, "invoke_cognition_json", invoke_cognition_json)
+    extra_kw: dict[str, Any] = {}
+    if state.get("media_paths"):
+        extra_kw["media_paths"] = state["media_paths"]
+    if state.get("provider_model"):
+        extra_kw["provider_model"] = state["provider_model"]
+    if state.get("session_id"):
+        extra_kw["session_id"] = state["session_id"]
+    if state.get("allow_handoff") is not None:
+        extra_kw["allow_handoff"] = state["allow_handoff"]
+    if state.get("raise_on_scoped_rate_limit"):
+        extra_kw["raise_on_scoped_rate_limit"] = True
     res = _invoker(
         state["system_prompt"],
         state["user_prompt"] + err_feedback,
         active_provider=state.get("active_provider"),
         history=state.get("history"),
         image_paths=state.get("image_paths"),
-        **({"media_paths": state["media_paths"]} if state.get("media_paths") else {}),
         timeout_s=float(state.get("timeout_s") or 30.0),
         task_role=state["role"],
+        **extra_kw,
     )
     trace = [
         *(state.get("stage_trace") or []),
@@ -146,10 +163,15 @@ def run_specialist_agent(
     db: Session | None = None,
     active_provider: dict[str, Any] | None = None,
     market: str = "CN",
+    genre: str | None = None,
     extra_rules: str = "",
     history: list[dict[str, str]] | None = None,
     image_paths: list[Path] | None = None,
     media_paths: list[Path] | None = None,
+    provider_model: str | None = None,
+    session_id: str | None = None,
+    allow_handoff: bool | None = None,
+    raise_on_scoped_rate_limit: bool = False,
     required_keys: list[str] | None = None,
     validator: Callable[[dict[str, Any]], list[str]] | None = None,
     timeout_s: float | None = None,
@@ -165,8 +187,13 @@ def run_specialist_agent(
         "role": role,
         "user_prompt": user_prompt,
         "market": market,
+        "genre": genre,
         "extra_rules": extra_rules,
         "active_provider": prov,
+        "provider_model": provider_model,
+        "session_id": session_id,
+        "allow_handoff": allow_handoff,
+        "raise_on_scoped_rate_limit": bool(raise_on_scoped_rate_limit),
         "history": history,
         "image_paths": image_paths,
         "media_paths": media_paths,

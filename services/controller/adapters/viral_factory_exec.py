@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import _aspect_to_dims, plan_video_generation_frames
 from adapters.capability_registry import resolve_capability_engine
+from adapters.route_admission import allowed_pools_for_task
 from adapters.studio_config import load_studio_settings
 from adapters.viral_master_compiler import compile_variant_masters_on_complete
 from narralume_controller.config import settings as ctrl_settings
@@ -80,8 +81,10 @@ def dispatch_batch_factory_jobs(db: Session, plan: ProductionPlanModel, run: Pro
 
     video_pool = str(vid_res["engine_spec"].get("pool") or "video")
     tts_pool = str(tts_res["engine_spec"].get("pool") or "aux_cuda")
-    video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == video_pool, WorkerModel.health == "online")).all()
-    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == tts_pool, WorkerModel.health == "online")).all()
+    video_pools = list(dict.fromkeys([video_pool, *(allowed_pools_for_task("video.generate") or [])]))
+    tts_pools = list(dict.fromkeys([tts_pool, *(allowed_pools_for_task("audio.tts") or [])]))
+    video_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(video_pools), WorkerModel.health == "online")).all()
+    aux_workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(tts_pools), WorkerModel.health == "online")).all()
 
     model_ids = explicit_vid_ids or vid_res["model_ids"]
     hypit_plan_digests = [v.get("hypit_plan_graph") or (v.get("hypit_validation") or {}).get("hypit_plan_graph") for v in (plan.variants or []) if isinstance(v, dict)]
@@ -248,7 +251,8 @@ def maybe_chain_production_lipsync(db: Session, prun: ProductionRunModel, job: J
     lip_res = resolve_capability_engine("audio.lip", project_settings=(proj.settings if proj else None))
     lip_spec = lip_res["engine_spec"]
     lip_pool = str(lip_spec.get("pool") or "aux_cuda")
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == lip_pool, WorkerModel.health == "online")).all() or (db.scalars(select(WorkerModel).where(WorkerModel.pool == "aux_cuda", WorkerModel.health == "online")).all() if lip_pool != "aux_cuda" else [])
+    lip_pools = list(dict.fromkeys([lip_pool, *(allowed_pools_for_task("audio.lip") or []), "aux_cuda"]))
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(lip_pools), WorkerModel.health == "online")).all()
     if not workers and not bool((plan.budget or {}).get("require_aux_lipsync", False)):
         return False
     dispatched = False

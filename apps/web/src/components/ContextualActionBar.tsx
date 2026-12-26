@@ -591,7 +591,23 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
           return;
         }
         const res = await narralumeApi.exportSmartReframe(pid, resolvedAssetId, '9:16', true);
-        setToast(String(res.message || '已创建 9:16 竖屏智能构图版本'));
+        const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
+        const dlName = (typeof res.filename === 'string' && res.filename) || `${pid}_9x16.mp4`;
+        if (dlUrl) {
+          const a = document.createElement('a');
+          a.href = dlUrl;
+          a.download = dlName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+        const isDegraded = res.degraded === true || String(res.status || '').toUpperCase() === 'DEGRADED_PREVIEW';
+        setToast(
+          isDegraded
+            ? `已生成 9:16 竖屏版本（降级预览，请核查成片画质）：${dlName}`
+            : String(res.message || `已创建并开始下载 9:16 竖屏智能构图版本：${dlName}`),
+          isDegraded ? 'warning' : 'success',
+        );
         return;
       }
       if (t === 'action:export_audio_only') {
@@ -603,8 +619,40 @@ export const ContextualActionBar: React.FC<ContextualActionBarProps> = ({
           setToast('请先选中成片或视频素材后再导出纯音频母版');
           return;
         }
-        const res = await narralumeApi.exportAudioOnly(pid, resolvedAssetId, 'wav');
-        setToast(String(res.message || '已生成纯音频母版导出任务'));
+        const activeProj = projects.find((p) => p.id === pid);
+        const loudnessLufs = Number(activeProj?.timeline_data?.audio_config?.loudness_lufs ?? -14);
+        const res = await narralumeApi.exportAudioOnly(pid, resolvedAssetId, 'wav', {
+          loudness_lufs: Number.isFinite(loudnessLufs) ? loudnessLufs : -14,
+          mix_timeline: true,
+        });
+        const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
+        const dlContent = typeof res.download_content === 'string' ? res.download_content : undefined;
+        const dlName = (typeof res.filename === 'string' && res.filename) || `${pid}_audio.wav`;
+        if (dlUrl) {
+          const a = document.createElement('a');
+          a.href = dlUrl;
+          a.download = dlName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } else if (dlContent) {
+          const blob = new Blob([dlContent], { type: 'audio/wav' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = dlName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        const isDegraded = res.degraded === true || String(res.status || '').toUpperCase() === 'DEGRADED_PREVIEW';
+        setToast(
+          isDegraded
+            ? `已生成纯音频母版（降级模式，请检查音轨完整性）：${dlName}`
+            : String(res.message || `已导出并开始下载纯音频母版：${dlName}`),
+          isDegraded ? 'warning' : 'success',
+        );
         return;
       }
     } catch (err) {

@@ -11,6 +11,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from adapters.agent_registry import run_specialist_agent
 from adapters.originality_audit import check_multimodal_originality
 from adapters.run_progression import sync_shots_to_timeline
+from adapters.script_storyboard import build_shot_sound_cues
 from adapters.studio_config import load_studio_settings
 from narralume_controller import config as ctrl_config
 from narralume_controller.helpers import record_revision
@@ -137,12 +138,32 @@ def _offline_skeleton(brief: dict[str, Any], clean_traits: list[str], axes: list
     }
 
 
+def is_empty_dialogue_skeleton(script: dict[str, Any] | None, adaptation_status: str | None = None) -> bool:
+    sc = [s for s in ((script or {}).get("scenes") or []) if isinstance(s, dict)]
+    has_dlg = any(str(ln or "").strip() for s in sc for ln in (s.get("dialogue") or []))
+    st = str(adaptation_status or (script or {}).get("adaptation_status") or "")
+    return (not has_dlg) and (st == "NEEDS_AI_HANDOFF_SKELETON" or bool((script or {}).get("handoff_envelope")) or (bool(sc) and all(s.get("needs_localization_handoff") for s in sc)))
+
+
+def resolve_adaptation_qa_state(sim: dict[str, Any], script: dict[str, Any] | None, adaptation_status: str | None = None) -> str:
+    if sim.get("status") == "WARN_HIGH_OVERLAP":
+        return "SIMILARITY_WARNING_REQUIRES_REWRITE"
+    if is_empty_dialogue_skeleton(script, adaptation_status):
+        return "ORIGINALITY_INCOMPLETE_REQUIRES_LIVE_REWRITE"
+    return "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE" if sim.get("status") == "INCOMPLETE_AUDIT" else "ORIGINALITY_VERIFIED_PENDING_HUMAN"
+
+
+def _beat_strings(items: list[Any], *, is_recipe: bool = False) -> list[str]:
+    keys = ("beat_role", "trait") if is_recipe else ("beat_role", "purpose", "new_story_beat")
+    return [" ".join(str(x.get(k) or "").strip() for k in keys if str(x.get(k) or "").strip()) for x in (items or []) if isinstance(x, dict)]
+
+
 def _adapted_texts(payload: dict[str, Any], *, include_beats: bool = True) -> list[str]:
     sc = payload.get("scenes") or []
     out = [str(ln) for s in sc for ln in (s.get("dialogue") or []) if str(ln or "").strip()]
     if include_beats:
         out.extend(str(s.get("new_story_beat") or "") for s in sc if str(s.get("new_story_beat") or "").strip())
-    if str(payload.get("logline") or "").strip():
+    if (out or include_beats) and str(payload.get("logline") or "").strip():
         out.append(str(payload["logline"]).strip())
     return out
 
@@ -199,8 +220,8 @@ def run_deep_viral_adaptation(
     res = run_specialist_agent("adaptation", base_p, db=db, active_provider=active_provider, market=mkt, extra_rules=_ADAPT_RULES, required_keys=["scenes"])
     ai_live = bool(res.get("ok") and isinstance((res.get("data") or {}).get("scenes"), list) and res["data"]["scenes"])
     payload = _hydrate(res["data"]) if ai_live else _offline_skeleton(brief, clean_traits, axes)
-    src_beats = [str(t.get("trait", "")) for t in (recipe_traits or []) if isinstance(t, dict)]
-    sim = check_multimodal_originality(source_evidence_texts, _adapted_texts(payload, include_beats=ai_live), source_beats=src_beats, adapted_beats=[str(s.get("purpose", "")) for s in payload["scenes"]], source_dhashes=source_dhashes, source_audio=source_audio, required_dimensions=("text_tfidf", "plot_structure"), reconstruction_matrix=payload["reconstruction_matrix"])
+    src_beats = _beat_strings(recipe_traits or [], is_recipe=True)
+    sim = check_multimodal_originality(source_evidence_texts, _adapted_texts(payload, include_beats=ai_live), source_beats=src_beats, adapted_beats=_beat_strings(payload["scenes"]), source_dhashes=source_dhashes, source_audio=source_audio, required_dimensions=("text_tfidf", "plot_structure"), reconstruction_matrix=payload["reconstruction_matrix"])
     audit = _run_auditor(src_ctx, payload, sim, market=mkt, active_provider=active_provider, db=db, ai_live=ai_live)
     auto_rewritten = False
 
@@ -209,7 +230,7 @@ def run_deep_viral_adaptation(
         res2 = run_specialist_agent("adaptation", f"{base_p}\n\n【强制二次深度重构指令】\n{fb_msg}", db=db, active_provider=active_provider, market=mkt, extra_rules=_ADAPT_RULES, required_keys=["scenes"])
         if res2.get("ok") and isinstance((res2.get("data") or {}).get("scenes"), list) and res2["data"]["scenes"]:
             first_audit, payload = audit, _hydrate(res2["data"])
-            sim = check_multimodal_originality(source_evidence_texts, _adapted_texts(payload, include_beats=True), source_beats=src_beats, adapted_beats=[str(s.get("purpose", "")) for s in payload["scenes"]], source_dhashes=source_dhashes, source_audio=source_audio, required_dimensions=("text_tfidf", "plot_structure"), reconstruction_matrix=payload["reconstruction_matrix"])
+            sim = check_multimodal_originality(source_evidence_texts, _adapted_texts(payload, include_beats=True), source_beats=src_beats, adapted_beats=_beat_strings(payload["scenes"]), source_dhashes=source_dhashes, source_audio=source_audio, required_dimensions=("text_tfidf", "plot_structure"), reconstruction_matrix=payload["reconstruction_matrix"])
             audit = {**_run_auditor(src_ctx, payload, sim, market=mkt, active_provider=active_provider, db=db, ai_live=True), "first_pass_reskin_audit": first_audit}
             auto_rewritten = True
 
@@ -249,8 +270,8 @@ def rewrite_single_adaptation_scene(db: Session, adapt: AdaptationModel, scene_i
     script["scenes"], script["revision"] = scenes, int(script.get("revision") or 1) + 1
     adapt.script, adapt.revision = script, int(adapt.revision or 1) + 1
     flag_modified(adapt, "script")
-    sim = check_multimodal_originality(src_texts, _adapted_texts(script, include_beats=(route_src != "offline_instruction_preserved") or any(s.get("dialogue") for s in scenes)), source_beats=[str(t.get("trait", "")) for t in ((rec.traits or []) if rec else []) if isinstance(t, dict)], adapted_beats=[str(s.get("purpose", "")) for s in scenes], source_dhashes=src_dhashes, source_audio=src_audio, required_dimensions=("text_tfidf", "plot_structure"), reconstruction_matrix=script.get("reconstruction_matrix"))
-    adapt.qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE" if sim["status"] == "WARN_HIGH_OVERLAP" else ("ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE" if sim["status"] == "INCOMPLETE_AUDIT" else "ORIGINALITY_VERIFIED_PENDING_HUMAN")
+    sim = check_multimodal_originality(src_texts, _adapted_texts(script, include_beats=(route_src != "offline_instruction_preserved") or any(s.get("dialogue") for s in scenes)), source_beats=_beat_strings((rec.traits or []) if rec else [], is_recipe=True), adapted_beats=_beat_strings(scenes), source_dhashes=src_dhashes, source_audio=src_audio, required_dimensions=("text_tfidf", "plot_structure"), reconstruction_matrix=script.get("reconstruction_matrix"))
+    adapt.qa_state = resolve_adaptation_qa_state(sim, script)
     adapt.brief = {**brief, "originality_similarity": sim, "anti_reskin_audit": (sim.get("dimensions") or {}).get("anti_reskin")}
     flag_modified(adapt, "brief")
     db.flush()
@@ -266,11 +287,15 @@ def promote_adaptation_to_project(db: Session, adapt: AdaptationModel, *, target
     aspect = str(brief.get("aspect") or "9:16")
     presets = load_studio_settings().get("resolution_presets") or {}
     dims = (presets.get("direct_hd") or presets.get("standard_480p") or {"9:16": [720, 1280]}).get(aspect) or [720, 1280]
+    wb = script.get("world_bible") if isinstance(script.get("world_bible"), dict) else {}
+    style_mood = str(brief.get("style_mood") or wb.get("tone_and_visual_style") or "").strip()
+    genre = str(brief.get("genre") or brief.get("mode") or "short_drama").strip()
+    c_lip = bool((brief.get("constraint_directives") or {}).get("lipsync_required", False))
     scenes = [s for s in (script.get("scenes") or []) if isinstance(s, dict)]
     new_proj = ProjectModel(
         title=proj_title[:255], prompt=logline, active_mode=mode, status="in_progress",
-        settings={"fps": {"num": 24, "den": 1}, "aspect": aspect, "width": int(dims[0]), "height": int(dims[1]), "duration_seconds": int(round(float(brief.get("seconds") or 60.0))), "locale": str(brief.get("target_language") or "zh-CN"), "market": str(brief.get("target_market") or "CN"), "source_adaptation_id": adapt.id, "source_recipe_id": adapt.recipe_id},
-        script_data={"title": proj_title, "logline": logline, "world_bible": script.get("world_bible") or {}, "reconstruction_matrix": script.get("reconstruction_matrix") or {}, "cultural_notes": script.get("cultural_notes") or [], "cta": script.get("cta"), "scenes": scenes, "outline": [{"scene_id": s.get("scene_id"), "title": s.get("title") or s.get("purpose"), "beat_role": s.get("beat_role"), "summary": s.get("new_story_beat") or s.get("purpose")} for s in scenes], "source_adaptation_id": adapt.id, "source_recipe_id": adapt.recipe_id},
+        settings={"fps": {"num": 24, "den": 1}, "aspect": aspect, "width": int(dims[0]), "height": int(dims[1]), "duration_seconds": int(round(float(brief.get("seconds") or 60.0))), "locale": str(brief.get("target_language") or "zh-CN"), "market": str(brief.get("target_market") or "CN"), "genre": genre, "style_mood": style_mood, "source_adaptation_id": adapt.id, "source_recipe_id": adapt.recipe_id},
+        script_data={"title": proj_title, "logline": logline, "world_bible": wb, "reconstruction_matrix": script.get("reconstruction_matrix") or {}, "cultural_notes": script.get("cultural_notes") or [], "cta": script.get("cta"), "scenes": scenes, "outline": [{"scene_id": s.get("scene_id"), "title": s.get("title") or s.get("purpose"), "beat_role": s.get("beat_role"), "summary": s.get("new_story_beat") or s.get("purpose")} for s in scenes], "source_adaptation_id": adapt.id, "source_recipe_id": adapt.recipe_id},
     )
     db.add(new_proj)
     db.flush()
@@ -288,13 +313,17 @@ def promote_adaptation_to_project(db: Session, adapt: AdaptationModel, *, target
     created_shots: list[ShotModel] = []
     for idx, sc in enumerate(scenes, start=1):
         dlgs, sfx = [str(x).strip() for x in (sc.get("dialogue") or []) if str(x or "").strip()], str(sc.get("audio_sfx_cue") or "").strip()
+        ref_ids = list(dict.fromkeys(str(x) for x in [*(sc.get("bound_ref_asset_ids") or []), *(sc.get("ref_asset_ids") or [])] if str(x or "").strip()))
+        pack_ids = list(dict.fromkeys(str(x) for x in (sc.get("bound_ref_pack_ids") or []) if str(x or "").strip()))
+        lip_req = bool(sc.get("lipsync_required", c_lip))
         sh = ShotModel(
             project_id=new_proj.id, scene_id=str(sc.get("scene_id") or f"sc-{idx:02d}"), order_index=idx,
             title=str(sc.get("title") or sc.get("beat_role") or sc.get("purpose") or f"镜头 {idx:02d}")[:255],
             duration_frames=max(48, int(round(float(sc.get("estimated_seconds") or 4.0) * 24))),
             prompt=str(sc.get("visual_prompt") or sc.get("new_story_beat") or sc.get("purpose") or logline),
-            camera={"shot_size": str(sc.get("camera_shot_size") or "medium"), "movement": str(sc.get("camera_movement") or "push_in"), "lighting_mood": str(sc.get("lighting_mood") or ""), "audio_sfx_cue": sfx, "dialogue_text": " ".join(dlgs), "beat_role": str(sc.get("beat_role") or ""), "subtext": str(sc.get("subtext") or "")},
-            sound_cues=[{"type": "dialogue", "text": ln} for ln in dlgs] + ([{"type": "sfx", "text": sfx}] if sfx else []),
+            camera={"shot_size": str(sc.get("camera_shot_size") or "medium"), "movement": str(sc.get("camera_movement") or "push_in"), "lighting_mood": str(sc.get("lighting_mood") or ""), "audio_sfx_cue": sfx, "dialogue_text": " ".join(dlgs), "beat_role": str(sc.get("beat_role") or ""), "subtext": str(sc.get("subtext") or ""), "bound_ref_pack_ids": pack_ids, "lipsync_required": lip_req},
+            ref_asset_ids=ref_ids, locked=bool(sc.get("locked", False)),
+            sound_cues=build_shot_sound_cues({"dialogues": dlgs, "sfx_text": sfx}),
             status="storyboard_ready",
         )
         db.add(sh)

@@ -264,7 +264,7 @@ def _media_has_audio_stream(path: Path) -> bool:
 
 
 def _mix_timeline_audio_tracks(
-    entries: list[tuple[Path, int, float]],
+    entries: list[dict[str, Any] | tuple[Path, int, float]],
     out_audio: Path,
     *,
     fmt: str,
@@ -280,9 +280,35 @@ def _mix_timeline_audio_tracks(
     cmd: list[str] = [ffmpeg, "-y"]
     filter_parts: list[str] = []
     labels: list[str] = []
-    for idx, (src_p, delay_ms, gain) in enumerate(entries):
+    for idx, raw_entry in enumerate(entries):
+        if isinstance(raw_entry, dict):
+            src_p = Path(raw_entry["path"])
+            delay_ms = int(raw_entry.get("delay_ms", 0))
+            gain = float(raw_entry.get("gain", 1.0))
+            src_start_s = max(0.0, float(raw_entry.get("src_start_s", 0.0)))
+            dur_s = float(raw_entry.get("dur_s") or 0.0)
+            fade_in_s = max(0.0, float(raw_entry.get("fade_in_s", 0.0)))
+            fade_out_s = max(0.0, float(raw_entry.get("fade_out_s", 0.0)))
+            loop = bool(raw_entry.get("loop", False))
+        else:
+            src_p, delay_ms, gain = raw_entry
+            src_start_s, dur_s, fade_in_s, fade_out_s, loop = 0.0, 0.0, 0.0, 0.0, False
+        if loop and dur_s > 0.0:
+            cmd.extend(["-stream_loop", "-1"])
         cmd.extend(["-i", str(src_p)])
-        chain = [f"aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
+        chain = ["aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
+        if src_start_s > 0.001 or dur_s > 0.01:
+            trim_parts = [f"start={src_start_s:.3f}"] if src_start_s > 0.001 else []
+            if dur_s > 0.01:
+                trim_parts.append(f"duration={dur_s:.3f}")
+            chain.append("atrim=" + ":".join(trim_parts))
+            chain.append("asetpts=PTS-STARTPTS")
+        if fade_in_s > 0.01:
+            eff_in = min(fade_in_s, dur_s * 0.5) if dur_s > 0.02 else fade_in_s
+            chain.append(f"afade=t=in:st=0:d={eff_in:.3f}")
+        if fade_out_s > 0.01 and dur_s > 0.02:
+            eff_out = min(fade_out_s, dur_s * 0.5)
+            chain.append(f"afade=t=out:st={max(0.0, dur_s - eff_out):.3f}:d={eff_out:.3f}")
         if abs(gain - 1.0) > 0.01:
             chain.append(f"volume={max(0.0, min(4.0, gain)):.3f}")
         if delay_ms > 0:
@@ -325,7 +351,7 @@ def export_standalone_audio(project_id: str, req: AudioOnlyExportReq, db: Sessio
                 if p.is_file():
                     resolver[a.id] = p
 
-    mixed_entries: list[tuple[Path, int, float]] = []
+    mixed_entries: list[dict[str, Any]] = []
     mixed_tracks: list[str] = []
     mixed_asset_ids: list[str] = []
     if proj is not None and req.mix_timeline and isinstance(proj.timeline_data, dict):
@@ -343,9 +369,20 @@ def export_standalone_audio(project_id: str, req: AudioOnlyExportReq, db: Sessio
                 if not p or not p.is_file() or not _media_has_audio_stream(p):
                     continue
                 start_f = max(0, int(clip.get("timeline_start_frame", 0)))
+                dur_f = int(clip.get("timeline_duration_frames") or 0)
+                src_pts = max(0, int(clip.get("source_pts", 0)))
                 delay_ms = int(round((start_f / tl_fps) * 1000.0))
                 gain = float(clip.get("gain", 1.0) or 1.0) * trk_gain
-                mixed_entries.append((p, delay_ms, gain))
+                mixed_entries.append({
+                    "path": p,
+                    "delay_ms": delay_ms,
+                    "gain": gain,
+                    "src_start_s": src_pts / tl_fps,
+                    "dur_s": (dur_f / tl_fps) if dur_f > 0 else 0.0,
+                    "fade_in_s": float(clip.get("fade_in_s", 0.0) or 0.0),
+                    "fade_out_s": float(clip.get("fade_out_s", 0.0) or 0.0),
+                    "loop": bool(clip.get("loop", False)),
+                })
                 mixed_asset_ids.append(aid)
                 if tid not in mixed_tracks:
                     mixed_tracks.append(tid)
@@ -374,7 +411,7 @@ def export_standalone_audio(project_id: str, req: AudioOnlyExportReq, db: Sessio
         if not src.is_file():
             raise HTTPException(status_code=422, detail={"code": "missing_file", "message": "源媒体文件尚未落盘"})
         out_file = vault.exports_dir / f"{project_id}_{asset.id[:8]}_audio.{fmt}"
-        res = extract_audio_only(src, out_file, fmt=fmt)
+        res = extract_audio_only(src, out_file, fmt=fmt, loudness_lufs=req.loudness_lufs)
         parent_aid = asset.id
 
     _, sz, sha = vault.store_bytes(out_file.read_bytes())
@@ -441,14 +478,38 @@ def export_batch_multi_format(project_id: str, req: BatchExportReq, db: Session 
         else:
             out_f = vault.exports_dir / fname
             r = render_timeline_headless(proj.timeline_data or {}, out_f, resolver, preset=preset)
-            if r.get("status") == "SUCCEEDED" and out_f.is_file():
+            is_degraded = (r.get("status") == "DEGRADED_PREVIEW") or bool(r.get("degraded"))
+            if r.get("status") in {"SUCCEEDED", "DEGRADED_PREVIEW"} and out_f.is_file():
                 _, sz, sha = vault.store_bytes(out_f.read_bytes())
-                a = AssetModel(project_id=project_id, sha256=sha, size=sz, mime=f"video/{fmt}" if fmt != "mov" else "video/quicktime", original_name=fname, media_info=r.get("probe") or {}, source={"origin": "batch_export", "preset": preset})
+                a = AssetModel(
+                    project_id=project_id,
+                    sha256=sha,
+                    size=sz,
+                    mime=f"video/{fmt}" if fmt != "mov" else "video/quicktime",
+                    original_name=fname,
+                    media_info=r.get("probe") or {},
+                    source={
+                        "origin": "batch_export_degraded_preview" if is_degraded else "batch_export",
+                        "preset": preset,
+                        "degraded": is_degraded,
+                        "degraded_reason": r.get("degraded_reason"),
+                    },
+                )
                 db.add(a)
                 db.flush()
-                deliverables.append({"label": tgt.get("label", fmt), "format": fmt, "filename": fname, "status": "succeeded", "asset_id": a.id, "download_url": f"/api/v1/assets/{a.id}/content"})
+                deliverables.append({
+                    "label": tgt.get("label", fmt),
+                    "format": fmt,
+                    "filename": fname,
+                    "status": "degraded_preview" if is_degraded else "succeeded",
+                    "degraded": is_degraded,
+                    "deliverable": not is_degraded,
+                    **({"degraded_reason": r.get("degraded_reason")} if is_degraded else {}),
+                    "asset_id": a.id,
+                    "download_url": f"/api/v1/assets/{a.id}/content",
+                })
             else:
-                deliverables.append({"label": tgt.get("label", fmt), "format": fmt, "filename": fname, "status": r.get("status", "waiting"), "detail": r.get("detail")})
+                deliverables.append({"label": tgt.get("label", fmt), "format": fmt, "filename": fname, "status": r.get("status", "waiting"), "degraded": is_degraded, "deliverable": False, "detail": r.get("detail")})
     emit_event(db, "exports.batch_completed", {"count": len(deliverables), "version_tag": req.version_tag}, project_id=project_id)
     db.commit()
     return {"project_id": project_id, "version_tag": req.version_tag, "deliverables": deliverables}

@@ -17,6 +17,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from adapters.asset_vault import AssetVault
 from adapters.auto_pipeline import control_run_child_jobs
 from adapters.auto_quality_post import maybe_rework_production_slot
+from adapters.cognition_router import is_live_cognition_available, max_vlm_images
 from adapters.media_engine import detect_shot_boundaries, technical_qc
 from adapters.originality_audit import check_multimodal_originality
 from adapters.route_admission import allowed_pools_for_task
@@ -29,10 +30,11 @@ from adapters.viral_breakdown import (
     expand_svml_variants,
     render_video_md_blueprint,
 )
-from adapters.viral_cohorts_io import analyze_cross_platform_and_contrast
+from adapters.viral_cohorts_io import analyze_cross_platform_and_contrast, parse_fps
 from adapters.viral_deep_adapt import (
     load_element_swap_config,
     promote_adaptation_to_project,
+    resolve_adaptation_qa_state,
     rewrite_single_adaptation_scene,
     run_deep_viral_adaptation,
 )
@@ -586,7 +588,7 @@ def get_trend_deep_analytics(metric: str = "views", db: Session = Depends(get_db
     from .. import config as ctrl_config
 
     ai_prov = resolve_active_cognition_provider(db, role="trend_analyst")
-    if ai_prov and not ctrl_config.settings.offline_mode and cands:
+    if is_live_cognition_available(ai_prov, db=db) and cands:
         ai_res = run_specialist_agent(
             "trend_analyst",
             json.dumps(base, ensure_ascii=False)[:2500],
@@ -668,8 +670,9 @@ def _deepen_reference_shots(
         from adapters.agent_registry import run_specialist_agent
 
         shots_by_id = {str(s.get("shot_id")): s for s in existing_shots}
-        for b_idx, b_start in enumerate(range(0, len(target_shots), 8)):
-            batch = target_shots[b_start : b_start + 8]
+        vlm_batch = max_vlm_images()
+        for b_idx, b_start in enumerate(range(0, len(target_shots), vlm_batch)):
+            batch = target_shots[b_start : b_start + vlm_batch]
             batch_kfs: list[Path] = []
             for sh in batch:
                 for aid in (sh.get("keyframe_asset_ids") or [])[:1]:
@@ -716,7 +719,7 @@ def _deepen_reference_shots(
                         })
             else:
                 failed_batches.append({"batch_index": b_idx, "shot_ids": [str(s.get("shot_id")) for s in batch], "reason": str(ai_res.get("error") or ai_res.get("route_source") or "cognition_failed")})
-                if b_idx == 0 and (not active_dict or str(ai_res.get("route_source", "")).startswith("local_")):
+                if b_idx == 0 and (not is_live_cognition_available(active_dict, db=db) or str(ai_res.get("route_source", "")).startswith("local_")):
                     break
 
     analysis["goal_profile"] = resolved_profile
@@ -759,7 +762,17 @@ def _run_reference_analysis(db: Session, ref: ReferenceModel, req: ReferenceAnal
     work_dir = vault.exports_dir / f"ref_anl_{ref.id[:8]}"
     proj_obj = db.get(ProjectModel, ref.project_id)
     proj_lang = str(((proj_obj.settings or {}).get("language") if proj_obj else None) or "zh")
-    decomposed = analyze_reference_media(src_path, work_dir, ref.immutable_source_hash, active_provider=active_dict, lang=proj_lang, requested_tracks=req.requested_tracks)
+    decomposed = analyze_reference_media(
+        src_path,
+        work_dir,
+        ref.immutable_source_hash,
+        active_provider=active_dict,
+        lang=proj_lang,
+        requested_tracks=req.requested_tracks,
+        run_vlm=run_vis_sem,
+        goal_profile=resolved_profile,
+        force_full_shot=bool(req.force_full_shot),
+    )
     shots = decomposed["shots"]
     for sh_idx, kf_path in decomposed["keyframe_files"]:
         if kf_path.is_file():
@@ -879,7 +892,7 @@ def _run_reference_analysis(db: Session, ref: ReferenceModel, req: ReferenceAnal
     db.flush()
 
     deferred_ids = list((decomposed.get("semantics_coverage") or {}).get("deferred_vlm_shot_ids") or [])
-    if media_obs and deferred_ids and active_dict and (req.force_full_shot or resolved_profile == "authorized_full_remake"):
+    if media_obs and deferred_ids and run_vis_sem and is_live_cognition_available(active_dict, db=db) and (req.force_full_shot or resolved_profile == "authorized_full_remake"):
         deep_res = _deepen_reference_shots(db, ref, shot_ids=deferred_ids, goal_profile=resolved_profile, force_full_shot=True, only_unindexed=True)
         coverage = deep_res["analysis_coverage"]
         analysis = ref.analysis_data
@@ -907,22 +920,25 @@ def create_reference(req: ReferenceCreateReq, db: Session = Depends(get_db)):
         dl_dir = vault.exports_dir / f"ref_dl_{uuid.uuid4().hex[:8]}"
         try:
             dl = fetch_authorized_media_ytdlp(src_url, str(dl_dir), req.permission)
-            dl_path = Path(str(dl.get("path") or ""))
-            if dl_path.is_file() and dl_path.stat().st_size > 100:
-                _, fsize, fsha = vault.store_bytes(dl_path.read_bytes())
-                dl_asset = AssetModel(
-                    project_id=req.project_id,
-                    sha256=fsha,
-                    size=fsize,
-                    mime="video/mp4",
-                    original_name=dl_path.name,
-                    source={"origin": "authorized_url_ingest", "url": src_url, "permission": req.permission, "engine": dl.get("engine")},
-                )
-                db.add(dl_asset)
-                db.flush()
-                asset_id = dl_asset.id
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail={"code": "forbidden", "message": str(exc)}) from exc
         except Exception as exc:
-            download_notice = str(exc)[:220]
+            raise HTTPException(status_code=422, detail={"code": "reference_download_failed", "message": f"参考视频下载失败：{str(exc)[:220]}", "url": src_url}) from exc
+        dl_path = Path(str((dl or {}).get("path") or ""))
+        if not (dl_path.is_file() and dl_path.stat().st_size > 100):
+            raise HTTPException(status_code=422, detail={"code": "reference_download_failed", "message": f"参考视频下载未产生有效媒体文件：{dl_path.name or src_url}", "url": src_url})
+        _, fsize, fsha = vault.store_bytes(dl_path.read_bytes())
+        dl_asset = AssetModel(
+            project_id=req.project_id,
+            sha256=fsha,
+            size=fsize,
+            mime="video/mp4",
+            original_name=dl_path.name,
+            source={"origin": "authorized_url_ingest", "url": src_url, "permission": req.permission, "engine": dl.get("engine")},
+        )
+        db.add(dl_asset)
+        db.flush()
+        asset_id = dl_asset.id
     src_hash = hashlib.sha256(canonical_sha256(req.source_asset_id_or_metadata).encode("utf-8")).hexdigest()
     if asset_id:
         asset = db.get(AssetModel, asset_id)
@@ -1316,6 +1332,7 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
             ref = db.get(ReferenceModel, ref_id)
             if ref and isinstance(ref.analysis_data, dict):
                 tb = str(ref.analysis_data.get("timebase", "24/1"))
+                fps_tb = max(1e-6, parse_fps(tb))
                 timebases.add(tb)
                 ref_shots = list(ref.analysis_data.get("shots") or []) if bool(ref.analysis_data.get("media_observed")) else []
                 for s_i, sh in enumerate(ref_shots[:24]):
@@ -1326,7 +1343,7 @@ def create_recipe(req: RecipeCreateReq, db: Session = Depends(get_db)):
                         "shot_id": sh.get("shot_id") or f"shot_{s_i + 1:03d}", "timebase": tb,
                         "start_tick": int(sh.get("start_tick", 0)), "end_tick": int(sh.get("end_tick", 72)),
                         "beat_role": str(sh.get("role") or role_guess),
-                        "trait": f"镜头 {s_i + 1:02d} [{role_guess}] 时长 {round(dur_ticks / 24.0, 2)}s",
+                        "trait": f"镜头 {s_i + 1:02d} [{role_guess}] 时长 {round(dur_ticks / fps_tb, 2)}s",
                         "transfer_rule": "abstract_only", "prohibited_reuse": ["raw_frames", "original_dialogue", "original_music_stem", "original_faces"],
                         "permission_receipt": ref.permission,
                     })
@@ -1571,12 +1588,7 @@ def adapt_recipe(recipe_id: str, req: RecipeAdaptReq, db: Session = Depends(get_
         **({"handoff_envelope": adapted["handoff_envelope"]} if adapted.get("handoff_envelope") else {}),
     }
     sim = adapted["similarity"]
-    if sim["status"] == "WARN_HIGH_OVERLAP":
-        qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE"
-    elif sim["status"] == "INCOMPLETE_AUDIT":
-        qa_state = "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE"
-    else:
-        qa_state = "ORIGINALITY_VERIFIED_PENDING_HUMAN"
+    qa_state = resolve_adaptation_qa_state(sim, script, adapted.get("adaptation_status"))
     adapt = AdaptationModel(
         id=adapt_id,
         recipe_id=rec.id,
@@ -1651,27 +1663,22 @@ def _recompute_adaptation_originality(db: Session, adapt: AdaptationModel) -> di
     script = adapt.script if isinstance(adapt.script, dict) else {}
     scenes = [s for s in (script.get("scenes") or []) if isinstance(s, dict)]
     logline = str(script.get("logline") or "")
-    adapted_lines = (
-        [str(line) for sc in scenes for line in (sc.get("dialogue") or []) if line]
+    adapted_core = (
+        [str(line) for sc in scenes for line in (sc.get("dialogue") or []) if str(line or "").strip()]
         + [str(sc.get("new_story_beat") or "") for sc in scenes if sc.get("new_story_beat") and not sc.get("needs_localization_handoff")]
-        + ([logline] if logline else [])
     )
+    adapted_lines = adapted_core + ([logline] if (adapted_core and logline) else [])
     sim = check_multimodal_originality(
         src_texts,
         adapted_lines,
-        source_beats=[str(t.get("trait", "")) for t in ((rec.traits or []) if rec else []) if isinstance(t, dict)],
-        adapted_beats=[str(s.get("purpose", "")) for s in scenes],
+        source_beats=[" ".join(str(t.get(k) or "").strip() for k in ("beat_role", "trait") if str(t.get(k) or "").strip()) for t in ((rec.traits or []) if rec else []) if isinstance(t, dict)],
+        adapted_beats=[" ".join(str(s.get(k) or "").strip() for k in ("beat_role", "purpose", "new_story_beat") if str(s.get(k) or "").strip()) for s in scenes],
         source_dhashes=src_dhashes,
         source_audio=src_audio,
         required_dimensions=("text_tfidf", "plot_structure"),
         reconstruction_matrix=script.get("reconstruction_matrix"),
     )
-    if sim["status"] == "WARN_HIGH_OVERLAP":
-        adapt.qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE"
-    elif sim["status"] == "INCOMPLETE_AUDIT":
-        adapt.qa_state = "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE"
-    else:
-        adapt.qa_state = "ORIGINALITY_VERIFIED_PENDING_HUMAN"
+    adapt.qa_state = resolve_adaptation_qa_state(sim, script)
     adapt.brief = {**(adapt.brief or {}), "originality_similarity": sim, "anti_reskin_audit": (sim.get("dimensions") or {}).get("anti_reskin")}
     flag_modified(adapt, "brief")
     return sim
@@ -2054,12 +2061,24 @@ def open_variant_in_unified_nle(run_id: str, variant_id: str, db: Session = Depe
         lip_j = db.get(JobModel, sl["lipsync_job_id"]) if sl.get("lipsync_job_id") else None
         use_lip = bool(lip_j and lip_j.state == "succeeded" and lip_j.outputs)
         vj = lip_j if use_lip else (db.get(JobModel, sl["video_job_id"]) if sl.get("video_job_id") else None)
-        v_aid = vj.outputs[0] if (vj and vj.outputs) else f"pending-{sl['scene_id']}"
-        v1_clips.append({"id": f"v1-{variant_id}-{idx}", "asset_id": v_aid, "label": f"{sl['scene_id']} · {str(sl.get('purpose') or '')[:24]}", "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0, "effects": [], "transitions": [], "keyframes": [], **({"lipsync_applied": True, "has_embedded_audio": True} if use_lip else {})})
+        real_v_aid = str(vj.outputs[0]) if (vj and vj.outputs) else ""
+        v1_clips.append({
+            "id": f"v1-{variant_id}-{idx}",
+            "asset_id": real_v_aid,
+            "label": f"{sl['scene_id']} · {str(sl.get('purpose') or '')[:24]}",
+            "timeline_start_frame": int(sl.get("timeline_start_frame") or 0),
+            "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96),
+            "source_pts": 0,
+            "effects": [],
+            "transitions": [],
+            "keyframes": [],
+            **({"preview_url": f"/api/v1/assets/{real_v_aid}/content"} if real_v_aid else {"placeholder": True}),
+            **({"lipsync_applied": True, "has_embedded_audio": True} if use_lip else {}),
+        })
         if sl.get("subtitle_text"):
             t1_clips.append({"id": f"t1-{variant_id}-{idx}", "asset_id": f"sub-{idx}", "label": str(sl["subtitle_text"]), "text": str(sl["subtitle_text"]), "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
         if (not use_lip) and sl.get("tts_job_id") and (tj := db.get(JobModel, sl["tts_job_id"])) and tj.outputs:
-            a1_clips.append({"id": f"a1-{variant_id}-{idx}", "kind": "audio.tts", "asset_id": tj.outputs[0], "label": f"配音 {sl['scene_id']}", "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0})
+            a1_clips.append({"id": f"a1-{variant_id}-{idx}", "kind": "audio.tts", "asset_id": tj.outputs[0], "preview_url": f"/api/v1/assets/{tj.outputs[0]}/content", "label": f"配音 {sl['scene_id']}", "timeline_start_frame": int(sl.get("timeline_start_frame") or 0), "timeline_duration_frames": int(sl.get("timeline_duration_frames") or 96), "source_pts": 0})
     existing = dict(proj.timeline_data or {})
     tracks = [
         {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "muted": False, "locked": False, "clips": []},

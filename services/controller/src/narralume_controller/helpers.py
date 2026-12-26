@@ -261,38 +261,90 @@ def save_cognition_role_routing(updates: dict[str, str]) -> dict[str, str]:
     return merged
 
 
+_COGNITION_VENDORS = ("google_gemini", "anthropic_claude", "openai_codex", "openai_compatible", "ollama")
+
+
+def _extract_account_api_base(acct: Any) -> str | None:
+    direct = getattr(acct, "api_base", None)
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    for attr in ("extra", "meta", "notes"):
+        raw = getattr(acct, attr, None)
+        if isinstance(raw, dict):
+            base = raw.get("api_base") or raw.get("base_url")
+            if isinstance(base, str) and base.strip():
+                return base.strip()
+        elif isinstance(raw, str) and raw.strip():
+            s = raw.strip()
+            if s.startswith("{"):
+                try:
+                    parsed = json.loads(s)
+                    if isinstance(parsed, dict):
+                        base = parsed.get("api_base") or parsed.get("base_url")
+                        if isinstance(base, str) and base.strip():
+                            return base.strip()
+                except Exception:
+                    pass
+            m = re.search(r"(?:api_base|base_url)\s*[=:]\s*(https?://\S+)", s)
+            if m:
+                return m.group(1).strip().rstrip(",;\"'")
+    cfg_dir = str(getattr(acct, "cli_config_dir", "") or "").strip()
+    if cfg_dir.startswith(("http://", "https://")):
+        return cfg_dir
+    return None
+
+
+def _account_runtime_creds(acct: Any) -> dict[str, Any]:
+    from adapters.account_vault import to_runtime_credentials
+
+    creds = dict(to_runtime_credentials(acct) or {})
+    api_base = _extract_account_api_base(acct)
+    if api_base:
+        creds["api_base"] = api_base
+    if acct.vendor in {"openai_compatible", "ollama"} and not creds.get("auth_mode"):
+        creds["auth_mode"] = "api_key"
+    return creds
+
+
 def resolve_active_cognition_provider(db: Session, role: str | None = None) -> dict[str, Any] | None:
     """Resolve active single-subscription provider + role-preferred Multi-Account Vault + cross-vendor failover."""
     from sqlalchemy import select
 
-    from adapters.account_vault import effective_quota_status, to_runtime_credentials
+    from adapters.account_vault import effective_quota_status
 
     from .models import AccountProfileModel, ProviderConnectionModel
 
     conn = db.scalar(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True)))
     all_accts = db.scalars(
         select(AccountProfileModel).where(
-            AccountProfileModel.vendor.in_(["google_gemini", "anthropic_claude", "openai_codex"]),
+            AccountProfileModel.vendor.in_(list(_COGNITION_VENDORS)),
         )
     ).all()
     healthy_accts = [a for a in all_accts if effective_quota_status(a.quota_status, a.cooldown_until) not in {"exhausted", "cooldown"}]
     active_accts = [a for a in healthy_accts if a.is_active]
 
     role_pref = load_cognition_role_routing().get(role or "", "auto") if role else "auto"
-    preferred_vendor = role_pref if role_pref in {"google_gemini", "anthropic_claude", "openai_codex"} else None
+    preferred_vendor = role_pref if role_pref in set(_COGNITION_VENDORS) else None
 
     chosen_acct = None
     if preferred_vendor:
         chosen_acct = next((a for a in active_accts if a.vendor == preferred_vendor), None) or next((a for a in healthy_accts if a.vendor == preferred_vendor), None)
 
     if chosen_acct is None:
-        for a in active_accts:
+        pool_cands = active_accts or healthy_accts
+        for a in pool_cands:
             if conn and conn.provider_id:
                 pid_low = conn.provider_id.lower()
                 if ("google" in pid_low or "gemini" in pid_low) and a.vendor == "google_gemini":
                     chosen_acct = a
                     break
                 if ("claude" in pid_low or "anthropic" in pid_low) and a.vendor == "anthropic_claude":
+                    chosen_acct = a
+                    break
+                if ("ollama" in pid_low) and a.vendor == "ollama":
+                    chosen_acct = a
+                    break
+                if ("compatible" in pid_low or "openai_compatible" in pid_low) and a.vendor == "openai_compatible":
                     chosen_acct = a
                     break
                 if ("openai" in pid_low or "codex" in pid_low) and a.vendor == "openai_codex":
@@ -309,9 +361,9 @@ def resolve_active_cognition_provider(db: Session, role: str | None = None) -> d
         "role": role or "default",
     }
     if chosen_acct:
-        out["account_credentials"] = to_runtime_credentials(chosen_acct)
+        out["account_credentials"] = _account_runtime_creds(chosen_acct)
         # Failover order: same-vendor healthy backups FIRST, then cross-vendor healthy subscriptions!
         same_vendor = [a for a in healthy_accts if a.id != chosen_acct.id and a.vendor == chosen_acct.vendor]
         cross_vendor = [a for a in healthy_accts if a.id != chosen_acct.id and a.vendor != chosen_acct.vendor]
-        out["fallback_accounts"] = [to_runtime_credentials(s) for s in (*same_vendor, *cross_vendor)]
+        out["fallback_accounts"] = [_account_runtime_creds(s) for s in (*same_vendor, *cross_vendor)]
     return out

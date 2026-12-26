@@ -13,6 +13,7 @@ import hashlib
 import inspect
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -65,6 +66,7 @@ from adapters.pluggable_executor import execute_pluggable_engine
 from adapters.video_retake import execute_localized_video_retake
 from adapters.visual_enhance import execute_visual_enhance, run_lora_train_job
 from adapters.wangp_runner import discover_wangp, execute_wangp_video
+from adapters.workflow_loader import load_worker_studio_settings
 
 
 def default_worker_config_path() -> Path:
@@ -95,6 +97,44 @@ def is_task_permitted_on_hardware(hardware: dict[str, Any], task_kind: str) -> b
     return any(fnmatch.fnmatchcase(task_kind, pat) for pat in hardware.get("allow_tasks", []))
 
 
+def _resolve_comfy_loras_dir(params: dict[str, Any], comfy: dict[str, Any] | None = None) -> Path | None:
+    cfg = dict(load_worker_studio_settings().get("comfyui_defaults") or {})
+    wcfg = load_worker_config()
+    direct_loras = params.get("loras_dir") or os.getenv("NARRALUME_COMFYUI_LORAS_DIR") or wcfg.get("loras_dir") or cfg.get("loras_dir")
+    if direct_loras:
+        return Path(str(direct_loras))
+    raw_dir = (
+        params.get("comfy_dir")
+        or (comfy or {}).get("comfy_dir")
+        or os.getenv("NARRALUME_COMFYUI_DIR")
+        or os.getenv("COMFYUI_DIR")
+        or wcfg.get("comfy_dir")
+        or cfg.get("comfy_dir")
+    )
+    if not raw_dir and isinstance((comfy or {}).get("stats"), dict):
+        argv = ((comfy or {}).get("stats", {}).get("system") or {}).get("argv") or []
+        if argv and str(argv[0]).lower().endswith("main.py"):
+            cand = Path(str(argv[0])).resolve().parent
+            if cand.is_dir():
+                raw_dir = str(cand)
+    if not raw_dir:
+        for cand in (
+            Path(os.getenv("LOCALAPPDATA") or (Path.home() / ".narralume")) / "Narralume" / "engines" / "ComfyUI",
+            Path(r"C:\Studio-Next\ComfyUI"),
+        ):
+            if cand.is_dir():
+                raw_dir = str(cand)
+                break
+    return (Path(str(raw_dir)) / "models" / "loras") if raw_dir else None
+
+
+def _cb_kwargs(fn: Any, *, on_progress: Any = None, cancel_event: Any = None, on_preview_frame: Any = None) -> dict[str, Any]:
+    sig_p = inspect.signature(fn).parameters
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_p.values())
+    cand = {"on_progress": on_progress, "cancel_event": cancel_event, "on_preview_frame": on_preview_frame}
+    return {k: v for k, v in cand.items() if has_var_kw or k in sig_p}
+
+
 class NarralumeWorkerAgent:
     def __init__(
         self,
@@ -113,6 +153,7 @@ class NarralumeWorkerAgent:
         self.worker_token: str | None = None
         self.chunk_size_bytes = max(1, min(64, int(chunk_size_mb))) * 1024 * 1024
         self.http_retry_attempts = max(1, int(http_retry_attempts))
+        self._quals_published = False
 
     def _request_with_retry(
         self,
@@ -196,8 +237,10 @@ class NarralumeWorkerAgent:
         self._register_verified_qualifications(client, engines)
         return reg.json()
 
-    def _register_verified_qualifications(self, client: httpx.Client, engines: dict[str, Any]) -> None:
+    def _register_verified_qualifications(self, client: httpx.Client, engines: dict[str, Any] | None = None) -> None:
         """Register real hardware qualifications ONLY for capabilities verified present on this node."""
+        engines = engines if engines is not None else self.probe_live_engines()
+        self._quals_published = True
         pool = self.hardware["pool"]
         gpu_uuid = self.hardware["gpu_uuid"]
         pairs: list[tuple[str, str]] = []
@@ -216,6 +259,8 @@ class NarralumeWorkerAgent:
                     pairs.extend([("video.generate", "minimax-h3-nvfp4"), ("video.extend", "minimax-h3-nvfp4")])
                 if any("hunyuan" in str(u).lower() for u in (comfy.get("unets") or [])):
                     pairs.append(("video.generate", "hunyuanvideo-1.5"))
+                if any("ltx" in str(m).lower() for m in ((comfy.get("checkpoints") or []) + (comfy.get("unets") or []))):
+                    pairs.append(("video.generate", "ltx-2.3-nvfp4"))
                 if comfy.get("has_seedvr2") or comfy.get("upscale_models") or comfy.get("has_rife"):
                     pairs.extend([("enhance.video", "seedvr2-3b-int8-upscaler"), ("enhance.video", "seedvr2-3b-int8"), ("enhance.video", "default")])
                 # Allow user-configured ComfyUI workflow engines on video pool (strictly filtered by is_task_permitted_on_hardware below)
@@ -232,6 +277,8 @@ class NarralumeWorkerAgent:
                     ])
         else:
             aux = engines.get("aux") or {}
+            if pool in {"aux_cuda", "aux_amd", "cpu"}:
+                pairs.append(("media.ingest", "default"))
             if aux.get("ffmpeg"):
                 ffmpeg_tasks = ("media.proxy", "render.final", "color.grade", "audio.mix") + (() if pool == "aux_amd" else ("scene.detect",))
                 for tk in ffmpeg_tasks:
@@ -354,8 +401,10 @@ class NarralumeWorkerAgent:
         )
         if r.status_code == 404 and active_attempt is None:
             # Controller DB was restored or reset; immediately re-register & republish hardware qualifications
-            self.register(client)
-            self.publish_qualifications(client)
+            self._quals_published = False
+            self.pair_and_register(client)
+            if not self._quals_published:
+                self._register_verified_qualifications(client, self.probe_live_engines())
             r = client.post(
                 f"{self.controller_url}/api/v1/workers/{self.worker_id}/heartbeat",
                 json={"version": "3.0.0", "active_attempt": None, "attempt_fence": None, "metrics": telem, "available_models": []},
@@ -437,6 +486,30 @@ class NarralumeWorkerAgent:
                     if idx < len(input_asset_ids):
                         asset_files_by_id[str(input_asset_ids[idx])] = p
 
+                # P1-1: Sort downloaded input_files/asset_files_by_id by descending ref_weights so highest-weighted angle is primary
+                ref_weights_map: dict[str, float] = {}
+                if isinstance(params.get("ref_weights"), dict):
+                    for _rwk, _rwv in params["ref_weights"].items():
+                        try:
+                            ref_weights_map[str(_rwk)] = float(_rwv)
+                        except (TypeError, ValueError):
+                            pass
+                if ref_weights_map and input_files and kind != "render.final":
+                    paired_inputs = [
+                        (str(input_asset_ids[i]) if i < len(input_asset_ids) else None, p, i)
+                        for i, p in enumerate(input_files)
+                    ]
+                    paired_inputs.sort(
+                        key=lambda it: (
+                            0 if (it[0] is not None and it[0] in ref_weights_map) else 1,
+                            -(ref_weights_map.get(it[0], 0.0) if it[0] is not None else 0.0),
+                            it[2],
+                        )
+                    )
+                    input_files = [p for _, p, _ in paired_inputs]
+                    asset_files_by_id = {aid: p for aid, p, _ in paired_inputs if aid is not None}
+                top_ref_weight: float | None = max(ref_weights_map.values()) if ref_weights_map else None
+
                 def _progress(pct: float, msg: str) -> None:
                     nonlocal seq
                     seq += 1
@@ -460,9 +533,12 @@ class NarralumeWorkerAgent:
                     except Exception:
                         pass
 
+                preview_cb = _push_preview if live_preview_enabled else None
+
                 # Honest OOM & engine-capability bookkeeping
                 oom_downscale: dict = {}
                 capability_notices: list[str] = []
+                installed_lora_name: str | None = None
 
                 # Merge engine_spec default_params cleanly beneath explicit per-job params
                 engine_spec = params.get("engine_spec") if isinstance(params.get("engine_spec"), dict) else None
@@ -481,7 +557,7 @@ class NarralumeWorkerAgent:
                         input_files,
                         work_dir,
                         comfy=comfy_for_plug,
-                        on_progress=_progress,
+                        **_cb_kwargs(execute_pluggable_engine, on_progress=_progress, cancel_event=cancelled_flag, on_preview_frame=preview_cb),
                     )
                     if plugged is None:
                         raise RuntimeError(f"插件引擎 `{engine_spec.get('id')}` 未返回有效结果")
@@ -524,18 +600,35 @@ class NarralumeWorkerAgent:
                         for f in input_files:
                             (ds_dir / f.name).write_bytes(f.read_bytes())
                         lora_out_dir = work_dir / "lora_out"
-                        res_lora = run_lora_train_job(ds_dir, lora_out_dir, str(params.get("trigger_word") or "char_trigger"), steps=int(params.get("steps", 500)))
+                        res_lora = dict(run_lora_train_job(ds_dir, lora_out_dir, str(params.get("trigger_word") or "char_trigger"), steps=int(params.get("steps", 500))))
                         artifacts = []
-                        # Upload trained .safetensors weights BEFORE TemporaryDirectory exits so weights are persisted in AssetVault!
+                        # P0-1: Install trained .safetensors into ComfyUI models/loras/ AND upload weights BEFORE TemporaryDirectory exits!
                         lora_p = Path(str(res_lora.get("lora_path") or "")) if res_lora.get("lora_path") else None
                         if lora_p and lora_p.is_file():
+                            job_short = str(lease.get("job_id") or lora_p.stem)[:8]
+                            installed_filename = f"narralume_char_{job_short}.safetensors"
+                            installed_lora_name = installed_filename
+                            res_lora["lora_name"] = installed_filename
+                            loras_dir = _resolve_comfy_loras_dir(params, comfy)
+                            if loras_dir is not None:
+                                loras_dir.mkdir(parents=True, exist_ok=True)
+                                installed_path = loras_dir / installed_filename
+                                shutil.copy2(lora_p, installed_path)
+                                res_lora["installed_lora_path"] = str(installed_path)
+                                res_lora["lora_path"] = str(installed_path)
                             w_bytes = lora_p.read_bytes()
-                            artifacts.append({"filename": lora_p.name, "mime": "application/octet-stream", "bytes": w_bytes, "sha256": hashlib.sha256(w_bytes).hexdigest(), "size": len(w_bytes)})
+                            artifacts.append({"filename": installed_filename, "mime": "application/octet-stream", "bytes": w_bytes, "sha256": hashlib.sha256(w_bytes).hexdigest(), "size": len(w_bytes)})
                         raw_meta = json.dumps(res_lora, ensure_ascii=False).encode("utf-8")
                         artifacts.insert(0, {"filename": "lora_train_result.json", "mime": "application/json", "bytes": raw_meta, "sha256": hashlib.sha256(raw_meta).hexdigest(), "size": len(raw_meta)})
                         model_used = "ostris/ai-toolkit"
                     elif kind == "enhance.video":
-                        artifacts, model_used = execute_visual_enhance(comfy, input_files, params, work_dir)
+                        artifacts, model_used = execute_visual_enhance(
+                            comfy,
+                            input_files,
+                            params,
+                            work_dir,
+                            **_cb_kwargs(execute_visual_enhance, on_progress=_progress, cancel_event=cancelled_flag, on_preview_frame=preview_cb),
+                        )
                     elif (
                         (kind == "image.generate" and params.get("operation") == "decompose_layers")
                         or (kind == "video.generate" and params.get("operation") == "digital_human")
@@ -556,8 +649,7 @@ class NarralumeWorkerAgent:
                             input_files,
                             {**params, "prompt": prompt_text, "seed": seed},
                             work_dir,
-                            on_progress=_progress,
-                            cancel_event=cancelled_flag,
+                            **_cb_kwargs(op_fn, on_progress=_progress, cancel_event=cancelled_flag, on_preview_frame=preview_cb),
                         )
                     elif kind == "video.retake" and any(p.suffix.lower() in {".mp4", ".mov", ".webm"} for p in input_files) and comfy["reachable"]:
                         artifacts, model_used = execute_localized_video_retake(
@@ -566,12 +658,20 @@ class NarralumeWorkerAgent:
                             prompt_text,
                             {**params, "seed": seed},
                             work_dir,
-                            on_progress=_progress,
                             asset_files_by_id=asset_files_by_id,
+                            **_cb_kwargs(execute_localized_video_retake, on_progress=_progress, cancel_event=cancelled_flag, on_preview_frame=preview_cb),
                         )
-                    elif kind in {"video.generate", "video.extend", "video.retake"} and (requested_engine == "wangp" or (not comfy["reachable"] and wangp["installed"])):
+                    elif kind in {"video.generate", "video.extend", "video.retake"} and (
+                        (requested_engine == "wangp" and (wangp["installed"] or not (comfy["reachable"] and any(t in str(params.get("wangp_model") or "").lower() for t in ("hunyuan", "ltx")))))
+                        or (not comfy["reachable"] and wangp["installed"])
+                    ):
                         wp_steps = int(params.get("steps") or (8 if str(quality_tier or "").lower() in {"quality", "high", "direct_hd", "cinema", "cinema_direct_hd"} else 4)) + (2 if steps_boost else 0)
-                        wp_extra = {"steps": wp_steps} if "steps" in inspect.signature(execute_wangp_video).parameters else {}
+                        wp_sig = inspect.signature(execute_wangp_video).parameters
+                        wp_extra = {
+                            k: v
+                            for k, v in (("steps", wp_steps), ("negative_prompt", params.get("negative_prompt")), ("cancel_event", cancelled_flag))
+                            if k in wp_sig
+                        }
                         artifacts = execute_wangp_video(
                             prompt=prompt_text,
                             work_dir=work_dir,
@@ -629,6 +729,7 @@ class NarralumeWorkerAgent:
                                 quality_tier=quality_tier,
                                 steps_boost=steps_boost,
                                 override_workflow=wf_override,
+                                ref_strength=top_ref_weight,
                             )
                         else:
                             img_edit_mode = False
@@ -708,7 +809,14 @@ class NarralumeWorkerAgent:
                         except Exception:
                             pass
                     elif kind == "video.extend":
-                        artifacts, model_used = execute_video_extend(comfy, input_files, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
+                        artifacts, model_used = execute_video_extend(
+                            comfy,
+                            input_files,
+                            prompt_text,
+                            {**params, "seed": seed},
+                            work_dir,
+                            **_cb_kwargs(execute_video_extend, on_progress=_progress, cancel_event=cancelled_flag, on_preview_frame=preview_cb),
+                        )
                     elif kind in {"video.generate", "video.retake"}:
                         img_exts = {".png", ".jpg", ".jpeg", ".webp"}
                         vid_exts = {".mp4", ".mov", ".webm"}
@@ -786,7 +894,18 @@ class NarralumeWorkerAgent:
                             if aid not in excluded_ids and p.suffix.lower() in img_exts and len(ref_img_names) < 9:
                                 ref_img_names.append(_upload_img_once(aid, p))
                         ctrl_path = asset_files_by_id.get(ctrl_id) if ctrl_id else None
-                        if not start_img_name and requested_engine != "minimax_h3" and not (ctrl_path and comfy.get("has_wan_vace")) and (comfy.get("checkpoints") or comfy.get("unets")):
+                        video_engine_hint = " ".join(
+                            str(x)
+                            for x in (
+                                requested_engine,
+                                params.get("wangp_model") or "",
+                                (engine_spec or {}).get("workflow_template_id") or "",
+                                (engine_spec or {}).get("id") or "",
+                            )
+                            if x
+                        ).lower()
+                        is_alt_t2v = any(tok in video_engine_hint for tok in ("hunyuan", "ltx"))
+                        if not start_img_name and requested_engine != "minimax_h3" and not is_alt_t2v and not (ctrl_path and comfy.get("has_wan_vace")) and (comfy.get("checkpoints") or comfy.get("unets")):
                             kf_wf = None
                             try:
                                 kf_wf, _ = build_live_image_workflow(
@@ -802,7 +921,14 @@ class NarralumeWorkerAgent:
                                 kf_wf = None
                             if kf_wf is not None:
                                 _progress(0.08, "自动先由 FLUX/主图模型生成首帧关键帧，再送入 Wan 2.2 视频模型...")
-                                kf_out = submit_and_wait_comfyui(comfy["url"], kf_wf, on_progress=_progress, timeout_s=300.0)
+                                kf_out = submit_and_wait_comfyui(
+                                    comfy["url"],
+                                    kf_wf,
+                                    on_progress=_progress,
+                                    timeout_s=300.0,
+                                    cancel_event=cancelled_flag,
+                                    on_preview_frame=preview_cb,
+                                )
                                 start_img_name = upload_image_to_comfyui(comfy["url"], kf_out[0]["filename"], kf_out[0]["bytes"])
 
                         if params.get("motion_track_coords") and start_img_name and comfy.get("has_wan_move_track"):
@@ -833,6 +959,7 @@ class NarralumeWorkerAgent:
                                 frames=int(params.get("frames", 33)),
                                 fps=float(params.get("fps", 16.0)),
                                 seed=seed,
+                                ref_strength=top_ref_weight,
                             )
                         elif requested_engine == "minimax_h3" and comfy.get("has_minimax_h3"):
                             ref_names = ref_img_names or ([start_img_name] if (start_img_name and params.get("character_ref")) else None)
@@ -877,6 +1004,9 @@ class NarralumeWorkerAgent:
                                 quality_tier=quality_tier,
                                 steps_boost=steps_boost,
                                 override_workflow=wf_override,
+                                engine=video_engine_hint,
+                                ref_strength=top_ref_weight,
+                                ref_weights=ref_weights_map or None,
                             )
                         missing_nodes = validate_workflow_against_object_info(comfy["url"], wf)
                         if missing_nodes:
@@ -917,6 +1047,9 @@ class NarralumeWorkerAgent:
                                     quality_tier=quality_tier,
                                     steps_boost=steps_boost,
                                     override_workflow=wf_override,
+                                    engine=video_engine_hint,
+                                    ref_strength=top_ref_weight,
+                                    ref_weights=ref_weights_map or None,
                                 )
                                 artifacts = submit_and_wait_comfyui(
                                     comfy["url"],
@@ -950,7 +1083,14 @@ class NarralumeWorkerAgent:
                         except Exception:
                             pass
                         if params.get("extend_segments") and requested_engine != "minimax_h3":
-                            artifacts, ext_tag = execute_multi_segment_video(comfy, artifacts, prompt_text, {**params, "seed": seed}, work_dir, on_progress=_progress)
+                            artifacts, ext_tag = execute_multi_segment_video(
+                                comfy,
+                                artifacts,
+                                prompt_text,
+                                {**params, "seed": seed},
+                                work_dir,
+                                **_cb_kwargs(execute_multi_segment_video, on_progress=_progress, cancel_event=cancelled_flag, on_preview_frame=preview_cb),
+                            )
                             if ext_tag:
                                 model_used = ext_tag
                     else:
@@ -958,7 +1098,13 @@ class NarralumeWorkerAgent:
                 else:
                     aux_params = {**params, "_prefer_amf": self.hardware["pool"] == "aux_amd"}
                     if kind == "enhance.video":
-                        artifacts, model_used = execute_visual_enhance({"reachable": False}, input_files, aux_params, work_dir)
+                        artifacts, model_used = execute_visual_enhance(
+                            {"reachable": False},
+                            input_files,
+                            aux_params,
+                            work_dir,
+                            **_cb_kwargs(execute_visual_enhance, on_progress=_progress, cancel_event=cancelled_flag, on_preview_frame=preview_cb),
+                        )
                     else:
                         model_used = f"{self.hardware['pool']}:amf" if self.hardware["pool"] == "aux_amd" else self.hardware["pool"]
                         artifacts = execute_aux_task(kind, aux_params, input_files, work_dir)
@@ -986,7 +1132,7 @@ class NarralumeWorkerAgent:
                         "fence": lease["fence"],
                         "output_asset_ids": uploaded_ids,
                         "output_hashes": uploaded_hashes,
-                        "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids), "oom_resolution_downscale": oom_downscale or None, "capability_notices": capability_notices or None, "telemetry": probe_live_gpu_telemetry()},
+                        "metrics": {"model_used": model_used, "pool": self.hardware["pool"], "artifact_count": len(uploaded_ids), "oom_resolution_downscale": oom_downscale or None, "capability_notices": capability_notices or None, **({"lora_name": installed_lora_name} if installed_lora_name else {}), "telemetry": probe_live_gpu_telemetry()},
                     },
                     timeout=90.0,
                 )

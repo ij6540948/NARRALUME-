@@ -15,7 +15,15 @@ def build_intent_proposals(state: dict[str, Any]) -> tuple[str, list[dict[str, A
     shots = state.get("existing_shots") or []
     bible = state.get("character_bible") or []
     char_names = [str(c.get("name", "主角")) for c in bible] or ["主角"]
-    ref_ids = [str(a["id"]) for a in (state.get("referenced_assets") or []) if a.get("id")]
+    packs = [p for p in (state.get("reference_packs") or []) if isinstance(p, dict)]
+    rm = state.get("resolved_mentions") if isinstance(state.get("resolved_mentions"), dict) else {}
+    pack_ref_ids = [str(aid) for p in [*packs, *(rm.get("reference_packs") or [])] if isinstance(p, dict) for aid in (p.get("ref_asset_ids") or []) if aid]
+    pack_ids = list(dict.fromkeys(str(p["id"]) for p in [*packs, *(rm.get("reference_packs") or [])] if isinstance(p, dict) and p.get("id")))
+    ref_ids = list(dict.fromkeys([
+        *(str(a["id"]) for a in (state.get("referenced_assets") or []) if isinstance(a, dict) and a.get("id")),
+        *(str(aid) for aid in (rm.get("resolved_asset_ids") or []) if aid),
+        *pack_ref_ids,
+    ]))
     target_id = state.get("target_shot_id")
     target_shot = next((s for s in shots if str(s.get("id")) == target_id), shots[-1] if shots else None)
 
@@ -36,7 +44,7 @@ def build_intent_proposals(state: dict[str, Any]) -> tuple[str, list[dict[str, A
                     "source": "director_playbook",
                     "operations": [
                         {"op": "update_shot", "shot_id": sid, "prompt": f"{base_p}；导演局部修订：{prompt}", "ref_asset_ids": ref_ids},
-                        {"op": "queue_generation", "shot_id": sid, "capability": "video.retake"},
+                        {"op": "queue_generation", "shot_id": sid, "capability": "video.retake", "ref_asset_ids": ref_ids, **({"reference_pack_ids": pack_ids} if pack_ids else {})},
                     ],
                 },
                 {
@@ -49,7 +57,7 @@ def build_intent_proposals(state: dict[str, Any]) -> tuple[str, list[dict[str, A
                     "source": "director_playbook",
                     "operations": [
                         {"op": "update_shot", "shot_id": sid, "camera": {"shot_size": "closeup", "movement": "push_in"}, "prompt": f"中近景缓慢推镜，{prompt}（承接原场景：{base_p[:40]}）", "ref_asset_ids": ref_ids},
-                        {"op": "queue_generation", "shot_id": sid, "capability": "video.retake"},
+                        {"op": "queue_generation", "shot_id": sid, "capability": "video.retake", "ref_asset_ids": ref_ids, **({"reference_pack_ids": pack_ids} if pack_ids else {})},
                     ],
                 },
             ],
@@ -101,6 +109,64 @@ def build_intent_proposals(state: dict[str, Any]) -> tuple[str, list[dict[str, A
             f"已解析角色一致性设定，准备将「{cname}」写入故事圣经并锁定跨镜头外观：",
             [{"option_id": "opt-a", "title": f"方案一 · 将「{cname}」写入故事圣经并锁定外观", "camera_plan": "跨镜头角色/服装/音色资产锁定", "description": f"建档角色「{cname}」：{prompt}", "duration_frames": 0, "continuity_locks": [*char_names, cname], "source": "director_playbook", "operations": [{"op": "add_character", "name": cname, "role": "核心角色", "appearance": prompt[:80], "costume": prompt[:80], "ref_asset_ids": ref_ids}]}],
         )
+
+    if intent == "batch_generate":
+        unlocked = [s for s in shots if not s.get("locked") and s.get("id")]
+        if unlocked:
+            pack_extra = {"reference_pack_ids": pack_ids} if pack_ids else {}
+            return (
+                f"已识别批量渲染意图：将跳过已锁定镜头，仅对 {len(unlocked)} 个未锁定分镜排队生成：",
+                [
+                    {
+                        "option_id": "opt-a",
+                        "title": f"方案一 · 批量渲染全部 {len(unlocked)} 个未锁定视频镜头",
+                        "camera_plan": "沿用各分镜已定运镜与角色参考锁批量派发",
+                        "description": f"对《{title}》中 {len(unlocked)} 个未锁定分镜依次提交 video.generate（保护所有已锁定镜头）。",
+                        "duration_frames": sum(int(s.get("duration_frames") or 144) for s in unlocked),
+                        "continuity_locks": char_names,
+                        "source": "director_playbook",
+                        "operations": [{"op": "queue_generation", "shot_id": str(s["id"]), "capability": "video.generate", "ref_asset_ids": ref_ids, **pack_extra} for s in unlocked],
+                    },
+                    {
+                        "option_id": "opt-b",
+                        "title": f"方案二 · 先批量生成 {len(unlocked)} 张首帧定妆图审核",
+                        "camera_plan": "先出关键帧定妆确认构图与角色一致，再转视频",
+                        "description": f"为 {len(unlocked)} 个未锁定分镜提交 image.generate 关键帧预览任务。",
+                        "duration_frames": 0,
+                        "continuity_locks": char_names,
+                        "source": "director_playbook",
+                        "operations": [{"op": "queue_generation", "shot_id": str(s["id"]), "capability": "image.generate", "ref_asset_ids": ref_ids, **pack_extra} for s in unlocked],
+                    },
+                ],
+            )
+
+    if intent == "rewrite_script":
+        unlocked = [s for s in shots if not s.get("locked") and s.get("id")]
+        edit_shot = target_shot if (target_shot and not target_shot.get("locked")) else (unlocked[0] if unlocked else None)
+        props_rw: list[dict[str, Any]] = []
+        if edit_shot:
+            sid, stitle = str(edit_shot["id"]), str(edit_shot.get("title") or "目标镜头")
+            props_rw.append({
+                "option_id": "opt-a",
+                "title": f"方案一 · 按剧本修订更新「{stitle}」画面与对白方向",
+                "camera_plan": "保留既有分镜骨架并融入新台词与戏剧冲突",
+                "description": f"将「{prompt[:48]}」同步写入「{stitle}」提示词与对白节拍。",
+                "duration_frames": int(edit_shot.get("duration_frames") or 144),
+                "continuity_locks": char_names,
+                "source": "director_playbook",
+                "operations": [{"op": "update_shot", "shot_id": sid, "prompt": f"{str(edit_shot.get('prompt') or '')}；剧本修订：{prompt}".strip("；"), "ref_asset_ids": ref_ids}],
+            })
+        props_rw.append({
+            "option_id": "opt-b" if props_rw else "opt-a",
+            "title": f"方案{'二' if props_rw else '一'} · 新增改写后的戏剧场次镜头",
+            "camera_plan": f"{CAMERA_PRESET_ZH['medium']} · {CAMERA_PRESET_ZH['push_in']}",
+            "description": f"保留原分镜不覆盖，新增一镜承接改写剧本：{prompt[:48]}",
+            "duration_frames": 144,
+            "continuity_locks": char_names,
+            "source": "director_playbook",
+            "operations": [{"op": "append_shot", "title": f"改写场次 · {prompt[:12]}", "duration_frames": 144, "camera": {"shot_size": "medium", "movement": "push_in"}, "prompt": f"中景推镜，{char_names[0]}，{prompt}", "ref_asset_ids": ref_ids}],
+        })
+        return f"已解析《{title}》剧本与台词修订意图，提供可直接落地的分镜同步方案：", props_rw
 
     return (
         f"已结合《{title}》故事圣经与当前 {len(shots)} 个分镜，为您拟定两组可直接执行的新镜头方案：",

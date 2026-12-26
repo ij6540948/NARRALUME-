@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, Bot, CheckCircle2, ChevronDown, ChevronUp, Loader2, Settings2, Sparkles } from 'lucide-react';
+import { AlertCircle, Bot, CheckCircle2, ChevronDown, ChevronUp, Loader2, Settings2, Sparkles, Square } from 'lucide-react';
 
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -40,7 +40,17 @@ export const WorkstationAgentStrip: React.FC<WorkstationAgentStripProps> = ({
   const navigate = useNavigate();
   const { backendOnline, aiBrainReady, setToast } = useStudioStore();
   const [busyRole, setBusyRole] = useState<string | null>(null);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
+  const abortCtrlRef = useRef<AbortController | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      abortCtrlRef.current?.abort();
+      abortCtrlRef.current = null;
+    };
+  }, []);
   const [expanded, setExpanded] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<{
@@ -69,18 +79,27 @@ export const WorkstationAgentStrip: React.FC<WorkstationAgentStripProps> = ({
       setToast(msg, 'warning');
       return;
     }
+    const seq = ++reqSeqRef.current;
+    abortCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    abortCtrlRef.current = ctrl;
     setBusyRole(ag.role);
+    setBusyLabel(ag.label);
     setErrorMsg(null);
     setExpanded(true);
     try {
-      const res = await narralumeApi.workstationAssistAgent({
-        role: ag.role,
-        station,
-        prompt: promptText,
-        project_id: projectId,
-        series_id: seriesId,
-        context: buildContext ? buildContext(ag.role) : undefined,
-      });
+      const res = await narralumeApi.workstationAssistAgent(
+        {
+          role: ag.role,
+          station,
+          prompt: promptText,
+          project_id: projectId,
+          series_id: seriesId,
+          context: buildContext ? buildContext(ag.role) : undefined,
+        },
+        { signal: ctrl.signal },
+      );
+      if (reqSeqRef.current !== seq || ctrl.signal.aborted) return;
       setResult({
         role: res.agent_role || ag.role,
         title: res.agent_title || ag.label,
@@ -101,12 +120,30 @@ export const WorkstationAgentStrip: React.FC<WorkstationAgentStripProps> = ({
         });
       }
     } catch (err) {
+      if (reqSeqRef.current !== seq || ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        return;
+      }
       const friendly = formatApiError(err);
       setErrorMsg(`呼叫【${ag.label}】失败：${friendly}`);
       setToast(`呼叫【${ag.label}】失败：${friendly}`, 'error');
     } finally {
-      setBusyRole(null);
+      if (abortCtrlRef.current === ctrl) {
+        abortCtrlRef.current = null;
+      }
+      if (reqSeqRef.current === seq) {
+        setBusyRole(null);
+        setBusyLabel(null);
+      }
     }
+  };
+
+  const handleCancelBusy = () => {
+    abortCtrlRef.current?.abort();
+    abortCtrlRef.current = null;
+    reqSeqRef.current += 1;
+    setBusyRole(null);
+    setBusyLabel(null);
+    setToast('已取消当前 AI 专家分析调用，你可以直接手动修改或重新呼叫', 'info');
   };
 
   return (
@@ -158,8 +195,18 @@ export const WorkstationAgentStrip: React.FC<WorkstationAgentStripProps> = ({
               );
             })}
         </div>
-        {(panelOpen || result || errorMsg) && (
+        {(panelOpen || result || errorMsg || busyRole) && (
           <div className="flex items-center gap-1.5">
+            {busyRole && (
+              <button
+                type="button"
+                onClick={handleCancelBusy}
+                className="inline-flex items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-500/20 dark:text-rose-300"
+              >
+                <Square className="h-2.5 w-2.5" />
+                <span>停止本次调用</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('/settings?tab=ai')}
@@ -182,6 +229,17 @@ export const WorkstationAgentStrip: React.FC<WorkstationAgentStripProps> = ({
           </div>
         )}
       </div>
+
+      {busyRole && (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/70 px-3 py-2 text-[11.5px] text-[var(--muted)]">
+          <div className="flex items-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+            <span>
+              正在调用专业能力「<strong className="font-medium text-[var(--text)]">{busyLabel || busyRole}</strong>」分析当前工位上下文，完成后可预览结论再决定是否采纳…
+            </span>
+          </div>
+        </div>
+      )}
 
       {expanded && errorMsg && (
         <div

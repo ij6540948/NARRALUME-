@@ -577,11 +577,19 @@ export const StudioWallPage: React.FC = () => {
                   {jobs.slice(0, 12).map((jb) => {
                     const st = String(jb.state || '').toLowerCase();
                     const kindRaw = String(jb.kind || jb.id);
+                    const pObj = (jb.params as Record<string, unknown> | undefined) || {};
+                    const enhanceLabel =
+                      pObj.mode === 'interpolate'
+                        ? '60fps 丝滑补帧'
+                        : pObj.mode === 'upscale'
+                          ? '4K 超分增强'
+                          : '超分 / 补帧增强';
                     const kindMap: Record<string, string> = {
                       'video.generate': '视频镜头生成',
                       'video.retake': '视频局部重拍',
                       'video.extend': '末帧续写延长',
-                      'enhance.video': '超分 / 补帧增强',
+                      'video.element_swap': '元素替换复刻',
+                      'enhance.video': enhanceLabel,
                       'video.upscale': '画面超分增强',
                       'image.generate': '图像画面生成',
                       'image.keyframe': '首帧关键帧生成',
@@ -590,12 +598,13 @@ export const StudioWallPage: React.FC = () => {
                       'audio.music': '背景配乐生成',
                       'audio.sfx': '画面同步音效',
                       'audio.lip': '人物口型同步',
+                      'audio.mix': '多轨音频混音',
                       'asr.transcribe': '语音自动转字幕',
+                      'ocr.extract': '画面文字识别',
                       'media.proxy': '代理视频转码',
                       'lora.train': '角色外观定制训练',
                     };
                     const kindLabel = kindMap[kindRaw] || kindRaw;
-                    const pObj = (jb.params as Record<string, unknown> | undefined) || {};
                     const promptHint = String(pObj.prompt || pObj.text || '').trim().slice(0, 32);
                     const stLabel =
                       st === 'succeeded'

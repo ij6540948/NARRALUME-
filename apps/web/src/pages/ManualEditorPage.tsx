@@ -79,7 +79,43 @@ import {
   type StudioObjectPackData,
   type StudioPackType,
 } from '@/store/useStudioStore';
-import type { TimelineClip, TimelineState, TimelineTrack } from '@/lib/types';
+import type { ColorConfig, TimelineClip, TimelineState, TimelineTrack } from '@/lib/types';
+
+const SyncedTimelineAudio: React.FC<{
+  src: string;
+  playing: boolean;
+  muted: boolean;
+  seekTimeSec: number;
+  volume: number;
+}> = ({ src, playing, muted, seekTimeSec, volume }) => {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.muted = muted;
+    el.volume = Math.max(0, Math.min(1, volume));
+  }, [muted, volume]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (Number.isFinite(seekTimeSec) && Math.abs(el.currentTime - seekTimeSec) > 0.35) {
+      try {
+        el.currentTime = Math.max(0, seekTimeSec);
+      } catch {
+        // metadata not yet loaded
+      }
+    }
+    if (playing) {
+      void el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  }, [playing, seekTimeSec, src]);
+
+  return <audio ref={audioRef} src={src} preload="auto" className="hidden" />;
+};
 
 const MANUAL_PACK_META: Record<
   StudioPackType,
@@ -632,6 +668,10 @@ export const ManualEditorPage: React.FC = () => {
   const [previewMuted, setPreviewMuted] = useState(false);
   const [previsOpen, setPrevisOpen] = useState<'none' | '2d' | '3d' | 'map'>('none');
   const [activeLut, setActiveLut] = useState<'none' | 'cinema_teal_orange' | 'cold_noir' | 'warm_film'>('none');
+  const [projectLuts, setProjectLuts] = useState<Array<Record<string, unknown>>>([]);
+  const [draftColorPatch, setDraftColorPatch] = useState<Partial<ColorConfig>>({});
+  const colorDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingColorPatchRef = useRef<Partial<ColorConfig>>({});
   const [activeColorSpace, setActiveColorSpace] = useState<'Rec.709' | 'Rec.2020' | 'Display-P3'>('Rec.709');
   const [audioLang, setAudioLang] = useState('zh-CN');
   const [audioEmotion, setAudioEmotion] = useState('warm');
@@ -682,8 +722,42 @@ export const ManualEditorPage: React.FC = () => {
   useEffect(() => {
     return () => {
       if (subtitleSizeTimerRef.current) clearTimeout(subtitleSizeTimerRef.current);
+      if (colorDebounceTimerRef.current) clearTimeout(colorDebounceTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!backendOnline || !project?.id || !isBackendProjectId(project.id)) {
+      setProjectLuts([]);
+      return;
+    }
+    let alive = true;
+    narralumeApi
+      .listProjectLuts(project.id)
+      .then((res) => {
+        if (!alive) return;
+        const items = Array.isArray(res.items) ? res.items : [];
+        const deduped: Array<Record<string, unknown>> = [];
+        const seen = new Set<string>();
+        for (const item of items) {
+          const key = String(item.preset || item.id || item.name || '').toLowerCase();
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          deduped.push(item);
+        }
+        setProjectLuts(deduped);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [backendOnline, project?.id]);
+
+  useEffect(() => {
+    if (!colorDebounceTimerRef.current) {
+      setDraftColorPatch({});
+    }
+  }, [project?.id, project?.timeline_data?.revision_id]);
 
   useEffect(() => {
     const tracks = project?.timeline_data?.tracks;
@@ -1195,6 +1269,30 @@ export const ManualEditorPage: React.FC = () => {
     shadows: 0,
     saturation: 0,
     ...(tl?.color_config ?? {}),
+    ...draftColorPatch,
+  };
+
+  const scheduleColorConfigUpdate = (patch: Partial<ColorConfig>, immediate = false) => {
+    if (!project) return;
+    setDraftColorPatch((prev) => ({ ...prev, ...patch }));
+    pendingColorPatchRef.current = { ...pendingColorPatchRef.current, ...patch };
+    if (colorDebounceTimerRef.current) {
+      clearTimeout(colorDebounceTimerRef.current);
+      colorDebounceTimerRef.current = null;
+    }
+    const flush = () => {
+      const toSend = { ...pendingColorPatchRef.current };
+      pendingColorPatchRef.current = {};
+      colorDebounceTimerRef.current = null;
+      if (Object.keys(toSend).length > 0) {
+        updateColorConfig(project.id, toSend);
+      }
+    };
+    if (immediate) {
+      flush();
+    } else {
+      colorDebounceTimerRef.current = setTimeout(flush, 200);
+    }
   };
   const pxPerFrame = zoomPps / tlFps;
   const playheadLeftPx = Math.round(playheadFrame * pxPerFrame);
@@ -1216,16 +1314,43 @@ export const ManualEditorPage: React.FC = () => {
     const raw = clip.asset_id?.trim();
     if (
       raw &&
+      !raw.startsWith('pending-') &&
       !raw.startsWith('sub-') &&
       !raw.startsWith('local-') &&
       !raw.startsWith('placeholder') &&
       !raw.startsWith('clip-') &&
+      !raw.startsWith('shot-asset-') &&
+      !raw.startsWith('shot-') &&
+      !raw.startsWith('demo-') &&
       raw !== 'clip'
     ) {
       return raw;
     }
     return extractAssetIdFromPreviewUrl(clip.preview_url) || undefined;
   };
+  const resolveClipPreviewUrl = (clip?: TimelineClip): string | undefined => {
+    if (!clip) return undefined;
+    if (clip.preview_url && clip.preview_url.trim()) return clip.preview_url;
+    const aid = resolveRealClipAssetId(clip);
+    if (!aid) return undefined;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(aid);
+    const knownInAssets = uploadedAssets.some((a) => a.id === aid);
+    return isUuid || knownInAssets ? `/api/v1/assets/${encodeURIComponent(aid)}/content` : undefined;
+  };
+  const activeAudioPlaybackClips = safeTracks
+    .filter((t) => t.kind === 'audio' && !t.muted)
+    .map((t) => {
+      const clip = (t.clips ?? []).find(
+        (c) => playheadFrame >= c.timeline_start_frame && playheadFrame < c.timeline_start_frame + c.timeline_duration_frames,
+      );
+      if (!clip) return null;
+      const src = resolveClipPreviewUrl(clip);
+      if (!src) return null;
+      const offsetSec = Math.max(0, (playheadFrame - clip.timeline_start_frame) / tlFps + (clip.source_pts || 0) / tlFps);
+      const gain = Math.max(0, Math.min(1, Number(clip.gain ?? 1)));
+      return { trackId: t.id, clipId: clip.id, src, offsetSec, gain };
+    })
+    .filter((x): x is { trackId: string; clipId: string; src: string; offsetSec: number; gain: number } => Boolean(x));
   const isClipImage = (clip?: TimelineClip): boolean => {
     if (!clip) return false;
     const aid = resolveRealClipAssetId(clip);
@@ -1289,13 +1414,16 @@ export const ManualEditorPage: React.FC = () => {
   const activeClipSeekSec = activeVideoClip
     ? Math.max(0, (playheadFrame - activeVideoClip.timeline_start_frame) / tlFps)
     : 0;
-  const activeClipPrevisThumb = activeVideoClip?.asset_id
-    ? `/api/v1/assets/${activeVideoClip.asset_id}/thumbnail`
-    : (activeVideoClip?.preview_url || undefined);
+  const activeVideoRealAssetId = resolveRealClipAssetId(activeVideoClip);
+  const activeVideoResolvedUrl = resolveClipPreviewUrl(activeVideoClip);
+  const activeClipPrevisThumb = activeVideoRealAssetId
+    ? `/api/v1/assets/${activeVideoRealAssetId}/thumbnail`
+    : (activeVideoResolvedUrl || undefined);
   const clipTransition = selectedClip?.transitions?.[0] ?? 'none';
   const clipSpeedVal = selectedClip?.speed ? Number((selectedClip.speed.num / Math.max(1, selectedClip.speed.den)).toFixed(2)) : 1;
   const clipReverse = Boolean(selectedClip?.speed?.reverse);
   const clipEffects = selectedClip?.effects ?? [];
+  const activeVideoEffects = activeVideoClip?.effects ?? [];
   const clipKeyframes = selectedClip?.keyframes ?? [];
 
   const audioCfg = tl?.audio_config ?? { loudness_lufs: -14, sidechain_ducking: true, dialogue_eq: true };
@@ -1315,9 +1443,9 @@ export const ManualEditorPage: React.FC = () => {
           ? 'sepia(0.22) saturate(1.15) contrast(1.06)'
           : '';
   const fxCssFilter = [
-    clipEffects.includes('bw') ? 'grayscale(1)' : '',
-    clipEffects.includes('optical_flare') ? 'brightness(1.08) contrast(0.96)' : '',
-    clipEffects.includes('sharpen') ? 'contrast(1.12)' : '',
+    activeVideoEffects.includes('bw') ? 'grayscale(1)' : '',
+    activeVideoEffects.includes('optical_flare') ? 'brightness(1.08) contrast(0.96)' : '',
+    activeVideoEffects.includes('sharpen') ? 'contrast(1.12)' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -2459,9 +2587,9 @@ export const ManualEditorPage: React.FC = () => {
                   >
                     <MediaPreview
                       src={
-                        useProxyMode && activeVideoClip.preview_url && /\/api\/v1\/assets\/[^/?#]+\/content$/i.test(activeVideoClip.preview_url)
-                          ? `${activeVideoClip.preview_url}?variant=proxy`
-                          : activeVideoClip.preview_url
+                        useProxyMode && activeVideoResolvedUrl && /\/api\/v1\/assets\/[^/?#]+\/content$/i.test(activeVideoResolvedUrl)
+                          ? `${activeVideoResolvedUrl}?variant=proxy`
+                          : activeVideoResolvedUrl
                       }
                       alt={activeVideoClip.label || '主画面预览'}
                       playing={playing}
@@ -2475,31 +2603,78 @@ export const ManualEditorPage: React.FC = () => {
                       }}
                       className="h-full w-full object-contain transition-transform duration-100"
                     />
-                    {activeOverlayClip && (
-                      <div
-                        data-testid="manual-v2-overlay"
-                        className="pointer-events-none absolute inset-0 flex items-center justify-center p-4"
-                      >
-                        {activeOverlayClip.preview_url ? (
-                          <img
-                            src={activeOverlayClip.preview_url}
-                            alt={activeOverlayClip.label}
-                            className="max-h-[42%] max-w-[68%] object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)]"
-                          />
-                        ) : (
-                          <div className="rounded-xl border border-white/25 bg-black/55 px-4 py-2 text-[14px] font-semibold tracking-wide text-white backdrop-blur-sm">
-                            {activeOverlayClip.text || activeOverlayClip.label}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {clipEffects.includes('vignette') && (
+                    {activeAudioPlaybackClips.map((ac) => (
+                      <SyncedTimelineAudio
+                        key={`${ac.trackId}-${ac.clipId}`}
+                        src={ac.src}
+                        playing={playing}
+                        muted={previewMuted}
+                        seekTimeSec={ac.offsetSec}
+                        volume={ac.gain}
+                      />
+                    ))}
+                    {activeOverlayClip && (() => {
+                      const ovT = activeOverlayClip.transform ?? {};
+                      const ovPip = activeOverlayClip.pip;
+                      const ovOpacity = Number(ovPip?.opacity ?? ovT.opacity ?? 1);
+                      const ovPosX = Number(ovT.x ?? 0);
+                      const ovPosY = Number(ovT.y ?? 0);
+                      const ovScale = Number(ovT.scale ?? 1);
+                      const ovRot = Number(ovT.rotation ?? 0);
+                      const ovUrl = resolveClipPreviewUrl(activeOverlayClip);
+                      const hasPipBox = Boolean(
+                        ovPip &&
+                          (typeof ovPip.x === 'number' ||
+                            typeof ovPip.y === 'number' ||
+                            typeof ovPip.width === 'number' ||
+                            typeof ovPip.height === 'number'),
+                      );
+                      const normPct = (v: number | undefined, fallback: number) => {
+                        if (typeof v !== 'number' || !Number.isFinite(v)) return `${fallback}%`;
+                        return `${v <= 1 && v >= 0 ? v * 100 : v}%`;
+                      };
+                      const boxStyle: React.CSSProperties = hasPipBox
+                        ? {
+                            left: normPct(ovPip?.x, 0),
+                            top: normPct(ovPip?.y, 0),
+                            width: normPct(ovPip?.width, 100),
+                            height: normPct(ovPip?.height, 100),
+                            opacity: ovOpacity,
+                            transformOrigin: 'center center',
+                            transform: `translate(${ovPosX}px, ${ovPosY}px) scale(${ovScale}) rotate(${ovRot}deg)`,
+                          }
+                        : {
+                            opacity: ovOpacity,
+                            transformOrigin: 'center center',
+                            transform: `translate(${ovPosX}px, ${ovPosY}px) scale(${ovScale}) rotate(${ovRot}deg)`,
+                          };
+                      return (
+                        <div
+                          data-testid="manual-v2-overlay"
+                          style={boxStyle}
+                          className={`pointer-events-none absolute flex items-center justify-center ${hasPipBox ? '' : 'inset-0'}`}
+                        >
+                          {ovUrl ? (
+                            <img
+                              src={ovUrl}
+                              alt={activeOverlayClip.label}
+                              className="h-full w-full object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)]"
+                            />
+                          ) : (
+                            <div className="rounded-xl border border-white/25 bg-black/55 px-4 py-2 text-[14px] font-semibold tracking-wide text-white backdrop-blur-sm">
+                              {activeOverlayClip.text || activeOverlayClip.label}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {activeVideoEffects.includes('vignette') && (
                       <div
                         className="pointer-events-none absolute inset-0"
                         style={{ background: 'radial-gradient(circle, transparent 54%, rgba(0,0,0,0.62) 100%)' }}
                       />
                     )}
-                    {clipEffects.includes('film_grain') && (
+                    {activeVideoEffects.includes('film_grain') && (
                       <div
                         className="pointer-events-none absolute inset-0 opacity-20 mix-blend-overlay"
                         style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.45) 1px, transparent 0)', backgroundSize: '3px 3px' }}
@@ -2605,6 +2780,69 @@ export const ManualEditorPage: React.FC = () => {
                         updateShot(project.id, sid, { camera: { ...(project.shots?.find((s) => s.id === sid)?.camera || {}), sam3_anchor: anchor } });
                         setToast(`已将 2D 主体蒙版锚点 (${Math.round(anchor.x)}, ${Math.round(anchor.y)}) 绑定到当前镜头`);
                       }
+                    }}
+                    onExportMaskPng={async (dataUrl, bbox) => {
+                      const sid = activeVideoClip?.shot_id;
+                      try {
+                        let maskId = `local-mask-${Date.now()}`;
+                        if (backendOnline) {
+                          const resp = await fetch(dataUrl);
+                          const blob = await resp.blob();
+                          const file = new File([blob], `nle_mask_${Date.now()}.png`, { type: 'image/png' });
+                          const uploaded = await narralumeApi.uploadAssetFile(file, project.id);
+                          if (uploaded?.id) maskId = String(uploaded.id);
+                        }
+                        if (sid) {
+                          await updateShot(project.id, sid, {
+                            camera: {
+                              ...(project.shots?.find((s) => s.id === sid)?.camera || {}),
+                              mask_asset_id: maskId,
+                              mask_bbox: bbox,
+                            },
+                          });
+                        }
+                        setToast('已保存局部涂抹选区至当前镜头，可在工坊重绘/去物时自动带入', 'success');
+                      } catch (err) {
+                        setToast(`保存局部选区失败：${formatApiError(err)}`, 'error');
+                      }
+                    }}
+                    onMotionTrackChange={(points) => {
+                      const sid = activeVideoClip?.shot_id;
+                      if (sid) {
+                        void updateShot(project.id, sid, {
+                          camera: {
+                            ...(project.shots?.find((s) => s.id === sid)?.camera || {}),
+                            motion_track_coords: points,
+                          },
+                        });
+                      } else if (activeVideoClip) {
+                        updateClip(project.id, activeVideoClip.id, {
+                          keyframes: points.map((pt, i) => ({
+                            frame: Math.round((i / Math.max(1, points.length - 1)) * activeVideoClip.timeline_duration_frames),
+                            x: pt.x,
+                            y: pt.y,
+                          })),
+                        });
+                      }
+                      setToast(`已记录 ${points.length} 个 2D 动作轨迹控制点到当前片段`, 'success');
+                    }}
+                    onCropBoxChange={(box) => {
+                      const sid = activeVideoClip?.shot_id;
+                      if (sid) {
+                        void updateShot(project.id, sid, {
+                          camera: {
+                            ...(project.shots?.find((s) => s.id === sid)?.camera || {}),
+                            crop_box: box,
+                          },
+                        });
+                      }
+                      if (activeVideoClip && box.nw && box.nh && box.nw > 0 && box.nh > 0) {
+                        const zoomScale = Number(Math.min(3, Math.max(1, 1 / Math.max(box.nw, box.nh))).toFixed(2));
+                        updateClip(project.id, activeVideoClip.id, {
+                          transform: { ...(activeVideoClip.transform || {}), scale: zoomScale },
+                        });
+                      }
+                      setToast(`已锁定裁剪框 (${Math.round(box.w)}×${Math.round(box.h)}) 并同步构图比例`, 'success');
                     }}
                     onCameraPresetChange={(preset, cfg) => {
                       const sid = activeVideoClip?.shot_id;
@@ -3076,7 +3314,8 @@ export const ManualEditorPage: React.FC = () => {
                         defaultValue={0}
                         ariaLabel={label}
                         className="flex-1"
-                        onValueChange={(val) => updateColorConfig(project.id, { [key]: val })}
+                        onValueChange={(val) => scheduleColorConfigUpdate({ [key]: val })}
+                        onValueCommit={(val) => scheduleColorConfigUpdate({ [key]: val }, true)}
                       />
                       <span className="timecode w-10 rounded bg-[var(--bg)] px-1 py-0.5 text-right text-[11px]">
                         {color[key].toFixed(2)}
@@ -3119,9 +3358,28 @@ export const ManualEditorPage: React.FC = () => {
                               return;
                             }
                             try {
-                              await narralumeApi.createProjectLut(project.id, lbl, pidLut);
-                              await selectProject(project.id);
-                              setToast(`已实时预览并挂载 ${lbl} 3D LUT（渲染成片时同步生效）`, 'success');
+                              const existingLut = projectLuts.find(
+                                (item) => String(item.preset || '') === pidLut || String(item.name || '') === lbl,
+                              );
+                              if (existingLut && typeof existingLut.id === 'string') {
+                                updateColorConfig(project.id, {
+                                  lut_id: existingLut.id,
+                                  lut_name: String(existingLut.name || lbl),
+                                  lut_path: typeof existingLut.path === 'string' ? existingLut.path : null,
+                                  lut_preset: pidLut,
+                                });
+                                setToast(`已复用并切换 ${lbl} 3D LUT（渲染成片时同步生效）`, 'success');
+                              } else {
+                                const created = await narralumeApi.createProjectLut(project.id, lbl, pidLut);
+                                if (created?.lut) {
+                                  setProjectLuts((prev) => [
+                                    created.lut,
+                                    ...prev.filter((x) => String(x.preset || x.id) !== pidLut && String(x.id) !== String(created.lut.id)),
+                                  ]);
+                                }
+                                await selectProject(project.id);
+                                setToast(`已实时预览并挂载 ${lbl} 3D LUT（渲染成片时同步生效）`, 'success');
+                              }
                             } catch (err) {
                               setToast(`挂载 3D LUT 失败：${formatApiError(err)}`, 'error');
                             }
@@ -3295,15 +3553,31 @@ export const ManualEditorPage: React.FC = () => {
                           return;
                         }
                         const v1 = safeTracks.find((t) => t.id === 'V1');
-                        const ids = (v1?.clips || []).slice(0, 2).map((c) => c.id);
+                        const selectedOwnerTrack = selectedClip
+                          ? safeTracks.find((t) => t.clips.some((c) => c.id === selectedClip.id))
+                          : undefined;
+                        const ids = selectedClip
+                          ? (() => {
+                              const laneClips = selectedOwnerTrack?.clips || [];
+                              const idx = laneClips.findIndex((c) => c.id === selectedClip.id);
+                              if (idx >= 0 && laneClips[idx + 1]) {
+                                return [selectedClip.id, laneClips[idx + 1].id];
+                              }
+                              return [selectedClip.id];
+                            })()
+                          : (v1?.clips || []).slice(0, 2).map((c) => c.id);
                         if (ids.length === 0) {
-                          setToast('当前 V1 轨道暂无片段可合并为复合序列', 'warning');
+                          setToast('请先在时间线选中片段后再创建嵌套复合序列', 'warning');
                           return;
                         }
                         try {
-                          await narralumeApi.createCompoundClip(project.id, '主线复合序列', ids);
+                          await narralumeApi.createCompoundClip(
+                            project.id,
+                            selectedClip ? `复合片段 · ${selectedClip.label.slice(0, 14)}` : '主线复合序列',
+                            ids,
+                          );
                           await selectProject(project.id);
-                          setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染', 'success');
+                          setToast(`已将选中的 ${ids.length} 段片段合并为非破坏嵌套复合序列，导出时自动展开渲染`, 'success');
                         } catch (err) {
                           setToast(`创建复合序列失败：${formatApiError(err)}`, 'error');
                         }

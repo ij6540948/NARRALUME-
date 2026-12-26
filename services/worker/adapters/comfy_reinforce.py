@@ -259,16 +259,16 @@ def _patch_media_inputs(wf: dict[str, Any], *, image: str | None = None, audio: 
             ins["file"] = video
 
 
-def execute_image_decompose_layers(comfy: dict[str, Any], input_files: list[Path], params: dict[str, Any], work_dir: Path, *, on_progress=None, cancel_event=None) -> tuple[list[dict[str, Any]], str]:
+def execute_image_decompose_layers(comfy: dict[str, Any], input_files: list[Path], params: dict[str, Any], work_dir: Path, *, on_progress=None, cancel_event=None, on_preview_frame=None) -> tuple[list[dict[str, Any]], str]:
     if not (src := next((p for p in input_files if p.suffix.lower() in _IMG_EXTS and p.is_file()), None)):
         raise RuntimeError("图片拆图层 (Qwen-Image-Layered) 缺少源图片输入素材")
     wf, tag = build_decompose_layers_workflow(src.name, params)
     _validate_nodes_and_weights(comfy, wf)
     _patch_media_inputs(wf, image=upload_image_to_comfyui(comfy["url"], src.name, src.read_bytes()))
-    return submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event), tag
+    return submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event, on_preview_frame=on_preview_frame), tag
 
 
-def execute_digital_human_talking_head(comfy: dict[str, Any], input_files: list[Path], params: dict[str, Any], work_dir: Path, *, on_progress=None, cancel_event=None) -> tuple[list[dict[str, Any]], str]:
+def execute_digital_human_talking_head(comfy: dict[str, Any], input_files: list[Path], params: dict[str, Any], work_dir: Path, *, on_progress=None, cancel_event=None, on_preview_frame=None) -> tuple[list[dict[str, Any]], str]:
     if params.get("portrait_voice_authorized") is not True:
         raise PermissionError("PORTRAIT_VOICE_CONSENT_REQUIRED: 数字人口播必须具备明确肖像与声音授权确认，已拒绝执行")
     portrait = next((p for p in input_files if p.suffix.lower() in _IMG_EXTS and p.is_file()), None)
@@ -278,10 +278,10 @@ def execute_digital_human_talking_head(comfy: dict[str, Any], input_files: list[
     wf, tag = build_digital_human_workflow(portrait.name, audio.name, params)
     _validate_nodes_and_weights(comfy, wf)
     _patch_media_inputs(wf, image=upload_image_to_comfyui(comfy["url"], portrait.name, portrait.read_bytes()), audio=upload_audio_to_comfyui(comfy["url"], audio.name, audio.read_bytes()))
-    return submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event), tag
+    return submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event, on_preview_frame=on_preview_frame), tag
 
 
-def execute_element_swap_remake(comfy: dict[str, Any], input_files: list[Path], params: dict[str, Any], work_dir: Path, *, on_progress=None, cancel_event=None) -> tuple[list[dict[str, Any]], str]:
+def execute_element_swap_remake(comfy: dict[str, Any], input_files: list[Path], params: dict[str, Any], work_dir: Path, *, on_progress=None, cancel_event=None, on_preview_frame=None) -> tuple[list[dict[str, Any]], str]:
     if params.get("portrait_brand_authorized") is not True:
         raise PermissionError("PORTRAIT_BRAND_CONSENT_REQUIRED: 元素替换式复刻必须具备肖像与品牌素材授权确认，已拒绝执行")
     src_vid = next((p for p in input_files if p.suffix.lower() in _VID_EXTS and p.is_file()), None)
@@ -291,4 +291,4 @@ def execute_element_swap_remake(comfy: dict[str, Any], input_files: list[Path], 
     wf, tag = build_element_swap_workflow(src_vid.name, ref_img.name, params)
     _validate_nodes_and_weights(comfy, wf)
     _patch_media_inputs(wf, video=upload_video_to_comfyui(comfy["url"], src_vid.name, src_vid.read_bytes()), image=upload_image_to_comfyui(comfy["url"], ref_img.name, ref_img.read_bytes()))
-    return submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event), tag
+    return submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event, on_preview_frame=on_preview_frame), tag

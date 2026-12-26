@@ -27,11 +27,32 @@ _MIME_EXT = {
     "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/aac": ".m4a", "audio/ogg": ".ogg",
 }
 _VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
+_JY_DRAFT_PLACEHOLDER = "##_draftpath_placeholder_0E685133-18CE-45ED-8CB8-2904A212EC80_##/materials/"
 _TRANSITION_MAP = {
-    "dissolve": "叠化", "crossfade": "叠化", "fade": "叠化", "fade_black": "闪黑",
-    "dip_to_black": "闪黑", "fade_white": "闪白", "wipe_left": "向左擦除",
-    "wipe_right": "向右擦除", "push": "推近", "zoom": "推近",
+    "dissolve": "叠化", "crossfade": "叠化", "fade": "叠化",
+    "fade_black": "闪黑", "fadeblack": "闪黑", "dip_to_black": "闪黑",
+    "fade_white": "闪白", "fadewhite": "闪白", "dip_to_white": "闪白",
+    "wipe_left": "向左擦除", "wipeleft": "向左擦除",
+    "wipe_right": "向右擦除", "wiperight": "向右擦除",
+    "wipe_up": "向上擦除", "wipeup": "向上擦除",
+    "wipe_down": "向下擦除", "wipedown": "向下擦除",
+    "slide_left": "左移", "slideleft": "左移", "smoothleft": "左移", "smooth_left": "左移",
+    "slide_right": "右移", "slideright": "右移", "smoothright": "右移", "smooth_right": "右移",
+    "push": "推近", "zoom": "推近",
 }
+
+
+def _jy_track_sort_key(trk: dict[str, Any]) -> tuple[int, int]:
+    """Bottom-to-top track order: V1 base (0) under V2/Graphic overlays (1), then Subtitle (2), Audio (3)."""
+    tid, kind = str(trk.get("id") or "").upper(), str(trk.get("kind") or "video").lower()
+    order = int(trk.get("order", 0) or 0)
+    if tid == "V1" or (kind == "video" and not tid.startswith("V2") and order >= 1):
+        return (0, order)
+    if kind in {"video", "graphic"}:
+        return (1, -order)
+    if kind == "subtitle":
+        return (2, order)
+    return (3, order)
 
 
 def _load_jianying_cfg() -> dict[str, Any]:
@@ -152,7 +173,8 @@ def export_jianying_draft_zip(
             mat_cache[key] = (mat, rel)
             return mat
 
-        raw_tracks = sorted(list((timeline_data or {}).get("tracks") or []), key=lambda t: int(t.get("order", 0)))
+        raw_tracks = sorted(list((timeline_data or {}).get("tracks") or []), key=_jy_track_sort_key)
+        default_sub_size = float((timeline_data or {}).get("subtitle_font_size") or 24)
         for idx, trk in enumerate(raw_tracks):
             tid = str(trk.get("id") or f"T{idx}")
             tkind = str(trk.get("kind") or ("audio" if tid.startswith("A") else "subtitle" if tid.startswith("T") else "video"))
@@ -171,7 +193,10 @@ def export_jianying_draft_zip(
                     txt = str(clip.get("text") or clip.get("label") or "").strip()
                     if not txt:
                         continue
-                    script.add_segment(jy.TextSegment(txt, jy.Timerange(start_us, dur_us)), track=tref)
+                    fsize = max(4.0, min(24.0, float(clip.get("font_size") or default_sub_size) / 3.0))
+                    t_style = jy.TextStyle(size=fsize, align=1, auto_wrapping=True)
+                    t_cs = jy.ClipSettings(transform_y=-0.78)
+                    script.add_segment(jy.TextSegment(txt, jy.Timerange(start_us, dur_us), style=t_style, clip_settings=t_cs), track=tref)
                     last_end_us = start_us + dur_us
                     subtitles_exported += 1
                     added_on_track += 1
@@ -188,11 +213,23 @@ def export_jianying_draft_zip(
                     src_start_us = 0
                 src_dur_us = min(max(40_000, int(round(dur_us * speed))), max(40_000, mat.duration - src_start_us))
                 eff_dur_us = max(40_000, int(round(src_dur_us / speed)))
-                vol = max(0.0, min(2.0, float(clip.get("gain", clip.get("volume", 1.0)) or 1.0)))
+                vol = max(0.0, min(2.0, float(clip.get("gain", clip.get("volume", 1.0)) or 1.0) * float(trk.get("gain", 1.0) or 1.0)))
                 if jy_type == jy.TrackType.audio:
                     seg = jy.AudioSegment(mat, jy.Timerange(start_us, eff_dur_us), source_timerange=jy.Timerange(src_start_us, src_dur_us), speed=speed, volume=vol)
+                    fi_us = max(0, min(eff_dur_us // 2, int(round(float(clip.get("fade_in_s", 0.0) or 0.0) * 1_000_000))))
+                    fo_us = max(0, min(eff_dur_us // 2, int(round(float(clip.get("fade_out_s", 0.0) or 0.0) * 1_000_000))))
+                    if fi_us > 0 or fo_us > 0:
+                        seg.add_fade(fi_us, fo_us)
                 else:
-                    seg = jy.VideoSegment(mat, jy.Timerange(start_us, eff_dur_us), source_timerange=jy.Timerange(src_start_us, src_dur_us), speed=speed, volume=vol)
+                    tr = clip.get("transform") or {}
+                    pip = str(clip.get("pip") or tr.get("pip") or "").lower()
+                    cs = None
+                    if tr or pip:
+                        sc = max(0.05, min(4.0, float(tr.get("scale", 0.35 if pip else 1.0))))
+                        tx = 0.6 if pip in {"tr", "br", "pip_tr", "pip_br"} else (-0.6 if pip in {"tl", "bl", "pip_tl", "pip_bl"} else (float(tr.get("x", 0.0) or 0.0) / max(1.0, width / 2.0)))
+                        ty = 0.6 if pip in {"tl", "tr", "pip_tl", "pip_tr"} else (-0.6 if pip in {"bl", "br", "pip_bl", "pip_br"} else (-float(tr.get("y", 0.0) or 0.0) / max(1.0, height / 2.0)))
+                        cs = jy.ClipSettings(alpha=max(0.0, min(1.0, float(tr.get("opacity", 1.0)))), rotation=float(tr.get("rotation", 0.0) or 0.0), scale_x=sc, scale_y=sc, transform_x=max(-2.0, min(2.0, tx)), transform_y=max(-2.0, min(2.0, ty)))
+                    seg = jy.VideoSegment(mat, jy.Timerange(start_us, eff_dur_us), source_timerange=jy.Timerange(src_start_us, src_dur_us), speed=speed, volume=vol, clip_settings=cs)
                     for tr_raw in list(clip.get("transitions") or []):
                         tr_name = str(tr_raw.get("type") if isinstance(tr_raw, dict) else tr_raw)
                         jy_tr = _resolve_transition(tr_name)
@@ -220,7 +257,7 @@ def export_jianying_draft_zip(
             for item in (content_obj.get("materials") or {}).get(bucket) or []:
                 raw_p = str(item.get("path") or "")
                 if raw_p:
-                    item["path"] = f"materials/{Path(raw_p).name}"
+                    item["path"] = f"{_JY_DRAFT_PLACEHOLDER}{Path(raw_p).name}"
         content_path.write_text(json.dumps(content_obj, ensure_ascii=False, indent=2), encoding="utf-8")
 
         meta_path = draft_dir / "draft_meta_info.json"

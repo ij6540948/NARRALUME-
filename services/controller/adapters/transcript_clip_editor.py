@@ -174,7 +174,7 @@ def extract_transcript_segments(media_path: Path, *, language: str | None = None
     }
 
 
-def apply_transcript_cuts_to_timeline(timeline_data: dict[str, Any], segments: list[dict[str, Any]], deleted_segment_ids: list[str], *, asset_id: str | None = None, fps: int = 24) -> dict[str, Any]:
+def apply_transcript_cuts_to_timeline(timeline_data: dict[str, Any], segments: list[dict[str, Any]], deleted_segment_ids: list[str], *, asset_id: str | None = None, fps: int = 24, ripple_subtitles: bool = True) -> dict[str, Any]:
     """Rebuild `V1`, `A1`, `T1` simultaneously with exact sequential ripple frame alignment, preserving `V2`/`A2`/`A3`."""
     tl = copy.deepcopy(timeline_data or {})
     fps_obj = tl.get("fps")
@@ -211,8 +211,8 @@ def apply_transcript_cuts_to_timeline(timeline_data: dict[str, Any], segments: l
             "source_time_base": {"num": 1, "den": fps}, "speed": {"num": 1, "den": 1, "reverse": False},
             "effects": [], "transitions": [], "keyframes": [],
         }
-        v1_clips.append({"id": f"clip-v1-tx-{idx}", "asset_id": v1_aid, "label": f"{base_label} #{idx}", **common})
-        a1_clips.append({"id": f"clip-a1-tx-{idx}", "asset_id": a1_aid, "label": f"对白 #{idx}", **common})
+        v1_clips.append({"id": f"clip-v1-tx-{idx}", "asset_id": v1_aid, "preview_url": f"/api/v1/assets/{v1_aid}/content", "label": f"{base_label} #{idx}", **common})
+        a1_clips.append({"id": f"clip-a1-tx-{idx}", "asset_id": a1_aid, "preview_url": f"/api/v1/assets/{a1_aid}/content", "label": f"对白 #{idx}", **common})
         for sf, ef, seg in grp["segs"]:
             txt = str(seg.get("text") or "").strip()
             if not txt or seg.get("is_silence"):
@@ -232,7 +232,9 @@ def apply_transcript_cuts_to_timeline(timeline_data: dict[str, Any], segments: l
             trk = {"id": tid, "name": name, "kind": kind, "order": order, "locked": False, "muted": False, "clips": []}
             tracks.append(trk)
             by_id[tid] = trk
-    by_id["V1"]["clips"], by_id["A1"]["clips"], by_id["T1"]["clips"] = v1_clips, a1_clips, t1_clips
+    by_id["V1"]["clips"], by_id["A1"]["clips"] = v1_clips, a1_clips
+    if ripple_subtitles:
+        by_id["T1"]["clips"] = t1_clips
     tracks.sort(key=lambda t: int(t.get("order", 0)))
 
     orig_total = sum(max(1, int(round((float(s["end_s"]) - float(s["start_s"])) * fps))) for s in ordered) if ordered else cursor_f
@@ -248,6 +250,7 @@ def apply_transcript_cuts_to_timeline(timeline_data: dict[str, Any], segments: l
         "timeline_data": tl,
         "kept_intervals": [{"start_s": round(g["src_start"] / fps, 3), "end_s": round(g["src_end"] / fps, 3)} for g in merged],
         "deleted_segment_ids": sorted(deleted_set),
-        "v1_clips": len(v1_clips), "a1_clips": len(a1_clips), "t1_clips": len(t1_clips),
+        "v1_clips": len(v1_clips), "a1_clips": len(a1_clips), "t1_clips": len(by_id["T1"]["clips"]),
+        "ripple_subtitles": bool(ripple_subtitles),
         "total_frames": cursor_f, "removed_frames": removed_f, "removed_seconds": round(removed_f / fps, 3),
     }

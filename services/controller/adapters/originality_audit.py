@@ -171,6 +171,45 @@ def check_originality_similarity(source_texts: list[str], adapted_texts: list[st
     return {"max_similarity": max_sim, "threshold": thresh, "status": "WARN_HIGH_OVERLAP" if max_sim > thresh else "PASS", "engine": "scikit-learn-tfidf"}
 
 
+_BEAT_ROLE_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("hook", ("golden_3s_hook", "hook", "cold_open", "钩子", "冷开场", "前3秒")),
+    ("setup", ("setup", "opening", "铺垫", "建置", "开场")),
+    ("escalation", ("escalation", "beat_escalation", "conflict", "升级", "推进", "交锋")),
+    ("reversal", ("plot_reversal", "reversal", "turning_point", "twist", "反转", "逆转", "转折")),
+    ("climax", ("climax", "payoff", "高潮", "爆发", "兑现")),
+    ("cta", ("climax_cta", "cta", "cliffhanger", "悬念", "转化", "追更", "收尾")),
+)
+
+
+def _extract_beat_roles(beats: list[str]) -> set[str]:
+    roles: set[str] = set()
+    for b in beats:
+        low = str(b or "").lower()
+        for canon, kws in _BEAT_ROLE_ALIASES:
+            if any(k in low for k in kws):
+                roles.add(canon)
+    return roles
+
+
+def _compute_plot_structure_similarity(source_beats: list[str] | None, adapted_beats: list[str] | None) -> tuple[float | None, str]:
+    src = [str(b).strip() for b in (source_beats or []) if str(b or "").strip()]
+    adp = [str(b).strip() for b in (adapted_beats or []) if str(b or "").strip()]
+    if not src or not adp:
+        return None, "NOT_MEASURED"
+    src_pool = [*src, " ".join(src)] if len(src) > 1 else src
+    adp_pool = [*adp, " ".join(adp)] if len(adp) > 1 else adp
+    try:
+        mat = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 3)).fit_transform(src_pool + adp_pool)
+        sims = cosine_similarity(mat[len(src_pool) :], mat[: len(src_pool)])
+        char_sim = float(np.max(sims)) if sims.size else 0.0
+    except ValueError:
+        char_sim = max((SequenceMatcher(None, s.lower(), a.lower()).ratio() for s in src_pool for a in adp_pool), default=0.0)
+    sr, ar = _extract_beat_roles(src), _extract_beat_roles(adp)
+    role_sim = (len(sr & ar) / max(1, len(sr | ar))) if (sr and ar) else None
+    plot_sim = round(char_sim if role_sim is None else (0.75 * char_sim + 0.25 * role_sim), 4)
+    return plot_sim, ("WARN_HIGH_OVERLAP" if plot_sim > 0.65 else "PASS")
+
+
 def check_multimodal_originality(
     source_texts: list[str],
     adapted_texts: list[str],
@@ -187,9 +226,7 @@ def check_multimodal_originality(
     """Multimodal originality audit: text TF-IDF + anti-reskin skeleton + plot beats + multi-frame dHash + audio BPM."""
     text_res = check_originality_similarity(source_texts, adapted_texts)
     reskin_res = detect_reskin_similarity(source_texts, adapted_texts, reconstruction_matrix=reconstruction_matrix)
-    sb = {b.strip().lower() for b in (source_beats or []) if b and b.strip()}
-    ab = {b.strip().lower() for b in (adapted_beats or []) if b and b.strip()}
-    plot_sim, plot_status = (round(len(sb & ab) / max(1, len(sb | ab)), 4), "WARN_HIGH_OVERLAP" if len(sb & ab) / max(1, len(sb | ab)) > 0.65 else "PASS") if (sb and ab) else (None, "NOT_MEASURED")
+    plot_sim, plot_status = _compute_plot_structure_similarity(source_beats, adapted_beats)
     vis_sim = max(_dhash_similarity(h1, h2) for h1 in source_dhashes for h2 in adapted_dhashes) if (source_dhashes and adapted_dhashes) else None
     vis_status = ("WARN_HIGH_OVERLAP" if vis_sim > 0.85 else "PASS") if vis_sim is not None else "NOT_MEASURED"
     if source_audio and adapted_audio and source_audio.get("estimated_bpm") and adapted_audio.get("estimated_bpm"):

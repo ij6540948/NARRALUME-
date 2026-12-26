@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from .workflow_loader import load_worker_studio_settings
+
 
 def _default_wangp_dirs() -> list[Path]:
     out: list[Path] = []
@@ -62,19 +64,23 @@ def build_wangp_queue_task(
     frames: int = 33,
     seed: int = 42,
     steps: int = 4,
+    negative_prompt: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build an official WanGP `--process` headless queue JSON payload."""
     w = max(256, (int(width) // 16) * 16)
     h = max(256, (int(height) // 16) * 16)
     length = max(17, ((int(frames) - 1) // 4) * 4 + 1)
+    cfg_neg = str((load_worker_studio_settings().get("comfyui_defaults") or {}).get("default_negative_prompt") or "blurry, low quality, distorted, artifacts, watermark")
+    eff_neg = str(negative_prompt).strip() if (negative_prompt is not None and str(negative_prompt).strip()) else cfg_neg
+    eff_steps = max(1, int(steps))
     task_params: dict[str, Any] = {
         "model_type": model_type,
         "prompt": prompt,
-        "negative_prompt": "blurry, low quality, distorted, artifacts, watermark",
+        "negative_prompt": eff_neg,
         "resolution": f"{w}x{h}",
         "video_length": length,
-        "num_inference_steps": int(steps),
-        "guidance_scale": 1.0 if steps <= 6 else 5.0,
+        "num_inference_steps": eff_steps,
+        "guidance_scale": 1.0 if eff_steps <= 6 else 5.0,
         "seed": int(seed),
         "repeat_generation": 1,
     }
@@ -94,17 +100,23 @@ def execute_wangp_video(
     seed: int = 42,
     on_progress: Callable[[float, str], None] | None = None,
     timeout_s: float = 900.0,
+    steps: int | None = None,
+    negative_prompt: str | None = None,
+    cancel_event: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Execute a real WanGP headless video generation job and return verified MP4 bytes."""
     info = discover_wangp()
     if not info["installed"] or not info["python"]:
         raise RuntimeError("WanGP 未安装或缺少 Python 环境，请运行 scripts/install_gpu_50xx_engines.ps1 -IncludeWanGP")
+    if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
+        raise RuntimeError("WanGP execution cancelled by user")
 
     root = Path(info["root"])
     py = info["python"]
     out_dir = work_dir / "wangp_out"
     out_dir.mkdir(parents=True, exist_ok=True)
     queue_file = work_dir / "wangp_queue.json"
+    eff_steps = max(1, int(steps)) if steps is not None else 4
     queue_payload = build_wangp_queue_task(
         prompt=prompt,
         model_type=model_type,
@@ -113,6 +125,8 @@ def execute_wangp_video(
         height=height,
         frames=frames,
         seed=seed,
+        steps=eff_steps,
+        negative_prompt=negative_prompt,
     )
     queue_file.write_text(json.dumps(queue_payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -135,12 +149,35 @@ def execute_wangp_video(
         cmd = [py, str(root / "wgp.py"), "--process", str(queue_file), "--output-dir", str(out_dir), "--profile", "4", "--attention", "sdpa"]
 
     if on_progress:
-        on_progress(0.15, f"WanGP (16GB mmgp profile=4) 启动推理 model={model_type}...")
+        on_progress(0.15, f"WanGP (16GB mmgp profile=4) 启动推理 model={model_type}, steps={eff_steps}...")
 
     before = time.time()
-    res = subprocess.run(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=timeout_s, check=False)
-    if res.returncode != 0:
-        raise RuntimeError(f"WanGP execution failed ({res.returncode}): {(res.stderr or res.stdout)[-500:]}")
+    deadline = before + float(timeout_s)
+    stdout_log, stderr_log = work_dir / "wangp_stdout.log", work_dir / "wangp_stderr.log"
+    with stdout_log.open("wb") as fout, stderr_log.open("wb") as ferr:
+        proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdout=fout, stderr=ferr)
+        while proc.poll() is None:
+            if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=3.0)
+                raise RuntimeError("WanGP execution cancelled by user")
+            if time.time() >= deadline:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=3.0)
+                raise TimeoutError(f"WanGP execution timed out after {timeout_s}s")
+            time.sleep(0.25)
+        rc = proc.returncode
+    if rc != 0:
+        err_txt = stderr_log.read_text(encoding="utf-8", errors="replace") or stdout_log.read_text(encoding="utf-8", errors="replace")
+        raise RuntimeError(f"WanGP execution failed ({rc}): {err_txt[-500:]}")
 
     mp4s = sorted(
         [p for p in out_dir.rglob("*.mp4") if p.stat().st_mtime >= before - 2]

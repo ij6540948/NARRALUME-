@@ -81,7 +81,10 @@ export const ViralRemakeZonePage: React.FC = () => {
   }, [searchParams, activeProjectId, selectProject]);
 
   const selectView = (next: ViralZoneView) => {
-    setSearchParams({ view: next }, { replace: true });
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('view', next);
+    nextParams.delete('tab');
+    setSearchParams(nextParams, { replace: true });
   };
 
   return (

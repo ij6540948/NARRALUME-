@@ -24,14 +24,21 @@ def _now_iso() -> str:
 
 
 def sync_shots_to_timeline(proj: ProjectModel, shots: list[ShotModel]) -> dict[str, Any]:
-    base = default_timeline(proj.id, proj.current_revision, proj.title, shots)
-    existing = proj.timeline_data if isinstance(proj.timeline_data, dict) else {}
-    if existing.get("color_config"):
-        base["color_config"] = existing["color_config"]
-    old_audio = {t["id"]: t for t in existing.get("tracks", []) if t.get("kind") == "audio"}
+    base, existing = default_timeline(proj.id, proj.current_revision, proj.title, shots), (proj.timeline_data if isinstance(proj.timeline_data, dict) else {})
+    base.update({k: existing[k] for k in ("color_config", "audio_config", "markers", "compound_clips", "subtitle_font_name", "subtitle_font_size", "fps") if existing.get(k) is not None})
+    old_by_id = {str(t.get("id")): t for t in existing.get("tracks", []) if isinstance(t, dict) and t.get("id")}
+    old_v1 = {str(c.get("shot_id")): c for c in (old_by_id.get("V1") or {}).get("clips", []) if isinstance(c, dict) and c.get("shot_id")}
     for trk in base["tracks"]:
-        if trk["kind"] == "audio" and trk["id"] in old_audio and old_audio[trk["id"]].get("clips"):
-            trk["clips"] = old_audio[trk["id"]]["clips"]
+        if (old_t := old_by_id.get(str(trk.get("id")))):
+            trk.update({k: old_t[k] for k in ("muted", "locked", "gain") if k in old_t})
+        if trk["kind"] in {"audio", "graphic"} and old_t and old_t.get("clips"):
+            trk["clips"] = old_t["clips"]
+        elif trk["id"] == "V1" and old_v1:
+            for c in trk.get("clips", []):
+                if (oc := old_v1.get(str(c.get("shot_id") or ""))):
+                    c.update({k: oc[k] for k in ("effects", "transitions", "keyframes", "transform", "pip", "color_config", "speed") if oc.get(k)})
+                    if str(c.get("asset_id") or "").startswith("shot-asset-") and oc.get("asset_id") and not str(oc["asset_id"]).startswith("shot-asset-"):
+                        c["asset_id"], c["preview_url"] = oc["asset_id"], oc.get("preview_url") or c.get("preview_url")
         elif trk["kind"] == "subtitle":
             cursor, sub_clips = 0, []
             for idx, s in enumerate(shots, start=1):
@@ -43,8 +50,7 @@ def sync_shots_to_timeline(proj: ProjectModel, shots: list[ShotModel]) -> dict[s
                     sub_clips.append({"id": f"sub-{idx:02d}" if k == 0 else f"sub-{idx:02d}-{k + 1}", "shot_id": s.id, "asset_id": f"sub-{idx:02d}-{k + 1}", "label": str(c["text"]), "text": str(c["text"]), "speaker": c.get("speaker"), "timeline_start_frame": cursor + off, "timeline_duration_frames": dur, "source_pts": 0, "effects": [], "transitions": [], "keyframes": []})
                     off += dur
                 cursor += s.duration_frames
-            if sub_clips:
-                trk["clips"] = sub_clips
+            trk["clips"] = sub_clips if sub_clips else (old_t["clips"] if old_t and old_t.get("clips") else trk["clips"])
     base["render_hash"] = canonical_sha256(base)
     proj.timeline_data = base
     return base
@@ -207,12 +213,29 @@ def _maybe_dispatch_lipsync(db: Session, run: WorkflowRunModel, job: JobModel) -
     return True
 
 
+def _unlock_chained_lipsync_on_tts(db: Session, job: JobModel) -> None:
+    lip_id = str((job.params or {}).get("downstream_lipsync_job_id") or "").strip()
+    if not lip_id or job.kind != "audio.tts" or not (lip := db.get(JobModel, lip_id)) or lip.state != "WAITING_DEPENDENCY":
+        return
+    st_low = str(job.state or "").lower()
+    if st_low == "succeeded" and job.outputs:
+        aid, pools = str(job.outputs[0]), (allowed_pools_for_task("audio.lip") or ["aux_cuda"])
+        lip.input_assets, lip.params = list(dict.fromkeys([*(lip.input_assets or []), aid])), {**(lip.params or {}), "audio_asset_id": aid}
+        ready = bool(db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all())
+        lip.state, lip.wait_reason = ("queued" if ready else "WAITING_DEVICE"), (None if ready else f"前置配音完成，等待 {pools} 执行口型同步")
+        emit_event(db, "audio_lip.tts_unlocked", {"tts_job_id": job.id, "lipsync_job_id": lip.id, "audio_asset_id": aid, "state": lip.state}, project_id=lip.project_id)
+    elif st_low in {"failed", "cancelled", "canceled"}:
+        lip.state, lip.wait_reason = "failed", f"前置配音任务 {job.id[:8]} 未成功（{job.wait_reason or job.state}）"
+
+
 def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
     if (job.params or {}).get("downstream_digital_human_job_id"):
         from narralume_controller.routers.previs_reinforce_v6 import unlock_downstream_digital_human_on_tts
         unlock_downstream_digital_human_on_tts(db, job)
+    if (job.params or {}).get("downstream_lipsync_job_id"):
+        _unlock_chained_lipsync_on_tts(db, job)
     vault = AssetVault(settings.resolved_data_dir() / "vault")
-    if (wf_run_id := (job.params or {}).get("workflow_run_id")) and (run := db.get(WorkflowRunModel, wf_run_id)) and run.state not in {"CANCELED", "SUCCEEDED"}:
+    if (wf_run_id := (job.params or {}).get("workflow_run_id")) and (run := db.get(WorkflowRunModel, wf_run_id)) and run.state not in {"CANCELED", "CANCELLED", "SUCCEEDED", "WAITING_MANUAL", "PAUSED"}:
         if job.id in set((run.outputs or {}).get("superseded_job_ids") or []):
             return
         from adapters.auto_audio_dispatch import dispatch_deferred_sfx_for_shot
@@ -256,20 +279,15 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
             missing_lip = sorted(set((run.outputs or {}).get("lipsync_shot_ids") or []) - {str((j.params or {}).get("shot_id") or "") for j in jobs if j.kind == "audio.lip" and j.state == "succeeded"})
             if missing_lip and not bool((run.inputs or {}).get("skip_lipsync_warn", False)):
                 qc_findings.append({"job_id": None, "shot_id": missing_lip[0], "check": "video.lipsync_completeness", "status": "WARN", "detail": f"{len(missing_lip)} 个近/中景对白镜头尚未执行口型同步", "engine_lock": "narralume-lipsync-audit"})
-
-            has_hard_fail = bool(fail_jobs) or any(f.get("status") == "FAIL" for f in qc_findings)
-            has_warn = any(f.get("status") == "WARN" for f in qc_findings)
-            all_cancelled = bool(jobs) and all(j.state == "cancelled" for j in jobs)
-            want_export = should_auto_export_master(proj, run)
+            has_hard_fail, has_warn = bool(fail_jobs) or any(f.get("status") == "FAIL" for f in qc_findings), any(f.get("status") == "WARN" for f in qc_findings)
+            all_cancelled, want_export = bool(jobs) and all(j.state == "cancelled" for j in jobs), should_auto_export_master(proj, run)
             export_state, master_asset_id, preview_asset_id, master_qc, export_degraded = ("SKIPPED" if not want_export else "BLOCKED_BY_QC"), None, None, [], False
             if not has_hard_fail and not all_cancelled and proj and want_export:
                 exp = export_master_for_run(db, proj, run, vault, render_timeline_headless)
                 if exp.get("deferred_rife"):
                     return
                 export_state, master_asset_id, preview_asset_id, master_qc, export_degraded = exp["export_state"], exp["master_asset_id"], exp["preview_asset_id"], exp["master_qc"], exp["export_degraded"]
-
-            final_fail = has_hard_fail or any(f.get("status") == "FAIL" for f in master_qc)
-            final_warn = has_warn or any(f.get("status") == "WARN" for f in master_qc)
+            final_fail, final_warn = has_hard_fail or any(f.get("status") == "FAIL" for f in master_qc), has_warn or any(f.get("status") == "WARN" for f in master_qc)
             run.outputs = {**(run.outputs or {}), "qc_findings": qc_findings, "master_qc_findings": master_qc, "qc_passed": not final_fail and not final_warn and not export_degraded, "degraded_export": export_degraded, "auto_export_master": want_export, "master_asset_id": master_asset_id, "preview_asset_id": preview_asset_id or master_asset_id, "download_url": f"/api/v1/assets/{master_asset_id}/content" if master_asset_id else None, "preview_url": f"/api/v1/assets/{preview_asset_id or master_asset_id}/content" if (preview_asset_id or master_asset_id) else None}
             run.state = "CANCELLED" if all_cancelled else ("FAILED" if final_fail else ("DEGRADED_PREVIEW" if export_degraded else ("PARTIAL_COMPLETED" if (want_export and not master_asset_id) else ("NEEDS_REVIEW" if final_warn else "SUCCEEDED"))))
             qc_step = "FAILED" if final_fail else ("WARNING" if final_warn else "SUCCEEDED")
@@ -279,43 +297,24 @@ def advance_runs_on_job_complete(db: Session, job: JobModel) -> None:
 
     if (prod_run_id := (job.params or {}).get("production_run_id")) and (prun := db.get(ProductionRunModel, prod_run_id)):
         arts, findings = list(prun.artifacts or []), list(prun.quality_findings or [])
-        slot_k = (job.params or {}).get("slot_key") or (job.params or {}).get("shot_key")
-        scene_k = (job.params or {}).get("scene_id") or (job.params or {}).get("shot_id")
-        exp_dur = (job.params or {}).get("target_duration_seconds")
+        slot_k, scene_k, exp_dur = (job.params or {}).get("slot_key") or (job.params or {}).get("shot_key"), (job.params or {}).get("scene_id") or (job.params or {}).get("shot_id"), (job.params or {}).get("target_duration_seconds")
         for aid in job.outputs or []:
             if (asset := db.get(AssetModel, aid)):
                 arts.append({"asset_id": asset.id, "sha256": asset.sha256, "mime": asset.mime, "variant_id": (job.params or {}).get("variant_id"), "slot_key": slot_k, "shot_key": slot_k, "scene_id": scene_k, "download_url": f"/api/v1/assets/{asset.id}/content"})
                 if (p := vault.object_path(asset.sha256)).is_file():
                     findings.extend({"finding_id": f"qc-{uuid.uuid4().hex[:8]}", "revision_id": str(prun.revision), "artifact_sha256": asset.sha256, "shot_id": scene_k, "check": qc["check"], "status": qc["status"], "detail": qc["detail"], "evidence_ids": [asset.id], "reviewer_kind": "technical", "engine_lock": qc.get("engine_lock")} for qc in technical_qc(p, expected_duration_s=float(exp_dur) if exp_dur and not job.kind.startswith("audio.") else None))
         prun.artifacts, prun.quality_findings = arts, findings
-        if maybe_rework_production_slot(db, prun, job, vault):
-            return
         from adapters.viral_factory_exec import maybe_chain_production_lipsync
-        if maybe_chain_production_lipsync(db, prun, job):
+        if maybe_rework_production_slot(db, prun, job, vault) or maybe_chain_production_lipsync(db, prun, job):
             return
         all_jobs = [j for jid in (prun.job_ids or []) if (j := db.get(JobModel, jid)) is not None]
         if all_jobs and all(j.state in {"succeeded", "failed", "cancelled"} for j in all_jobs):
             if all(j.state == "cancelled" for j in all_jobs):
                 prun.state = "CANCELLED"
                 return
-            comp_res: dict[str, Any] = {}
-            if not any(j.state == "failed" for j in all_jobs):
-                from adapters.viral_master_compiler import compile_variant_masters_on_complete
-
-                comp_res = compile_variant_masters_on_complete(db, prun, vault)
-            has_fail = any(j.state in {"failed", "cancelled"} for j in all_jobs) or any(f.get("status") == "FAIL" for f in (prun.quality_findings or []))
-            expected_v = int(comp_res.get("expected_variants") or 0)
-            if has_fail:
-                prun.state = "PARTIAL_FAILED"
-            elif int(comp_res.get("localization_blocked_count") or 0) > 0:
-                prun.state = "WAITING_LOCALIZATION"
-            elif int(comp_res.get("degraded_count") or 0) > 0:
-                prun.state = "DEGRADED_PREVIEW"
-            elif int(comp_res.get("blocked_count") or 0) > 0 or (expected_v > 0 and int(comp_res.get("deliverable_count") or 0) < expected_v):
-                prun.state = "PARTIAL_FAILED"
-            elif int(comp_res.get("qc_warn_count") or 0) > 0 or any(f.get("status") == "WARN" for f in (prun.quality_findings or [])):
-                prun.state = "NEEDS_REVIEW"
-            else:
-                prun.state = "SUCCEEDED"
+            from adapters.viral_master_compiler import compile_variant_masters_on_complete
+            comp_res = compile_variant_masters_on_complete(db, prun, vault) if not any(j.state == "failed" for j in all_jobs) else {}
+            has_fail, expected_v = any(j.state in {"failed", "cancelled"} for j in all_jobs) or any(f.get("status") == "FAIL" for f in (prun.quality_findings or [])), int(comp_res.get("expected_variants") or 0)
+            prun.state = "PARTIAL_FAILED" if has_fail else ("WAITING_LOCALIZATION" if int(comp_res.get("localization_blocked_count") or 0) > 0 else ("DEGRADED_PREVIEW" if int(comp_res.get("degraded_count") or 0) > 0 else ("PARTIAL_FAILED" if (int(comp_res.get("blocked_count") or 0) > 0 or (expected_v > 0 and int(comp_res.get("deliverable_count") or 0) < expected_v)) else ("NEEDS_REVIEW" if (int(comp_res.get("qc_warn_count") or 0) > 0 or any(f.get("status") == "WARN" for f in (prun.quality_findings or []))) else "SUCCEEDED"))))
         else:
             prun.state = "RUNNING"

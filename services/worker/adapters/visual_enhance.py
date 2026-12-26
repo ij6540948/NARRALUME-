@@ -80,6 +80,9 @@ def execute_sam3_segmentation(
     *,
     is_video: bool = False,
     threshold: float = 0.5,
+    on_progress=None,
+    cancel_event=None,
+    on_preview_frame=None,
 ) -> tuple[list[dict[str, Any]], str]:
     sam_ckpt = comfy_catalog.get("sam3_checkpoint")
     if not (comfy_catalog.get("reachable") and comfy_catalog.get("has_sam3") and sam_ckpt):
@@ -88,11 +91,11 @@ def execute_sam3_segmentation(
         vname = upload_video_to_comfyui(comfy_catalog["url"], input_media.name, input_media.read_bytes())
         tpl = load_workflow_template("comfyui_sam3_video")
         wf = render_template_obj(tpl["workflow"], {"__INPUT_VIDEO__": vname, "__SAM_CKPT__": sam_ckpt, "__PROMPT__": prompt_text, "__THRESHOLD__": float(threshold)})
-        return submit_and_wait_comfyui(comfy_catalog["url"], wf, timeout_s=300.0), f"comfy-sam3-video:{sam_ckpt}"
+        return submit_and_wait_comfyui(comfy_catalog["url"], wf, on_progress=on_progress, timeout_s=300.0, cancel_event=cancel_event, on_preview_frame=on_preview_frame), f"comfy-sam3-video:{sam_ckpt}"
     uploaded = upload_image_to_comfyui(comfy_catalog["url"], input_media.name, input_media.read_bytes())
     tpl = load_workflow_template("comfyui_sam3_image")
     wf = render_template_obj(tpl["workflow"], {"__INPUT_IMAGE__": uploaded, "__SAM_CKPT__": sam_ckpt, "__PROMPT__": prompt_text, "__THRESHOLD__": float(threshold)})
-    return submit_and_wait_comfyui(comfy_catalog["url"], wf, timeout_s=180.0), f"comfy-sam3-image:{sam_ckpt}"
+    return submit_and_wait_comfyui(comfy_catalog["url"], wf, on_progress=on_progress, timeout_s=180.0, cancel_event=cancel_event, on_preview_frame=on_preview_frame), f"comfy-sam3-image:{sam_ckpt}"
 
 
 def execute_visual_enhance(
@@ -100,6 +103,10 @@ def execute_visual_enhance(
     input_files: list[Path],
     params: dict[str, Any],
     work_dir: Path,
+    *,
+    on_progress=None,
+    cancel_event=None,
+    on_preview_frame=None,
 ) -> tuple[list[dict[str, Any]], str]:
     if not input_files:
         raise RuntimeError("enhance.video 需要至少一个输入图片或视频文件")
@@ -113,7 +120,7 @@ def execute_visual_enhance(
         if comfy_catalog.get("reachable") and comfy_catalog.get("has_frame_interpolate"):
             vname = upload_video_to_comfyui(comfy_catalog["url"], src.name, src.read_bytes())
             wf, model_used = build_rife_vfi_workflow(vname, comfy_catalog, multiplier=multiplier, target_fps=target_fps, prefer_model=str(params.get("interp_model", "rife")))
-            return submit_and_wait_comfyui(comfy_catalog["url"], wf, timeout_s=600.0), model_used
+            return submit_and_wait_comfyui(comfy_catalog["url"], wf, on_progress=on_progress, timeout_s=600.0, cancel_event=cancel_event, on_preview_frame=on_preview_frame), model_used
         vk_rife = _try_vulkan_rife_interpolate(src, work_dir, multiplier=multiplier, target_fps=target_fps, prefer_amf=bool(params.get("_prefer_amf")))
         if vk_rife is not None:
             return vk_rife
@@ -132,12 +139,12 @@ def execute_visual_enhance(
 
     if mode in {"segment", "segment_video"}:
         is_vid = mode == "segment_video" or src.suffix.lower() in {".mp4", ".mov", ".webm"}
-        return execute_sam3_segmentation(comfy_catalog, src, str(params.get("prompt") or "subject"), is_video=is_vid)
+        return execute_sam3_segmentation(comfy_catalog, src, str(params.get("prompt") or "subject"), is_video=is_vid, on_progress=on_progress, cancel_event=cancel_event, on_preview_frame=on_preview_frame)
 
     if src.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and comfy_catalog.get("reachable") and comfy_catalog.get("upscale_models"):
         uploaded_name = upload_image_to_comfyui(comfy_catalog["url"], src.name, src.read_bytes())
         wf, model_used = build_upscale_workflow(uploaded_name, comfy_catalog)
-        return submit_and_wait_comfyui(comfy_catalog["url"], wf, timeout_s=300.0), model_used
+        return submit_and_wait_comfyui(comfy_catalog["url"], wf, on_progress=on_progress, timeout_s=300.0, cancel_event=cancel_event, on_preview_frame=on_preview_frame), model_used
 
     if src.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
         vk_img = _try_vulkan_upscayl_image(src, work_dir, scale=int(params.get("scale_factor", 2)))
@@ -147,12 +154,12 @@ def execute_visual_enhance(
     if comfy_catalog.get("reachable") and comfy_catalog.get("has_seedvr2"):
         vname = upload_video_to_comfyui(comfy_catalog["url"], src.name, src.read_bytes())
         wf, model_used = build_seedvr2_video_workflow(vname, comfy_catalog, scale_factor=float(params.get("scale_factor", 2.0)))
-        return submit_and_wait_comfyui(comfy_catalog["url"], wf, timeout_s=900.0), model_used
+        return submit_and_wait_comfyui(comfy_catalog["url"], wf, on_progress=on_progress, timeout_s=900.0, cancel_event=cancel_event, on_preview_frame=on_preview_frame), model_used
 
     if mode != "seedvr2_strict" and comfy_catalog.get("reachable") and comfy_catalog.get("upscale_models") and comfy_catalog.get("video_load_node") == "LoadVideo":
         vname = upload_video_to_comfyui(comfy_catalog["url"], src.name, src.read_bytes())
         wf, model_used = build_video_gan_upscale_workflow(vname, comfy_catalog)
-        return submit_and_wait_comfyui(comfy_catalog["url"], wf, timeout_s=600.0), model_used
+        return submit_and_wait_comfyui(comfy_catalog["url"], wf, on_progress=on_progress, timeout_s=600.0, cancel_event=cancel_event, on_preview_frame=on_preview_frame), model_used
 
     if not allow_fallback:
         raise RuntimeError("WAITING_ENGINE: 本机 ComfyUI 未安装 SeedVR2 权重或神经超分模型，拒绝用传统 Lanczos 缩放冒充 AI 超分")

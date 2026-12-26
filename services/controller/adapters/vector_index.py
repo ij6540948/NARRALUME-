@@ -9,12 +9,30 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+
+_ST_MODEL_CACHE: dict[str, Any] = {}
+_ST_MODEL_LOCK = threading.Lock()
+
+
+def _get_sentence_transformer(model_name: str = "all-MiniLM-L6-v2") -> Any:
+    cached = _ST_MODEL_CACHE.get(model_name)
+    if cached is not None:
+        return cached
+    with _ST_MODEL_LOCK:
+        cached = _ST_MODEL_CACHE.get(model_name)
+        if cached is None:
+            from sentence_transformers import SentenceTransformer  # type: ignore
+
+            cached = SentenceTransformer(model_name)
+            _ST_MODEL_CACHE[model_name] = cached
+        return cached
 
 
 def vector_backend_status() -> dict[str, Any]:
@@ -35,24 +53,63 @@ class SemanticVectorIndex:
             except Exception:
                 self.records = []
 
-    def upsert(self, item_id: str, kind: str, text: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+    def save(self) -> None:
+        self.store_path.write_text(json.dumps(self.records, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def upsert(
+        self,
+        item_id: str,
+        kind: str,
+        text: str,
+        metadata: dict[str, Any] | None = None,
+        *,
+        defer_save: bool = False,
+    ) -> dict[str, Any]:
         rec = {"id": item_id, "kind": kind, "text": text.strip(), "metadata": metadata or {}}
         self.records = [r for r in self.records if r.get("id") != item_id]
         self.records.append(rec)
-        self.store_path.write_text(json.dumps(self.records, ensure_ascii=False, indent=2), encoding="utf-8")
+        if not defer_save:
+            self.save()
         return rec
 
-    def search(self, query: str, top_k: int = 10, kind: str | None = None) -> list[dict[str, Any]]:
-        pool = [r for r in self.records if (not kind or r.get("kind") == kind) and r.get("text")]
+    def delete(self, item_id: str, *, defer_save: bool = False) -> bool:
+        target = str(item_id or "").strip()
+        if not target:
+            return False
+        alt_asset_key = target if target.startswith("asset:") else f"asset:{target}"
+        raw_asset_id = target[6:] if target.startswith("asset:") else target
+        before = len(self.records)
+        self.records = [
+            r for r in self.records
+            if r.get("id") not in {target, alt_asset_key}
+            and str((r.get("metadata") or {}).get("asset_id") or "") != raw_asset_id
+        ]
+        removed = len(self.records) != before
+        if removed and not defer_save:
+            self.save()
+        return removed
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 10,
+        kind: str | None = None,
+        project_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        pool = [
+            r for r in self.records
+            if (not kind or r.get("kind") == kind)
+            and (not project_id or str((r.get("metadata") or {}).get("project_id") or "") == project_id)
+            and r.get("text")
+        ]
         if not pool or not query.strip():
             return []
         corpus = [r["text"] for r in pool]
         # Prefer sentence-transformers + faiss if installed
         try:
             import faiss  # type: ignore
-            from sentence_transformers import SentenceTransformer  # type: ignore
 
-            model = SentenceTransformer("all-MiniLM-L6-v2")
+            model = _get_sentence_transformer("all-MiniLM-L6-v2")
             embs = np.asarray(model.encode(corpus, normalize_embeddings=True), dtype="float32")
             q_emb = np.asarray(model.encode([query], normalize_embeddings=True), dtype="float32")
             idx = faiss.IndexFlatIP(embs.shape[1])

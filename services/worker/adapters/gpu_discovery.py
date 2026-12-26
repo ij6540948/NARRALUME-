@@ -60,7 +60,6 @@ def classify_gpu_pool(gpu_name: str, vram_bytes: int) -> dict[str, Any]:
                 "image.keyframe",
                 "enhance.video",
                 "lora.train",
-                "media.ingest",
             ],
             "deny_tasks": ["asr.*", "ocr.*", "audio.*", "agent.*", "trend.*", "media.proxy", "render.final"],
             "acceleration": {

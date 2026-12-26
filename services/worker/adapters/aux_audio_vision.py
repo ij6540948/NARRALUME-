@@ -91,34 +91,22 @@ def _resolve_tts_speaker(params: dict[str, Any]) -> tuple[str | None, str, str]:
 
 
 def _engines_root() -> Path:
-    env = os.getenv("NARRALUME_ENGINES_DIR")
-    if env:
+    if (env := os.getenv("NARRALUME_ENGINES_DIR")):
         return Path(env)
-    local_app = os.getenv("LOCALAPPDATA")
-    if local_app:
-        return Path(local_app) / "Narralume" / "engines"
-    return Path.home() / ".narralume" / "engines"
+    return (Path(la) / "Narralume" / "engines") if (la := os.getenv("LOCALAPPDATA")) else (Path.home() / ".narralume" / "engines")
 
 
 def _runner_script(name: str) -> Path:
     """Resolve checked-in runner script both from source tree and inside PyInstaller frozen bundle."""
-    meipass = getattr(sys, "_MEIPASS", None)
-    if meipass:
-        cand = Path(meipass) / "engine_runners" / name
-        if cand.is_file():
-            return cand
+    if (mp := getattr(sys, "_MEIPASS", None)) and (cand := Path(mp) / "engine_runners" / name).is_file():
+        return cand
     return Path(__file__).resolve().parents[1] / "engine_runners" / name
 
 
 def _venv_python(folder: str, env_key: str) -> str | None:
-    raw = os.getenv(env_key)
-    if raw and Path(raw).is_file():
+    if (raw := os.getenv(env_key)) and Path(raw).is_file():
         return raw
-    for rel in (".venv/Scripts/python.exe", ".venv/bin/python"):
-        cand = _engines_root() / folder / rel
-        if cand.is_file():
-            return str(cand)
-    return None
+    return next((str(c) for rel in (".venv/Scripts/python.exe", ".venv/bin/python") if (c := _engines_root() / folder / rel).is_file()), None)
 
 
 def discover_extended_aux_engines() -> dict[str, str | None]:
@@ -259,12 +247,16 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
         return [_pack(out, "audio/wav")]
 
     if kind == "audio.music":
-        py = eng["music_python"]
-        prompt = str(params.get("prompt") or "cinematic ambient score").strip()
+        py, prompt = eng["music_python"], str(params.get("prompt") or "cinematic ambient score").strip()
         if not py:
             raise RuntimeError("尚未在辅助节点安装 ACE-Step 1.5，请运行 scripts/install_aux_3050_engines.ps1 -AllOptional")
-        out = work_dir / "acestep_music.wav"
-        _run([py, str(_runner_script("run_acestep.py")), "--prompt", prompt, "--out", str(out), "--duration", str(float(params.get("duration_seconds", 30.0)))])
+        out, ace_script = work_dir / "acestep_music.wav", _runner_script("run_acestep.py")
+        m_cmd = [py, str(ace_script), "--prompt", prompt, "--out", str(out), "--duration", str(float(params.get("duration_seconds", 30.0)))]
+        if (lyrics := str(params.get("lyrics") or "").strip()):
+            m_cmd.extend(["--lyrics", lyrics])
+        if params.get("seed") is not None and _runner_supports_flag(py, ace_script, "--seed"):
+            m_cmd.extend(["--seed", str(int(params["seed"]))])
+        _run(m_cmd)
         return [_pack(out, "audio/wav")]
 
     if kind == "audio.sfx":
@@ -283,29 +275,51 @@ def execute_audio_vision_aux(kind: str, params: dict[str, Any], input_files: lis
 
     if kind == "audio.lip":
         py = eng["musetalk_python"]
-        if not py or len(input_files) < 2:
+        vid_p = next((p for p in input_files if p.suffix.lower() in {".mp4", ".mov", ".webm", ".mkv", ".avi"}), None)
+        aud_p = next((p for p in input_files if p.suffix.lower() in {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"}), None)
+        if not py or not vid_p or not aud_p:
             raise RuntimeError("MuseTalk 口型同步需要辅助节点安装 MuseTalk 并提供视频与配音两个输入文件")
         out = work_dir / "musetalk_synced.mp4"
-        _run([py, str(_runner_script("run_musetalk.py")), "--repo-dir", str(eroot / "musetalk"), "--video", str(input_files[0]), "--audio", str(input_files[1]), "--out", str(out)])
+        _run([py, str(_runner_script("run_musetalk.py")), "--repo-dir", str(eroot / "musetalk"), "--video", str(vid_p), "--audio", str(aud_p), "--out", str(out)])
         return [_pack(out, "video/mp4")]
 
     if kind == "audio.mix":
-        py = eng["audio_sep_python"]
-        mode = str(params.get("mode", "loudnorm")).lower()
-        if mode == "roformer" and py and input_files:
-            _run([py, "-m", "audio_separator.utils.cli", str(input_files[0]), "--output_dir", str(work_dir / "roformer")])
-            wavs = list((work_dir / "roformer").rglob("*.wav"))
-            if wavs:
-                return [_pack(p, "audio/wav") for p in wavs[:4]]
-        if mode in {"separate", "demucs"} and py and input_files:
-            _run([py, "-m", "demucs", "-o", str(work_dir / "stems"), str(input_files[0])])
-            stems = list((work_dir / "stems").rglob("*.wav"))
-            if stems:
-                return [_pack(p, "audio/wav") for p in stems[:4]]
-        if mode == "denoise" and py and input_files:
-            _run([py, "-m", "df.enhance", str(input_files[0]), "-o", str(work_dir)])
-            wavs = list(work_dir.glob("*.wav"))
-            if wavs:
-                return [_pack(wavs[0], "audio/wav")]
+        py, mode = eng["audio_sep_python"], str(params.get("mode", "loudnorm")).lower()
+        if py and input_files:
+            src0 = input_files[0]
+            if mode == "denoise_separate":
+                den_dir, sep_src, den_wavs, errs = work_dir / "denoised", src0, [], []
+                den_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    _run([py, "-m", "df.enhance", str(src0), "-o", str(den_dir)])
+                    if (den_wavs := sorted(den_dir.rglob("*.wav"))):
+                        sep_src = den_wavs[0]
+                except Exception as exc:
+                    errs.append(f"denoise:{exc}")
+                for sub_name, sub_cmd, sub_dir in (
+                    ("roformer", [py, "-m", "audio_separator.utils.cli", str(sep_src), "--output_dir", str(work_dir / "roformer")], work_dir / "roformer"),
+                    ("demucs", [py, "-m", "demucs", "-o", str(work_dir / "stems"), str(sep_src)], work_dir / "stems"),
+                ):
+                    try:
+                        _run(sub_cmd)
+                        if (found := sorted(sub_dir.rglob("*.wav"))):
+                            return [_pack(p, "audio/wav") for p in found[:4]]
+                    except Exception as exc:
+                        errs.append(f"{sub_name}:{exc}")
+                if den_wavs:
+                    return [_pack(p, "audio/wav") for p in den_wavs[:4]]
+                raise RuntimeError(f"audio.mix denoise_separate 执行失败: {'; '.join(errs)}")
+            if mode == "roformer":
+                _run([py, "-m", "audio_separator.utils.cli", str(src0), "--output_dir", str(work_dir / "roformer")])
+                if (wavs := list((work_dir / "roformer").rglob("*.wav"))):
+                    return [_pack(p, "audio/wav") for p in wavs[:4]]
+            if mode in {"separate", "demucs"}:
+                _run([py, "-m", "demucs", "-o", str(work_dir / "stems"), str(src0)])
+                if (stems := list((work_dir / "stems").rglob("*.wav"))):
+                    return [_pack(p, "audio/wav") for p in stems[:4]]
+            if mode == "denoise":
+                _run([py, "-m", "df.enhance", str(src0), "-o", str(work_dir)])
+                if (wavs := list(work_dir.glob("*.wav"))):
+                    return [_pack(wavs[0], "audio/wav")]
 
     raise RuntimeError(f"未找到可用辅助引擎处理 `{kind}`")

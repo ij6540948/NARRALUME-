@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Unlock,
   Volume2,
   VolumeX,
@@ -32,6 +33,7 @@ import {
   Zap,
 } from 'lucide-react';
 
+import { AiProcessVisibilityPanel } from '@/components/AiProcessVisibilityPanel';
 import { AppShell } from '@/components/AppShell';
 import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { ExportModal } from '@/components/ExportModal';
@@ -52,10 +54,19 @@ import type { ShotItem } from '@/lib/types';
 
 const JOB_KIND_LABELS: Record<string, string> = {
   'video.generate': '视频镜头生成',
+  'video.extend': '末帧续写延长',
+  'video.retake': '视频局部重拍',
   'image.keyframe': '分镜关键帧',
   'image.generate': '画面生成',
+  'enhance.video': '超分 / 补帧增强',
   'audio.tts': '角色配音',
+  'audio.music': '背景配乐',
   'audio.bgm': '背景配乐',
+  'audio.sfx': '画面音效',
+  'audio.lip': '人物口型同步',
+  'audio.mix': '多轨混音',
+  'asr.transcribe': '语音转字幕',
+  'lora.train': '专属角色外观训练',
   'render.final': '成片合成导出',
   'video.element_swap': '元素替换复刻',
 };
@@ -127,6 +138,7 @@ export const AutoProducePage: React.FC = () => {
     workflowRuns,
     videoWorkersOnline,
     backendOnline,
+    aiBrainReady,
     startAutoRun,
     togglePauseAutoRun,
     approveAutoRunStoryboard,
@@ -138,6 +150,7 @@ export const AutoProducePage: React.FC = () => {
     invalidateAutoRunForShot,
     submitShotGenerate,
     openStudioDrawer,
+    inspectStudioObject,
     setToast,
   } = useStudioStore();
 
@@ -152,6 +165,8 @@ export const AutoProducePage: React.FC = () => {
   const [inspectedStageId, setInspectedStageId] = useState<string | null>(null);
   const [editingShot, setEditingShot] = useState<ShotItem | null>(null);
   const [editPrompt, setEditPrompt] = useState('');
+  const [editNegativePrompt, setEditNegativePrompt] = useState<string | null>(null);
+  const [optimizingEditPrompt, setOptimizingEditPrompt] = useState(false);
   const [editFrames, setEditFrames] = useState(144);
   const [projectJobs, setProjectJobs] = useState<Array<Record<string, unknown>>>([]);
   const [exportOpen, setExportOpen] = useState(false);
@@ -291,12 +306,56 @@ export const AutoProducePage: React.FC = () => {
       void refreshWorkflowRun(project.id);
       return;
     }
-    if (!['RUNNING', 'WAITING_DEVICE'].includes(activeRun.state)) return;
+    if (!['RUNNING', 'WAITING_DEVICE', 'WAITING_APPROVAL'].includes(activeRun.state)) return;
     const timer = window.setInterval(() => {
-      refreshWorkflowRun(project.id);
-    }, 4500);
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void refreshWorkflowRun(project.id);
+      narralumeApi
+        .listJobs(project.id)
+        .then((res) => setProjectJobs(res.items || []))
+        .catch(() => {});
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [backendOnline, project?.id, activeRun?.id, activeRun?.state, refreshWorkflowRun]);
+
+  useEffect(() => {
+    if (!backendOnline || !project?.id || !hasActiveAutoJobs) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      narralumeApi
+        .listJobs(project.id)
+        .then((res) => setProjectJobs(res.items || []))
+        .catch(() => {});
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [backendOnline, project?.id, hasActiveAutoJobs]);
+
+  useEffect(() => {
+    if (!backendOnline || !activeProdRunId || activeProdRunId.startsWith('prod-')) return;
+    narralumeApi
+      .getFeedback(activeProdRunId)
+      .then((res) => {
+        const obs = Array.isArray(res.observations) ? res.observations : [];
+        if (obs.length === 0) return;
+        setFeedbackList(
+          obs.map((o) => {
+            const snap = (o.actual_metric_snapshot && typeof o.actual_metric_snapshot === 'object'
+              ? o.actual_metric_snapshot
+              : {}) as Record<string, unknown>;
+            const rawTs = String(o.recorded_at || o.created_at || '');
+            return {
+              pubId: String(o.publication_id || 'pub-01'),
+              variant: String(o.variant_id || 'V01'),
+              views: typeof snap.views === 'number' ? snap.views : null,
+              completion: typeof snap.completion_pct === 'number' ? snap.completion_pct : null,
+              paid: Boolean(o.paid_promotion),
+              ts: rawTs.includes('T') ? rawTs.slice(11, 19) : rawTs || '已记录',
+            };
+          }),
+        );
+      })
+      .catch(() => {});
+  }, [backendOnline, activeProdRunId]);
 
   useEffect(() => {
     if (!backendOnline || !activeRun?.outputs?.qc_findings?.length) return;
@@ -414,6 +473,7 @@ export const AutoProducePage: React.FC = () => {
   const openShotEditor = (shot: ShotItem) => {
     setEditingShot(shot);
     setEditPrompt(shot.prompt);
+    setEditNegativePrompt(shot.negative_prompt ?? null);
     setEditFrames(shot.duration_frames);
     window.setTimeout(() => {
       document.querySelector('[data-testid="auto-shot-edit-input"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -422,7 +482,11 @@ export const AutoProducePage: React.FC = () => {
 
   const handleSaveShotLocalEdit = async () => {
     if (!editingShot || !project) return;
-    await updateShot(project.id, editingShot.id, { prompt: editPrompt, duration_frames: editFrames });
+    await updateShot(project.id, editingShot.id, {
+      prompt: editPrompt,
+      duration_frames: editFrames,
+      ...(editNegativePrompt !== null ? { negative_prompt: editNegativePrompt } : {}),
+    });
     await invalidateAutoRunForShot(project.id, editingShot.id);
     setEditingShot(null);
   };
@@ -449,17 +513,35 @@ export const AutoProducePage: React.FC = () => {
   const handleStopAutoRun = async () => {
     if (!project) return;
     let failedCancels = 0;
+    let runCancelled = false;
     if (backendOnline) {
-      const activeJobs = projectJobs.filter((j) => !['succeeded', 'canceled', 'cancelled', 'failed'].includes(String(j.state || '').toLowerCase()));
-      const results = await Promise.allSettled(activeJobs.map((j) => narralumeApi.cancelJob(String(j.id))));
+      const freshBefore = await narralumeApi.listJobs(project.id).catch(() => null);
+      const latestJobs = freshBefore?.items || projectJobs;
+      const activeJobs = latestJobs.filter((j) => !['succeeded', 'canceled', 'cancelled', 'failed'].includes(String(j.state || '').toLowerCase()));
+      const results = await Promise.allSettled(activeJobs.map((j) => narralumeApi.cancelJob(String(j.id), 'auto_run_stopped')));
       failedCancels = results.filter((r) => r.status === 'rejected').length;
+      if (run && !run.id.startsWith('run-')) {
+        try {
+          await narralumeApi.cancelRun(run.id);
+          await refreshWorkflowRun(project.id);
+          runCancelled = true;
+        } catch {
+          // fall back to pause if cancelRun unsupported
+        }
+      }
+      const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
+      if (refreshed) setProjectJobs(refreshed.items || []);
     }
-    if (run && !isPaused) {
-      await togglePauseAutoRun(project.id);
+    if (!runCancelled) {
+      if (run && !isPaused) {
+        await togglePauseAutoRun(project.id);
+      } else if (!run) {
+        setManualPausedFallback(true);
+      }
     }
     setToast(
       failedCancels > 0
-        ? `已暂停流水线，但有 ${failedCancels} 项任务未能确认取消，请在任务队列复核`
+        ? `已停止流水线，但有 ${failedCancels} 项任务未能确认取消，请在任务队列复核`
         : '已停止当前自动化运行并保留全部已完成镜头，随时可继续或人工修改',
     );
   };
@@ -470,10 +552,16 @@ export const AutoProducePage: React.FC = () => {
       await startAutoRun(project.id);
       return;
     }
-    const failed = projectJobs.filter((j) => String(j.state || '').toLowerCase() === 'failed');
+    const freshRes = await narralumeApi.listJobs(project.id).catch(() => null);
+    const currentJobs = freshRes?.items || projectJobs;
+    if (freshRes) setProjectJobs(currentJobs);
+    const failed = currentJobs.filter((j) => String(j.state || '').toLowerCase() === 'failed');
     if (failed.length > 0) {
       const results = await Promise.allSettled(failed.map((j) => narralumeApi.retryJob(String(j.id))));
       const okCount = results.filter((r) => r.status === 'fulfilled').length;
+      const afterRes = await narralumeApi.listJobs(project.id).catch(() => null);
+      if (afterRes) setProjectJobs(afterRes.items || []);
+      void refreshWorkflowRun(project.id);
       setToast(
         okCount === failed.length
           ? `已重新提交 ${okCount} 项失败镜头任务`
@@ -600,7 +688,6 @@ export const AutoProducePage: React.FC = () => {
       return;
     }
     const newItem = { check: '创作者人工抽检签核', status: reviewStatus, detail: reviewNote, reviewer: 'human' };
-    setQualityChecks((prev) => [newItem, ...prev]);
     if (backendOnline && activeProdRunId) {
       try {
         const arts = await narralumeApi.getProductionQuality(activeProdRunId);
@@ -608,7 +695,7 @@ export const AutoProducePage: React.FC = () => {
           String(((arts?.artifacts || []) as Array<Record<string, unknown>>).find((a) => typeof a.sha256 === 'string' && String(a.sha256).length === 64)?.sha256 || '') ||
           String((run?.outputs as Record<string, unknown> | undefined)?.master_sha256 || '');
         if (!realSha) {
-          setToast('已记录本地审片意见（当前批次尚无已落盘成片 SHA-256，待算力机产出后即可写入正式签核）');
+          setToast('当前批次尚无已落盘成片校验摘要，待算力机产出后即可写入正式签核', 'warning');
           return;
         }
         await narralumeApi.postProductionReview(activeProdRunId, {
@@ -628,11 +715,12 @@ export const AutoProducePage: React.FC = () => {
           reviewer: 'creator',
         });
       } catch (err) {
-        setToast(`提交人工签核失败：${formatApiError(err)}`);
+        setToast(`提交人工签核失败：${formatApiError(err)}`, 'error');
         return;
       }
     }
-    setToast(`已记录人工质检结论：${reviewStatus === 'PASS' ? '通过放行' : '标记需重做'}`);
+    setQualityChecks((prev) => [newItem, ...prev]);
+    setToast(`已记录人工质检结论：${reviewStatus === 'PASS' ? '通过放行' : '标记需重做'}`, 'success');
   };
 
   const handleSubmitFeedback = async () => {
@@ -650,7 +738,6 @@ export const AutoProducePage: React.FC = () => {
       paid: fbPaidPromo,
       ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
     };
-    setFeedbackList((prev) => [entry, ...prev]);
     if (backendOnline && activeProdRunId) {
       try {
         const snapshot: Record<string, unknown> = {};
@@ -667,14 +754,16 @@ export const AutoProducePage: React.FC = () => {
           data_class: 'actual',
         });
       } catch (err) {
-        setToast(`回流发布表现失败：${formatApiError(err)}`);
+        setToast(`回流发布表现失败：${formatApiError(err)}`, 'error');
         return;
       }
     }
+    setFeedbackList((prev) => [entry, ...prev]);
     setToast(
       parsedViews !== null
         ? `已回流真实发布表现数据（${chosenVar} · 播放 ${parsedViews.toLocaleString()}${parsedCompletion !== null ? ` · 完播 ${parsedCompletion}%` : ''}）`
         : `已登记发布编号 ${entry.pubId}（${chosenVar} · 播放量待 24h 后补录，未观测字段不补零）`,
+      'success',
     );
   };
 
@@ -1092,6 +1181,30 @@ export const AutoProducePage: React.FC = () => {
                       </button>
                     )}
 
+                    {(isActivelyRunning || isPaused || isWaitingApproval || hasActiveAutoJobs) && (
+                      <button
+                        type="button"
+                        data-testid="auto-stop-btn"
+                        onClick={() => void handleStopAutoRun()}
+                        className="flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-[13px] font-medium text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-300"
+                      >
+                        <Square className="h-3.5 w-3.5" />
+                        <span>停止</span>
+                      </button>
+                    )}
+
+                    {(isRunFailed || projectJobs.some((j) => String(j.state || '').toLowerCase() === 'failed')) && (
+                      <button
+                        type="button"
+                        data-testid="auto-retry-failed-btn"
+                        onClick={() => void handleRetryFailedAutoJobs()}
+                        className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/55 bg-[var(--accent-soft)] px-4 py-2 text-[13px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>重修失败项</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       data-testid="auto-takeover-btn"
@@ -1265,6 +1378,225 @@ export const AutoProducePage: React.FC = () => {
                 </button>
               </aside>
             </div>
+
+            {/* Full-Process AI Transparency Board (What / Why / Capabilities / Deliverables / QC / Next / Intervene) */}
+            {(() => {
+              const failedJobsCount = projectJobs.filter((j) => String(j.state || '').toLowerCase() === 'failed').length;
+              const retryJobsCount = projectJobs.filter((j) => {
+                const st = String(j.state || '').toLowerCase();
+                return st === 'retry_wait' || Number(j.attempt || 0) > 1;
+              }).length;
+              const activeStage = !run
+                ? steps.find((s) => s.state !== 'SUCCEEDED') || steps[0]
+                : steps.find((s) => ['RUNNING', 'WAITING_DEVICE', 'WAITING_APPROVAL', 'WAITING_MANUAL', 'FAILED'].includes(s.state)) ||
+                  steps.find((s) => s.state !== 'SUCCEEDED') ||
+                  steps[steps.length - 1];
+              const stageCapMap: Record<string, string[]> = {
+                idea: ['AI 策划编剧', '故事结构分析'],
+                script: ['专业编剧', '跨集角色与服装锁'],
+                storyboard: ['分镜运镜导演', '镜头景别编排'],
+                video_gen: ['本地主力视频引擎', '角色一致锁'],
+                qc: ['AI 视觉质检官', '音画一致性复核'],
+                export: ['专业多轨合成', '字幕与响度母版'],
+              };
+              const capsSet = new Set<string>(stageCapMap[activeStage?.step_id || 'idea'] || ['全自动制片编排']);
+              if (aiBrainReady) capsSet.add('在线 AI 大脑');
+              if (videoWorkersOnline > 0) capsSet.add(`本地主力算力 ×${videoWorkersOnline}`);
+              if (lockedCount > 0) capsSet.add(`锁定镜保护 (${lockedCount}镜)`);
+              const capabilities = Array.from(capsSet);
+
+              const genStrategyLabel =
+                String(project.settings.generation_resolution_mode || 'fast_draft_then_upscale') === 'fast_draft_then_upscale'
+                  ? '极速草稿 + 后期超分'
+                  : String(project.settings.generation_resolution_mode) === 'direct_hd'
+                    ? '直接高清直出'
+                    : '标准 480p 生成';
+              const reusedShots = Number(run?.outputs?.reused_shots || 0);
+              const liveActivePreview = effectiveLivePreview.activePreviews[0];
+              const currentAction = isPaused
+                ? `已暂停在「${humanizePipelineText(activeStage?.title || '当前阶段')}」· 等待你修改或继续`
+                : isWaitingApproval
+                  ? `已产出 ${shots.length} 镜分镜表 · 等待你审批放行后进入实片渲染`
+                  : isRunFailed
+                    ? `流水线在「${humanizePipelineText(activeStage?.title || '渲染环节')}」检测到异常，支持单镜定位重修`
+                    : isRunCancelled
+                      ? '已手动停止流水线 · 已产出的剧本与实片镜头完整保留'
+                      : isRunCompleted
+                        ? `已完成全部 ${steps.length} 个制作阶段并合成成片母版`
+                        : isActivelyRunning
+                          ? liveActivePreview
+                            ? `正在渲染「${liveActivePreview.shot_title || '分镜镜头'}」（${liveActivePreview.total_steps > 0 ? `${liveActivePreview.step}/${liveActivePreview.total_steps} 步` : `${Math.round(liveActivePreview.progress * 100)}%`}）`
+                            : `正在推进「${humanizePipelineText(activeStage?.title || '流水线')}」· ${humanizePipelineText(activeStage?.subtitle || '执行中')}`
+                          : `就绪待启动 · 将按 ${steps.length} 个可视化阶段依次完成创作与质检`;
+
+              const rationale = isPaused
+                ? `已安全停在检查点，不会覆盖任何已生成内容；已锁定 ${lockedCount} 镜受保护，点击任意产出项即可原地改词或换镜。`
+                : isWaitingApproval
+                  ? '因已开启「生成前确认分镜」，AI 在消耗显卡批量渲染前主动暂停，便于你先锁定满意镜头或微调提示词。'
+                  : isRunFailed || failedJobsCount > 0
+                    ? `检测到 ${Math.max(failedJobsCount, 1)} 项任务未通过执行或质检，系统已保留前面已完成成果并隔离异常镜头，避免整片返工。`
+                    : `按「${genStrategyLabel}」策略执行（${aspect} · ${resolution} · ${durationSec}秒）${confirmBefore ? '，并在分镜完成后设人工确认检查点' : ''}${lockedCount > 0 ? `；自动跳过已锁定的 ${lockedCount} 个满意镜头` : ''}${reusedShots > 0 ? `；智能复用 ${reusedShots} 镜既有实片` : ''}。`;
+
+              const latestLogEntry = run?.logs && run.logs.length > 0 ? run.logs[run.logs.length - 1] : null;
+              const latestTrace = latestLogEntry?.message ? humanizePipelineText(latestLogEntry.message) : null;
+
+              const passedQc = qualityChecks.filter((q) => ['PASS', 'PASSED', 'SUCCEEDED'].includes(String(q.status || '').toUpperCase())).length;
+              const flaggedQc = qualityChecks.filter((q) => ['FAIL', 'FAILED', 'BLOCKED', 'WARN', 'WARNING'].includes(String(q.status || '').toUpperCase())).length;
+              const qcStatus: 'pass' | 'warn' | 'fail' | 'pending' =
+                failedJobsCount > 0 || flaggedQc > 0
+                  ? 'fail'
+                  : passedQc > 0 && passedQc === qualityChecks.length
+                    ? 'pass'
+                    : consistencyResult
+                      ? 'warn'
+                      : 'pending';
+              const qcHeadline =
+                failedJobsCount > 0
+                  ? `${failedJobsCount} 项任务待返工重修`
+                  : flaggedQc > 0
+                    ? `质检发现 ${flaggedQc} 项待处理`
+                    : passedQc > 0
+                      ? `已通过 ${passedQc}/${qualityChecks.length} 项质检`
+                      : `待自动质检（${qualityChecks.length} 项核验规则就绪）`;
+              const qcDetail =
+                qualityChecks.find((q) => ['FAIL', 'FAILED', 'BLOCKED', 'WARN', 'WARNING'].includes(String(q.status || '').toUpperCase()))?.detail ||
+                qualityChecks[0]?.detail ||
+                '自动核查音画同步、人物跨镜一致性与画面清晰度';
+
+              const sceneCount = project.script_data?.scenes?.length || project.script_data?.outline?.length || 0;
+              const inspectableShot =
+                shots.find((s) => s.id === activePreviewShot?.id) ||
+                shots.find((s) => Boolean(s.preview_url)) ||
+                shots[0];
+
+              const statusTone: 'running' | 'paused' | 'waiting' | 'failed' | 'done' | 'ready' = isPaused
+                ? 'paused'
+                : isWaitingApproval
+                  ? 'waiting'
+                  : isRunFailed || failedJobsCount > 0
+                    ? 'failed'
+                    : isRunCompleted
+                      ? 'done'
+                      : isActivelyRunning
+                        ? 'running'
+                        : 'ready';
+              const statusBadge = isPaused
+                ? '已暂停 · 可修改'
+                : isWaitingApproval
+                  ? '待人工审批'
+                  : isRunFailed
+                    ? '需返工复核'
+                    : isRunCancelled
+                      ? '已停止'
+                      : isRunCompleted
+                        ? '已完成'
+                        : isActivelyRunning
+                          ? '实时运行中'
+                          : '待命就绪';
+
+              const upcomingSteps = steps
+                .filter((st) => st.state !== 'SUCCEEDED')
+                .map((st, idx) => ({
+                  id: st.step_id,
+                  label: humanizePipelineText(st.title),
+                  active: idx === 0,
+                  onClick: () => setInspectedStageId(st.step_id),
+                }));
+
+              return (
+                <AiProcessVisibilityPanel
+                  variant="workbench"
+                  testId="auto-ai-process-panel"
+                  title="AI 全过程执行透视"
+                  statusTone={statusTone}
+                  statusBadge={statusBadge}
+                  currentAction={currentAction}
+                  rationale={rationale}
+                  latestTrace={latestTrace}
+                  capabilities={capabilities}
+                  engineNote={
+                    videoWorkersOnline > 0
+                      ? `本地 ${videoWorkersOnline} 台主力算力在线，随时可暂停、停止或点击产出项直接改词`
+                      : '可先完成创意、剧本与分镜审批，算力机上线后自动接管渲染'
+                  }
+                  deliverables={[
+                    {
+                      id: 'idea',
+                      label: '创意简报',
+                      meta: inlineBrief.trim() ? '可修改' : '待填',
+                      ready: Boolean(inlineBrief.trim()),
+                      onClick: () => setInspectedStageId('idea'),
+                    },
+                    {
+                      id: 'script',
+                      label: '剧本大纲',
+                      meta: hasScriptReady ? `${Math.max(1, sceneCount)} 场` : '待生成',
+                      ready: hasScriptReady,
+                      onClick: () => setInspectedStageId('script'),
+                    },
+                    {
+                      id: 'storyboard',
+                      label: '分镜序列',
+                      meta: `${shots.length} 镜 · 锁 ${lockedCount}`,
+                      ready: shots.length > 0,
+                      onClick: () => setInspectedStageId('storyboard'),
+                    },
+                    {
+                      id: 'shot-clip',
+                      label: '实片画面',
+                      meta: `${generatedShotsCount}/${shots.length} 镜`,
+                      ready: generatedShotsCount > 0,
+                      onClick: () => {
+                        if (inspectableShot) {
+                          inspectStudioObject({
+                            kind: 'shot',
+                            id: inspectableShot.id,
+                            projectId: project.id,
+                            title: inspectableShot.title,
+                            prompt: inspectableShot.prompt,
+                            assetId: inspectableShot.asset_id || undefined,
+                            previewUrl: inspectableShot.preview_url || undefined,
+                            status: inspectableShot.status,
+                            locked: inspectableShot.locked,
+                            durationFrames: inspectableShot.duration_frames,
+                          });
+                        } else {
+                          setInspectedStageId('storyboard');
+                        }
+                      },
+                    },
+                    {
+                      id: 'master',
+                      label: '成片母版',
+                      meta: run?.outputs?.download_url ? '已出片' : '待合成',
+                      ready: Boolean(run?.outputs?.download_url),
+                      onClick: () => setExportOpen(true),
+                    },
+                  ]}
+                  qc={{
+                    status: qcStatus,
+                    headline: qcHeadline,
+                    detail: qcDetail,
+                    reworkCount: failedJobsCount + retryJobsCount,
+                    onInspectQc: () => setSubTab('quality'),
+                    onRetryFailed: () => void handleRetryFailedAutoJobs(),
+                  }}
+                  nextSteps={upcomingSteps}
+                  isRunning={isActivelyRunning}
+                  isPaused={isPaused}
+                  isWaitingApproval={isWaitingApproval}
+                  hasFailed={isRunFailed || failedJobsCount > 0}
+                  onStartOrResume={() => (isPaused ? togglePauseAutoRun(project.id) : void handleLaunchAutoRun())}
+                  onPause={() => togglePauseAutoRun(project.id)}
+                  onApprove={() => approveAutoRunStoryboard(project.id)}
+                  onStop={() => void handleStopAutoRun()}
+                  onTakeover={handleManualTakeover}
+                  onRetry={() => void handleRetryFailedAutoJobs()}
+                  onEditCurrent={() => setInspectedStageId(activeStage?.step_id || 'storyboard')}
+                  editCurrentLabel={`修改「${humanizePipelineText(activeStage?.title || '当前阶段')}」`}
+                />
+              );
+            })()}
 
             {/* Synchronized Filmstrip & Multi-Track Assembly Strip (Visual Factory Hero) */}
             <LiveMiniTrackAssembly
@@ -1489,6 +1821,26 @@ export const AutoProducePage: React.FC = () => {
                             <button type="button" onClick={() => openShotEditor(sh)} className="text-[var(--muted)] hover:text-[var(--text)]">
                               修改
                             </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                inspectStudioObject({
+                                  kind: 'shot',
+                                  id: sh.id,
+                                  projectId: project.id,
+                                  title: sh.title,
+                                  prompt: sh.prompt,
+                                  assetId: sh.asset_id || undefined,
+                                  previewUrl: sh.preview_url || undefined,
+                                  status: sh.status,
+                                  locked: sh.locked,
+                                  durationFrames: sh.duration_frames,
+                                })
+                              }
+                              className="text-[var(--muted)] hover:text-[var(--accent)]"
+                            >
+                              对象操控
+                            </button>
                           </div>
                         </div>
                       ))}
@@ -1596,6 +1948,40 @@ export const AutoProducePage: React.FC = () => {
                     placeholder="描述这个镜头想呈现的画面、动作与情绪…"
                     className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[var(--text)]"
                   />
+                  <button
+                    type="button"
+                    data-testid="auto-shot-optimize-prompt-btn"
+                    disabled={optimizingEditPrompt || !editPrompt.trim()}
+                    onClick={async () => {
+                      if (!backendOnline) {
+                        setToast('连接主控端后可使用 AI 一键润色分镜提示词', 'warning');
+                        return;
+                      }
+                      setOptimizingEditPrompt(true);
+                      try {
+                        const opt = await narralumeApi.optimizePrompt(project.id, {
+                          prompt: editPrompt,
+                          shot_id: editingShot.id,
+                          target_engine: 'video.generate',
+                        });
+                        if (opt.optimized_prompt) {
+                          setEditPrompt(opt.optimized_prompt);
+                          if (typeof opt.negative_prompt === 'string' && opt.negative_prompt.trim()) {
+                            setEditNegativePrompt(opt.negative_prompt.trim());
+                          }
+                          setToast('已由 AI 提示词精修师润色本镜描述', 'success');
+                        }
+                      } catch (err) {
+                        setToast(`AI 润色失败：${formatApiError(err)}`, 'error');
+                      } finally {
+                        setOptimizingEditPrompt(false);
+                      }
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-45"
+                  >
+                    <Sparkles className={`h-3.5 w-3.5 text-[var(--accent)] ${optimizingEditPrompt ? 'animate-spin' : ''}`} />
+                    <span>{optimizingEditPrompt ? '润色中…' : 'AI 润色提示词'}</span>
+                  </button>
                   <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)] p-1 text-[12px]">
                     <span className="px-2 text-[var(--muted)]">时长</span>
                     {[3, 5, 6, 8, 10].map((sec) => {
@@ -2134,6 +2520,7 @@ export const AutoProducePage: React.FC = () => {
                         }
                         try {
                           const res = await narralumeApi.autoRemediateProject(project.id);
+                          await selectProject(project.id);
                           const jobs = Array.isArray(res.retuned_jobs) ? res.retuned_jobs.length : 0;
                           const locked = Array.isArray(res.skipped_human_locked) ? res.skipped_human_locked.length : 0;
                           setToast(`自动质控闭环完成：自动调参重拍 ${jobs} 镜（跳过人工锁定 ${locked} 镜）`, 'success');
@@ -2194,6 +2581,7 @@ export const AutoProducePage: React.FC = () => {
                           }
                           try {
                             const merged = await narralumeApi.renderMergeChapters(project.id);
+                            await selectProject(project.id);
                             setToast(`已完成多章节分段渲染并合流母版（章节数 ${String(merged.chapters_rendered ?? merged.total_chapters ?? 1)}）`, 'success');
                           } catch (err) {
                             setToast(`章节合流渲染失败：${formatApiError(err)}`, 'error');
@@ -2230,6 +2618,7 @@ export const AutoProducePage: React.FC = () => {
                             }
                             try {
                               const sel = await narralumeApi.autoSelectBestTake(project.id, tid);
+                              await selectProject(project.id);
                               setToast(`自动去重评分选片完成（去重 ${sel.duplicates_removed}）：${sel.rationale}`, 'success');
                             } catch (err) {
                               setToast(`候选去重选片失败：${formatApiError(err)}`, 'error');
@@ -2421,6 +2810,19 @@ export const AutoProducePage: React.FC = () => {
               : run?.outputs?.download_url || activePreviewShot?.preview_url
           }
           progressPct={run ? realProgressPct : null}
+          rationale={`策略：${String(project.settings.generation_resolution_mode || 'fast_draft_then_upscale') === 'fast_draft_then_upscale' ? '极速草稿+后期超分' : '标准生成'} · 已锁定 ${lockedCount} 镜受保护，随时可暂停或原地修改`}
+          capabilities={[
+            aiBrainReady ? '在线 AI 编剧/分镜' : '流程编排引擎',
+            videoWorkersOnline > 0 ? `本地主力算力 ×${videoWorkersOnline}` : '算力队列排队',
+            '自动视觉质检',
+          ]}
+          deliverablesSummary={`分镜 ${shots.length} 镜 · 已出片 ${generatedShotsCount} 镜`}
+          qcSummary={
+            projectJobs.some((j) => String(j.state || '').toLowerCase() === 'failed')
+              ? `${projectJobs.filter((j) => String(j.state || '').toLowerCase() === 'failed').length} 项待返工重试`
+              : `${qualityChecks.filter((q) => ['PASS', 'PASSED'].includes(String(q.status || '').toUpperCase())).length}/${qualityChecks.length} 项质检通过`
+          }
+          nextStep={humanizePipelineText(steps.find((s) => s.state !== 'SUCCEEDED')?.title || '合成导出母版')}
           isRunning={isActivelyRunning}
           isPaused={isPaused}
           isWaitingApproval={isWaitingApproval}

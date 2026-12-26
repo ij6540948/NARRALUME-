@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from adapters.cognition_router import invoke_cognition_json, probe_provider_capabilities
+from adapters.cognition_router import invoke_cognition_json, is_live_cognition_available, probe_provider_capabilities
 from adapters.director_graph import build_handoff_envelope
 from adapters.route_admission import allowed_amd_aux_tasks, allowed_pools_for_task, load_route_policy
 
@@ -30,6 +30,24 @@ from ..models import (
 )
 
 router = APIRouter(prefix="/api/v3", tags=["v3-cluster-cognition"])
+
+
+def _get_active_cluster_policy(db: Session) -> dict[str, Any]:
+    rec = db.scalar(
+        select(ClusterPolicyModel)
+        .where(ClusterPolicyModel.applied.is_(True))
+        .order_by(ClusterPolicyModel.revision.desc(), ClusterPolicyModel.created_at.desc())
+    )
+    if rec is None:
+        return {"policy_id": None, "revision": 1, "policy_data": {}, "preview_id": None, "applied": False, "created_at": None}
+    return {
+        "policy_id": rec.id,
+        "revision": int(rec.revision or 1),
+        "policy_data": dict(rec.policy_data or {}),
+        "preview_id": rec.preview_id,
+        "applied": bool(rec.applied),
+        "created_at": rec.created_at.isoformat() if rec.created_at else None,
+    }
 
 
 # 50. GET /api/v3/cluster/pools
@@ -87,7 +105,12 @@ def get_cluster_pools(db: Session = Depends(get_db)):
                 "hold_reason": None if pool_workers else f"WAITING_DEVICE: 尚未连入 {pid} 硬件节点",
             }
         )
-    return {"version": policy.get("version"), "pools": pools_out}
+    return {"version": policy.get("version"), "pools": pools_out, "active_policy": _get_active_cluster_policy(db)}
+
+
+@router.get("/cluster/policies/current")
+def get_current_cluster_policy(db: Session = Depends(get_db)):
+    return {**_get_active_cluster_policy(db), "route_policy_version": load_route_policy().get("version")}
 
 
 # 51. POST /api/v3/cluster/qualifications
@@ -134,7 +157,7 @@ def register_qualification(req: QualificationReq, db: Session = Depends(get_db))
 
 # 52. POST /api/v3/cluster/policies/preview
 class PolicyPreviewReq(BaseModel):
-    policy_revision: int = 1
+    policy_revision: int | None = None
     change: dict[str, Any] = Field(default_factory=dict)
     estimated_workload: dict[str, Any] = Field(default_factory=dict)
 
@@ -146,12 +169,15 @@ def preview_cluster_policy(req: PolicyPreviewReq, db: Session = Depends(get_db))
         violations.append("严禁将视频生成路由至 RTX 3050 8GB")
     if req.change.get("allow_asr_on_50xx"):
         violations.append("严禁将 ASR/OCR/代理等杂活路由至 6×16GB RTX 50 系主力池")
+    cur_rev = int(_get_active_cluster_policy(db)["revision"])
+    base_rev = int(req.policy_revision) if req.policy_revision is not None else cur_rev
     preview_id = str(uuid.uuid4())
-    rec = ClusterPolicyModel(revision=req.policy_revision, policy_data=req.change, preview_id=preview_id, applied=False)
+    rec = ClusterPolicyModel(revision=base_rev, policy_data=req.change, preview_id=preview_id, applied=False)
     db.add(rec)
     db.commit()
     return {
         "preview_id": preview_id,
+        "policy_revision": base_rev,
         "impact": {"affected_pools": list(req.change.keys()), "estimated_workload": req.estimated_workload},
         "violations": violations,
         "required_approval": "operator_approval_required",
@@ -171,14 +197,26 @@ def apply_cluster_policy(req: PolicyApplyReq, db: Session = Depends(get_db)):
     rec = db.scalar(select(ClusterPolicyModel).where(ClusterPolicyModel.preview_id == req.preview_id))
     if not rec:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "策略预览不存在"})
+    cur_rev = int(_get_active_cluster_policy(db)["revision"])
+    if rec.applied or req.expected_revision != cur_rev or req.expected_revision != int(rec.revision or 1):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "revision_conflict",
+                "message": "集群策略版本冲突，请刷新当前策略并重新预览后再应用",
+                "expected_revision": req.expected_revision,
+                "current_revision": cur_rev,
+                "preview_revision": int(rec.revision or 1),
+            },
+        )
     if not req.operator_approval:
         return {"new_revision": rec.revision, "queued_or_denied": "denied"}
     if rec.policy_data.get("allow_video_on_3050") or rec.policy_data.get("allow_asr_on_50xx"):
         raise HTTPException(status_code=422, detail={"code": "policy_violation", "message": "违反硬件隔离红线，拒绝应用"})
-    rec.revision += 1
+    rec.revision = cur_rev + 1
     rec.applied = True
     db.commit()
-    return {"new_revision": rec.revision, "queued_or_denied": "applied"}
+    return {"new_revision": rec.revision, "queued_or_denied": "applied", "active_policy": _get_active_cluster_policy(db)}
 
 
 # 54. GET /api/v3/providers
@@ -186,7 +224,7 @@ def apply_cluster_policy(req: PolicyApplyReq, db: Session = Depends(get_db)):
 def get_providers(db: Session = Depends(get_db)):
     conns = db.scalars(select(ProviderConnectionModel).where(ProviderConnectionModel.active.is_(True))).all()
     active = conns[0] if conns else None
-    probed = probe_provider_capabilities(active.provider_id if active else None)
+    probed = probe_provider_capabilities(active.provider_id if active else None, db=db)
     return {
         "active_provider_or_null": (
             {
@@ -225,7 +263,7 @@ def connect_provider(req: ProviderConnectReq, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=409, detail={"code": "single_subscription_conflict", "message": "系统仅允许一个激活的单订阅，请先切换或断开现有连接"})
     exp = datetime.now(timezone.utc) + timedelta(days=30)
-    probed = probe_provider_capabilities(req.provider_id)
+    probed = probe_provider_capabilities(req.provider_id, db=db)
     conn = ProviderConnectionModel(
         provider_id=req.provider_id,
         official_flow_id=req.official_flow_id,
@@ -330,14 +368,39 @@ def create_cognition_task(req: CognitionTaskReq, db: Session = Depends(get_db)):
 
     # Attempt real execution via authorized single-subscription CLI / Multi-Account Vault / local LLM when not forced manual
     if not req.force_manual_handoff:
+        from adapters.agent_registry import _all_role_specs, run_specialist_agent
         from ..helpers import resolve_active_cognition_provider
 
-        active_dict = resolve_active_cognition_provider(db, role=req.role)
-        probed = probe_provider_capabilities(active_conn.provider_id if active_conn else None)
+        role_alias = {
+            "director.plan": "director",
+            "script.generate": "scriptwriter",
+            "script.adapt": "adaptation",
+            "storyboard.plan": "storyboard",
+            "quality.semantic": "qc_inspector",
+            "take.critic": "take_critic",
+            "workflow.architect": "workflow_architect",
+        }
+        eff_role = role_alias.get(req.role, req.role)
+        active_dict = resolve_active_cognition_provider(db, role=eff_role)
+        probed = probe_provider_capabilities(active_conn.provider_id if active_conn else None, db=db)
         has_vault_key = bool((active_dict or {}).get("account_credentials", {}).get("api_key"))
-        if probed["live_llm_available"] or has_vault_key:
-            sys_p = f"你是叙光 NARRALUME 单订阅认知执行器（角色：{req.role}）。请严格按 {req.schema_id} 结构输出完整合法 JSON。"
-            exec_res = invoke_cognition_json(sys_p, req.prompt or f"执行 {req.role}", active_provider=active_dict)
+        if is_live_cognition_available(active_dict, db=db) or probed["live_llm_available"] or has_vault_key:
+            proj_ctx = db.get(ProjectModel, req.project_id)
+            proj_settings = (proj_ctx.settings if proj_ctx else None) or {}
+            if eff_role in _all_role_specs():
+                exec_res = run_specialist_agent(
+                    eff_role,
+                    req.prompt or f"执行 {req.role}",
+                    db=db,
+                    active_provider=active_dict,
+                    market=str(proj_settings.get("market") or "CN"),
+                    genre=str(proj_settings.get("genre") or "") or None,
+                    extra_rules=f"请严格按 {req.schema_id} 结构输出完整合法 JSON。",
+                    validator=lambda d: validate_domain_def(req.schema_id, d),
+                )
+            else:
+                sys_p = f"你是叙光 NARRALUME 单订阅认知执行器（角色：{req.role}）。请严格按 {req.schema_id} 结构输出完整合法 JSON。"
+                exec_res = invoke_cognition_json(sys_p, req.prompt or f"执行 {req.role}", active_provider=active_dict, task_role=req.role)
             if exec_res["ok"] and isinstance(exec_res["data"], dict):
                 errs = validate_domain_def(req.schema_id, exec_res["data"])
                 if not errs:
@@ -446,7 +509,7 @@ def get_cognition_role_routing():
 
     return {
         "routing": load_cognition_role_routing(),
-        "allowed_values": ["auto", "google_gemini", "anthropic_claude", "openai_codex"],
+        "allowed_values": ["auto", "google_gemini", "anthropic_claude", "openai_codex", "openai_compatible", "ollama"],
     }
 
 
@@ -454,7 +517,7 @@ def get_cognition_role_routing():
 def patch_cognition_role_routing(req: RoleRoutingPatchReq):
     from ..helpers import save_cognition_role_routing
 
-    allowed = {"auto", "google_gemini", "anthropic_claude", "openai_codex"}
+    allowed = {"auto", "google_gemini", "anthropic_claude", "openai_codex", "openai_compatible", "ollama"}
     clean = {k: v for k, v in req.routing.items() if v in allowed}
     return {"routing": save_cognition_role_routing(clean), "updated_keys": list(clean.keys())}
 
@@ -626,12 +689,15 @@ def workstation_specialist_assist(req: WorkstationAssistReq, db: Session = Depen
 
     clean_user_prompt = _scrub_assist_text(req.prompt, display_title) or f"请从「{profile['title']}」视角给出针对当前工位的专业诊断与可执行建议"
     enriched_prompt = "\n".join(ctx_lines) + f"\n\n创作者需求：{clean_user_prompt}"
-    market = str(safe_ctx.get("market") or "CN")
+    market = str(safe_ctx.get("market") or ((proj.settings or {}).get("market") if proj is not None else None) or "CN")
+    genre = str(safe_ctx.get("genre") or ((proj.settings or {}).get("genre") if proj is not None else None) or (series.genre if series is not None else None) or "") or None
     extra_rules = (
         "请在满足本岗位结构字段的基础上，附带 `summary`（通俗自然中文结论，绝不含裸 UUID 或 JSON 代码块）"
         "与 `suggestions`（3-5 条可直接执行的中文建议列表）。"
     )
-    res = run_specialist_agent(req.role, enriched_prompt, db=db, market=market, extra_rules=extra_rules)
+    if req.role == "prompt_engineer":
+        extra_rules += " 同时必须返回 `optimized_prompt`（精修后的完整画面提示词）与 `negative_prompt`（反向排除伪影提示词）字段。"
+    res = run_specialist_agent(req.role, enriched_prompt, db=db, market=market, genre=genre, extra_rules=extra_rules)
     route_source = str(res.get("route_source") or "")
     is_live_llm = bool(res.get("ok") and isinstance(res.get("data"), dict) and route_source.startswith(("official_cli:", "litellm:", "local_llm:")))
     mode = "live_llm" if is_live_llm else "local_template_fallback"

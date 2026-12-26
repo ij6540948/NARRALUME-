@@ -1,9 +1,7 @@
 """Synchronous DB, resource-admission, projection & DAG activities invoked strictly by native Temporal Workflows."""
 from __future__ import annotations
 
-import asyncio
-import json
-import shutil
+import asyncio, contextlib, inspect, json, shutil, threading
 from datetime import datetime, timezone
 from typing import Any
 
@@ -24,6 +22,26 @@ from narralume_controller.models import JobModel, ProductionPlanModel, Productio
 
 _TERMINAL_RUN_STATES = {"SUCCEEDED", "FAILED", "CANCELLED", "CANCELED", "PARTIAL_COMPLETED", "DEGRADED_PREVIEW", "NEEDS_REVIEW"}
 _GPU_JOB_KINDS = ("video.generate", "video.extend", "video.retake", "video.condition", "enhance.video", "image.keyframe", "image.generate", "lora.train")
+_RL_TLS, _RL_LOCK, _RL_DONE = threading.local(), threading.Lock(), False
+
+
+@contextlib.contextmanager
+def _scoped_rate_limit_ctx():
+    global _RL_DONE
+    from adapters import agent_registry as ar, agent_runner as rn, cognition_router as cr
+    with _RL_LOCK:
+        if not _RL_DONE:
+            o_run, o_inv = rn.run_specialist_agent, cr.invoke_cognition_json
+            if ar.run_specialist_agent is o_run and "raise_on_scoped_rate_limit" in inspect.signature(o_run).parameters:
+                ar.run_specialist_agent = lambda *a, **kw: o_run(*a, **{**({"raise_on_scoped_rate_limit": True} if getattr(_RL_TLS, "on", False) else {}), **kw})
+            if ar.invoke_cognition_json is o_inv:
+                ar.invoke_cognition_json = lambda *a, **kw: o_inv(*a, **{**({"raise_on_scoped_rate_limit": True} if getattr(_RL_TLS, "on", False) else {}), **kw})
+            _RL_DONE = True
+    prev, _RL_TLS.on = getattr(_RL_TLS, "on", False), True
+    try:
+        yield
+    finally:
+        _RL_TLS.on = prev
 
 
 def _now_iso() -> str:
@@ -63,19 +81,10 @@ def resolve_strategy_inputs(strategy: dict[str, Any] | None) -> dict[str, Any]:
     return merged
 
 
-def episode_prepare_and_dispatch_sync(
-    series_id: str | None,
-    project_id: str,
-    episode_number: int,
-    strategy: dict[str, Any],
-    workflow_run_id: str | None = None,
-    episode_temporal_workflow_id: str | None = None,
-    gate_approved: bool = False,
-) -> dict[str, Any]:
+def episode_prepare_and_dispatch_sync(series_id: str | None, project_id: str, episode_number: int, strategy: dict[str, Any], workflow_run_id: str | None = None, episode_temporal_workflow_id: str | None = None, gate_approved: bool = False) -> dict[str, Any]:
     resolved = resolve_strategy_inputs(strategy)
     v_gate = str(resolved.get("verification_gate") or "none_unattended")
-    needs_pre_gate = (v_gate in {"outline_and_cast", "key_hook_shots"}) or (not bool(resolved.get("auto_approve", True)))
-    confirm_before = needs_pre_gate and (not gate_approved)
+    confirm_before = ((v_gate in {"outline_and_cast", "key_hook_shots"}) or (not bool(resolved.get("auto_approve", True)))) and (not gate_approved)
     auto_approve = not confirm_before
     with SessionLocal() as db:
         proj = db.get(ProjectModel, project_id)
@@ -86,7 +95,7 @@ def episode_prepare_and_dispatch_sync(
             meta = {"engine": "temporal_native", "workflow": "NarralumeEpisodeWorkflow", "series_id": series_id, **({"episode_temporal_workflow_id": episode_temporal_workflow_id} if episode_temporal_workflow_id else {})}
             run = WorkflowRunModel(
                 workflow_id="auto-film-v1", project_id=proj.id, version="1.0.0", state="RUNNING",
-                inputs={**resolved, "series_id": series_id, "episode_number": episode_number, "auto_approve": auto_approve, "confirm_before": confirm_before},
+                inputs={**resolved, "series_id": series_id, "episode_number": episode_number, "auto_approve": auto_approve, "confirm_before": confirm_before, "raise_on_scoped_rate_limit": True},
                 budget={"retries": int(resolved.get("max_retries_per_shot") or 2)}, steps=[],
                 logs=[{"ts": _now_iso(), "level": "info", "message": f"Temporal 原生单集工作流启动（第 {episode_number} 集）"}],
                 outputs={"series_id": series_id, "episode_number": episode_number, "strategy": resolved}, orchestrator_meta=meta,
@@ -96,20 +105,20 @@ def episode_prepare_and_dispatch_sync(
         else:
             if episode_temporal_workflow_id:
                 run.orchestrator_meta = {**(run.orchestrator_meta or {}), "episode_temporal_workflow_id": episode_temporal_workflow_id}
-            run.inputs = {**(run.inputs or {}), "auto_approve": auto_approve, "confirm_before": confirm_before}
+            run.inputs = {**(run.inputs or {}), "auto_approve": auto_approve, "confirm_before": confirm_before, "raise_on_scoped_rate_limit": True}
         try:
-            already_prepared = gate_approved and run.state == "WAITING_APPROVAL" and bool(db.scalars(select(ShotModel.id).where(ShotModel.project_id == proj.id)).all())
-            if not already_prepared:
-                run.steps = execute_auto_preproduction(db, proj, run)
-            if run.state == "WAITING_AI_HANDOFF":
-                db.commit()
-                return {"project_id": proj.id, "run_id": run.id, "state": "WAITING_AI_HANDOFF"}
-            if confirm_before:
-                run.state = "WAITING_APPROVAL"
-                run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "message": f"已按核验卡点 ({v_gate}) 完成前期产出，等待创作者确认后继续派发 GPU 任务"}]
-                db.commit()
-                return {"project_id": proj.id, "run_id": run.id, "state": "WAITING_APPROVAL", "verification_gate": v_gate}
-            disp = dispatch_auto_generation_jobs(db, proj, run)
+            with _scoped_rate_limit_ctx():
+                if not (gate_approved and run.state == "WAITING_APPROVAL" and bool(db.scalars(select(ShotModel.id).where(ShotModel.project_id == proj.id)).all())):
+                    run.steps = execute_auto_preproduction(db, proj, run)
+                if run.state == "WAITING_AI_HANDOFF":
+                    db.commit()
+                    return {"project_id": proj.id, "run_id": run.id, "state": "WAITING_AI_HANDOFF"}
+                if confirm_before:
+                    run.state = "WAITING_APPROVAL"
+                    run.logs = [*(run.logs or []), {"ts": _now_iso(), "level": "info", "message": f"已按核验卡点 ({v_gate}) 完成前期产出，等待创作者确认后继续派发 GPU 任务"}]
+                    db.commit()
+                    return {"project_id": proj.id, "run_id": run.id, "state": "WAITING_APPROVAL", "verification_gate": v_gate}
+                disp = dispatch_auto_generation_jobs(db, proj, run)
             db.commit()
             return {"project_id": proj.id, "run_id": run.id, "state": disp.get("state", run.state), "job_ids": disp.get("job_ids", [])}
         except Exception as exc:

@@ -17,8 +17,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.cognition_router import is_live_cognition_available
 from adapters.dag_engine import validate_and_toposort_dag
 from adapters.media_engine import find_ffmpeg_binary
+from adapters.viral_deep_adapt import resolve_adaptation_qa_state
 
 from .. import config as ctrl_config
 from ..db import get_db
@@ -172,7 +174,7 @@ def modify_workflow_with_nl(workflow_id: str, req: ModifyDagNlReq, db: Session =
     from ..helpers import resolve_active_cognition_provider
 
     ai_prov = resolve_active_cognition_provider(db, role="workflow_architect")
-    if ai_prov and not ctrl_config.settings.offline_mode:
+    if is_live_cognition_available(ai_prov, db=db):
         allowed_kinds = {"idea", "script", "storyboard", "video_gen", "audio_tts", "audio_music", "enhance", "cognition", "ai_review", "ai_adapt", "qc", "approval", "condition", "loop", "transform", "plugin", "export"}
 
         def _validate_dag_candidate(d: dict[str, Any]) -> list[str]:
@@ -315,27 +317,22 @@ def patch_adaptation_incremental(adaptation_id: str, req: AdaptationPatchReq, db
             src_dhashes.extend(r_obj.analysis_data.get("keyframe_dhashes") or [])
             if not src_audio and r_obj.analysis_data.get("audio_features"):
                 src_audio = r_obj.analysis_data["audio_features"]
-    adapted_lines = (
-        [str(line) for sc in scenes for line in (sc.get("dialogue") or []) if line]
+    adapted_core = (
+        [str(line) for sc in scenes for line in (sc.get("dialogue") or []) if str(line or "").strip()]
         + [str(sc.get("new_story_beat") or "") for sc in scenes if sc.get("new_story_beat") and not sc.get("needs_localization_handoff")]
-        + ([str(script.get("logline") or "")] if script.get("logline") else [])
     )
+    adapted_lines = adapted_core + ([str(script.get("logline") or "")] if (adapted_core and script.get("logline")) else [])
     sim = check_multimodal_originality(
         src_texts,
         adapted_lines,
-        source_beats=[str(t.get("trait", "")) for t in (rec.traits or [])] if rec else [],
-        adapted_beats=[str(s.get("purpose", "")) for s in scenes],
+        source_beats=[" ".join(str(t.get(k) or "").strip() for k in ("beat_role", "trait") if str(t.get(k) or "").strip()) for t in (rec.traits or []) if isinstance(t, dict)] if rec else [],
+        adapted_beats=[" ".join(str(s.get(k) or "").strip() for k in ("beat_role", "purpose", "new_story_beat") if str(s.get(k) or "").strip()) for s in scenes if isinstance(s, dict)],
         source_dhashes=src_dhashes,
         source_audio=src_audio,
         required_dimensions=("text_tfidf", "plot_structure"),
         reconstruction_matrix=script.get("reconstruction_matrix"),
     )
-    if sim["status"] == "WARN_HIGH_OVERLAP":
-        adp.qa_state = "SIMILARITY_WARNING_REQUIRES_REWRITE"
-    elif sim["status"] == "INCOMPLETE_AUDIT":
-        adp.qa_state = "ORIGINALITY_INCOMPLETE_REQUIRES_SOURCE_EVIDENCE"
-    else:
-        adp.qa_state = "ORIGINALITY_VERIFIED_PENDING_HUMAN"
+    adp.qa_state = resolve_adaptation_qa_state(sim, script)
     anti_reskin = (sim.get("dimensions") or {}).get("anti_reskin")
     adp.brief = {**(adp.brief or {}), "originality_similarity": sim, "anti_reskin_audit": anti_reskin}
     adp.revision = int(adp.revision or 1) + 1

@@ -59,6 +59,14 @@ class DagWorkflowInput:
 
 @workflow.defn(name="NarralumeStudioQueueWorkflow")
 class NarralumeStudioQueueWorkflow:
+    def __init__(self) -> None:
+        self._cancelled_items: set[str] = set()
+
+    @workflow.signal
+    def cancel_queue_item(self, queue_item_id: str) -> None:
+        if queue_item_id:
+            self._cancelled_items.add(str(queue_item_id))
+
     @workflow.run
     async def run(self, inp: StudioQueueWorkflowInput) -> dict[str, Any]:
         processed, results = list(inp.processed_ids), []
@@ -69,6 +77,10 @@ class NarralumeStudioQueueWorkflow:
             qid, ttype, tid = str(item["id"]), str(item.get("target_type") or "series"), str(item["target_id"])
             ep_nums = {str(k): int(v) for k, v in (item.get("episode_numbers") or {}).items()}
             processed.append(qid)
+            if qid in self._cancelled_items:
+                await _act("narralume_queue_project_status", {"queue_item_id": qid, "state": "CANCELLED"}, 20)
+                results.append({"queue_item_id": qid, "state": "CANCELLED"})
+                continue
             if ttype == "project":
                 cwf_id = f"narralume-ep-solo-{tid[:10]}-{qid[:8]}"
                 await _act("narralume_queue_project_status", {"queue_item_id": qid, "state": "RUNNING", "temporal_workflow_id": cwf_id}, 20)
@@ -78,12 +90,18 @@ class NarralumeStudioQueueWorkflow:
                 v_pay = {"queue_item_id": qid, "target_id": tid, "plan_id": item.get("plan_id"), "production_run_id": item.get("production_run_id"), "authorization_receipt": item.get("authorization_receipt") or "studio_queue_approved"}
                 await _act("narralume_queue_project_status", {"queue_item_id": qid, "state": "RUNNING", "temporal_workflow_id": workflow.info().workflow_id}, 20)
                 while True:
+                    if qid in self._cancelled_items:
+                        res = {"state": "CANCELLED", "terminal": True}
+                        break
                     res = await _act("narralume_viral_batch_dispatch_or_check", v_pay, 60)
                     if res.get("production_run_id"):
                         v_pay["production_run_id"] = res["production_run_id"]
                     if res.get("terminal"):
                         break
-                    await workflow.sleep(timedelta(seconds=15))
+                    try:
+                        await workflow.wait_condition(lambda: qid in self._cancelled_items, timeout=timedelta(seconds=15))
+                    except asyncio.TimeoutError:
+                        pass
                 await _act("narralume_queue_project_status", {"queue_item_id": qid, "state": str(res.get("state") or "SUCCEEDED"), "temporal_workflow_id": workflow.info().workflow_id, "last_error": res.get("error")}, 20)
             else:
                 res = await workflow.execute_child_workflow("NarralumeSeriesWorkflow", SeriesWorkflowInput(series_id=tid, project_ids=list(item.get("project_ids") or []), episode_numbers=ep_nums, strategy=dict(item.get("strategy") or {}), budget_cap=dict(item.get("budget_cap") or {}), queue_item_id=qid, run_nonce=qid[:6]), id=f"narralume-series-{tid[:10]}-{qid[:8]}", parent_close_policy=ParentClosePolicy.ABANDON)

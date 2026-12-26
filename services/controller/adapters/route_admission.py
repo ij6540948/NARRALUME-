@@ -106,6 +106,8 @@ def allowed_amd_aux_tasks() -> set[str]:
 
 
 def allowed_pools_for_task(task_kind: str) -> list[str]:
+    if task_kind == "lora.train":
+        return ["video"]
     policy = load_route_policy()
     pools = list(policy.get("concrete_task_routes", {}).get(task_kind, []))
     amd_tasks = allowed_amd_aux_tasks()
@@ -134,6 +136,26 @@ def check_admission(
     if _GUARD_MOD is None:
         raise RuntimeError("route_guard.py missing; refusing unguarded hardware admission")
     ts = now or datetime.now(timezone.utc)
+    if str(job.get("kind") or "") == "lora.train":
+        if worker.get("pool") != "video":
+            raise ValueError("lora.train must use main video pool")
+        mapped_job = {**job, "kind": "image.generate"}
+        mapped_qualified: dict[str, set[tuple[str, str, str, str]]] = {
+            gpu_uuid: {
+                (cap_pool, "image.generate" if cap_kind == "lora.train" else cap_kind, wf_sha, m_sha)
+                for cap_pool, cap_kind, wf_sha, m_sha in caps
+            }
+            for gpu_uuid, caps in qualified.items()
+        }
+        res = _GUARD_MOD.admit(
+            job=mapped_job,
+            worker=worker,
+            qualified=mapped_qualified,
+            active_leases=active_leases,
+            approval=approval,
+            now=ts,
+        )
+        return {**res, "kind": "lora.train"}
     if worker.get("pool") == "aux_amd":
         kind = str(job.get("kind") or "")
         if kind not in allowed_amd_aux_tasks():

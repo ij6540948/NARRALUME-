@@ -125,7 +125,7 @@ function loadRadarBudget(): { enabled: boolean; capUsd: number; provider: string
 export const SettingsComputePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { theme, toggleTheme, uiScale, setUiScale, backendOnline, hardwareNotice, projects, setToast } = useStudioStore();
+  const { theme, toggleTheme, uiScale, setUiScale, backendOnline, hardwareNotice, projects, setToast, bootstrap } = useStudioStore();
   const validTabs: SettingsSectionTab[] = ['general', 'ai', 'models', 'cluster', 'system'];
   const rawTab = searchParams.get('tab');
   const qTab = (
@@ -449,6 +449,31 @@ export const SettingsComputePage: React.FC = () => {
     const fail = (label: string) => () =>
       setLoadFailures((prev) => (prev.includes(label) ? prev : [...prev, label]));
     narralumeApi.getClusterPools().then((r) => { setPools((r.pools as Array<Record<string, unknown>>) || []); ok('算力池')(); }).catch(fail('算力池'));
+    narralumeApi
+      .getClusterPolicy()
+      .then((p) => {
+        const rev = Number(p.revision);
+        if (Number.isFinite(rev) && rev >= 1) setClusterPolicyRevision(rev);
+        const pd = (p.policy_data && typeof p.policy_data === 'object' ? p.policy_data : p) as Record<string, unknown>;
+        const maxTemp = Number(pd.max_gpu_temp_c);
+        if (Number.isFinite(maxTemp) && maxTemp >= 50 && maxTemp <= 95) {
+          setClusterMaxTempC(Math.round(maxTemp));
+        }
+        if (Array.isArray(pd.paused_pools)) {
+          const nextPaused = pd.paused_pools.map((x) => String(x)).filter(Boolean);
+          setPausedPools(nextPaused);
+          if (p.applied) {
+            const effTemp = Number.isFinite(maxTemp) && maxTemp >= 50 && maxTemp <= 95 ? Math.round(maxTemp) : 82;
+            const pausedDesc =
+              nextPaused.length > 0
+                ? `已暂停算力池：${nextPaused.map((id) => WORKER_POOL_LABELS[id] || id).join('、')}`
+                : '全部算力池正常接单';
+            setClusterPolicyStatus(`当前生效策略（v${Number.isFinite(rev) && rev >= 1 ? rev : 1}）：显卡温控上限 ${effTemp}°C · ${pausedDesc}`);
+          }
+        }
+        ok('算力温控策略')();
+      })
+      .catch(fail('算力温控策略'));
     narralumeApi.getCluster().then((r) => { setLiveWorkers((r.workers as Array<Record<string, unknown>>) || []); ok('在线算力节点')(); }).catch(fail('在线算力节点'));
     narralumeApi
       .listGpuQualifications()
@@ -571,6 +596,10 @@ export const SettingsComputePage: React.FC = () => {
     try {
       const res = await narralumeApi.connectProvider(providerInput, ['director.plan', 'script.adapt', 'quality.semantic']);
       setActiveProvider({ connection_id: res.connection_id, provider_id: providerInput, state: res.pending_or_ready });
+      if (res.probed && typeof res.probed === 'object') {
+        setProbedCognition(res.probed as Record<string, unknown>);
+      }
+      await bootstrap();
       setToast('已激活 AI 智能大脑连接');
     } catch (err) {
       setToast(`连接提示：${formatApiError(err)}`);
@@ -583,6 +612,13 @@ export const SettingsComputePage: React.FC = () => {
         await narralumeApi.disconnectProvider(String(activeProvider.connection_id));
       }
       setActiveProvider(null);
+      if (backendOnline) {
+        await bootstrap();
+        const refreshed = await narralumeApi.getProviders().catch(() => null);
+        if (refreshed?.probed && typeof refreshed.probed === 'object') {
+          setProbedCognition(refreshed.probed as Record<string, unknown>);
+        }
+      }
       setToast('已断开当前 AI 订阅连接', 'success');
     } catch (err) {
       setToast(`断开 AI 订阅连接失败：${formatApiError(err)}`, 'error');
@@ -718,6 +754,13 @@ export const SettingsComputePage: React.FC = () => {
       const msg = `应用算力策略失败：${formatApiError(err)}`;
       setClusterPolicyStatus(msg);
       setToast(msg);
+      narralumeApi
+        .getClusterPolicy()
+        .then((p) => {
+          const rev = Number(p.revision);
+          if (Number.isFinite(rev) && rev >= 1) setClusterPolicyRevision(rev);
+        })
+        .catch(() => {});
     } finally {
       setClusterPolicyBusy(false);
     }

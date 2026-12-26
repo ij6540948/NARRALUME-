@@ -155,6 +155,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
   const [analysisText, setAnalysisText] = useState<string | null>(null);
 
   // Editable object fields (Character / Prop / Scene / Style)
+  const [appearanceDraft, setAppearanceDraft] = useState('');
   const [wardrobeDraft, setWardrobeDraft] = useState('');
   const [voiceProfile, setVoiceProfile] = useState<string>('cool_female');
   const [expressionDraft, setExpressionDraft] = useState<string>('克制平静');
@@ -199,6 +200,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
       if (seed) {
         setPackRecord(seed);
         const attrs = (seed.attributes || {}) as Record<string, unknown>;
+        setAppearanceDraft(String(attrs.appearance || ''));
         setWardrobeDraft(String(attrs.costume || seed.description || ''));
         setVoiceProfile(String(attrs.voice_profile || 'cool_female'));
         setExpressionDraft(String(attrs.default_expression || '克制平静'));
@@ -212,12 +214,18 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
 
     if (selectedStudioObject.kind === 'character_bible') {
       setPackRecord(null);
-      setWardrobeDraft(
-        [selectedStudioObject.appearance, selectedStudioObject.costume].filter(Boolean).join('；'),
-      );
+      setAppearanceDraft(selectedStudioObject.appearance || '');
+      setWardrobeDraft(selectedStudioObject.costume || '');
       setVoiceProfile(selectedStudioObject.voice || 'cool_female');
       setExpressionDraft(selectedStudioObject.expression || '克制平静');
-      setConsistencyWeight(1.0);
+      const existingChars = Array.isArray((currentProject?.settings as Record<string, unknown> | undefined)?.characters)
+        ? ((currentProject?.settings as Record<string, unknown>).characters as Array<Record<string, unknown>>)
+        : [];
+      const matchedChar = existingChars.find(
+        (c) => String(c.id || c.name || '') === selectedStudioObject.id || String(c.name || '') === selectedStudioObject.name,
+      );
+      const w = Number(matchedChar?.consistency_weight ?? 1.0);
+      setConsistencyWeight(Number.isFinite(w) ? Math.min(1.5, Math.max(0.4, w)) : 1.0);
       return;
     }
 
@@ -239,6 +247,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
         if (found) {
           setPackRecord(found);
           const attrs = (found.attributes || {}) as Record<string, unknown>;
+          setAppearanceDraft(String(attrs.appearance || ''));
           setWardrobeDraft(String(attrs.costume || found.description || ''));
           setVoiceProfile(String(attrs.voice_profile || 'cool_female'));
           setExpressionDraft(String(attrs.default_expression || '克制平静'));
@@ -296,14 +305,14 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
   const buildCharacterPrompt = (mode: 'image' | 'video' | 'wardrobe' | 'digital_human'): string => {
     const objName = selectedStudioObject.kind === 'shot' ? selectedStudioObject.title : selectedStudioObject.name;
     const mention = isPack ? `@[${objName}](${selectedStudioObject.id})` : objName;
-    const look = wardrobeDraft.trim();
+    const look = [appearanceDraft.trim(), wardrobeDraft.trim()].filter(Boolean).join('，');
     const expr = expressionDraft.trim();
     const mood = sceneMood.trim();
     if (mode === 'digital_human') {
       return `${mention}${look ? `，${look}` : ''}${expr ? `，神情${expr}` : ''}，声线偏向${voiceLabel}，正对镜头自然口播表达`;
     }
     if (mode === 'wardrobe') {
-      return `${mention} 人物保持面部一致，更换服装造型为：${look || '质感电影风衣造型'}${expr ? `，神情${expr}` : ''}`;
+      return `${mention} 人物保持面部一致，更换服装造型为：${wardrobeDraft.trim() || look || '质感电影风衣造型'}${expr ? `，神情${expr}` : ''}`;
     }
     if (mode === 'video') {
       return `${mention}${look ? `，${look}` : ''}${expr && isCharacterObj ? `，神情${expr}` : ''}${mood ? `，${mood}` : ''}，电影级动态镜头与连贯外观锁定`;
@@ -358,7 +367,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
   };
 
   const persistCharacterBiblePatch = async (
-    next: { costume?: string; voice?: string; expression?: string },
+    next: { appearance?: string; costume?: string; voice?: string; expression?: string; consistency_weight?: number },
     successMsg: string,
   ) => {
     if (!isCharBible || !currentProject) return;
@@ -368,31 +377,70 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
         ? ((currentProject.settings as Record<string, unknown>).characters as Array<Record<string, unknown>>)
         : [];
       let matched = false;
+      let matchedDbId = '';
       const updated = existing.map((c) => {
         const cid = String(c.id || c.name || '');
         if (cid !== selectedStudioObject.id && String(c.name || '') !== selectedStudioObject.name) return c;
         matched = true;
+        if (typeof c.id === 'string' && c.id && c.id !== selectedStudioObject.name && !c.id.startsWith('local-')) {
+          matchedDbId = c.id;
+        }
         return {
           ...c,
+          ...(next.appearance !== undefined ? { appearance: next.appearance } : {}),
           ...(next.costume !== undefined ? { costume: next.costume } : {}),
           ...(next.voice !== undefined ? { voice: next.voice } : {}),
           ...(next.expression !== undefined ? { expression: next.expression } : {}),
+          ...(next.consistency_weight !== undefined ? { consistency_weight: next.consistency_weight } : {}),
         };
       });
+      const resolvedAppearance = next.appearance ?? selectedStudioObject.appearance ?? '';
+      const resolvedCostume = next.costume ?? selectedStudioObject.costume ?? '';
+      const resolvedVoice = next.voice ?? selectedStudioObject.voice ?? voiceProfile;
+      const resolvedExpr = next.expression ?? selectedStudioObject.expression ?? expressionDraft;
+      const resolvedWeight = next.consistency_weight ?? Number(consistencyWeight.toFixed(2));
       if (!matched) {
         updated.push({
           id: selectedStudioObject.id || selectedStudioObject.name,
           name: selectedStudioObject.name,
           role: selectedStudioObject.role || '角色',
-          appearance: selectedStudioObject.appearance || '',
-          costume: next.costume ?? selectedStudioObject.costume ?? '',
-          voice: next.voice ?? selectedStudioObject.voice ?? voiceProfile,
-          expression: next.expression ?? selectedStudioObject.expression ?? expressionDraft,
+          appearance: resolvedAppearance,
+          costume: resolvedCostume,
+          voice: resolvedVoice,
+          expression: resolvedExpr,
+          consistency_weight: resolvedWeight,
         });
       }
       await updateProjectSettings(currentProject.id, { characters: updated });
+      const candidateDbId =
+        matchedDbId ||
+        (selectedStudioObject.id &&
+        selectedStudioObject.id !== selectedStudioObject.name &&
+        !selectedStudioObject.id.startsWith('local-') &&
+        !selectedStudioObject.id.startsWith('char-draft-')
+          ? selectedStudioObject.id
+          : '');
+      if (backendOnline && candidateDbId) {
+        try {
+          await narralumeApi.updateCharacter(candidateDbId, {
+            name: selectedStudioObject.name,
+            role: selectedStudioObject.role || '角色',
+            appearance: resolvedAppearance,
+            costume: resolvedCostume,
+            voice_profile: {
+              preset: resolvedVoice,
+              expression: resolvedExpr,
+              consistency_weight: resolvedWeight,
+            },
+          });
+          bumpStudioObjectsVersion();
+        } catch {
+          // Character may exist only in project.settings.characters rather than DB table
+        }
+      }
       inspectStudioObject({
         ...selectedStudioObject,
+        ...(next.appearance !== undefined ? { appearance: next.appearance } : {}),
         ...(next.costume !== undefined ? { costume: next.costume } : {}),
         ...(next.voice !== undefined ? { voice: next.voice } : {}),
         ...(next.expression !== undefined ? { expression: next.expression } : {}),
@@ -402,6 +450,29 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
       setToast(`更新角色圣经失败：${formatApiError(err)}`, 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const persistConsistencyWeight = async (nextVal: number) => {
+    const rounded = Number(Math.min(1.5, Math.max(0.4, nextVal)).toFixed(2));
+    setConsistencyWeight(rounded);
+    if (isPack) {
+      const nextWeights: Record<string, number> = { ...(packRecord?.ref_weights || {}) };
+      for (const aid of refAssetIds) {
+        nextWeights[aid] = rounded;
+      }
+      await persistPackPatch(
+        {
+          ref_weights: nextWeights,
+          attributes: { consistency_weight: rounded },
+        },
+        `已更新「${selectedStudioObject.name}」一致性锁定强度为 ${Math.round(rounded * 100)}%`,
+      );
+    } else if (isCharBible) {
+      await persistCharacterBiblePatch(
+        { consistency_weight: rounded },
+        `已更新角色「${selectedStudioObject.name}」一致性锁定强度为 ${Math.round(rounded * 100)}%`,
+      );
     }
   };
 
@@ -416,6 +487,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
           description: wardrobeDraft.trim(),
           ref_weights: nextWeights,
           attributes: {
+            appearance: appearanceDraft.trim(),
             costume: wardrobeDraft.trim(),
             voice_profile: voiceProfile,
             default_expression: expressionDraft,
@@ -427,8 +499,14 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
       );
     } else if (isCharBible) {
       await persistCharacterBiblePatch(
-        { costume: wardrobeDraft.trim(), voice: voiceProfile, expression: expressionDraft },
-        `已更新角色「${selectedStudioObject.name}」的造型、声线与表情`,
+        {
+          appearance: appearanceDraft.trim(),
+          costume: wardrobeDraft.trim(),
+          voice: voiceProfile,
+          expression: expressionDraft,
+          consistency_weight: Number(consistencyWeight.toFixed(2)),
+        },
+        `已更新角色「${selectedStudioObject.name}」的外貌、服装、声线与表情`,
       );
     }
   };
@@ -445,12 +523,13 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
         project_id: pid,
         pack_type: 'character',
         name: selectedStudioObject.name,
-        description: wardrobeDraft.trim() || selectedStudioObject.appearance || selectedStudioObject.role || '',
+        description: wardrobeDraft.trim() || appearanceDraft.trim() || selectedStudioObject.role || '',
         attributes: {
+          appearance: appearanceDraft.trim(),
           costume: wardrobeDraft.trim(),
           voice_profile: voiceProfile,
           default_expression: expressionDraft,
-          consistency_weight: consistencyWeight,
+          consistency_weight: Number(consistencyWeight.toFixed(2)),
         },
       });
       bumpStudioObjectsVersion();
@@ -809,7 +888,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
                       <button
                         key={wp.label}
                         type="button"
-                        onClick={() => setConsistencyWeight(wp.value)}
+                        onClick={() => void persistConsistencyWeight(wp.value)}
                         className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition ${
                           Math.abs(consistencyWeight - wp.value) < 0.15
                             ? 'bg-[var(--accent)] text-[var(--on-accent)]'
@@ -829,6 +908,7 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
                   defaultValue={1.0}
                   ariaLabel="一致性锁定强度"
                   onValueChange={setConsistencyWeight}
+                  onValueCommit={(val) => void persistConsistencyWeight(val)}
                 />
               </div>
             </section>
@@ -867,17 +947,33 @@ export const StudioObjectInspector: React.FC<StudioObjectInspectorProps> = ({ ov
                 )}
               </div>
 
-              <textarea
-                rows={2}
-                value={wardrobeDraft}
-                onChange={(e) => setWardrobeDraft(e.target.value)}
-                placeholder={
-                  isCharacterObj
-                    ? '描述发型、主服装与标志性配饰（如：黑长发、深炭色风衣、银色怀表）'
-                    : '补充该对象的关键视觉锚点，生成镜头时自动保持一致'
-                }
-                className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
-              />
+              {isCharacterObj && (
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium text-[var(--muted)]">外貌与五官特征</div>
+                  <textarea
+                    rows={2}
+                    value={appearanceDraft}
+                    onChange={(e) => setAppearanceDraft(e.target.value)}
+                    placeholder="描述年龄感、五官、发型与标志性体态特征（如：25岁女性、黑长直发、左眉淡疤）"
+                    className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1">
+                {isCharacterObj && <div className="text-[11px] font-medium text-[var(--muted)]">服装与随身配饰</div>}
+                <textarea
+                  rows={2}
+                  value={wardrobeDraft}
+                  onChange={(e) => setWardrobeDraft(e.target.value)}
+                  placeholder={
+                    isCharacterObj
+                      ? '描述主服装、材质色彩与标志性配饰（如：深炭色风衣、银色怀表）'
+                      : '补充该对象的关键视觉锚点，生成镜头时自动保持一致'
+                  }
+                  className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[12px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+                />
+              </div>
 
               <div className="flex flex-wrap gap-1">
                 {(isCharacterObj

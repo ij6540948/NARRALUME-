@@ -21,6 +21,7 @@ import {
   Image as ImageIcon,
   Info,
   Layers,
+  LogOut,
   Mic,
   Monitor,
   Moon,
@@ -52,7 +53,7 @@ import { StudioPopover } from './StudioControls';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatFriendlyJobError } from '@/lib/friendlyErrors';
 import { tUi } from '@/lib/i18n';
-import { useStudioStore, type UiScaleMode } from '@/store/useStudioStore';
+import { isBackendProjectId, useStudioStore, type UiScaleMode } from '@/store/useStudioStore';
 import type { CreationMode } from '@/lib/types';
 
 interface AppShellProps {
@@ -133,8 +134,10 @@ export const AppShell: React.FC<AppShellProps> = ({
     openStudioDrawer,
     closeStudioDrawer,
     closeObjectInspector,
+    bumpStudioObjectsVersion,
     openCopilot,
     liveAvailability,
+    selectProject,
     updateShot,
     bootstrap,
     projectHistoryStack,
@@ -157,6 +160,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [lanSessionRequired, setLanSessionRequired] = useState<boolean>(true);
   const [lanBoundHost, setLanBoundHost] = useState<string>('127.0.0.1');
   const [lanSessions, setLanSessions] = useState<Array<{ id: string; label: string; role: string; expires_at: string }>>([]);
+  const [lanMe, setLanMe] = useState<{ authenticated: boolean; role: string; can_write: boolean } | null>(null);
   const [lanBusy, setLanBusy] = useState(false);
   const [lanAuthNeeded, setLanAuthNeeded] = useState(false);
   const [lanTokenInput, setLanTokenInput] = useState('');
@@ -229,6 +233,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         window.history.replaceState({}, '', nextUrl);
         setLanAuthNeeded(false);
         setToast(`局域网设备已授权连接（${res.role === 'owner' ? '所有者控制' : '只读监看'}）`, 'success');
+        narralumeApi.getLanSessionMe().then(setLanMe).catch(() => {});
         bootstrap();
       })
       .catch((err) => setToast(`局域网授权令牌无效或已过期：${formatApiError(err)}`, 'error'));
@@ -253,10 +258,18 @@ export const AppShell: React.FC<AppShellProps> = ({
         if (typeof resolvedBindHost === 'string') setLanBoundHost(resolvedBindHost);
       })
       .catch(() => {});
+    narralumeApi
+      .getLanSessionMe()
+      .then((me) => setLanMe(me))
+      .catch(() => setLanMe(null));
   }, [backendOnline]);
 
   useEffect(() => {
     if (!workspaceMenuOpen || !backendOnline) return;
+    narralumeApi
+      .getLanSessionMe()
+      .then((me) => setLanMe(me))
+      .catch(() => {});
     narralumeApi
       .listLanSessions()
       .then((res) => setLanSessions((res.items || []).filter((s) => !s.revoked)))
@@ -269,6 +282,22 @@ export const AppShell: React.FC<AppShellProps> = ({
       })
       .catch(() => {});
   }, [workspaceMenuOpen, backendOnline]);
+
+  const handleLogoutLanSession = async () => {
+    if (!backendOnline || lanBusy) return;
+    setLanBusy(true);
+    try {
+      await narralumeApi.logoutLanSession();
+      setLanMe({ authenticated: false, role: 'anonymous', can_write: false });
+      setWorkspaceMenuOpen(false);
+      setLanAuthNeeded(true);
+      setToast('已退出当前局域网设备会话', 'success');
+    } catch (err) {
+      setToast(`退出局域网会话失败：${formatApiError(err)}`, 'error');
+    } finally {
+      setLanBusy(false);
+    }
+  };
 
   const handleIssueLanLink = async (role: 'owner' | 'viewer') => {
     if (!backendOnline || lanBusy) return;
@@ -360,8 +389,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         e.preventDefault();
         const modes: CreationMode[] = ['guided', 'assisted', 'manual', 'auto'];
         const nextMode = modes[Number(e.key) - 1];
-        setActiveMode(nextMode);
-        navigate(`/projects/${currentProjectId}/${nextMode}`);
+        handleModeSwitch(nextMode);
         return;
       }
       if (!isInput && e.key === '?') {
@@ -385,6 +413,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   useEffect(() => {
     if (!backendOnline) return;
     let active = true;
+    let projectRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const loadJobs = (force = false) => {
       if (!force && typeof document !== 'undefined' && document.hidden) return;
       narralumeApi
@@ -394,17 +423,33 @@ export const AppShell: React.FC<AppShellProps> = ({
         })
         .catch(() => {});
     };
+    const scheduleProjectSync = () => {
+      if (!active || projectRefreshTimer) return;
+      projectRefreshTimer = setTimeout(() => {
+        projectRefreshTimer = null;
+        if (!active) return;
+        const curPid = useStudioStore.getState().activeProjectId;
+        if (isBackendProjectId(curPid)) {
+          void selectProject(curPid);
+        }
+        bumpStudioObjectsVersion();
+      }, 280);
+    };
+
     loadJobs(true);
     const timer = window.setInterval(() => loadJobs(false), tasksOpen ? 4000 : 15000);
-    const onVis = () => {
-      if (!document.hidden) loadJobs(true);
-    };
-    document.addEventListener('visibilitychange', onVis);
     let es: EventSource | null = null;
-    if (tasksOpen) {
+    const closeSse = () => {
+      if (es) {
+        es.close();
+        es = null;
+      }
+    };
+    const openSse = () => {
+      if (!active || es || (typeof document !== 'undefined' && document.hidden)) return;
       try {
         const cursorQ = sseCursorRef.current > 0 ? `?cursor=${sseCursorRef.current}` : '';
-        es = new EventSource(`/api/v1/events${cursorQ}`);
+        const source = new EventSource(`/api/v1/events${cursorQ}`);
         const onSseEvent = (ev: Event) => {
           const msg = ev as MessageEvent;
           const evId = Number(msg.lastEventId || 0);
@@ -412,9 +457,22 @@ export const AppShell: React.FC<AppShellProps> = ({
             if (evId <= sseCursorRef.current) return;
             sseCursorRef.current = evId;
           }
-          if (active) loadJobs(true);
+          if (!active) return;
+          loadJobs(true);
+          const evType = ev.type;
+          if (
+            evType === 'job.committed' ||
+            evType === 'project.updated' ||
+            evType === 'reference_pack.created' ||
+            evType === 'reference_pack.updated' ||
+            evType === 'workflow.run.completed'
+          ) {
+            scheduleProjectSync();
+          } else if (typeof msg.data === 'string' && /(job\.committed|project\.updated|reference_pack\.created)/.test(msg.data)) {
+            scheduleProjectSync();
+          }
         };
-        es.addEventListener('heartbeat', (ev: Event) => {
+        source.addEventListener('heartbeat', (ev: Event) => {
           try {
             const parsed = JSON.parse((ev as MessageEvent).data || '{}') as { cursor?: number };
             if (typeof parsed.cursor === 'number' && parsed.cursor > sseCursorRef.current) {
@@ -424,7 +482,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             // ignore
           }
         });
-        es.onmessage = onSseEvent;
+        source.onmessage = onSseEvent;
         for (const evName of [
           'job.created',
           'job.updated',
@@ -432,24 +490,40 @@ export const AppShell: React.FC<AppShellProps> = ({
           'job.committed',
           'job.failed',
           'job.cancelled',
+          'project.updated',
+          'reference_pack.created',
+          'reference_pack.updated',
           'workflow.run.started',
           'workflow.run.completed',
           'workflow.dag.progressed',
           'worker.registered',
         ]) {
-          es.addEventListener(evName, onSseEvent);
+          source.addEventListener(evName, onSseEvent);
         }
+        es = source;
       } catch {
         // fallback polling
       }
-    }
+    };
+
+    openSse();
+    const onVis = () => {
+      if (document.hidden) {
+        closeSse();
+      } else {
+        loadJobs(true);
+        openSse();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       active = false;
       window.clearInterval(timer);
+      if (projectRefreshTimer) clearTimeout(projectRefreshTimer);
       document.removeEventListener('visibilitychange', onVis);
-      es?.close();
+      closeSse();
     };
-  }, [tasksOpen, backendOnline]);
+  }, [tasksOpen, backendOnline, selectProject, bumpStudioObjectsVersion]);
 
   const isStudioRoute =
     inWorkspace ||
@@ -468,6 +542,24 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const handleModeSwitch = (mode: CreationMode) => {
     setActiveMode(mode);
+    if (backendOnline && isBackendProjectId(currentProjectId)) {
+      const targetPid = currentProjectId;
+      void narralumeApi
+        .projectCommand(targetPid, {
+          command: 'update_meta',
+          payload: { active_mode: mode },
+        })
+        .then((res) => {
+          if (res?.revision?.id) {
+            useStudioStore.setState((s) => ({
+              projects: s.projects.map((p) =>
+                p.id === targetPid ? { ...p, active_mode: mode, current_revision: res.revision.id } : p,
+              ),
+            }));
+          }
+        })
+        .catch(() => {});
+    }
     navigate(`/projects/${currentProjectId}/${mode}`);
   };
 
@@ -930,6 +1022,21 @@ export const AppShell: React.FC<AppShellProps> = ({
                 )}
               </div>
             </details>
+
+            {lanMe?.authenticated && (lanMe.role === 'owner' || lanMe.role === 'viewer') && (
+              <div className="border-t border-[var(--border-subtle)] pt-2">
+                <button
+                  type="button"
+                  data-testid="lan-logout-btn"
+                  disabled={lanBusy}
+                  onClick={() => void handleLogoutLanSession()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 py-1.5 text-[11.5px] font-medium text-rose-600 transition hover:bg-rose-500/15 disabled:opacity-50 dark:text-rose-300"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>退出当前局域网会话（{lanMe.role === 'owner' ? '控制端' : '只读监看'}）</span>
+                </button>
+              </div>
+            )}
           </StudioPopover>
         </div>
       </header>
@@ -1223,6 +1330,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                           onClick={async () => {
                             try {
                               const np = await narralumeApi.saveRevisionAsProject(currentProject.id, rev.id);
+                              await bootstrap();
+                              await selectProject(np.id);
                               setToast(`已另存为独立新作品《${np.title}》`, 'success');
                               navigate(`/projects/${np.id}/assisted`);
                             } catch (err) {
@@ -1281,7 +1390,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         }
         initialTab={studioDrawerTab}
         onCameraApplied={(cam) => {
-          const targetShot = currentProject?.shots?.find((s) => s.id === activeShotId) || currentProject?.shots?.[0];
+          const targetShotId = studioDrawerContext?.shotId || activeShotId;
+          const targetShot = currentProject?.shots?.find((s) => s.id === targetShotId) || currentProject?.shots?.[0];
           if (currentProject && targetShot) {
             void updateShot(currentProject.id, targetShot.id, {
               camera: { ...(targetShot.camera || {}), ...cam },

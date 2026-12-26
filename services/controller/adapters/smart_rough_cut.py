@@ -241,8 +241,9 @@ def run_smart_rough_cut(mode: str, media_entries: list[dict[str, Any]], *, fps: 
                 "source_time_base": {"num": 1, "den": fps}, "speed": {"num": 1, "den": 1, "reverse": False},
                 "effects": [], "transitions": [], "keyframes": [], "rough_cut_reason": reason,
             }
-            v1_clips.append({"id": f"rc-v1-{m_idx}-{c_idx}", "asset_id": aid, "label": f"{label_base} #{c_idx}", **base})
-            a1_clips.append({"id": f"rc-a1-{m_idx}-{c_idx}", "asset_id": aid, "label": f"{label_base} 音轨 #{c_idx}", **base})
+            preview_u = f"/api/v1/assets/{aid}/content"
+            v1_clips.append({"id": f"rc-v1-{m_idx}-{c_idx}", "asset_id": aid, "preview_url": preview_u, "label": f"{label_base} #{c_idx}", **base})
+            a1_clips.append({"id": f"rc-a1-{m_idx}-{c_idx}", "asset_id": aid, "preview_url": preview_u, "label": f"{label_base} 音轨 #{c_idx}", **base})
             for s_idx, seg in enumerate(speech_segs, start=1):
                 ov_s, ov_e = max(s_s, float(seg["start_s"])), min(e_s, float(seg["end_s"]))
                 if ov_e - ov_s < 0.12:

@@ -219,7 +219,7 @@ def submit_and_wait_comfyui(
         max_pct_ref[0] = safe_pct
         on_progress(safe_pct, msg)
 
-    ws_thread = _start_comfyui_ws_preview_listener(root, client_id, prompt_id_ref, _mono_progress if on_progress else None, on_preview_frame, ws_stop) if on_preview_frame is not None else None
+    ws_thread = _start_comfyui_ws_preview_listener(root, client_id, prompt_id_ref, _mono_progress if on_progress else None, on_preview_frame, ws_stop) if (on_progress is not None or on_preview_frame is not None) else None
     try:
       with httpx.Client(timeout=30.0) as client:
         r = client.post(f"{root}/prompt", json={"prompt": workflow, "client_id": client_id})

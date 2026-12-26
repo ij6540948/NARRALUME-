@@ -58,7 +58,7 @@ function toOpenReelProject(tracks, fps) {
   };
 }
 
-function fromOpenReelProject(orProj, originalTracks, fps) {
+function fromOpenReelProject(orProj, originalTracks, fps, splitParentId = '') {
   const origById = new Map();
   for (const t of originalTracks) {
     for (const c of t.clips || []) origById.set(String(c.id), c);
@@ -71,11 +71,18 @@ function fromOpenReelProject(orProj, originalTracks, fps) {
       const startFrame = Math.max(0, Math.round(oc.startTime * fps));
       const durFrames = Math.max(1, Math.round(oc.duration * fps));
       const srcPts = Math.max(0, Math.round((oc.inPoint ?? 0) * fps));
-      const speedPatch = typeof oc.speed === 'number' && Number.isFinite(oc.speed) ? { speed: { rate: oc.speed } } : {};
+      const speedPatch = typeof oc.speed === 'number' && Number.isFinite(oc.speed)
+        ? { speed: { num: Math.round(oc.speed * 100), den: 100, rate: oc.speed, reverse: Boolean(base?.speed?.reverse) } }
+        : {};
       if (base) {
         return { ...base, timeline_start_frame: startFrame, timeline_duration_frames: durFrames, source_pts: srcPts, ...speedPatch };
       }
-      const parent = (origTrack.clips || []).find((c) => String(c.asset_id || '') === String(oc.mediaId || ''));
+      const parent = (splitParentId ? origById.get(String(splitParentId)) : null)
+        || origById.get(String(oc.id).replace(/-b$/, ''))
+        || (origTrack.clips || []).find((c) => String(c.asset_id || '') === String(oc.mediaId || ''));
+      const parentSpeedPatch = typeof oc.speed === 'number' && Number.isFinite(oc.speed)
+        ? { speed: { num: Math.round(oc.speed * 100), den: 100, rate: oc.speed, reverse: Boolean(parent?.speed?.reverse) } }
+        : {};
       return {
         ...(parent || {}),
         id: String(oc.id),
@@ -83,7 +90,7 @@ function fromOpenReelProject(orProj, originalTracks, fps) {
         timeline_start_frame: startFrame,
         timeline_duration_frames: durFrames,
         source_pts: srcPts,
-        ...speedPatch,
+        ...parentSpeedPatch,
       };
     });
     return { ...origTrack, clips: nextClips };
@@ -100,11 +107,11 @@ const command = String(req.command || '');
 let nextTracks = tracks;
 if (command === 'split_clip') {
   const cid = String(payload.clip_id || '');
-  const splitSec = Number(payload.split_frame || 0) / fps;
+  const splitSec = Number(payload.split_frame ?? payload.frame ?? 0) / fps;
   const orProj = toOpenReelProject(tracks, fps);
   const plan = prepareClipSplit(orProj, cid, splitSec, `${cid}-b`);
   const nextProj = applyTimelineToolEdits(orProj, plan.edits);
-  nextTracks = fromOpenReelProject(nextProj, tracks, fps);
+  nextTracks = fromOpenReelProject(nextProj, tracks, fps, cid);
 } else if (command === 'delete_clip') {
   const cid = String(payload.clip_id || '');
   const ripple = Boolean(payload.ripple);
@@ -118,7 +125,11 @@ if (command === 'split_clip') {
   }
 } else if (command === 'retime_clip') {
   const cid = String(payload.clip_id || '');
-  const rate = Math.max(0.25, Math.min(4.0, Number(payload.speed || payload.rate || 1.0)));
+  const rawSp = payload.speed ?? payload.rate ?? 1.0;
+  const parsedSp = typeof rawSp === 'object' && rawSp !== null
+    ? Number(rawSp.rate ?? (Number(rawSp.num || 1) / Math.max(1, Number(rawSp.den || 1))))
+    : Number(rawSp);
+  const rate = Math.max(0.25, Math.min(4.0, Number.isFinite(parsedSp) && parsedSp > 0 ? parsedSp : 1.0));
   const orProj = toOpenReelProject(tracks, fps);
   const plan = planClipSpeedEdit(orProj, [cid], { speed: rate }, { ripple: Boolean(payload.ripple) }, `speed-${cid}`);
   const nextProj = applyTimelineToolEdits(orProj, plan.edits);

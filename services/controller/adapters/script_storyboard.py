@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from adapters.cognition_router import invoke_cognition_json
+from adapters.studio_config import load_studio_settings
 from adapters.playbook_loader import (
     CAMERA_PRESET_ZH,
     balance_shot_frames,
@@ -68,6 +69,7 @@ def ideate_concepts(
         f"题材：{genre}；目标市场：{market}；原始灵感：{seed_idea}",
         active_provider=active_provider,
         market=market,
+        genre=genre,
         required_keys=["concepts"],
     )
     skill_refs = res.get("loaded_skills") or []
@@ -126,7 +128,7 @@ def generate_structured_script(
     char_ctx = ", ".join(f"{c.get('name')}({c.get('costume', '')})" for c in (character_bible or [])) or "自动设计核心角色"
     sb_ctx = _format_style_bible(style_bible)
     user_p = f"片名：《{title}》\n创意：{idea}\n题材：{genre}\n影调：{mood}\n目标时长：{duration_seconds}秒\n画幅：{aspect}\n市场/语言：{market}/{language}\n已有角色：{char_ctx}" + (f"\n拍摄风格圣经：{sb_ctx}" if sb_ctx else "")
-    res = run_specialist_agent("scriptwriter", user_p, active_provider=active_provider, market=market, required_keys=["logline", "scenes"])
+    res = run_specialist_agent("scriptwriter", user_p, active_provider=active_provider, market=market, genre=genre, required_keys=["logline", "scenes"])
     skill_refs = res.get("loaded_skills") or []
     data = res["data"] if res["ok"] and isinstance(res["data"], dict) and res["data"].get("scenes") else None
     is_template_draft = data is None
@@ -163,6 +165,7 @@ def generate_storyboard_from_script(
     aspect: str = "16:9",
     mood: str = "电影质感",
     genre: str = "short_drama",
+    market: str | None = None,
     style_bible: dict[str, Any] | None = None,
     gpu_pacing: dict[str, Any] | None = None,
     active_provider: dict[str, Any] | None = None,
@@ -170,6 +173,7 @@ def generate_storyboard_from_script(
     """Compile structured script + character bible into duration-balanced, GPU-VRAM-aware FilmPlan shots."""
     from adapters.agent_registry import run_specialist_agent
 
+    eff_market = str(market or (script_data.get("market") if isinstance(script_data, dict) else None) or "CN")
     pacing = gpu_pacing or resolve_gpu_shot_pacing([], genre=genre)
     max_shot_s = float(pacing.get("max_single_pass_seconds") or 5.0)
     pref_shot_s = float(pacing.get("preferred_shot_seconds") or 4.0)
@@ -182,6 +186,8 @@ def generate_storyboard_from_script(
         "storyboard",
         f"片名：《{title}》\n画幅：{aspect}\n题材：{genre}\n影调：{mood}\n整集目标总时长：{duration_seconds}秒({duration_seconds*24}帧)\n{gpu_hint}\n角色锁：{char_summary}" + (f"\n拍摄风格圣经：{sb_ctx}" if sb_ctx else "") + f"\n剧本：{scenes}",
         active_provider=active_provider,
+        market=eff_market,
+        genre=genre,
         required_keys=["shots"],
     )
     playbooks = [{"name": n} for n in (res.get("loaded_skills") or [])]
@@ -260,6 +266,8 @@ def optimize_shot_prompt(
     style_bible: dict[str, Any] | None = None,
     active_provider: dict[str, Any] | None = None,
     target_engine: str | None = None,
+    genre: str | None = None,
+    market: str = "CN",
 ) -> dict[str, Any]:
     """Optimize a shot prompt while preserving the exact original prompt (A14-06, A15-03)."""
     cam_desc = f"{CAMERA_PRESET_ZH.get(str((camera or {}).get('shot_size', 'medium')), '中景')} / {CAMERA_PRESET_ZH.get(str((camera or {}).get('movement', 'tracking')), '跟拍')}"
@@ -271,10 +279,13 @@ def optimize_shot_prompt(
         "prompt_engineer",
         f"原始描述：{original_prompt}\n运镜：{cam_desc}\n影调：{mood}\n角色锁：{char_desc or '无'}" + (f"\n目标工具与引擎：{target_engine}" if target_engine else "") + (f"\n风格圣经：{sb_ctx}" if sb_ctx else ""),
         active_provider=active_provider,
+        market=market,
+        genre=genre,
         required_keys=["optimized_prompt"],
     )
     if res["ok"] and isinstance((res["data"] or {}).get("optimized_prompt"), str):
         d = res["data"]
         return {"original_prompt": original_prompt, "optimized_prompt": d["optimized_prompt"], "negative_prompt": str(d.get("negative_prompt") or ""), "highlights": d.get("highlights") or ([str(d.get("lighting_note"))] if d.get("lighting_note") else []), "mode": "live_llm", "agent_role": "prompt_engineer", "route_source": res.get("route_source") or "live_llm"}
     suffix = f"；镜头语言：{cam_desc}；光影质感：{mood}、自然景深与真实纹理" + (f"；风格圣经：{sb_ctx}" if sb_ctx else "") + (f"；保持角色一致性：{char_desc}" if char_desc else "")
-    return {"original_prompt": original_prompt, "optimized_prompt": f"{original_prompt.strip()}{suffix}", "negative_prompt": "extra fingers, deformed face, flickering clothes, garbled text, watermark", "highlights": ["补全景别与运镜描述", "注入影调光影层次", "绑定故事圣经角色一致性"], "mode": "local_template_fallback", "agent_role": "prompt_engineer", "route_source": res.get("route_source") or "local_template_fallback"}
+    default_neg = str((load_studio_settings().get("comfyui_defaults") or {}).get("default_negative_prompt") or "")
+    return {"original_prompt": original_prompt, "optimized_prompt": f"{original_prompt.strip()}{suffix}", "negative_prompt": default_neg, "highlights": ["补全景别与运镜描述", "注入影调光影层次", "绑定故事圣经角色一致性"], "mode": "local_template_fallback", "agent_role": "prompt_engineer", "route_source": res.get("route_source") or "local_template_fallback"}

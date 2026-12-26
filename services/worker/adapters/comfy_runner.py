@@ -164,31 +164,58 @@ def build_minimax_h3_video_workflow(
     return wf, f"{unet}:{'ref2va' if use_ref else 'fl2va'}"
 
 
-def build_live_video_workflow(
-    prompt: str,
-    catalog: dict[str, Any],
-    start_image_name: str | None = None,
-    end_image_name: str | None = None,
-    camera: dict[str, Any] | None = None,
-    lora_name: str | None = None,
-    width: int = 832,
-    height: int = 480,
-    frames: int = 33,
-    fps: float = 16.0,
-    seed: int = 42,
-    negative_prompt: str | None = None,
-    model_override: str | None = None,
-    quality_tier: str | None = None,
-    steps_boost: bool = False,
-    override_workflow: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], str]:
-    """Instantiate external `comfyui_video_wan22_i2v.json` template (I2V / FL2V / Camera / LoRA)."""
+def _resolve_ref_strength(ref_strength: float | None, ref_weights: dict[str, Any] | None) -> float | None:
+    if ref_strength is not None:
+        return round(max(0.1, min(1.5, float(ref_strength))), 3)
+    vals = [float(v) for v in (ref_weights or {}).values() if isinstance(v, (int, float))] if isinstance(ref_weights, dict) else []
+    return round(max(0.1, min(1.5, max(vals))), 3) if vals else None
+
+
+def _build_alt_video_workflow(family: str, prompt: str, catalog: dict[str, Any], *, width: int, height: int, frames: int, fps: float, seed: int, negative_prompt: str, model_override: str | None = None, quality_tier: str | None = None, steps_boost: bool = False, override_workflow: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
+    """Instantiate external `comfyui_video_hunyuan15.json` or `comfyui_video_ltx23.json` templates."""
+    tpl = load_workflow_template("comfyui_video_hunyuan15" if family == "hunyuan15" else "comfyui_video_ltx23", override_workflow=override_workflow)
+    raw_wf = tpl["workflow"] if isinstance(tpl.get("workflow"), dict) else {k: v for k, v in tpl.items() if not k.startswith("_") and isinstance(v, dict)}
+    sels, explicit, clips = tpl.get("model_selectors") or {}, str(model_override or "").strip(), catalog.get("clips", [])
+    is_file = any(explicit.lower().endswith(e) for e in (".safetensors", ".ckpt", ".gguf", ".pt"))
+    steps = _apply_step_tuning(20, is_distilled=False, quality_tier=quality_tier, steps_boost=steps_boost)
+    toks: dict[str, Any] = {"{{prompt}}": prompt, "__PROMPT__": prompt, "{{negative_prompt}}": negative_prompt, "__NEGATIVE_PROMPT__": negative_prompt, "{{seed}}": int(seed), "__SEED__": int(seed), "{{steps}}": steps, "__STEPS__": steps, "{{fps}}": float(fps), "__FPS__": float(fps), "__FILENAME_PREFIX__": f"video/narralume_{family}", "{{filename_prefix}}": f"video/narralume_{family}"}
+    if family == "hunyuan15":
+        unets, vaes = catalog.get("unets", []), catalog.get("vaes", [])
+        if is_file and explicit not in unets:
+            raise RuntimeError(f"WAITING_MODEL: 显式指定的 HunyuanVideo 模型 `{explicit}` 不在本机 ComfyUI 可用目录中，禁止静默替换")
+        unet = (explicit if explicit in unets else None) or _pick(unets, sels.get("unets") or ("hunyuan",))
+        c1 = _pick(clips, sels.get("clips1") or ("llava", "qwen", "t5", "clip_l")) or (clips[0] if clips else None)
+        c2 = _pick(clips, sels.get("clips2") or ("clip_l", "clip_g", "llava")) or (clips[1] if len(clips) > 1 else c1)
+        vae = _pick(vaes, sels.get("vaes") or ("hunyuan", "vae")) or (vaes[0] if vaes else None)
+        if not (unet and c1 and c2 and vae):
+            raise RuntimeError("WAITING_MODEL: 本机 ComfyUI 缺少 HunyuanVideo 1.5 所需权重（UNET / DualCLIP / VAE）")
+        w, h, length = max(256, (int(width) // 16) * 16), max(256, (int(height) // 16) * 16), max(17, ((int(frames) - 1) // 4) * 4 + 1)
+        toks.update({"{{unet_name}}": unet, "__UNET__": unet, "{{clip_name1}}": c1, "__CLIP1__": c1, "{{clip_name2}}": c2, "__CLIP2__": c2, "{{vae_name}}": vae, "__VAE__": vae, "{{width}}": w, "__WIDTH__": w, "{{height}}": h, "__HEIGHT__": h, "{{frames}}": length, "__FRAMES__": length})
+        return render_template_obj(raw_wf, toks), f"{unet}:hunyuan15"
+    all_ltx = list(catalog.get("checkpoints", [])) + list(catalog.get("unets", []))
+    if is_file and explicit not in all_ltx:
+        raise RuntimeError(f"WAITING_MODEL: 显式指定的 LTX-2.3 模型 `{explicit}` 不在本机 ComfyUI 可用目录中，禁止静默替换")
+    ckpt = (explicit if explicit in all_ltx else None) or _pick(all_ltx, sels.get("checkpoints") or sels.get("unets") or ("ltx",))
+    clip = _pick(clips, sels.get("clips") or ("t5xxl", "t5", "ltx", "gemma")) or (clips[0] if clips else None)
+    if not (ckpt and clip):
+        raise RuntimeError("WAITING_MODEL: 本机 ComfyUI 缺少 LTX-2.3 所需权重（Checkpoint / LTXV CLIP）")
+    w, h, length = max(256, (int(width) // 32) * 32), max(256, (int(height) // 32) * 32), max(9, ((int(frames) - 1) // 8) * 8 + 1)
+    toks.update({"{{ltx_checkpoint}}": ckpt, "__LTX_CHECKPOINT__": ckpt, "__CHECKPOINT__": ckpt, "{{clip_name}}": clip, "__CLIP__": clip, "{{width}}": w, "__WIDTH__": w, "{{height}}": h, "__HEIGHT__": h, "{{frames}}": length, "__FRAMES__": length})
+    return render_template_obj(raw_wf, toks), f"{ckpt}:ltx23"
+
+
+def build_live_video_workflow(prompt: str, catalog: dict[str, Any], start_image_name: str | None = None, end_image_name: str | None = None, camera: dict[str, Any] | None = None, lora_name: str | None = None, width: int = 832, height: int = 480, frames: int = 33, fps: float = 16.0, seed: int = 42, negative_prompt: str | None = None, model_override: str | None = None, quality_tier: str | None = None, steps_boost: bool = False, override_workflow: dict[str, Any] | None = None, engine: str | None = None, ref_strength: float | None = None, ref_weights: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
+    """Instantiate external `comfyui_video_wan22_i2v.json`, `comfyui_video_hunyuan15.json`, or `comfyui_video_ltx23.json`."""
     cfg = _comfy_cfg()
+    neg = str(negative_prompt or cfg.get("default_negative_prompt") or "blurry, static, distorted")
+    meta_tid = str(((override_workflow or {}).get("_meta") or {}).get("template_id") or "") if isinstance(override_workflow, dict) else ""
+    hint = f"{engine or ''} {model_override or ''} {meta_tid}".lower()
+    if "hunyuan" in hint or "ltx" in hint:
+        return _build_alt_video_workflow("hunyuan15" if "hunyuan" in hint else "ltx23", prompt, catalog, width=width, height=height, frames=frames, fps=fps, seed=seed, negative_prompt=neg, model_override=model_override, quality_tier=quality_tier, steps_boost=steps_boost, override_workflow=override_workflow)
     tpl = load_workflow_template("comfyui_video_wan22_i2v", override_workflow=override_workflow)
     sels, opts = tpl.get("model_selectors") or {}, tpl.get("optional_nodes") or {}
     w, h = max(256, (int(width) // 16) * 16), max(256, (int(height) // 16) * 16)
     length = max(17, ((int(frames) - 1) // 4) * 4 + 1)
-
     unets = catalog.get("unets", [])
     explicit_v = str(model_override).strip() if model_override else ""
     if explicit_v and explicit_v not in unets:
@@ -199,9 +226,7 @@ def build_live_video_workflow(
     wan_lora = _pick(catalog.get("loras", []), sels.get("loras_low" if (wan_unet and "low_noise" in wan_unet.lower()) else "loras_high") or [])
     if not (wan_unet and wan_clip and wan_vae and catalog.get("has_wan_i2v") and catalog.get("has_create_video") and catalog.get("has_save_video")):
         raise RuntimeError("本机 ComfyUI 缺少 Wan 2.2 / UMT5 / Wan2.1 VAE 或 SaveVideo 节点，请先运行 scripts/install_gpu_50xx_engines.ps1")
-
-    model_ref: list[Any] = ["1", 0]
-    extra: dict[str, Any] = {}
+    model_ref, extra, eff_ref_str = ["1", 0], {}, _resolve_ref_strength(ref_strength, ref_weights)
     base_steps, cfg_val = (4, 1.0) if wan_lora else (16, 5.0)
     steps = _apply_step_tuning(base_steps, is_distilled=bool(wan_lora), quality_tier=quality_tier, steps_boost=steps_boost)
     for flag, opt_key, tok in (
@@ -211,9 +236,10 @@ def build_live_video_workflow(
     ):
         if flag:
             node = render_template_obj(opts[opt_key], {"__MODEL_REF__": model_ref, **tok})
+            if opt_key == "char_lora" and eff_ref_str is not None:
+                node["inputs"]["strength_model"] = eff_ref_str
             nid = str(node.pop("node_id"))
             extra[nid], model_ref = node, [nid, 0]
-
     cam_pose = (cfg.get("camera_pose_to_wan") or {}).get(str(camera.get("movement") or camera.get("motion") or "").lower().strip()) if isinstance(camera, dict) else None
     cond_key, mode_tag, cond_extra = "i2v", "i2v", {}
     if start_image_name:
@@ -228,10 +254,9 @@ def build_live_video_workflow(
         node = render_template_obj(opts["camera_embed"], {"__CAMERA_POSE__": cam_pose, "__WIDTH__": w, "__HEIGHT__": h, "__FRAMES__": length, "__CAMERA_SPEED__": float((camera or {}).get("speed", 1.0))})
         nid = str(node.pop("node_id"))
         extra[nid], cond_extra["camera_conditions"], cond_key, mode_tag = node, [nid, 0], "camera", f"cam:{cam_pose}"
-
     wf = render_template_obj(tpl["workflow"], {
         "__UNET__": wan_unet, "__CLIP__": wan_clip, "__VAE__": wan_vae,
-        "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": str(negative_prompt or cfg.get("default_negative_prompt") or "blurry, static, distorted"),
+        "__PROMPT__": prompt, "__NEGATIVE_PROMPT__": neg,
         "__VIDEO_COND_NODE__": (tpl.get("video_cond_nodes") or {}).get(cond_key, "WanImageToVideo"),
         "__WIDTH__": w, "__HEIGHT__": h, "__FRAMES__": length,
         "__FINAL_MODEL_REF__": model_ref, "__SEED__": int(seed), "__STEPS__": steps, "__CFG__": cfg_val,
@@ -239,6 +264,10 @@ def build_live_video_workflow(
     })
     wf["6"]["inputs"].update(cond_extra)
     wf.update(extra)
+    if eff_ref_str is not None:
+        for nd in wf.values():
+            if isinstance(nd, dict) and "ipadapter" in str(nd.get("class_type") or "").lower() and isinstance(nd.get("inputs"), dict) and "weight" in nd["inputs"]:
+                nd["inputs"]["weight"] = eff_ref_str
     return wf, f"{wan_unet}:{mode_tag}"
 
 

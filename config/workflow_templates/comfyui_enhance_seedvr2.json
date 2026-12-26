@@ -6,7 +6,7 @@
   "workflow": {
     "1": {"class_type": "LoadVideo", "inputs": {"file": "__INPUT_VIDEO__"}},
     "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
-    "3": {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["2", 0], "resize_type": "scale by multiplier", "multiplier": "__SCALE_FACTOR__", "scale_method": "lanczos"}},
+    "3": {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["2", 0], "resize_type": "scale by multiplier", "resize_type.multiplier": "__SCALE_FACTOR__", "scale_method": "lanczos"}},
     "4": {"class_type": "SeedVR2Preprocess", "inputs": {"resized_images": ["3", 0]}},
     "5": {"class_type": "VAELoader", "inputs": {"vae_name": "__SEEDVR2_VAE__"}},
     "6": {"class_type": "UNETLoader", "inputs": {"unet_name": "__SEEDVR2_UNET__", "weight_dtype": "default"}},

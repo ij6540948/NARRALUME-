@@ -124,67 +124,88 @@ function fromOpenReelProject(orProj: OpenReelProject, originalTracks: TimelineTr
             : {}),
         };
       }
-      const fallbackMeta = origTrack.clips.find((c) => c.asset_id === oc.mediaId);
-      return {
+      const fallbackMeta =
+        origTrack.clips.find(
+          (c) =>
+            c.asset_id === oc.mediaId &&
+            startFrame >= c.timeline_start_frame &&
+            startFrame <= c.timeline_start_frame + c.timeline_duration_frames,
+        ) ?? origTrack.clips.find((c) => c.asset_id === oc.mediaId);
+      const fallbackColorConfig = (fallbackMeta as (TimelineClip & { color_config?: Record<string, unknown> }) | undefined)?.color_config;
+      const splitClip: TimelineClip & { color_config?: Record<string, unknown> } = {
         id: oc.id,
+        ...(fallbackMeta?.shot_id !== undefined ? { shot_id: fallbackMeta.shot_id } : {}),
         asset_id: oc.mediaId,
         label: fallbackMeta ? `${fallbackMeta.label} (拆分)` : oc.id,
+        ...(fallbackMeta?.text !== undefined ? { text: fallbackMeta.text } : {}),
         timeline_start_frame: startFrame,
         timeline_duration_frames: durFrames,
         source_pts: srcPts,
-        effects: fallbackMeta?.effects ?? [],
+        ...(fallbackMeta?.transform !== undefined ? { transform: { ...fallbackMeta.transform } } : {}),
+        ...(fallbackMeta?.speed !== undefined ? { speed: { ...fallbackMeta.speed } } : {}),
+        ...(fallbackMeta?.gain !== undefined ? { gain: fallbackMeta.gain } : {}),
+        ...(fallbackMeta?.fade_in_s !== undefined ? { fade_in_s: fallbackMeta.fade_in_s } : {}),
+        ...(fallbackMeta?.fade_out_s !== undefined ? { fade_out_s: fallbackMeta.fade_out_s } : {}),
+        ...(fallbackMeta?.pip !== undefined ? { pip: { ...fallbackMeta.pip } } : {}),
+        ...(fallbackColorConfig !== undefined ? { color_config: { ...fallbackColorConfig } } : {}),
+        effects: fallbackMeta?.effects ? [...fallbackMeta.effects] : [],
         transitions: [],
         keyframes: [],
         preview_url: fallbackMeta?.preview_url,
       };
+      return splitClip;
     });
     return { ...origTrack, clips: nextClips };
   });
 }
 
 export function splitTrackClipWithOpenReel(tracks: TimelineTrack[], clipId: string, playheadFrame: number, fps = 24): TimelineTrack[] {
-  const splitSec = playheadFrame / fps;
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 24;
+  const splitSec = playheadFrame / safeFps;
   try {
-    const orProj = toOpenReelProject(tracks, fps);
+    const orProj = toOpenReelProject(tracks, safeFps);
     const plan = prepareClipSplit(orProj, clipId, splitSec, `split-${Date.now()}`);
     const nextProj = applyTimelineToolEdits(orProj, plan.edits);
-    return fromOpenReelProject(nextProj, tracks, fps);
+    return fromOpenReelProject(nextProj, tracks, safeFps);
   } catch {
     return tracks;
   }
 }
 
 export function deleteTrackClipWithOpenReel(tracks: TimelineTrack[], clipId: string, ripple: boolean, fps = 24): TimelineTrack[] {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 24;
   if (!ripple) {
     return tracks.map((t) => (t.locked ? t : { ...t, clips: t.clips.filter((c) => c.id !== clipId) }));
   }
   try {
-    const orProj = toOpenReelProject(tracks, fps);
+    const orProj = toOpenReelProject(tracks, safeFps);
     const plan = planRippleDelete(orProj, [clipId], `ripple-${Date.now()}`);
     const nextProj = applyTimelineToolEdits(orProj, plan.edits);
-    return fromOpenReelProject(nextProj, tracks, fps);
+    return fromOpenReelProject(nextProj, tracks, safeFps);
   } catch {
     return tracks.map((t) => (t.locked ? t : { ...t, clips: t.clips.filter((c) => c.id !== clipId) }));
   }
 }
 
 export function removeTrackGapsWithOpenReel(tracks: TimelineTrack[], trackId: string, fps = 24): TimelineTrack[] {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 24;
   try {
-    const orProj = toOpenReelProject(tracks, fps);
+    const orProj = toOpenReelProject(tracks, safeFps);
     const plan = planRemoveGaps(orProj, trackId, `remove-gaps-${Date.now()}`);
     const nextProj = applyTimelineToolEdits(orProj, plan.edits);
-    return fromOpenReelProject(nextProj, tracks, fps);
+    return fromOpenReelProject(nextProj, tracks, safeFps);
   } catch {
     return tracks;
   }
 }
 
 export function retimeClipWithOpenReel(tracks: TimelineTrack[], clipId: string, speedRate: number, fps = 24): TimelineTrack[] {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 24;
   try {
-    const orProj = toOpenReelProject(tracks, fps);
+    const orProj = toOpenReelProject(tracks, safeFps);
     const plan = planClipSpeedEdit(orProj, [clipId], { speed: speedRate }, { ripple: false }, `speed-${Date.now()}`);
     const nextProj = applyTimelineToolEdits(orProj, plan.edits);
-    return fromOpenReelProject(nextProj, tracks, fps);
+    return fromOpenReelProject(nextProj, tracks, safeFps);
   } catch {
     return tracks;
   }

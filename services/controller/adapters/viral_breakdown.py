@@ -6,11 +6,12 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from adapters.cognition_router import invoke_cognition_json
+from adapters.cognition_router import invoke_cognition_json, is_live_cognition_available, max_vlm_images
 from adapters.media_engine import analyze_audio_features, detect_shot_boundaries, find_ffmpeg_binary, probe_media
 from adapters.rea_video_bridge import run_rea_video_decompose as _run_rea_video_decompose, vendor_engine_status
 run_rea_video_decompose = _run_rea_video_decompose
 from adapters.timeline_compositor import extract_frame_png
+from adapters.viral_series_breakdown import select_shots_for_deep_analysis
 from adapters.viral_adapt_svml import (
     adapt_recipe_cross_market,
     check_multimodal_originality,
@@ -46,6 +47,9 @@ def analyze_reference_media(
     *,
     lang: str = "zh",
     requested_tracks: list[str] | None = None,
+    run_vlm: bool = True,
+    goal_profile: str | None = None,
+    force_full_shot: bool = False,
 ) -> dict[str, Any]:
     """Run upstream `vendor/rea-video` decomposition + keyframe dHash + librosa audio + full-film batched VLM semantics."""
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -115,54 +119,57 @@ def analyze_reference_media(
         except Exception:
             audio_features = None
 
-    batch_size, max_vlm_batches = 8, 16
+    batch_size, max_vlm_batches = max_vlm_images(), 16
     all_ai_evidence, merged_summary, failed_batches, vlm_batches_ok = [], {}, [], 0
-    batches_total = (len(shots) + batch_size - 1) // batch_size if shots else 0
-    deferred_vlm_shot_ids = [s["shot_id"] for s in shots[batch_size * max_vlm_batches :]]
+    vlm_targets = [] if not run_vlm else (select_shots_for_deep_analysis(shots, goal_profile=goal_profile, force_full_shot=force_full_shot) if goal_profile else list(shots))
+    batches_total = (len(vlm_targets) + batch_size - 1) // batch_size if vlm_targets else 0
+    deferred_vlm_shot_ids = [s["shot_id"] for s in vlm_targets[batch_size * max_vlm_batches :]]
     shots_by_id = {str(s["shot_id"]): s for s in shots}
-    from adapters.agent_registry import run_specialist_agent
+    kf_by_shot_id = {shots[idx]["shot_id"]: p for idx, p in keyframe_files if 0 <= idx < len(shots)}
+    if run_vlm and vlm_targets:
+        from adapters.agent_registry import run_specialist_agent
 
-    for batch_idx, b_start in enumerate(range(0, min(len(shots), batch_size * max_vlm_batches), batch_size)):
-        batch_shots = shots[b_start : b_start + batch_size]
-        batch_kfs = [p for idx, p in keyframe_files if b_start <= idx < b_start + batch_size]
-        ai_res = run_specialist_agent(
-            "viral_breakdown",
-            f"全片总长 {dur_s:.2f}s（共 {len(shots)} 镜），当前批次镜头 {b_start + 1}..{b_start + len(batch_shots)}：{json.dumps(batch_shots, ensure_ascii=False)[:4000]}\n音频实测特征：{audio_features or '无音轨'}",
-            active_provider=active_provider,
-            extra_rules='严格按本批次格式返回 JSON：{"narrative_arc":"...","hook_strategy":"...","structural_attribution":["..."],"shot_semantics":[{"shot_id":"shot_001","framing":"...","emotion":"...","function":"hook|escalation|turning_point|payoff"}],"evidence":[{"shot_id":"shot_001","field":"hook_pacing|camera_rhythm|turning_point|emotional_arc","text":"...","confidence":0.82}]}',
-            image_paths=batch_kfs or None,
-            required_keys=["shot_semantics"],
-        )
-        if ai_res["ok"] and isinstance(ai_res["data"], dict):
-            vlm_batches_ok += 1
-            data = ai_res["data"]
-            sem_by_id = {str(x.get("shot_id")): x for x in (data.get("shot_semantics") or []) if isinstance(x, dict)}
-            for sh in batch_shots:
-                if sh["shot_id"] in sem_by_id:
-                    sh["semantics"] = sem_by_id[sh["shot_id"]]
-            if not merged_summary:
-                merged_summary = dict(data)
+        for batch_idx, b_start in enumerate(range(0, min(len(vlm_targets), batch_size * max_vlm_batches), batch_size)):
+            batch_shots = vlm_targets[b_start : b_start + batch_size]
+            batch_kfs = [kf_by_shot_id[s["shot_id"]] for s in batch_shots if s["shot_id"] in kf_by_shot_id]
+            ai_res = run_specialist_agent(
+                "viral_breakdown",
+                f"全片总长 {dur_s:.2f}s（共 {len(shots)} 镜，本批抽样/深析 {len(batch_shots)} 镜，序号 {b_start + 1}..{b_start + len(batch_shots)}）：{json.dumps(batch_shots, ensure_ascii=False)[:4000]}\n音频实测特征：{audio_features or '无音轨'}",
+                active_provider=active_provider,
+                extra_rules='严格按本批次格式返回 JSON：{"narrative_arc":"...","hook_strategy":"...","structural_attribution":["..."],"shot_semantics":[{"shot_id":"shot_001","framing":"...","emotion":"...","function":"hook|escalation|turning_point|payoff"}],"evidence":[{"shot_id":"shot_001","field":"hook_pacing|camera_rhythm|turning_point|emotional_arc","text":"...","confidence":0.82}]}',
+                image_paths=batch_kfs or None,
+                required_keys=["shot_semantics"],
+            )
+            if ai_res["ok"] and isinstance(ai_res["data"], dict):
+                vlm_batches_ok += 1
+                data = ai_res["data"]
+                sem_by_id = {str(x.get("shot_id")): x for x in (data.get("shot_semantics") or []) if isinstance(x, dict)}
+                for sh in batch_shots:
+                    if sh["shot_id"] in sem_by_id:
+                        sh["semantics"] = sem_by_id[sh["shot_id"]]
+                if not merged_summary:
+                    merged_summary = dict(data)
+                else:
+                    merged_summary.setdefault("structural_attribution", []).extend(data.get("structural_attribution") or [])
+                for ev in (data.get("evidence") or [])[:8]:
+                    if not isinstance(ev, dict):
+                        continue
+                    matched_sh = shots_by_id.get(str(ev.get("shot_id") or "").strip())
+                    all_ai_evidence.append({
+                        "field": str(ev.get("field") or "narrative_beat"), "shot_id": matched_sh["shot_id"] if matched_sh else None,
+                        "source_sha256": source_sha256,
+                        "start_tick": matched_sh["start_tick"] if matched_sh else batch_shots[0]["start_tick"],
+                        "end_tick": matched_sh["end_tick"] if matched_sh else batch_shots[-1]["end_tick"],
+                        "kind": "inferred", "text": str(ev.get("text") or ""),
+                        "confidence": max(0.1, min(0.95, float(ev.get("confidence") or 0.75))),
+                        "method": ai_res["route_source"], "engine_lock": "rea-video+cognition", "asset_ids": [], "documented_source": "vendor/rea-video",
+                    })
             else:
-                merged_summary.setdefault("structural_attribution", []).extend(data.get("structural_attribution") or [])
-            for ev in (data.get("evidence") or [])[:8]:
-                if not isinstance(ev, dict):
-                    continue
-                matched_sh = shots_by_id.get(str(ev.get("shot_id") or "").strip())
-                all_ai_evidence.append({
-                    "field": str(ev.get("field") or "narrative_beat"), "shot_id": matched_sh["shot_id"] if matched_sh else None,
-                    "source_sha256": source_sha256,
-                    "start_tick": matched_sh["start_tick"] if matched_sh else batch_shots[0]["start_tick"],
-                    "end_tick": matched_sh["end_tick"] if matched_sh else batch_shots[-1]["end_tick"],
-                    "kind": "inferred", "text": str(ev.get("text") or ""),
-                    "confidence": max(0.1, min(0.95, float(ev.get("confidence") or 0.75))),
-                    "method": ai_res["route_source"], "engine_lock": "rea-video+cognition", "asset_ids": [], "documented_source": "vendor/rea-video",
-                })
-        else:
-            failed_batches.append({"batch_index": batch_idx, "shot_ids": [s["shot_id"] for s in batch_shots], "reason": str(ai_res.get("error") or ai_res.get("route_source") or "cognition_failed")})
-            if batch_idx == 0 and (not active_provider or str(ai_res.get("route_source", "")).startswith("local_")):
-                break
+                failed_batches.append({"batch_index": batch_idx, "shot_ids": [s["shot_id"] for s in batch_shots], "reason": str(ai_res.get("error") or ai_res.get("route_source") or "cognition_failed")})
+                if batch_idx == 0 and (not is_live_cognition_available(active_provider) or str(ai_res.get("route_source", "")).startswith("local_")):
+                    break
 
-    semantics_status = "COMPLETE" if (batches_total > 0 and vlm_batches_ok == batches_total and not deferred_vlm_shot_ids) else ("PARTIAL" if vlm_batches_ok > 0 else "OBSERVED_ONLY")
+    semantics_status = "NOT_APPLICABLE" if (not run_vlm or not vlm_targets) else ("COMPLETE" if (batches_total > 0 and vlm_batches_ok == batches_total and not deferred_vlm_shot_ids) else ("PARTIAL" if vlm_batches_ok > 0 else "OBSERVED_ONLY"))
     avg_dur = round(sum(max(0.01, s["duration_s"]) for s in shots) / max(1, len(shots)), 2)
     first_dur = round(shots[0]["duration_s"], 2)
     engine_label = (rea_out or {}).get("engine", "scenedetect-0.7.4") if rea_used else "scenedetect-0.7.4"

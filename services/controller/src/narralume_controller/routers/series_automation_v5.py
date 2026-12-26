@@ -509,7 +509,13 @@ def cancel_studio_production_item(item_id: str, db: Session = Depends(get_db)):
     if not row:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "排产项不存在"})
     if row.temporal_workflow_id:
-        signal_temporal_workflow(row.temporal_workflow_id, "cancel_series")
+        if row.target_type == "project":
+            signal_temporal_workflow(row.temporal_workflow_id, "cancel_episode")
+        elif row.target_type == "series":
+            signal_temporal_workflow(row.temporal_workflow_id, "cancel_series")
+        else:
+            signal_temporal_workflow(row.temporal_workflow_id, "cancel_queue_item", row.id)
+    signal_temporal_workflow("studio-queue-default", "cancel_queue_item", row.id)
     row.state = "CANCELLED"
     db.commit()
     return {"id": row.id, "state": row.state}

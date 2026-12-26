@@ -1,9 +1,34 @@
 """Real Shotcut MLT avfilter / color / dialogue-EQ / music-ducking & OCIO LUT serializer helpers."""
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
+
+
+def linear_gain_to_db(gain: float) -> float:
+    g = max(0.0, min(4.0, float(gain)))
+    return -70.0 if g <= 0.0003 else max(-70.0, min(12.0, 20.0 * math.log10(g)))
+
+
+def attach_audio_volume_and_fades(prod: ET.Element, pid: str, gain: float, fade_in_s: float, fade_out_s: float, src_in: int, src_out: int, fps: float) -> None:
+    base_db = linear_gain_to_db(gain) if abs(gain - 1.0) > 0.01 else 0.0
+    fi_f, fo_f = max(0, int(round(max(0.0, fade_in_s) * fps))), max(0, int(round(max(0.0, fade_out_s) * fps)))
+    if fi_f > 0 or fo_f > 0:
+        kf: dict[int, float] = {src_in: -70.0, min(src_out, src_in + fi_f): base_db} if fi_f > 0 else {src_in: base_db}
+        if fo_f > 0:
+            fo_start = max(src_in, src_out - fo_f)
+            if fo_start > src_in and fo_start not in kf:
+                kf[fo_start] = base_db
+            kf[src_out] = -70.0
+        vf = ET.SubElement(prod, "filter", id=f"vol_{pid}")
+        ET.SubElement(vf, "property", name="mlt_service").text = "volume"
+        ET.SubElement(vf, "property", name="level").text = ";".join(f"{fr}={val:.2f}" for fr, val in sorted(kf.items()))
+    elif abs(gain - 1.0) > 0.01:
+        vf = ET.SubElement(prod, "filter", id=f"vol_{pid}")
+        ET.SubElement(vf, "property", name="mlt_service").text = "volume"
+        ET.SubElement(vf, "property", name="level").text = f"{base_db:.2f}"
 
 
 def mlt_consumer_codec_args(output_path: Path, preset: str = "1080p_rec709", prefer_nvenc: bool = True) -> tuple[list[str], str]:
@@ -199,47 +224,52 @@ def maybe_bake_ocio_lut(color_cfg: dict[str, Any] | None, out_dir: Path) -> Path
 def attach_color_filters(parent: ET.Element, color_cfg: dict[str, Any] | None, prefix: str, out_dir: Path | None = None) -> None:
     if not isinstance(color_cfg, dict):
         return
-    exp = float(color_cfg.get("exposure", 0.0) or 0.0)
-    con = float(color_cfg.get("contrast", 0.0) or 0.0)
-    sat = float(color_cfg.get("saturation", 0.0) or 0.0)
+    exp, con, sat = float(color_cfg.get("exposure", 0.0) or 0.0), float(color_cfg.get("contrast", 0.0) or 0.0), float(color_cfg.get("saturation", 0.0) or 0.0)
+    hl, sh = float(color_cfg.get("highlights", 0.0) or 0.0), float(color_cfg.get("shadows", 0.0) or 0.0)
     if abs(exp) > 0.005 or abs(con) > 0.005 or abs(sat) > 0.005:
         flt = ET.SubElement(parent, "filter", id=f"{prefix}_eq")
-        ET.SubElement(flt, "property", name="mlt_service").text = "avfilter.eq"
-        ET.SubElement(flt, "property", name="av.brightness").text = f"{max(-0.5, min(0.5, exp * 0.25)):.3f}"
-        ET.SubElement(flt, "property", name="av.contrast").text = f"{max(0.5, min(2.0, 1.0 + con * 0.5)):.3f}"
-        ET.SubElement(flt, "property", name="av.saturation").text = f"{max(0.0, min(2.5, 1.0 + sat)):.3f}"
+        for k, v in (("mlt_service", "avfilter.eq"), ("av.brightness", f"{max(-0.5, min(0.5, exp * 0.25)):.3f}"), ("av.contrast", f"{max(0.5, min(2.0, 1.0 + con * 0.5)):.3f}"), ("av.saturation", f"{max(0.0, min(2.5, 1.0 + sat)):.3f}")):
+            ET.SubElement(flt, "property", name=k).text = v
+    if abs(hl) > 0.005 or abs(sh) > 0.005:
+        cb = ET.SubElement(parent, "filter", id=f"{prefix}_tonal")
+        ET.SubElement(cb, "property", name="mlt_service").text = "avfilter.colorbalance"
+        if abs(sh) > 0.005:
+            sv = f"{max(-0.5, min(0.5, sh * 0.35)):.3f}"
+            for ch in ("av.rs", "av.gs", "av.bs"):
+                ET.SubElement(cb, "property", name=ch).text = sv
+        if abs(hl) > 0.005:
+            hv = f"{max(-0.5, min(0.5, hl * 0.35)):.3f}"
+            for ch in ("av.rh", "av.gh", "av.bh"):
+                ET.SubElement(cb, "property", name=ch).text = hv
     lut_path = maybe_bake_ocio_lut(color_cfg, out_dir) if out_dir else (Path(str(color_cfg.get("lut_path"))) if color_cfg.get("lut_path") else None)
     if lut_path and lut_path.is_file():
         flt = ET.SubElement(parent, "filter", id=f"{prefix}_lut3d")
         ET.SubElement(flt, "property", name="mlt_service").text = "avfilter.lut3d"
         ET.SubElement(flt, "property", name="av.file").text = str(lut_path)
+    out_space = str(color_cfg.get("output_space") or color_cfg.get("color_space") or "").strip().lower()
+    if out_space and not (lut_path and lut_path.is_file()) and out_space not in {"rec.709", "rec709", "bt709", "709"}:
+        cs = ET.SubElement(parent, "filter", id=f"{prefix}_colorspace")
+        ET.SubElement(cs, "property", name="mlt_service").text = "avfilter.colorspace"
+        k_cs, v_cs = ("av.primaries", "smpte432") if "p3" in out_space else ("av.all", "bt2020" if "2020" in out_space else ("bt470bg" if "601" in out_space else "bt709"))
+        ET.SubElement(cs, "property", name=k_cs).text = v_cs
 
 
-def attach_dialogue_eq_and_ducking(
-    pl: ET.Element,
-    tid: str,
-    tkind: str,
-    trk_name: str,
-    dialogue_windows: list[tuple[int, int]],
-    duck_db: float = -10.0,
-) -> tuple[bool, bool]:
+def attach_dialogue_eq_and_ducking(pl: ET.Element, tid: str, tkind: str, trk_name: str, dialogue_windows: list[tuple[int, int]], duck_db: float = -10.0, *, enable_eq: bool = True, enable_ducking: bool = True) -> tuple[bool, bool]:
     """Attach genuine MLT dialogue voice clarity EQ on A1 and frame-keyframed ducking envelope on A2 music."""
     if tkind != "audio":
         return False, False
     uid = tid.upper()
-    is_dialogue = uid == "A1" or "对话" in trk_name or "人声" in trk_name
-    is_music = uid == "A2" or "音乐" in trk_name or "bgm" in trk_name.lower()
+    is_dialogue, is_music = (uid == "A1" or "对话" in trk_name or "人声" in trk_name), (uid == "A2" or "音乐" in trk_name or "bgm" in trk_name.lower())
     eq_applied, duck_applied = False, False
-    if is_dialogue:
+    if is_dialogue and enable_eq:
         hp = ET.SubElement(pl, "filter", id=f"eq_hp_{tid}")
         ET.SubElement(hp, "property", name="mlt_service").text = "avfilter.highpass"
         ET.SubElement(hp, "property", name="av.f").text = "85"
         comp = ET.SubElement(pl, "filter", id=f"eq_comp_{tid}")
-        ET.SubElement(comp, "property", name="mlt_service").text = "avfilter.acompressor"
-        ET.SubElement(comp, "property", name="av.threshold").text = "0.125"
-        ET.SubElement(comp, "property", name="av.ratio").text = "3"
+        for k, v in (("mlt_service", "avfilter.acompressor"), ("av.threshold", "0.125"), ("av.ratio", "3")):
+            ET.SubElement(comp, "property", name=k).text = v
         eq_applied = True
-    if is_music and dialogue_windows:
+    if is_music and enable_ducking and dialogue_windows:
         # Keyframed MLT volume envelope dipping music smoothly during dialogue windows
         pts: list[str] = ["0=0"]
         ramp = 6

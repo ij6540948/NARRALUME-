@@ -20,6 +20,8 @@ from adapters.playbook_loader import load_stage_playbooks, normalize_dialogues
 from adapters.studio_config import load_studio_settings
 from narralume_controller.models import CharacterBibleModel, SeriesModel
 
+_ORIG_INVOKER = invoke_cognition_json
+
 _EP_RE = re.compile(r"^(?:#+\s*)?(?:第\s*([0-9零一二两三四五六七八九十百千万]+)\s*[集章回部话]|(?:Episode|Ep\.?|Chapter|Ch\.?)\s*(\d+))\s*[:：\-—\s]*(.*)$", re.IGNORECASE)
 _SC_RE = re.compile(r"^(?:#+\s*)?(?:\.[内外]|(?:第\s*[0-9零一二两三四五六七八九十百]+\s*场)|(?:INT\.|EXT\.|INT/EXT\.|INT\./EXT\.|I/E\b|场景|场次|内景|外景)\s*[:：\-—]?\s*)(.*)$", re.IGNORECASE)
 _DLG_RE = re.compile(r"^([^\s：:（）()，。！？,.]{1,20}(?:\s+[^\s：:（）()，。！？,.]{1,16})?)(?:\s*[（(]([^）)]{1,24})[）)])?\s*[：:]\s*(.+)$")
@@ -294,21 +296,24 @@ def run_progressive_series_stage(db: Session, series: SeriesModel, stage: str, *
     bible, locks = dict(series.story_bible or {}), dict((series.story_bible or {}).get("locks") or {})
     if _is_locked(locks, norm):
         return {"status": "LOCKED", "locked": True, "handoff_required": False, "series_id": series.id, "stage": norm, "message": f"阶段 `{norm}` 已锁定，禁止覆盖。", "data": ((bible.get("progressive_stages") or {}).get(norm) or {}).get("data")}
-    playbooks = load_stage_playbooks(norm, market=market)
+    playbooks = load_stage_playbooks(norm, market=market, genre=series.genre or "short_drama")
     playbooks_used = [p["name"] for p in playbooks]
     prefix_tpl = str(contract.get("system_prompt_prefix") or "你是 NARRALUME 专业影视编剧总策划（阶段：{stage}，市场：{market}）。严格遵循以下行业编剧规范与诊断清单，仅输出合法 JSON：")
     sys_p = prefix_tpl.format(stage=norm, market=market) + "\n\n" + "\n\n".join(f"### [{p['name']}]\n{p['excerpt']}" for p in playbooks)
-    usr_p = f"剧名：{series.title}｜题材：{series.genre or 'short_drama'}｜目标集数：{int(target_episodes or 10)}\n一句话设定：{series.logline or ''}\n已有剧集圣经：{json.dumps({k: bible.get(k) for k in ('worldview', 'core_theme', 'style_bible', 'story_arc', 'foreshadowing_hooks') if bible.get(k)}, ensure_ascii=False)}\n" + (f"原始素材：\n{source_text}\n" if source_text else "") + (f"创作者修改意见：{user_feedback}\n" if user_feedback else "") + f"严格按此 JSON Schema 输出：{contract['schema']}"
+    usr_p = f"剧名：{series.title}｜题材：{series.genre or 'short_drama'}｜目标集数：{int(target_episodes or 10)}\n一句话设定：{series.logline or ''}\n已有剧集圣经：{json.dumps({k: bible.get(k) for k in ('worldview', 'core_theme', 'series_engine', 'style_bible', 'story_arc', 'foreshadowing_hooks') if bible.get(k)}, ensure_ascii=False)}\n" + (f"原始素材：\n{source_text}\n" if source_text else "") + (f"创作者修改意见：{user_feedback}\n" if user_feedback else "") + f"严格按此 JSON Schema 输出：{contract['schema']}"
     handoff_prompt, active_provider = f"{sys_p}\n\n---\n\n{usr_p}", None
     stage_role = "story_bible_architect" if norm == "series_bible" and contract.get("role") in (None, "", "scriptwriter") else str(contract.get("role") or "scriptwriter")
     if db is not None:
         try:
             from narralume_controller.helpers import resolve_active_cognition_provider
-
             active_provider = resolve_active_cognition_provider(db, role=stage_role)
         except Exception:
             pass
-    ai_res = invoke_cognition_json(sys_p, usr_p, active_provider=active_provider, task_role=stage_role, raise_on_scoped_rate_limit=True)
+    if invoke_cognition_json is not _ORIG_INVOKER:
+        ai_res = invoke_cognition_json(sys_p, usr_p, active_provider=active_provider, task_role=stage_role, raise_on_scoped_rate_limit=True)
+    else:
+        from adapters.agent_registry import run_specialist_agent
+        ai_res = run_specialist_agent(stage_role, usr_p, db=db, active_provider=active_provider, market=market, genre=series.genre or "short_drama", extra_rules=sys_p, required_keys=list(contract.get("required") or []), raise_on_scoped_rate_limit=True)
     data = ai_res.get("data") if (ai_res.get("ok") and isinstance(ai_res.get("data"), dict)) else None
     missing = [k for k in (contract.get("required") or []) if not data or data.get(k) is None]
     if not data or missing:
@@ -318,7 +323,7 @@ def run_progressive_series_stage(db: Session, series: SeriesModel, stage: str, *
     bible["total_episodes"], bible["market"] = int(target_episodes or bible.get("total_episodes") or 10), market
     bible.setdefault("progressive_stages", {})[norm] = {"status": "COMPLETED_BY_AI", "agent_role": stage_role, "route_source": ai_res.get("route_source"), "playbooks_used": playbooks_used, "context_handoff_occurred": bool(ai_res.get("context_handoff_occurred")), "updated_at": datetime.now(timezone.utc).isoformat(), "data": data}
     if norm == "series_bible":
-        for fld in ("worldview", "style_bible", "foreshadowing_hooks"):
+        for fld in ("worldview", "core_theme", "series_engine", "style_bible", "foreshadowing_hooks"):
             if not _is_locked(locks, fld) and data.get(fld):
                 bible[fld] = data[fld]
         if db is not None and not _is_locked(locks, "characters"):

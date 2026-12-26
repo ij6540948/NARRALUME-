@@ -169,7 +169,9 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
         ext = ext if ext in {"mp4", "mov", "webm"} else "mp4"
         mime_map = {"mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm"}
         out = work_dir / f"rendered_output.{ext}"
-        if kind == "render.final" and isinstance(params.get("render_plan"), dict) and ffmpeg:
+        if kind == "render.final" and isinstance(params.get("render_plan"), dict):
+            if not ffmpeg:
+                raise RuntimeError("render.final 多轨合成需要 ffmpeg，拒绝丢弃 render_plan 退化执行")
             id_order = list(params.get("asset_id_order") or [])
             resolver = {aid: input_files[idx] for idx, aid in enumerate(id_order) if idx < len(input_files)}
             # Try frozen/bundled `adapters.timeline_compositor` first (PyInstaller NarralumeWorker.exe), then frozen `controller_adapters` / source tree fallback
@@ -201,26 +203,26 @@ def execute_aux_task(kind: str, params: dict[str, Any], input_files: list[Path],
                                 break
                         except Exception:
                             mod = None
-            if mod is not None:
-                try:
-                    prefer_amf = bool(params.get("_prefer_amf"))
-                    mod.composite_multitrack_mlt(
-                        ffmpeg,
-                        params["render_plan"],
-                        [],
-                        resolver,
-                        out,
-                        preset=str(params.get("preset", "1080p_h264")),
-                        loudness_lufs=float(params.get("loudness_lufs", -14.0)),
-                        burn_subtitles=bool(params.get("burn_subtitles", False)),
-                        prefer_nvenc=not prefer_amf,
-                        prefer_amf=prefer_amf,
-                    )
-                    return [_pack_artifact(out, mime_map[ext])]
-                except Exception as exc:
-                    import logging
-
-                    logging.getLogger(__name__).warning("composite_multitrack_mlt failed; falling back to melt/ffmpeg: %s", exc)
+            if mod is None:
+                raise RuntimeError("render.final 多轨合成失败：未加载到 adapters.timeline_compositor，拒绝丢弃 render_plan 退化为原始素材拼接")
+            try:
+                prefer_amf = bool(params.get("_prefer_amf"))
+                mod.composite_multitrack_mlt(
+                    ffmpeg,
+                    params["render_plan"],
+                    [],
+                    resolver,
+                    out,
+                    preset=str(params.get("preset", "1080p_h264")),
+                    loudness_lufs=float(params.get("loudness_lufs", -14.0)),
+                    burn_subtitles=bool(params.get("burn_subtitles", False)),
+                    prefer_nvenc=not prefer_amf,
+                    prefer_amf=prefer_amf,
+                    melt_bin=engines.get("melt"),
+                )
+                return [_pack_artifact(out, mime_map[ext])]
+            except Exception as exc:
+                raise RuntimeError(f"render.final 多轨合成失败（已保留 render_plan 语义并拒绝静默丢弃退化）: {exc}") from exc
         if engines["melt"] and kind == "render.final":
             prefer_amf = bool(params.get("_prefer_amf"))
             if ext == "webm":

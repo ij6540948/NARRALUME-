@@ -495,6 +495,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
         segments: transcriptSegments.map((s) => ({ ...s })),
         deleted_segment_ids: Array.from(deletedSegmentIds),
         ripple_subtitles: true,
+        expected_revision: project.current_revision,
       });
       const savedUndo = res.undo_revision_id || project.current_revision || null;
       setUndoRevisionId(savedUndo);
@@ -520,7 +521,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
     setTranscriptUndoing(true);
     setTranscriptError(null);
     try {
-      await narralumeApi.restoreProject(project.id, undoRevisionId);
+      await narralumeApi.restoreProject(project.id, undoRevisionId, project.current_revision);
       await onProjectRefresh();
       setUndoRevisionId(null);
       setDeletedSegmentIds(new Set());
@@ -626,6 +627,7 @@ export const ReinforceEditingPanels: React.FC<ReinforceEditingPanelsProps> = ({
         mode: roughMode,
         asset_ids: selectedRoughAssets,
         apply_to_timeline: true,
+        expected_revision: project.current_revision,
       });
       const rawRes = res as unknown as Record<string, unknown>;
       const engineName =

@@ -248,13 +248,13 @@ def exchange_lan_session(req: LanSessionExchangeReq, response: Response, db: Ses
     sess.last_used_at = now
     db.commit()
     response.set_cookie(key="narralume_lan_session", value=tok, max_age=max_age, httponly=True, samesite="lax", path="/")
-    return {"authenticated": True, "session_id": sess.id, "label": sess.label, "role": sess.role, "can_write": sess.role == "owner", "expires_at": exp.isoformat()}
+    return {"ok": True, "authenticated": True, "session_id": sess.id, "label": sess.label, "role": sess.role, "can_write": sess.role == "owner", "expires_at": exp.isoformat()}
 
 
 @router.post("/lan-sessions/logout")
 def logout_lan_session(response: Response):
     response.delete_cookie(key="narralume_lan_session", path="/")
-    return {"authenticated": False}
+    return {"logged_out": True, "authenticated": False}
 
 
 @router.delete("/lan-sessions/{session_id}")
@@ -647,12 +647,12 @@ def auto_score_and_select_best_take(project_id: str, shot_id: str, db: Session =
                 weight_total += 0.15
                 reasons.append(f"画面清晰与影调平衡 {round(aes_s * 100)}%")
 
-                # 6. External Multimodal AI Film Critic when external subscription AI is connected (acting/prompt/composition/aesthetics)
-                from adapters.cognition_router import invoke_cognition_json
+                # 6. External Multimodal AI Film Critic when live cognition is actually available (acting/prompt/composition/aesthetics)
+                from adapters.ai_qc_triage import is_live_cognition_ready
                 from ..helpers import resolve_active_cognition_provider
 
                 ai_prov = resolve_active_cognition_provider(db, role="take_critic")
-                if ai_prov and not ctrl_config.settings.offline_mode:
+                if is_live_cognition_ready(ai_prov):
                     import tempfile
 
                     mid_fr = c_frames[len(c_frames) // 2]
@@ -1061,8 +1061,10 @@ def independent_cognition_verification(req: CognitionVerifyReq, db: Session = De
     else:
         findings.append({"severity": "pass", "check": "structure_integrity", "detail": "结构字段非空，具备基础可执行结构"})
 
+    from adapters.ai_qc_triage import is_live_cognition_ready
+
     ai_prov = resolve_active_cognition_provider(db, role="originality_compliance_auditor") or resolve_active_cognition_provider(db, role="qc_inspector")
-    if ai_prov and not ctrl_config.settings.offline_mode:
+    if is_live_cognition_ready(ai_prov):
         ai_res = run_specialist_agent(
             "originality_compliance_auditor",
             f"请作为独立验证官审核 {req.subject} 的叙事因果、原创边界与合规性：\n{text_blob[:3000]}",
@@ -1219,11 +1221,21 @@ def submit_run_final_review(project_id: str, run_id: str, req: FinalReviewReq, d
     notes = req.notes.strip()
 
     if req.use_ai_reviewer:
+        proj_shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
+        shots_brief = [
+            {"shot_id": s.id, "order": s.order_index, "title": s.title, "status": s.status, "locked": bool(s.locked)}
+            for s in proj_shots
+        ]
+        qc_findings = list((run.outputs or {}).get("qc_findings") or [])
         ai_res = run_specialist_agent(
             "director",
-            f"终审项目《{proj.title}》流水线 {run.id}；当前状态={run.state}；质检条目={len((run.outputs or {}).get('qc_findings') or [])}；备注={notes}",
+            (
+                f"终审项目《{proj.title}》流水线 {run.id}；当前状态={run.state}；备注={notes}\n"
+                f"分镜列表（如需返工，rework_shot_ids 必须从以下 shot_id 中精确选取）：{json.dumps(shots_brief, ensure_ascii=False)}\n"
+                f"质检发现明细（共 {len(qc_findings)} 条）：{json.dumps(qc_findings[:20], ensure_ascii=False)}"
+            ),
             db=db,
-            extra_rules='返回严格JSON：{"decision":"approve|rework","notes":"...","rework_shot_ids":[]}',
+            extra_rules='返回严格JSON：{"decision":"approve|rework","notes":"...","rework_shot_ids":["shot_id_1"]}',
             required_keys=["decision"],
             timeout_s=20.0,
         )
@@ -1249,6 +1261,9 @@ def submit_run_final_review(project_id: str, run_id: str, req: FinalReviewReq, d
         rev = record_revision(db, proj, "workflow.final_review.approved", {"run_id": run.id, "notes": notes})
         emit_event(db, "workflow.final_review.approved", {"run_id": run.id, "revision_id": rev.id}, project_id=project_id)
         db.commit()
+        from adapters.temporal_facade import notify_temporal_on_run_update
+
+        notify_temporal_on_run_update(run)
         return {"run_id": run.id, "decision": "approve", "state": run.state, "final_review": outs["final_review"], "rework_job_ids": [], "revision_id": rev.id}
 
     if decision != "rework":
@@ -1327,6 +1342,9 @@ def submit_run_final_review(project_id: str, run_id: str, req: FinalReviewReq, d
     run.logs = [*(run.logs or []), {"ts": datetime.now(timezone.utc).isoformat(), "level": "warn", "step": "final_review", "message": f"终审打回返工：已向 {len(rework_jobs)} 个镜头派发下游重修（跳过锁定 {len(skipped_locked)} 镜）"}]
     emit_event(db, "workflow.final_review.rework_dispatched", {"run_id": run.id, "rework_job_ids": rework_jobs, "skipped_locked": skipped_locked}, project_id=project_id)
     db.commit()
+    from adapters.temporal_facade import notify_temporal_on_run_update
+
+    notify_temporal_on_run_update(run)
     return {
         "run_id": run.id,
         "decision": "rework",

@@ -21,7 +21,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
+from adapters.ai_qc_triage import is_live_cognition_ready
 from adapters.asset_vault import AssetVault
 from adapters.workbench_library import auto_tag_asset_media
 
@@ -435,7 +437,7 @@ def director_understand_media(project_id: str, req: UnderstandMediaReq, db: Sess
     vision_mode = "heuristic_opencv_fallback"
     route_source = "opencv_forensics_fallback"
     ai_prov = resolve_active_cognition_provider(db, role="director")
-    if ai_prov and p.is_file() and not ctrl_config.settings.offline_mode:
+    if is_live_cognition_ready(ai_prov) and p.is_file():
         import tempfile
 
         frame_path: Path | None = None
@@ -613,9 +615,11 @@ def create_compound_clip(project_id: str, req: CompoundClipReq, db: Session = De
     }
     picked_ids = {c.get("id") for c in picked}
     remaining = [c for c in clips if c.get("id") not in picked_ids]
+    comp_aid = req.substitute_asset_id or picked[0].get("asset_id", comp_id)
     remaining.append({
         "id": f"clip-{comp_id}",
-        "asset_id": req.substitute_asset_id or picked[0].get("asset_id", comp_id),
+        "asset_id": comp_aid,
+        "preview_url": f"/api/v1/assets/{comp_aid}/content",
         "compound_clip_id": comp_id,
         "label": f"[嵌套] {req.name.strip() or '复合序列'} ({len(picked)}镜)",
         "timeline_start_frame": start_f,
@@ -629,7 +633,9 @@ def create_compound_clip(project_id: str, req: CompoundClipReq, db: Session = De
     v1["clips"] = remaining
     tl["tracks"] = tracks
     tl["compound_clips"] = compounds
+    tl["render_hash"] = canonical_sha256(tl)
     proj.timeline_data = tl
+    flag_modified(proj, "timeline_data")
     record_revision(db, proj, "timeline.compound_clip", {"compound_id": comp_id, "merged_count": len(picked)})
     db.commit()
     return {"compound_clip": compounds[comp_id], "timeline": tl}
@@ -693,6 +699,7 @@ def create_or_upload_cube_lut(project_id: str, req: LutCreateReq, db: Session = 
     s = dict(proj.settings or {})
     s["luts"] = [entry, *(s.get("luts") or [])][:25]
     proj.settings = s
+    flag_modified(proj, "settings")
     if req.apply_to_timeline:
         tl = dict(proj.timeline_data or {})
         cc = dict(tl.get("color_config") or {})
@@ -700,7 +707,9 @@ def create_or_upload_cube_lut(project_id: str, req: LutCreateReq, db: Session = 
         cc["lut_name"] = entry["name"]
         cc["lut_path"] = str(lut_path)
         tl["color_config"] = cc
+        tl["render_hash"] = canonical_sha256(tl)
         proj.timeline_data = tl
+        flag_modified(proj, "timeline_data")
     record_revision(db, proj, "timeline.apply_lut", {"lut_id": lut_id, "name": entry["name"]})
     db.commit()
     return {"lut": entry, "applied": req.apply_to_timeline}
@@ -727,7 +736,9 @@ def update_timeline_color_space(project_id: str, req: ColorSpaceReq, db: Session
         "transfer_function": req.transfer_function,
     })
     tl["color_config"] = cc
+    tl["render_hash"] = canonical_sha256(tl)
     proj.timeline_data = tl
+    flag_modified(proj, "timeline_data")
     record_revision(db, proj, "timeline.color_space", cc)
     db.commit()
     return {"project_id": project_id, "color_config": cc}

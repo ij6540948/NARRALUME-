@@ -6,6 +6,8 @@ from typing import Any
 
 import opentimelineio as otio
 
+from adapters.mlt_exporter import flatten_compound_clips, parse_clip_speed
+
 
 def _fps_value(fps_obj: Any) -> float:
     if isinstance(fps_obj, dict):
@@ -54,7 +56,8 @@ def build_otio_timeline(project_title: str, timeline_data: dict[str, Any]) -> ot
             },
         )
         cursor_f = 0
-        for clip in sorted(trk.get("clips", []), key=lambda c: int(c.get("timeline_start_frame", 0))):
+        flat_clips = flatten_compound_clips(timeline_data, list(trk.get("clips", [])))
+        for clip in sorted(flat_clips, key=lambda c: int(c.get("timeline_start_frame", 0))):
             start_f = max(0, int(clip.get("timeline_start_frame", cursor_f)))
             dur = max(1, int(clip.get("timeline_duration_frames", 24)))
             if start_f > cursor_f:
@@ -79,11 +82,9 @@ def build_otio_timeline(project_title: str, timeline_data: dict[str, Any]) -> ot
                 available_range=src_range,
             )
             otio_effects: list[Any] = []
-            sp = clip.get("speed")
-            if isinstance(sp, dict):
-                ratio = float(sp.get("num", 1) or 1) / max(0.01, float(sp.get("den", 1) or 1))
-                if abs(ratio - 1.0) > 0.005 or sp.get("reverse"):
-                    otio_effects.append(otio.schema.LinearTimeWarp(name="speed", time_scalar=(-ratio if sp.get("reverse") else ratio)))
+            ratio, is_rev = parse_clip_speed(clip)
+            if abs(ratio - 1.0) > 0.005 or is_rev:
+                otio_effects.append(otio.schema.LinearTimeWarp(name="speed", time_scalar=(-ratio if is_rev else ratio)))
 
             otio_clip = otio.schema.Clip(
                 name=clip.get("label") or clip.get("id") or "Clip",
@@ -170,6 +171,13 @@ def import_otio_file(in_path: Path) -> dict[str, Any]:
                 for opt_k in ("shot_id", "kind", "text", "speaker", "cue_index", "speed", "transform", "pip", "gain", "fade_in_s", "fade_out_s", "loop"):
                     if meta.get(opt_k) is not None:
                         clip_obj[opt_k] = meta[opt_k]
+                if "speed" not in clip_obj:
+                    for ef in getattr(item, "effects", []) or []:
+                        if isinstance(ef, otio.schema.LinearTimeWarp):
+                            ts = float(getattr(ef, "time_scalar", 1.0) or 1.0)
+                            rate_v = max(0.25, min(4.0, abs(ts)))
+                            clip_obj["speed"] = {"num": int(round(rate_v * 100)), "den": 100, "rate": rate_v, "reverse": ts < 0}
+                            break
                 clips.append(clip_obj)
                 cursor = clip_obj["timeline_start_frame"] + dur
         trk_meta = _to_plain_py(trk.metadata)

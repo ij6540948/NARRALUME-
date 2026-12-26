@@ -124,6 +124,12 @@ class NarralumeEpisodeWorkflow:
             return await _act("narralume_episode_finalize", {"series_id": inp.series_id, "project_id": inp.project_id, "run_id": self._run_id, "state": self._phase}, 300)
         self._phase = "RUNNING"
         while not self._cancelled and self._terminal_signal is None:
+            if self._paused:
+                self._phase = "PAUSED"
+                await workflow.wait_condition(lambda: not self._paused or self._cancelled or self._terminal_signal is not None)
+                if self._cancelled or self._terminal_signal is not None:
+                    break
+                self._phase = "RUNNING"
             if self._quota_wait_s > 0:
                 quota_cycles += 1
                 if quota_cycles > max_q_cycles:
@@ -135,7 +141,7 @@ class NarralumeEpisodeWorkflow:
                 await workflow.sleep(timedelta(seconds=ws))
                 self._phase = "RUNNING"
             try:
-                await workflow.wait_condition(lambda: self._terminal_signal is not None or self._cancelled or self._quota_wait_s > 0, timeout=timedelta(seconds=120))
+                await workflow.wait_condition(lambda: self._terminal_signal is not None or self._cancelled or self._paused or self._quota_wait_s > 0, timeout=timedelta(seconds=120))
             except asyncio.TimeoutError:
                 if self._run_id:
                     st = await _act("narralume_episode_check_status", self._run_id, 30)

@@ -35,7 +35,12 @@ def authorized_asset_ids_for_project(db: Session, proj: ProjectModel) -> set[str
     allowed_pids: set[str] = {proj.id}
     if proj.series_id:
         allowed_pids.update(db.scalars(select(ProjectModel.id).where(ProjectModel.series_id == proj.series_id)).all())
-    return set(db.scalars(select(AssetModel.id).where((AssetModel.project_id.is_(None)) | (AssetModel.project_id.in_(list(allowed_pids))))).all())
+    ids = set(db.scalars(select(AssetModel.id).where((AssetModel.project_id.is_(None)) | (AssetModel.project_id.in_(list(allowed_pids))))).all())
+    bound_ids = [str(x).strip() for x in ((proj.settings or {}).get("bound_pack_ids") or []) if str(x or "").strip()]
+    if bound_ids:
+        for pk in db.scalars(select(ReferencePackModel).where(ReferencePackModel.id.in_(bound_ids))).all():
+            ids.update(str(aid).strip() for aid in (pk.ref_asset_ids or []) if str(aid or "").strip())
+    return ids
 
 
 def resolve_effective_characters(db: Session, proj: ProjectModel) -> list[CharacterBibleModel]:
@@ -74,11 +79,16 @@ def resolve_effective_reference_packs(db: Session, proj: ProjectModel) -> list[R
     proj_ids = {proj.id}
     if proj.series_id:
         proj_ids.update(db.scalars(select(ProjectModel.id).where(ProjectModel.series_id == proj.series_id)).all())
-    packs = db.scalars(select(ReferencePackModel).where((ReferencePackModel.project_id.is_(None)) | (ReferencePackModel.project_id.in_(list(proj_ids)))).order_by(ReferencePackModel.updated_at.desc())).all()
+    bound_ids = [str(x).strip() for x in ((proj.settings or {}).get("bound_pack_ids") or []) if str(x or "").strip()]
+    cond = (ReferencePackModel.project_id.is_(None)) | (ReferencePackModel.project_id.in_(list(proj_ids)))
+    if bound_ids:
+        cond = cond | (ReferencePackModel.id.in_(bound_ids))
+    packs = db.scalars(select(ReferencePackModel).where(cond).order_by(ReferencePackModel.updated_at.desc())).all()
+    bound_set = set(bound_ids)
     by_key: dict[tuple[str, str], ReferencePackModel] = {}
     for pk in packs:
         k = (pk.pack_type, pk.name.strip().lower())
-        if k not in by_key or pk.project_id == proj.id:
+        if k not in by_key or pk.project_id == proj.id or pk.id in bound_set:
             by_key[k] = pk
     return list(by_key.values())
 

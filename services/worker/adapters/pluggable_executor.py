@@ -169,6 +169,8 @@ def execute_pluggable_engine(
     *,
     comfy: dict[str, Any] | None = None,
     on_progress=None,
+    cancel_event=None,
+    on_preview_frame=None,
 ) -> tuple[list[dict[str, Any]], str] | None:
     """Execute user-configured `cli_template`, `http_api`, or `comfyui_workflow` engine spec.
 
@@ -188,6 +190,8 @@ def execute_pluggable_engine(
     ph = _build_placeholders(params, input_files, run_dir, out_path)
 
     if runner_kind == "cli_template":
+        if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
+            raise RuntimeError(f"自定义 CLI 引擎 `{eid}` 已被用户取消")
         raw_tpl = engine_spec.get("command_template")
         if isinstance(raw_tpl, str):
             argv_tpl = shlex.split(raw_tpl, posix=False)
@@ -260,7 +264,7 @@ def execute_pluggable_engine(
                 except Exception:
                     pass
         wf = _subst_obj(copy.deepcopy(wf_tpl), ph_comfy)
-        arts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress)
+        arts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event, on_preview_frame=on_preview_frame)
         return arts, f"comfy_custom:{eid}"
 
     raise RuntimeError(f"不支持的引擎接入协议 `{runner_kind}`（支持 cli_template / http_api / comfyui_workflow / builtin_runner）")

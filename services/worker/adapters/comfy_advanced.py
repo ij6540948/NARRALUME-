@@ -46,13 +46,35 @@ def _comfy_cfg() -> dict[str, Any]:
     return dict(load_worker_studio_settings().get("comfyui_defaults") or {})
 
 
+_PREVIS_DEFAULTS: dict[str, dict[str, str]] = {
+    "camera": {"fpv": "first-person POV camera perspective", "truck_left": "smooth horizontal camera trucking left", "pedestal_up": "smooth vertical camera pedestal rising upward", "pull_out": "slow cinematic dolly pull-out revealing surroundings", "pan_left": "smooth cinematic camera pan left", "pan_right": "smooth cinematic camera pan right", "pan_up": "smooth cinematic camera tilt upward", "pan_down": "smooth cinematic camera tilt downward", "acw": "counter-clockwise orbital camera arc around subject"},
+    "dof": {"shallow": "shallow depth of field, creamy cinematic bokeh", "medium": "balanced cinematic depth of field", "deep": "deep focus photography, crisp foreground and background"},
+    "actor_pose": {"standing": "standing conversational blocking posture", "walking": "natural walking movement blocking", "confrontation": "tense face-to-face confrontation blocking", "seated": "seated indoor dialogue posture"},
+    "lighting": {"studio_3point": "balanced studio three-point key and rim lighting", "noir_contrast": "high-contrast noir hard key lighting with deep dramatic shadows", "sunset_warm": "warm golden-hour sunset cinematic rim lighting", "overcast_soft": "soft diffused overcast naturalistic lighting"},
+}
+
+
 def enrich_prompt_with_camera(prompt: str, camera: dict[str, Any] | None) -> str:
     if not isinstance(camera, dict) or not camera:
         return prompt
-    cam_map = _comfy_cfg().get("camera_prompt_map") or {}
-    tags = list(dict.fromkeys(str(cam_map[v]) for k in ("shot_size", "movement", "motion") if (v := str(camera.get(k) or "").lower()) in cam_map))
+    settings = load_worker_studio_settings()
+    cfg = dict(settings.get("comfyui_defaults") or {})
+    previs = settings.get("previs_prompt_tokens") or cfg.get("previs_prompt_tokens") or {}
+    previs = previs if isinstance(previs, dict) else {}
+    cam_map = {**_PREVIS_DEFAULTS["camera"], **{k: v for k, v in previs.items() if isinstance(v, str)}}
+    for sub_k in ("camera", "shot_size", "movement"):
+        if isinstance(previs.get(sub_k), dict):
+            cam_map.update(previs[sub_k])
+    cam_map.update(cfg.get("camera_prompt_map") or {})
+    tags = [str(cam_map[v]) for k in ("shot_size", "movement", "motion") if (v := str(camera.get(k) or "").strip().lower()) in cam_map]
+    for fld in ("dof", "actor_pose", "lighting"):
+        if (v := str(camera.get(fld) or "").strip().lower()):
+            sub = previs.get(fld) if isinstance(previs.get(fld), dict) else {}
+            if (tok := sub.get(v) or (previs.get(v) if isinstance(previs.get(v), str) else None) or _PREVIS_DEFAULTS[fld].get(v)):
+                tags.append(str(tok))
     if camera.get("lens_mm"):
         tags.append(f"{camera['lens_mm']}mm cinematic lens")
+    tags = list(dict.fromkeys(t for t in tags if t))
     return f"{prompt}, {', '.join(tags)}" if tags else prompt
 
 
@@ -78,27 +100,7 @@ def validate_workflow_against_object_info(base_url: str, workflow: dict[str, Any
     return sorted({str(n.get("class_type")) for n in workflow.values() if isinstance(n, dict) and n.get("class_type") not in obj_info})
 
 
-def build_image_edit_workflow(
-    prompt: str,
-    catalog: dict[str, Any],
-    source_image_name: str,
-    *,
-    mask_image_name: str | None = None,
-    extra_ref_image_names: list[str] | None = None,
-    outpaint_pad: dict[str, int] | None = None,
-    protect_unmasked: bool = True,
-    denoise: float = 0.65,
-    seed: int = 42,
-    lora_name: str | None = None,
-    negative_prompt: str | None = None,
-    model_override: str | None = None,
-    width: int | None = None,
-    height: int | None = None,
-    edit_mode: str | None = None,
-    quality_tier: str | None = None,
-    steps_boost: bool = False,
-    override_workflow: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], str]:
+def build_image_edit_workflow(prompt: str, catalog: dict[str, Any], source_image_name: str, *, mask_image_name: str | None = None, extra_ref_image_names: list[str] | None = None, outpaint_pad: dict[str, int] | None = None, protect_unmasked: bool = True, denoise: float = 0.65, seed: int = 42, lora_name: str | None = None, negative_prompt: str | None = None, model_override: str | None = None, width: int | None = None, height: int | None = None, edit_mode: str | None = None, quality_tier: str | None = None, steps_boost: bool = False, override_workflow: dict[str, Any] | None = None, ref_strength: float | None = None) -> tuple[dict[str, Any], str]:
     cfg = _comfy_cfg()
     eff_prompt = _condition_image_edit_prompt(prompt, edit_mode)
     neg = negative_prompt if negative_prompt is not None else str(cfg.get("default_negative_prompt") or "blurry, distorted, artifacts, watermark")
@@ -150,6 +152,8 @@ def build_image_edit_workflow(
         extra_i[op_id], src_px_ref, mask_ref = op, [op_id, 0], [op_id, 1]
     if lora_name and lora_name in (catalog.get("loras") or []):
         ln = render_template_obj(oi["char_lora"], {"__MODEL_REF__": model_ref, "__CHAR_LORA__": lora_name})
+        if ref_strength is not None:
+            ln["inputs"]["strength_model"] = round(max(0.1, min(1.5, float(ref_strength))), 3)
         ln_id = str(ln.pop("node_id"))
         extra_i[ln_id], model_ref = ln, [ln_id, 0]
     if catalog.get("has_sage_kj"):
@@ -198,21 +202,7 @@ def extract_last_frame(video_path: Path, out_png: Path) -> Path:
     return out_png
 
 
-def build_wan_vace_video_edit_workflow(
-    prompt: str,
-    catalog: dict[str, Any],
-    *,
-    edit_mode: str = "remove_object",
-    control_video_name: str | None = None,
-    drive_video_name: str | None = None,
-    ref_image_name: str | None = None,
-    mask_image_name: str | None = None,
-    width: int = 640,
-    height: int = 384,
-    frames: int = 25,
-    fps: float = 16.0,
-    seed: int = 42,
-) -> tuple[dict[str, Any], str]:
+def build_wan_vace_video_edit_workflow(prompt: str, catalog: dict[str, Any], *, edit_mode: str = "remove_object", control_video_name: str | None = None, drive_video_name: str | None = None, ref_image_name: str | None = None, mask_image_name: str | None = None, width: int = 640, height: int = 384, frames: int = 25, fps: float = 16.0, seed: int = 42, ref_strength: float | None = None) -> tuple[dict[str, Any], str]:
     tpl = load_workflow_template("comfyui_video_wan_vace")
     sels, opts = tpl.get("model_selectors") or {}, tpl.get("optional_nodes") or {}
     use_remover = edit_mode == "remove_object" and bool(catalog.get("has_minimax_remover"))
@@ -241,6 +231,8 @@ def build_wan_vace_video_edit_workflow(
         extra[str(rn.pop("node_id"))], extra[str(an.pop("node_id"))], tag = rn, an, "wan_animate_motion_transfer"
     else:
         vn = render_template_obj(opts["wan_vace"], {"__WIDTH__": w, "__HEIGHT__": h, "__FRAMES__": length})
+        if ref_strength is not None:
+            vn["inputs"]["strength"] = round(max(0.1, min(1.5, float(ref_strength))), 3)
         if vid_frames_ref:
             vn["inputs"]["control_video"] = vid_frames_ref
         if ref_image_name:
@@ -273,14 +265,14 @@ def stitch_extended_video(orig_mp4: Path, ext_mp4: Path, out_mp4: Path, *, width
     return out_mp4 if res.returncode == 0 and out_mp4.is_file() else ext_mp4
 
 
-def execute_video_extend(comfy: dict[str, Any], input_files: list[Path], prompt: str, params: dict[str, Any], work_dir: Path, on_progress=None) -> tuple[list[dict[str, Any]], str]:
+def execute_video_extend(comfy: dict[str, Any], input_files: list[Path], prompt: str, params: dict[str, Any], work_dir: Path, on_progress=None, *, cancel_event=None, on_preview_frame=None) -> tuple[list[dict[str, Any]], str]:
     orig_video = next((p for p in input_files if p.suffix.lower() in {".mp4", ".mov", ".webm"}), None)
     start_img_name = upload_image_to_comfyui(comfy["url"], (last_png := extract_last_frame(orig_video, work_dir / "last_frame.png")).name, last_png.read_bytes()) if orig_video else (upload_image_to_comfyui(comfy["url"], input_files[0].name, input_files[0].read_bytes()) if (input_files and input_files[0].suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}) else None)
     w, h, fps = int(params.get("width", 832)), int(params.get("height", 480)), float(params.get("fps", 16.0))
-    wf, model_used = build_live_video_workflow(prompt=enrich_prompt_with_camera(prompt, params.get("camera")), catalog=comfy, start_image_name=start_img_name, width=w, height=h, frames=int(params.get("frames", 33)), fps=fps, seed=int(params.get("seed", 42)))
+    wf, model_used = build_live_video_workflow(prompt=enrich_prompt_with_camera(prompt, params.get("camera")), catalog=comfy, start_image_name=start_img_name, width=w, height=h, frames=int(params.get("frames", 33)), fps=fps, seed=int(params.get("seed", 42)), ref_weights=params.get("ref_weights"))
     if (missing := validate_workflow_against_object_info(comfy["url"], wf)):
         raise RuntimeError(f"ComfyUI 缺少节点，拒绝提交：{', '.join(missing)}")
-    artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress)
+    artifacts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event, on_preview_frame=on_preview_frame)
     if orig_video and artifacts and artifacts[0]["filename"].endswith(".mp4") and params.get("stitch", True):
         ext_path = work_dir / "extension_only.mp4"
         ext_path.write_bytes(artifacts[0]["bytes"])
@@ -289,7 +281,7 @@ def execute_video_extend(comfy: dict[str, Any], input_files: list[Path], prompt:
     return artifacts, f"{model_used}:extend"
 
 
-def execute_multi_segment_video(comfy: dict[str, Any], base_artifacts: list[dict[str, Any]], prompt: str, params: dict[str, Any], work_dir: Path, on_progress=None) -> tuple[list[dict[str, Any]], str]:
+def execute_multi_segment_video(comfy: dict[str, Any], base_artifacts: list[dict[str, Any]], prompt: str, params: dict[str, Any], work_dir: Path, on_progress=None, *, cancel_event=None, on_preview_frame=None) -> tuple[list[dict[str, Any]], str]:
     ext_segs = [int(f) for f in (params.get("extend_segments") or []) if int(f) >= 17]
     if not ext_segs or not base_artifacts:
         return base_artifacts, ""
@@ -297,9 +289,11 @@ def execute_multi_segment_video(comfy: dict[str, Any], base_artifacts: list[dict
     cur_path, last_model = work_dir / "seg_accum_0.mp4", ""
     cur_path.write_bytes(base_artifacts[0]["bytes"])
     for idx, seg_frames in enumerate(ext_segs, start=1):
+        if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
+            raise RuntimeError("多段视频续写已被用户取消")
         if on_progress:
             on_progress(min(0.92, 0.45 + 0.45 * (idx / (len(ext_segs) + 1))), f"按目标时长自动续写第 {idx + 1}/{len(ext_segs) + 1} 段（{seg_frames} 帧）...")
-        seg_arts, last_model = execute_video_extend(comfy, [cur_path], prompt, {**params, "frames": seg_frames, "width": w, "height": h, "fps": fps, "seed": base_seed + idx * 101, "stitch": True}, work_dir / f"seg_{idx}", on_progress=on_progress)
+        seg_arts, last_model = execute_video_extend(comfy, [cur_path], prompt, {**params, "frames": seg_frames, "width": w, "height": h, "fps": fps, "seed": base_seed + idx * 101, "stitch": True}, work_dir / f"seg_{idx}", on_progress=on_progress, cancel_event=cancel_event, on_preview_frame=on_preview_frame)
         if not seg_arts:
             break
         cur_path = work_dir / f"seg_accum_{idx}.mp4"

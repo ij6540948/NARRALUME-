@@ -59,7 +59,7 @@ def _serialize_asset(a: AssetModel) -> dict[str, Any]:
         pass
     resolved_thumb = (
         f"/api/v1/assets/{a.id}/thumbnail"
-        if (has_thumb or (has_blob and a.mime.startswith("image/")))
+        if (has_thumb or (has_blob and a.mime.startswith(("image/", "video/"))))
         else None
     )
     resolved_content = f"/api/v1/assets/{a.id}/content" if has_blob else None
@@ -137,6 +137,19 @@ def patch_asset_metadata(asset_id: str, req: AssetPatchReq, db: Session = Depend
     return _serialize_asset(asset)
 
 
+@router.delete("/assets/{asset_id}")
+def delete_asset(asset_id: str, db: Session = Depends(get_db)):
+    asset = db.get(AssetModel, asset_id)
+    if not asset:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "素材不存在"})
+    pid = asset.project_id
+    db.delete(asset)
+    _vector_index().delete(asset_id)
+    emit_event(db, "asset.deleted", {"asset_id": asset_id}, project_id=pid)
+    db.commit()
+    return {"deleted": True, "id": asset_id}
+
+
 # 3. Asset Multi-Select Batch Operations & Cross-Project Reuse (A01-07, A02-07)
 class AssetBatchReq(BaseModel):
     asset_ids: list[str] = Field(min_length=1)
@@ -207,9 +220,12 @@ def batch_operate_assets(req: AssetBatchReq, db: Session = Depends(get_db)):
             created_copies.append(_serialize_asset(copy_asset))
             affected.append(copy_asset.id)
     elif req.action == "delete":
+        vi = _vector_index()
         for a in rows:
             affected.append(a.id)
+            vi.delete(a.id, defer_save=True)
             db.delete(a)
+        vi.save()
     else:
         raise HTTPException(status_code=422, detail={"code": "invalid_action", "message": f"不支持的批量操作: {req.action}"})
 
@@ -351,6 +367,8 @@ def create_reference_pack(req: ReferencePackCreateReq, db: Session = Depends(get
     db.flush()
     # Sync character ReferencePack into CharacterBibleModel so consistency & LoRA read the same refs!
     if req.pack_type == "character" and req.project_id:
+        vp_raw = req.attributes.get("voice_profile")
+        norm_vp = dict(vp_raw) if isinstance(vp_raw, dict) else ({"speaker": str(vp_raw)} if vp_raw else {})
         existing_char = db.scalar(
             select(CharacterBibleModel).where(
                 CharacterBibleModel.project_id == req.project_id,
@@ -359,6 +377,12 @@ def create_reference_pack(req: ReferencePackCreateReq, db: Session = Depends(get
         )
         if existing_char:
             existing_char.ref_asset_ids = list(dict.fromkeys([*(existing_char.ref_asset_ids or []), *req.ref_asset_ids]))
+            if req.attributes.get("appearance") or req.description:
+                existing_char.appearance = str(req.attributes.get("appearance") or req.description)
+            if "costume" in req.attributes:
+                existing_char.costume = str(req.attributes.get("costume") or "")
+            if norm_vp:
+                existing_char.voice_profile = {**(existing_char.voice_profile or {}), **norm_vp}
         else:
             db.add(
                 CharacterBibleModel(
@@ -367,7 +391,7 @@ def create_reference_pack(req: ReferencePackCreateReq, db: Session = Depends(get
                     role=str(req.attributes.get("role") or "主角"),
                     appearance=str(req.attributes.get("appearance") or req.description),
                     costume=str(req.attributes.get("costume") or ""),
-                    voice_profile=dict(req.attributes.get("voice_profile") or {}),
+                    voice_profile=norm_vp,
                     ref_asset_ids=list(req.ref_asset_ids),
                 )
             )
@@ -381,6 +405,7 @@ def update_reference_pack(pack_id: str, req: ReferencePackPatchReq, db: Session 
     pack = db.get(ReferencePackModel, pack_id)
     if not pack:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "参考包不存在"})
+    old_name = pack.name
     if req.name is not None and req.name.strip():
         pack.name = req.name.strip()
     if req.description is not None:
@@ -393,6 +418,29 @@ def update_reference_pack(pack_id: str, req: ReferencePackPatchReq, db: Session 
         pack.attributes = {**(pack.attributes or {}), **req.attributes}
     if req.shot_states is not None:
         pack.shot_states = list(req.shot_states)
+    if pack.pack_type == "character" and pack.project_id:
+        matching_char = db.scalar(
+            select(CharacterBibleModel).where(
+                CharacterBibleModel.project_id == pack.project_id,
+                CharacterBibleModel.name.in_([old_name, pack.name]),
+            )
+        )
+        if matching_char:
+            matching_char.name = pack.name
+            if req.ref_asset_ids is not None:
+                matching_char.ref_asset_ids = list(pack.ref_asset_ids or [])
+            attrs = dict(pack.attributes or {})
+            if req.attributes is not None or req.description is not None:
+                if "appearance" in attrs or req.description is not None:
+                    matching_char.appearance = str(attrs.get("appearance") or pack.description or matching_char.appearance or "")
+                if "costume" in attrs:
+                    matching_char.costume = str(attrs.get("costume") or "")
+                if "role" in attrs and attrs.get("role"):
+                    matching_char.role = str(attrs["role"])
+                if "voice_profile" in attrs:
+                    vp_raw = attrs.get("voice_profile")
+                    norm_vp = dict(vp_raw) if isinstance(vp_raw, dict) else ({"speaker": str(vp_raw)} if vp_raw else {})
+                    matching_char.voice_profile = norm_vp
     db.commit()
     return serialize_reference_pack(pack)
 

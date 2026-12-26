@@ -91,21 +91,22 @@ export const BrandMotionPanel: React.FC<BrandMotionPanelProps> = ({
       return;
     }
     const cleanName = kitName.trim() || '自定义品牌套件';
+    const payload = {
+      name: cleanName,
+      logo_asset_id: logoAssetId || undefined,
+      primary_color: primaryColor,
+      secondary_color: secondaryColor,
+      accent_color: accentColor,
+    };
     try {
-      // Avoid creating duplicate Brand Kits with identical names
-      const dup = kits.find((k) => String(k.name || '').trim() === cleanName);
-      if (dup?.id) {
-        await narralumeApi.deleteBrandKit(String(dup.id));
-      }
-      const saved = await narralumeApi.createBrandKit(projectId, {
-        name: cleanName,
-        logo_asset_id: logoAssetId || undefined,
-        primary_color: primaryColor,
-        secondary_color: secondaryColor,
-        accent_color: accentColor,
-      });
-      setSelectedKitId(String(saved.id));
-      setToast(`${dup ? '已更新' : '已保存'}品牌套件「${String(saved.name)}」，全片自动锁定品牌色与 Logo 一致性`, 'success');
+      const existingKit =
+        kits.find((k) => String(k.id) === selectedKitId && String(k.name || '').trim() === cleanName) ||
+        kits.find((k) => String(k.name || '').trim() === cleanName);
+      const saved = existingKit?.id
+        ? await narralumeApi.updateBrandKit(String(existingKit.id), payload)
+        : await narralumeApi.createBrandKit(projectId, payload);
+      setSelectedKitId(String(saved.id || existingKit?.id || ''));
+      setToast(`${existingKit ? '已更新' : '已保存'}品牌套件「${String(saved.name || cleanName)}」，全片自动锁定品牌色与 Logo 一致性`, 'success');
       await loadAll();
     } catch (err) {
       setToast(`保存品牌套件失败：${formatApiError(err)}`, 'error');

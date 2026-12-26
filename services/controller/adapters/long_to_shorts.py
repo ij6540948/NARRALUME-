@@ -267,11 +267,11 @@ def build_short_clip_timeline(project_id: str, asset_id: str, clip: dict[str, An
         "tracks": [
             {"id": "V2", "name": "叠加轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": []},
             {"id": "V1", "name": "视频轨", "kind": "video", "order": 1, "locked": False, "muted": False, "clips": [
-                {"id": "short-v1-1", "asset_id": asset_id, "label": str(clip.get("title") or "竖屏切片"), "crop_box": crop_box, "target_aspect": eff_aspect, **common}
+                {"id": "short-v1-1", "asset_id": asset_id, "preview_url": f"/api/v1/assets/{asset_id}/content", "label": str(clip.get("title") or "竖屏切片"), "crop_box": crop_box, "target_aspect": eff_aspect, **common}
             ]},
             {"id": "T1", "name": "字幕轨", "kind": "subtitle", "order": 2, "locked": False, "muted": False, "clips": t1_clips},
             {"id": "A1", "name": "对话轨", "kind": "audio", "order": 3, "locked": False, "muted": False, "clips": [
-                {"id": "short-a1-1", "asset_id": asset_id, "label": "原声对白", **common}
+                {"id": "short-a1-1", "asset_id": asset_id, "preview_url": f"/api/v1/assets/{asset_id}/content", "label": "原声对白", **common}
             ]},
             {"id": "A2", "name": "音乐轨", "kind": "audio", "order": 4, "locked": False, "muted": False, "clips": []},
             {"id": "A3", "name": "音效轨", "kind": "audio", "order": 5, "locked": False, "muted": False, "clips": []},

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from adapters.cognition_router import is_live_cognition_available
 from adapters.originality_audit import (
     check_multimodal_originality, check_originality_similarity, compute_image_dhash, compute_video_multiframe_dhashes,
 )
@@ -41,7 +42,7 @@ def _find_hypit_node() -> str | None:
         if found and found not in candidates:
             candidates.append(found)
     for cand in candidates:
-        if not cand or not Path(cand).is_file():
+        if not cand or (("/" in cand or "\\" in cand) and not Path(cand).is_file()):
             continue
         try:
             chk = subprocess.run([cand, "-e", "import('node:module').then(m=>process.exit(m.registerHooks?0:1))"], capture_output=True, timeout=5, check=False)
@@ -49,7 +50,7 @@ def _find_hypit_node() -> str | None:
                 return cand
         except Exception:
             continue
-    return candidates[0] if candidates and Path(candidates[0]).is_file() else None
+    return candidates[0] if candidates and (("/" not in candidates[0] and "\\" not in candidates[0]) or Path(candidates[0]).is_file()) else None
 
 
 def localize_dialogue_for_language(
@@ -72,7 +73,7 @@ def localize_dialogue_for_language(
             "localization_status": "SOURCE_LANGUAGE", "method": "same_language", "needs_native_review": False,
         }
 
-    if active_provider:
+    if is_live_cognition_available(active_provider) or active_provider:
         from adapters.agent_registry import run_specialist_agent
 
         res = run_specialist_agent(
@@ -170,7 +171,7 @@ def adapt_recipe_cross_market(
         cta = f"待按 {m_lbl}（{lang}）语境补全本土化结尾引导"
         alts = [{"variant": "A", "hook": "视觉危机冷开场（首帧直击异常画面与悬念）"}, {"variant": "B", "hook": "强冲突对白开场（前 3 秒台词直接抛出矛盾）"}]
 
-    adapted_lines = [line for sc in scenes for line in (sc.get("dialogue") or [])] + [logline]
+    adapted_lines = [line for sc in scenes for line in (sc.get("dialogue") or []) if str(line or "").strip()] + ([logline] if adaptation_status == "COMPLETED_BY_AI" else [])
     sim_report = check_multimodal_originality(
         source_evidence_texts, adapted_lines,
         source_beats=[str(t.get("trait", "")) for t in recipe_traits],

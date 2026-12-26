@@ -501,11 +501,49 @@ export const narralumeApi = {
       `/api/v1/projects/${projectId}/ai/generate-storyboard`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),
-  aiOptimizePrompt: (projectId: string, prompt: string, shotId?: string) =>
-    apiFetch<{ original_prompt: string; optimized_prompt: string; highlights: string[]; route_source: string }>(
+  aiOptimizePrompt: (projectId: string, prompt: string, shotId?: string, targetEngine?: string) =>
+    apiFetch<{
+      original_prompt: string;
+      optimized_prompt: string;
+      negative_prompt?: string;
+      highlights: string[];
+      mode?: string;
+      agent_role?: string;
+      route_source: string;
+    }>(
       `/api/v1/projects/${projectId}/ai/optimize-prompt`,
-      { method: 'POST', body: JSON.stringify({ prompt, shot_id: shotId }) },
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt,
+          shot_id: shotId,
+          ...(targetEngine ? { target_engine: targetEngine } : {}),
+        }),
+      },
     ),
+  optimizePrompt: (
+    projectId: string,
+    payload: string | { prompt: string; shot_id?: string; target_engine?: string },
+    shotId?: string,
+    targetEngine?: string,
+  ) => {
+    const body =
+      typeof payload === 'string'
+        ? { prompt: payload, ...(shotId ? { shot_id: shotId } : {}), ...(targetEngine ? { target_engine: targetEngine } : {}) }
+        : payload;
+    return apiFetch<{
+      original_prompt: string;
+      optimized_prompt: string;
+      negative_prompt?: string;
+      highlights: string[];
+      mode?: string;
+      agent_role?: string;
+      route_source: string;
+    }>(`/api/v1/projects/${projectId}/ai/optimize-prompt`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
   importTimelineOtio: (projectId: string, otioContent: string) =>
     apiFetch<{ revision: { id: string }; timeline: TimelineState; engine: string }>(
       `/api/v1/projects/${projectId}/timeline/import-otio`,
@@ -585,6 +623,11 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ expected_revision: expectedRevision, approval_id: `appr-${Date.now()}`, option_id: optionId }),
     }),
+  rejectAgentPlan: (planId: string, reason?: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/agent/plans/${encodeURIComponent(planId)}/reject`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    }),
   listWorkflows: () => apiFetch<{ items: Array<Record<string, unknown>> }>('/api/v1/workflows'),
   listDagPresetTemplates: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/workflows/templates'),
   createWorkflow: (payload: { name?: string; description?: string; schema: Record<string, unknown> }) =>
@@ -637,6 +680,7 @@ export const narralumeApi = {
     }),
   pauseRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/pause`, { method: 'POST', body: '{}' }),
   resumeRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/resume`, { method: 'POST', body: '{}' }),
+  cancelRun: (runId: string) => apiFetch<WorkflowRunState>(`/api/v1/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}' }),
   approveRun: (runId: string, stepId: string, decision: string) =>
     apiFetch<WorkflowRunState>(`/api/v1/runs/${runId}/approve`, {
       method: 'POST',
@@ -848,7 +892,7 @@ export const narralumeApi = {
     ),
   listMediaEditSessions: (projectId: string) =>
     apiFetch<{ items: Array<Record<string, unknown>>; total: number }>(`/api/v1/projects/${projectId}/media-sessions`),
-  submitMediaEditTurn: (projectId: string, payload: Record<string, unknown>) =>
+  submitMediaEditTurn: (projectId: string, payload: { shot_id?: string; [key: string]: unknown }) =>
     apiFetch<{ session: Record<string, unknown>; turn: Record<string, unknown>; dispatch: Record<string, unknown> }>(
       `/api/v1/projects/${projectId}/media-sessions/turn`,
       { method: 'POST', body: JSON.stringify(payload) },
@@ -869,6 +913,11 @@ export const narralumeApi = {
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/brand-kits`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  updateBrandKit: (kitId: string, body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/brand-kits/${encodeURIComponent(kitId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
     }),
   deleteBrandKit: (kitId: string) =>
     apiFetch<{ deleted: boolean }>(`/api/v1/brand-kits/${kitId}`, { method: 'DELETE' }),
@@ -912,15 +961,30 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ asset_id: assetId, target_aspect: targetAspect, smart_track: smartTrack }),
     }),
-  exportAudioOnly: (projectId: string, assetId: string, format: 'wav' | 'mp3' = 'wav') =>
+  exportAudioOnly: (
+    projectId: string,
+    assetId: string,
+    format: 'wav' | 'mp3' = 'wav',
+    extra?: { loudness_lufs?: number; mix_timeline?: boolean },
+  ) =>
     apiFetch<Record<string, unknown>>(`/api/v1/projects/${projectId}/exports/audio-only`, {
       method: 'POST',
-      body: JSON.stringify({ asset_id: assetId, format }),
+      body: JSON.stringify({ asset_id: assetId, format, ...(extra ?? {}) }),
     }),
-  exportBatchMultiFormat: (projectId: string, versionTag = 'v1') =>
+  exportBatchMultiFormat: (
+    projectId: string,
+    versionTag = 'v1',
+    extra?: {
+      burn_subtitles?: boolean;
+      color_space?: string;
+      loudness_lufs?: number;
+      delivery_prefix?: string;
+      targets?: Array<Record<string, unknown>>;
+    },
+  ) =>
     apiFetch<{ project_id: string; version_tag: string; deliverables: Array<Record<string, unknown>> }>(
       `/api/v1/projects/${projectId}/exports/batch`,
-      { method: 'POST', body: JSON.stringify({ version_tag: versionTag }) },
+      { method: 'POST', body: JSON.stringify({ version_tag: versionTag, ...(extra ?? {}) }) },
     ),
   listCustomModels: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/models/custom'),
   saveCustomModel: (payload: Record<string, unknown>) =>
@@ -994,6 +1058,8 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ name, clip_ids: clipIds }),
     }),
+  listProjectLuts: (projectId: string) =>
+    apiFetch<{ items: Array<Record<string, unknown>>; total: number }>(`/api/v1/projects/${encodeURIComponent(projectId)}/luts`),
   createProjectLut: (projectId: string, name: string, preset: string, cubeContent?: string) =>
     apiFetch<{ lut: Record<string, unknown>; applied: boolean }>(`/api/v1/projects/${projectId}/luts`, {
       method: 'POST',
@@ -1033,7 +1099,15 @@ export const narralumeApi = {
       body: JSON.stringify(payload),
     }),
   exchangeLanSession: (token: string) =>
-    apiFetch<{ ok: boolean; role: string; expires_at: string }>('/api/v1/lan-sessions/exchange', {
+    apiFetch<{
+      authenticated?: boolean;
+      ok?: boolean;
+      session_id?: string;
+      label?: string;
+      role?: string;
+      can_write?: boolean;
+      expires_at?: string;
+    }>('/api/v1/lan-sessions/exchange', {
       method: 'POST',
       body: JSON.stringify({ token }),
     }),
@@ -1042,7 +1116,7 @@ export const narralumeApi = {
       method: 'DELETE',
     }),
   logoutLanSession: () =>
-    apiFetch<{ logged_out: boolean }>('/api/v1/lan-sessions/logout', { method: 'POST', body: '{}' }),
+    apiFetch<{ authenticated?: boolean; ok?: boolean; logged_out?: boolean }>('/api/v1/lan-sessions/logout', { method: 'POST', body: '{}' }),
   checkSystemUpdates: () => apiFetch<Record<string, unknown>>('/api/v1/system/updates'),
   listSystemComponents: () => apiFetch<{ items: Array<Record<string, unknown>>; total: number }>('/api/v1/system/components'),
   getSharedStorageConfig: () => apiFetch<Record<string, unknown>>('/api/v1/storage/shared-config'),
@@ -1098,10 +1172,24 @@ export const narralumeApi = {
     apiFetch<{ items: Array<Record<string, unknown>> }>(
       `/api/v1/characters${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
     ),
-  createCharacter: (payload: { project_id?: string; name: string; role: string; appearance: string; costume: string }) =>
+  createCharacter: (payload: {
+    project_id?: string;
+    series_id?: string;
+    name: string;
+    role: string;
+    appearance: string;
+    costume: string;
+    ref_asset_ids?: string[];
+  }) =>
     apiFetch<Record<string, unknown>>('/api/v1/characters', { method: 'POST', body: JSON.stringify(payload) }),
+  updateCharacter: (charId: string, body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/characters/${encodeURIComponent(charId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   getCluster: () => apiFetch<Record<string, unknown>>('/api/v1/cluster'),
   getClusterPools: () => apiFetch<Record<string, unknown>>('/api/v3/cluster/pools'),
+  getClusterPolicy: () => apiFetch<Record<string, unknown>>('/api/v3/cluster/policies/current'),
   previewClusterPolicy: (change: Record<string, unknown>, policyRevision = 1) =>
     apiFetch<{
       preview_id: string;
@@ -1189,14 +1277,17 @@ export const narralumeApi = {
       method: 'POST',
       body: JSON.stringify({ sample_prompt: samplePrompt }),
     }),
-  workstationAssistAgent: (payload: {
-    role: string;
-    station: string;
-    prompt: string;
-    project_id?: string;
-    series_id?: string;
-    context?: Record<string, unknown>;
-  }) =>
+  workstationAssistAgent: (
+    payload: {
+      role: string;
+      station: string;
+      prompt: string;
+      project_id?: string;
+      series_id?: string;
+      context?: Record<string, unknown>;
+    },
+    opts?: { signal?: AbortSignal },
+  ) =>
     apiFetch<{
       ok: boolean;
       agent_role: string;
@@ -1212,6 +1303,7 @@ export const narralumeApi = {
     }>('/api/v3/agents/workstation-assist', {
       method: 'POST',
       body: JSON.stringify(payload),
+      ...(opts?.signal ? { signal: opts.signal } : {}),
     }),
   deleteSeries: (seriesId: string) =>
     apiFetch<{ deleted: boolean; series_id: string }>(`/api/v1/series/${encodeURIComponent(seriesId)}`, {
@@ -1339,6 +1431,8 @@ export const narralumeApi = {
       body: JSON.stringify({ project_id: projectId, reference_analysis_ids: analysisIds }),
     }),
   getRecipe: (recipeId: string) => apiFetch<Record<string, unknown>>(`/api/v3/recipes/${recipeId}`),
+  getAdaptation: (adaptationId: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v3/adaptations/${encodeURIComponent(adaptationId)}`),
   adaptRecipe: (recipeId: string, payload: Record<string, unknown>) =>
     apiFetch<{
       adaptation_id: string;
@@ -2064,6 +2158,7 @@ export const narralumeApi = {
       segments: Array<Record<string, unknown>>;
       deleted_segment_ids: string[];
       ripple_subtitles?: boolean;
+      expected_revision?: string;
     },
   ) =>
     apiFetch<{
@@ -2086,6 +2181,7 @@ export const narralumeApi = {
       mode: 'talking_head' | 'montage_mix' | 'movie_recap' | 'batch_ad';
       asset_ids: string[];
       apply_to_timeline?: boolean;
+      expected_revision?: string;
     },
   ) =>
     apiFetch<{

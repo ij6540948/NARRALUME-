@@ -64,14 +64,29 @@ def run_cross_shot_consistency_check(
     engine_name = ref_descs[0][1]["engine"]
     results, fix_jobs = [], []
 
+    from adapters.ai_qc_triage import is_live_cognition_ready
     from narralume_controller import config as ctrl_config
     from narralume_controller.helpers import resolve_active_cognition_provider
 
-    ai_prov = resolve_active_cognition_provider(db, role="consistency_auditor") if not ctrl_config.settings.offline_mode else None
+    raw_ai_prov = resolve_active_cognition_provider(db, role="consistency_auditor") if not ctrl_config.settings.offline_mode else None
+    ai_prov = raw_ai_prov if is_live_cognition_ready(raw_ai_prov) else None
 
     for sh in shots:
         shot_desc, shot_aid, shot_mid_frame = None, None, None
-        for aid in sh.ref_asset_ids or []:
+        cand_aids: list[str] = []
+        if sh.selected_take_id and (sel_tk := db.get(TakeModel, sh.selected_take_id)):
+            if sel_tk.output_asset_ids:
+                cand_aids.extend(str(x) for x in sel_tk.output_asset_ids if x)
+            elif sel_tk.job_id and (sel_j := db.get(JobModel, sel_tk.job_id)) and sel_j.outputs:
+                cand_aids.extend(str(x) for x in sel_j.outputs if x)
+        if not cand_aids:
+            for tk in db.scalars(select(TakeModel).where(TakeModel.shot_id == sh.id).order_by(TakeModel.created_at.desc())).all():
+                if tk.output_asset_ids:
+                    cand_aids.extend(str(x) for x in tk.output_asset_ids if x)
+                    break
+        if not cand_aids:
+            cand_aids.extend(str(x) for x in (sh.ref_asset_ids or []) if x)
+        for aid in cand_aids:
             if (a := db.get(AssetModel, aid)) and (p := vault.object_path(a.sha256)).is_file():
                 if (frames := _sample_bgr_frames(p, max_frames=5)):
                     shot_desc, shot_aid, shot_mid_frame = _extract_face_descriptors(frames), aid, frames[len(frames) // 2]

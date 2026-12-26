@@ -27,6 +27,7 @@ import {
   SlidersHorizontal,
   Smile,
   Sparkles,
+  Square,
   Trash2,
   Unlock,
   UserCheck,
@@ -114,6 +115,7 @@ interface CharacterLockItem {
   costume: string;
   voice?: string;
   expression?: string;
+  isDb?: boolean;
 }
 
 const VOICE_PRESET_LABELS: Record<string, string> = {
@@ -627,6 +629,7 @@ export const GuidedPage: React.FC = () => {
   const [characters, setCharacters] = useState<CharacterLockItem[]>([]);
   const [charFormOpen, setCharFormOpen] = useState(false);
   const [editingCharName, setEditingCharName] = useState<string | null>(null);
+  const [editingCharId, setEditingCharId] = useState<string | null>(null);
   const [charNameInput, setCharNameInput] = useState('');
   const [charRoleInput, setCharRoleInput] = useState('主角');
   const [charAppearanceInput, setCharAppearanceInput] = useState('');
@@ -665,6 +668,7 @@ export const GuidedPage: React.FC = () => {
       setAwaitingBatchConfirm(false);
       setCharFormOpen(false);
       setEditingCharName(null);
+      setEditingCharId(null);
       setIdeaText(project.prompt || '');
       setSeriesTitle(project.title || '短剧系列 · 第一季');
       setGenre(String(project.settings?.genre || 'cinema_short'));
@@ -730,6 +734,7 @@ export const GuidedPage: React.FC = () => {
             role: String(item.role || '主角'),
             appearance: String(item.appearance || ''),
             costume: String(item.costume || ''),
+            isDb: Boolean(item.id),
           });
         }
       } catch (err) {
@@ -1008,6 +1013,7 @@ export const GuidedPage: React.FC = () => {
 
   const openNewCharacterForm = () => {
     setEditingCharName(null);
+    setEditingCharId(null);
     setCharNameInput('');
     setCharRoleInput('主角');
     setCharAppearanceInput('');
@@ -1017,6 +1023,14 @@ export const GuidedPage: React.FC = () => {
 
   const openEditCharacterForm = (ch: CharacterLockItem) => {
     setEditingCharName(ch.name);
+    const hasDbId =
+      Boolean(ch.isDb) ||
+      (Boolean(ch.id) &&
+        !ch.id.startsWith('script-char-') &&
+        !ch.id.startsWith('char-') &&
+        !ch.id.startsWith('local-') &&
+        ch.id !== ch.name);
+    setEditingCharId(hasDbId ? ch.id : null);
     setCharNameInput(ch.name);
     setCharRoleInput(ch.role || '主角');
     setCharAppearanceInput(ch.appearance || '');
@@ -1035,17 +1049,32 @@ export const GuidedPage: React.FC = () => {
     const cleanCostume = charCostumeInput.trim() || '保持标志性服装款式与配色一致';
     setCharSaving(true);
     try {
-      let resolvedId = `char-${Date.now().toString(36)}`;
+      let resolvedId = editingCharId || `char-${Date.now().toString(36)}`;
+      let persistedInDb = Boolean(editingCharId);
       if (backendOnline && project.id !== 'workspace-default' && project.id !== 'coast-light' && !project.id.startsWith('proj-')) {
-        const created = await narralumeApi.createCharacter({
-          project_id: project.id,
-          name: cleanName,
-          role: cleanRole,
-          appearance: cleanApp,
-          costume: cleanCostume,
-        });
-        if (created && typeof created.id === 'string' && created.id) {
-          resolvedId = created.id;
+        if (editingCharId) {
+          const updated = await narralumeApi.updateCharacter(editingCharId, {
+            name: cleanName,
+            role: cleanRole,
+            appearance: cleanApp,
+            costume: cleanCostume,
+          });
+          if (updated && typeof updated.id === 'string' && updated.id) {
+            resolvedId = updated.id;
+          }
+          persistedInDb = true;
+        } else {
+          const created = await narralumeApi.createCharacter({
+            project_id: project.id,
+            name: cleanName,
+            role: cleanRole,
+            appearance: cleanApp,
+            costume: cleanCostume,
+          });
+          if (created && typeof created.id === 'string' && created.id) {
+            resolvedId = created.id;
+            persistedInDb = true;
+          }
         }
       }
       const nextItem: CharacterLockItem = {
@@ -1054,6 +1083,7 @@ export const GuidedPage: React.FC = () => {
         role: cleanRole,
         appearance: cleanApp,
         costume: cleanCostume,
+        isDb: persistedInDb,
       };
       setCharacters((prev) => {
         const prevKey = (editingCharName || cleanName).toLowerCase();
@@ -1062,6 +1092,7 @@ export const GuidedPage: React.FC = () => {
       });
       setCharFormOpen(false);
       setEditingCharName(null);
+      setEditingCharId(null);
       setCharNameInput('');
       setCharAppearanceInput('');
       setCharCostumeInput('');
@@ -1301,8 +1332,13 @@ export const GuidedPage: React.FC = () => {
     }
     if (backendOnline) {
       try {
-        const opt = await narralumeApi.aiOptimizePrompt(project.id, target.prompt, target.id);
-        await updateShot(project.id, target.id, { prompt: opt.optimized_prompt });
+        const opt = await narralumeApi.aiOptimizePrompt(project.id, target.prompt, target.id, genCapability);
+        await updateShot(project.id, target.id, {
+          prompt: opt.optimized_prompt,
+          ...(typeof opt.negative_prompt === 'string' && opt.negative_prompt.trim()
+            ? { negative_prompt: opt.negative_prompt.trim() }
+            : {}),
+        });
         setTipApplied(true);
         setToast(`已由 AI 导演精修第 ${shots.indexOf(target) + 1} 镜画面语言`, 'success');
         return;
@@ -2849,9 +2885,14 @@ export const GuidedPage: React.FC = () => {
                       return;
                     }
                     try {
-                      const opt = await narralumeApi.aiOptimizePrompt(project.id, shot.prompt, shot.id);
+                      const opt = await narralumeApi.aiOptimizePrompt(project.id, shot.prompt, shot.id, genCapability);
                       setPromptUndoByShotId((curr) => ({ ...curr, [shot.id]: curr[shot.id] ?? originalPrompt }));
-                      await updateShot(project.id, shot.id, { prompt: opt.optimized_prompt });
+                      await updateShot(project.id, shot.id, {
+                        prompt: opt.optimized_prompt,
+                        ...(typeof opt.negative_prompt === 'string' && opt.negative_prompt.trim()
+                          ? { negative_prompt: opt.negative_prompt.trim() }
+                          : {}),
+                      });
                       setToast(`AI 提示词精修师已优化第 ${idx + 1} 镜画面描述（可随时撤回原文）`, 'success');
                     } catch (err) {
                       setToast(`提示词优化失败：${formatApiError(err)}`, 'error');
@@ -3088,6 +3129,46 @@ export const GuidedPage: React.FC = () => {
                     className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
                   >
                     稍后逐镜提交
+                  </button>
+                )}
+                {hasActiveGuidedJobs && (
+                  <button
+                    type="button"
+                    data-testid="guided-step4-stop-btn"
+                    onClick={async () => {
+                      if (!backendOnline) {
+                        setToast('已停止当前引导生成队列', 'info');
+                        return;
+                      }
+                      try {
+                        const res = await narralumeApi.listJobs(project.id);
+                        const pending = (res.items || []).filter((j) =>
+                          ['queued', 'waiting_device', 'running', 'leased'].includes(String(j.state || '').toLowerCase()),
+                        );
+                        const cancelRes = await Promise.allSettled(
+                          pending.map((j) => narralumeApi.cancelJob(String(j.id), 'guided_stopped')),
+                        );
+                        const failedCancelCount = cancelRes.filter((r) => r.status === 'rejected').length;
+                        for (const sh of shots) {
+                          if (['queued', 'waiting_device', 'running', 'generating', 'leased'].includes(String(sh.status || '').toLowerCase())) {
+                            await updateShot(project.id, sh.id, { status: 'storyboard_ready' });
+                          }
+                        }
+                        await selectProject(project.id);
+                        setToast(
+                          failedCancelCount > 0
+                            ? `已停止 ${pending.length - failedCancelCount} 项任务，另有 ${failedCancelCount} 项待同步`
+                            : `已停止全部 ${pending.length} 个未完成镜头生成任务，已出片画面完整保留`,
+                          failedCancelCount > 0 ? 'warning' : 'success',
+                        );
+                      } catch (err) {
+                        setToast(`停止镜头生成失败：${formatApiError(err)}`, 'error');
+                      }
+                    }}
+                    className="flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-3.5 py-1.5 text-[12.5px] font-medium text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-300"
+                  >
+                    <Square className="h-3 w-3" />
+                    <span>停止生成</span>
                   </button>
                 )}
                 <button
@@ -3379,7 +3460,7 @@ export const GuidedPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => openExportWithFormat('mp4_1080p')}
+                      onClick={() => openExportWithFormat('otio')}
                       className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] py-2.5 text-[13.5px] text-[var(--text)] hover:border-[var(--accent)]"
                     >
                       <Download className="h-4 w-4" />
@@ -3491,6 +3572,15 @@ export const GuidedPage: React.FC = () => {
               : '可一键提交全部未锁定镜头，随时暂停或切入专业手动时间轴微调'
           }
           previewUrl={shots[0]?.preview_url}
+          rationale={`按「${genCapability === 'video.generate' ? '完整动态视频' : '高清首帧关键帧'}」模式并发生成未锁定镜头（已保护 ${shots.filter((s) => s.locked).length} 镜），可随时暂停、停止或切入多轨精剪`}
+          capabilities={[
+            genCapability === 'video.generate' ? '动态视频生成引擎' : '高清关键帧生图',
+            videoWorkersOnline > 0 ? `本地主力算力 ×${videoWorkersOnline}` : '算力机排队调度',
+            '角色与服装一致锁',
+          ]}
+          deliverablesSummary={`共 ${shots.length} 镜 · 已产出 ${shots.filter((s) => Boolean(s.preview_url)).length} 镜`}
+          qcSummary={`已锁定保护 ${shots.filter((s) => s.locked).length} 镜`}
+          nextStep="第 5 步 · 成片预览与导出"
           isRunning={shots.some((s) => ['generating', 'running', 'queued', 'leased', 'waiting_device'].includes(String(s.status || '').toLowerCase()))}
           stages={STEPS.map((s) => ({
             id: String(s.num),
@@ -3500,6 +3590,36 @@ export const GuidedPage: React.FC = () => {
           onStartOrResume={() => {
             setAwaitingBatchConfirm(false);
             void generateAllShots(project.id, genCapability);
+          }}
+          onStop={async () => {
+            if (!backendOnline) {
+              setToast('已停止当前引导生成队列', 'info');
+              return;
+            }
+            try {
+              const res = await narralumeApi.listJobs(project.id);
+              const pending = (res.items || []).filter((j) =>
+                ['queued', 'waiting_device', 'running', 'leased'].includes(String(j.state || '').toLowerCase()),
+              );
+              const cancelRes = await Promise.allSettled(
+                pending.map((j) => narralumeApi.cancelJob(String(j.id), 'guided_stopped')),
+              );
+              const failedCancelCount = cancelRes.filter((r) => r.status === 'rejected').length;
+              for (const sh of shots) {
+                if (['queued', 'waiting_device', 'running', 'generating', 'leased'].includes(String(sh.status || '').toLowerCase())) {
+                  await updateShot(project.id, sh.id, { status: 'storyboard_ready' });
+                }
+              }
+              await selectProject(project.id);
+              setToast(
+                failedCancelCount > 0
+                  ? `已停止 ${pending.length - failedCancelCount} 项任务，另有 ${failedCancelCount} 项取消未获确认`
+                  : `已停止并撤回 ${pending.length} 个未完成镜头生成任务`,
+                failedCancelCount > 0 ? 'warning' : 'success',
+              );
+            } catch (err) {
+              setToast(`停止镜头生成失败：${formatApiError(err)}`, 'error');
+            }
           }}
           onPause={async () => {
             if (!backendOnline) {

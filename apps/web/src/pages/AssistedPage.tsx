@@ -41,6 +41,7 @@ import {
   XCircle,
 } from 'lucide-react';
 
+import { AiProcessVisibilityPanel } from '@/components/AiProcessVisibilityPanel';
 import { AppShell } from '@/components/AppShell';
 import { AssetMentionInput } from '@/components/AssetMentionInput';
 import { BeforeAfterCompare } from '@/components/BeforeAfterCompare';
@@ -301,6 +302,8 @@ export const AssistedPage: React.FC = () => {
     activeProjectId,
     selectProject,
     backendOnline,
+    aiBrainReady,
+    videoWorkersOnline,
     agentSessionIds,
     directorMessages,
     setActiveAgentSession,
@@ -310,6 +313,7 @@ export const AssistedPage: React.FC = () => {
     rejectDirectorProposal,
     rollbackProjectRevision,
     updateShot,
+    updateProjectSettings,
     addShot,
     reorderShots,
     submitShotGenerate,
@@ -337,7 +341,10 @@ export const AssistedPage: React.FC = () => {
   const [playheadFrame, setPlayheadFrame] = useState(() => Math.max(0, sharedPlayheadFrame || 0));
   const [diffOpen, setDiffOpen] = useState(false);
   const [serverPreviewInfo, setServerPreviewInfo] = useState<string | null>(null);
+  const [serverPreviewOps, setServerPreviewOps] = useState<Array<Record<string, unknown>>>([]);
+  const [serverPreviewWarnings, setServerPreviewWarnings] = useState<string[]>([]);
   const [quickEditOpen, setQuickEditOpen] = useState(false);
+  const [optimizingQuickPrompt, setOptimizingQuickPrompt] = useState(false);
   const [takesOpen, setTakesOpen] = useState(false);
   const [takesCompareMode, setTakesCompareMode] = useState(false);
   const [cloudFlowOpen, setCloudFlowOpen] = useState(false);
@@ -348,6 +355,7 @@ export const AssistedPage: React.FC = () => {
   const [selectedTakesByShot, setSelectedTakesByShot] = useState<Record<string, string>>({});
   const [liveJobs, setLiveJobs] = useState<Array<Record<string, unknown>>>([]);
   const [aiPaused, setAiPaused] = useState(false);
+  const [directorThinking, setDirectorThinking] = useState(false);
   const isCoastStarter = !project || project.id === 'coast-light' || project.title.includes('海岸');
   const [continuityLocks, setContinuityLocks] = useState<string[]>(
     isCoastStarter ? ['主角 · 锈棕连帽大衣', '冷调海岸暮色'] : [`风格锁 · ${project?.title || '本片视觉一致'}`, '跨镜人物与服装锁定'],
@@ -364,14 +372,22 @@ export const AssistedPage: React.FC = () => {
     if (projectId) selectProject(projectId);
   }, [projectId, backendOnline, selectProject]);
 
-  // Reset continuity locks cleanly whenever switching to a different project
+  const prevSucceededJobIdsRef = useRef<Set<string>>(new Set());
+
+  // Hydrate continuity locks from project.settings.continuity_locks cleanly on project switch
   useEffect(() => {
     if (!project?.id) return;
+    prevSucceededJobIdsRef.current = new Set();
+    const persisted = (project.settings as Record<string, unknown> | undefined)?.continuity_locks;
+    if (Array.isArray(persisted)) {
+      setContinuityLocks(persisted.map((x) => String(x)).filter(Boolean));
+      return;
+    }
     const coast = project.id === 'coast-light' || project.title.includes('海岸');
     setContinuityLocks(
       coast ? ['主角 · 锈棕连帽大衣', '冷调海岸暮色'] : [`风格锁 · ${project.title || '本片视觉一致'}`, '跨镜人物与服装锁定'],
     );
-  }, [project?.id]);
+  }, [project?.id, project?.settings?.continuity_locks]);
 
   // Hydrate Character & Visual Bible dynamically by merging BOTH Reference Packs and Characters (no clobber!)
   useEffect(() => {
@@ -461,6 +477,15 @@ export const AssistedPage: React.FC = () => {
           if (!alive) return;
           const items = (res.items || []) as Array<Record<string, unknown>>;
           setLiveJobs(items);
+          const succeededNow = items
+            .filter((j) => String(j.state || '').toLowerCase() === 'succeeded')
+            .map((j) => String(j.id || ''))
+            .filter(Boolean);
+          const prevSet = prevSucceededJobIdsRef.current;
+          if (prevSet.size > 0 && succeededNow.some((id) => !prevSet.has(id))) {
+            void selectProject(project.id);
+          }
+          prevSucceededJobIdsRef.current = new Set(succeededNow);
           const hasActive = items.some((j) =>
             ['queued', 'running', 'waiting_device', 'dispatched'].includes(String(j.state || '').toLowerCase()),
           );
@@ -500,8 +525,28 @@ export const AssistedPage: React.FC = () => {
       auto_organize: '自动整理项目素材',
       shot_generated: '提交镜头生成任务',
       batch_dispatch: '批量派发分镜任务',
+      'job.created': '创建生成任务',
+      'job.leased': '算力节点已认领任务',
+      'job.committed': '生成成果已入库',
+      'job.failed': '任务执行失败',
+      'job.cancelled': '已取消任务',
+      'project.created': '新建影视工程',
+      'project.updated': '工程内容已更新',
+      'project.restored': '已回滚工程版本',
+      'reference_pack.created': '新建参考资产包',
+      'reference_pack.updated': '更新参考资产包',
+      'agent.plan_created': 'AI 导演生成方案',
+      'agent.plan_applied': '已采纳导演方案',
+      'agent.plan_rejected': '已拒绝导演方案',
+      'agent.auto_organize': 'AI 自动整理素材',
+      'agent.batch_create': 'AI 批量创建素材任务',
+      'studio.images_queued': '图像创作任务入队',
+      'studio.videos_queued': '视频生成任务入队',
+      'studio.video_edit_queued': '视频局部编辑任务入队',
+      'workflow.run.started': '启动自动化流水线',
+      'workflow.run.completed': '自动化流水线已完成',
     };
-    return map[evt] || evt.replace(/_/g, ' ');
+    return map[evt] || evt.replace(/[._]/g, ' ');
   };
 
   const formatAuditPayloadSummary = (payload: unknown): string => {
@@ -702,7 +747,9 @@ export const AssistedPage: React.FC = () => {
             },
           ]
         : [];
-  const activeTakeId = activeShot ? selectedTakesByShot[activeShot.id] || shotTakes[0]?.id : '';
+  const activeTakeId = activeShot
+    ? selectedTakesByShot[activeShot.id] || activeShot.selected_take_id || shotTakes[0]?.id
+    : '';
   const activeTake = shotTakes.find((t) => t.id === activeTakeId) || shotTakes[0];
   const matchedRealTake = realTakes.find((t) => t.id === activeTake?.id);
   const activeShotPreviewUrl = activeTake?.preview_url || activeShot?.preview_url || undefined;
@@ -795,19 +842,107 @@ export const AssistedPage: React.FC = () => {
     }
     setDiffOpen(true);
     setServerPreviewInfo(null);
+    setServerPreviewOps([]);
+    setServerPreviewWarnings([]);
     if (backendOnline && latestDirectorMsg?.plan_id) {
       try {
         const res = await narralumeApi.previewAgentPlan(
           latestDirectorMsg.plan_id,
-          selectedOption,
+          chosenProposal.option_id,
           project.current_revision,
         );
-        const diffAction = String((res.diff as Record<string, unknown> | undefined)?.action || 'append_shot');
-        setServerPreviewInfo(`主控端已生成结构化差异预演（操作：${diffAction}，需创作者人工审批生效）`);
+        const diffObj = (res.diff && typeof res.diff === 'object' ? res.diff : {}) as Record<string, unknown>;
+        const diffAction = String(diffObj.action || 'append_shot');
+        const ops = Array.isArray(diffObj.operations)
+          ? (diffObj.operations as Array<Record<string, unknown>>)
+          : Array.isArray(res.operations)
+            ? (res.operations as Array<Record<string, unknown>>)
+            : [];
+        const rawWarnings = Array.isArray(res.critic_warnings)
+          ? res.critic_warnings
+          : Array.isArray(diffObj.critic_warnings)
+            ? diffObj.critic_warnings
+            : [];
+        setServerPreviewOps(ops);
+        setServerPreviewWarnings(rawWarnings.map((w) => sanitizeDirectorText(String(w || ''))).filter(Boolean));
+        setServerPreviewInfo(`主控端已生成结构化差异预演（操作：${diffAction}，共 ${ops.length || 1} 项变更，需创作者人工审批生效）`);
       } catch (err) {
         setServerPreviewInfo(`主控预演暂不可用（${formatApiError(err)}），当前展示本地差异预演，确认后写入新版本并保留回滚检查点。`);
       }
     }
+  };
+
+  const handleResumeAssisted = () => {
+    setAiPaused(false);
+    if (activeShot) {
+      void submitShotGenerate(project.id, activeShot.id);
+      setToast(`已开始生成镜头 ${safeIdx + 1}「${activeShot.title}」`);
+    }
+  };
+
+  const handlePauseAssisted = async () => {
+    if (backendOnline && activeJobsList.length > 0) {
+      setToast(`正在向主控发送暂停指令（共 ${activeJobsList.length} 项任务）…`);
+      const results = await Promise.allSettled(
+        activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_paused')),
+      );
+      const okCnt = results.filter((r) => r.status === 'fulfilled').length;
+      const errCnt = results.length - okCnt;
+      const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
+      if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
+      setAiPaused(true);
+      setToast(
+        errCnt > 0
+          ? `已确认暂停 ${okCnt} 项，另有 ${errCnt} 项停止请求未获主控确认（请刷新核实队列状态）`
+          : `主控已确认暂停 AI 辅助生成并撤回 ${okCnt} 项待执行队列，可自由修改台词或切入精剪`,
+      );
+      return;
+    }
+    setAiPaused(true);
+    setToast('已暂停 AI 辅助生成，你现在可以自由修改台词或切入精剪');
+  };
+
+  const handleTakeoverAssisted = async () => {
+    let errCnt = 0;
+    if (backendOnline && activeJobsList.length > 0) {
+      const results = await Promise.allSettled(
+        activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_human_takeover')),
+      );
+      errCnt = results.filter((r) => r.status === 'rejected').length;
+      const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
+      if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
+    }
+    setAiPaused(true);
+    setQuickEditOpen(true);
+    setToast(
+      errCnt > 0
+        ? `已打开人工接管面板，但有 ${errCnt} 项后台任务取消未获确认，请留意队列状态`
+        : '已确认切换为人工接管并暂停后台队列：可在上方直接改词/换装，或点击顶部切入专业手动精剪',
+    );
+  };
+
+  const handleRetryAssisted = async () => {
+    if (!backendOnline) {
+      setToast('主控服务未连接，请先启动主控服务后再重试失败任务', 'warning');
+      return;
+    }
+    const results = await Promise.allSettled(failedJobsList.map((j) => narralumeApi.retryJob(String(j.id))));
+    const okCnt = results.filter((r) => r.status === 'fulfilled').length;
+    setToast(okCnt > 0 ? `已重新提交 ${okCnt} 项失败任务` : '暂无可重试的失败任务或主控未响应', okCnt > 0 ? 'success' : 'warning');
+  };
+
+  const handleStopAssisted = async () => {
+    setAiPaused(false);
+    if (backendOnline && activeJobsList.length > 0) {
+      const results = await Promise.allSettled(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id))));
+      const okCnt = results.filter((r) => r.status === 'fulfilled').length;
+      const errCnt = results.length - okCnt;
+      const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
+      if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
+      setToast(errCnt > 0 ? `已停止 ${okCnt} 项，${errCnt} 项取消失败待同步` : `已确认停止全部 ${okCnt} 项镜头生成任务`, errCnt > 0 ? 'warning' : 'success');
+      return;
+    }
+    setToast('当前无运行中的镜头生成任务', 'info');
   };
 
   const handleSend = async () => {
@@ -818,7 +953,12 @@ export const AssistedPage: React.FC = () => {
     const text = chatInput.trim();
     setChatInput('');
     const lockPrefix = continuityLocks.length ? `[锁定：${continuityLocks.join('、')}] ` : '';
-    await sendDirectorPrompt(project.id, `${lockPrefix}${text}`, planningDepth);
+    setDirectorThinking(true);
+    try {
+      await sendDirectorPrompt(project.id, `${lockPrefix}${text}`, planningDepth);
+    } finally {
+      setDirectorThinking(false);
+    }
   };
 
   const handleConfirmApply = async () => {
@@ -828,7 +968,7 @@ export const AssistedPage: React.FC = () => {
     }
     setDiffOpen(false);
     const prevCount = shots.length;
-    await applyDirectorProposal(project.id, latestDirectorMsg?.plan_id, selectedOption);
+    await applyDirectorProposal(project.id, latestDirectorMsg?.plan_id, chosenProposal.option_id);
     const updatedProj = useStudioStore.getState().projects.find((p) => p.id === project.id);
     const nextShots = updatedProj?.shots ?? [];
     if (nextShots.length > prevCount) {
@@ -911,14 +1051,20 @@ export const AssistedPage: React.FC = () => {
     }
     const item: CharacterBibleItem = { id: resolvedId, ...baseItem, packType: 'character' };
     setCharacters((prev) => [...prev, item]);
-    setContinuityLocks((prev) => [...prev, `${item.name} · ${item.costume}`]);
+    const nextLocks = [...continuityLocks, `${item.name} · ${item.costume}`];
+    setContinuityLocks(nextLocks);
+    void updateProjectSettings(project.id, { continuity_locks: nextLocks });
     setNewCharName('');
     setNewCharCostume('');
     setToast(`已将「${item.name}」写入故事圣经并锁定跨集一致性`, 'success');
   };
 
   const toggleLockTag = (tag: string) => {
-    setContinuityLocks((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+    const nextLocks = continuityLocks.includes(tag)
+      ? continuityLocks.filter((t) => t !== tag)
+      : [...continuityLocks, tag];
+    setContinuityLocks(nextLocks);
+    void updateProjectSettings(project.id, { continuity_locks: nextLocks });
   };
 
   const dockIsActive = activeJobsList.length > 0 || aiPaused || failedJobsList.length > 0;
@@ -1386,7 +1532,8 @@ export const AssistedPage: React.FC = () => {
                                 aspect_ratio: project.settings?.aspect || '16:9',
                               });
                               if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
-                                updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
+                                await updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
+                                await selectProject(project.id);
                                 setToast('云端通道已生成成片并自动挂载至本镜头与时间线！');
                                 setCloudFlowOpen(false);
                               } else if (res.flow_handoff && typeof res.flow_handoff === 'object') {
@@ -1465,7 +1612,8 @@ export const AssistedPage: React.FC = () => {
                             use_api_fallback: true,
                           });
                           if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
-                            updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
+                            await updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
+                            await selectProject(project.id);
                             setToast('备用通道已完成云端出片并自动挂载至本镜头与时间线！', 'success');
                             setCloudFlowOpen(false);
                           } else {
@@ -1508,7 +1656,8 @@ export const AssistedPage: React.FC = () => {
                           try {
                             const uploaded = await narralumeApi.uploadAssetFile(f, project.id);
                             const imp = await narralumeApi.googleFlowImport(project.id, activeShot.id, String(uploaded.id));
-                            updateShot(project.id, activeShot.id, { preview_url: imp.preview_url, status: 'ready' });
+                            await updateShot(project.id, activeShot.id, { preview_url: imp.preview_url, status: 'ready' });
+                            await selectProject(project.id);
                             setToast('已将云端成片自动挂载至本镜头与时间线！', 'success');
                             setCloudFlowOpen(false);
                           } catch (err) {
@@ -1561,6 +1710,42 @@ export const AssistedPage: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-[var(--muted)]">仅作用于当前镜头，已锁定镜头受保护</span>
                   <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="assisted-quick-optimize-prompt-btn"
+                      disabled={optimizingQuickPrompt || !activeShot.prompt.trim()}
+                      onClick={async () => {
+                        if (!backendOnline) {
+                          setToast('连接主控端后可使用 AI 润色提示词', 'warning');
+                          return;
+                        }
+                        setOptimizingQuickPrompt(true);
+                        try {
+                          const opt = await narralumeApi.optimizePrompt(project.id, {
+                            prompt: activeShot.prompt,
+                            shot_id: activeShot.id,
+                            target_engine: 'video.generate',
+                          });
+                          if (opt.optimized_prompt) {
+                            await updateShot(project.id, activeShot.id, {
+                              prompt: opt.optimized_prompt,
+                              ...(typeof opt.negative_prompt === 'string' && opt.negative_prompt.trim()
+                                ? { negative_prompt: opt.negative_prompt.trim() }
+                                : {}),
+                            });
+                            setToast('已由 AI 提示词精修师优化本镜描述', 'success');
+                          }
+                        } catch (err) {
+                          setToast(`AI 润色失败：${formatApiError(err)}`, 'error');
+                        } finally {
+                          setOptimizingQuickPrompt(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-45"
+                    >
+                      <Sparkles className={`h-3 w-3 text-[var(--accent)] ${optimizingQuickPrompt ? 'animate-spin' : ''}`} />
+                      <span>{optimizingQuickPrompt ? '润色中…' : 'AI 润色提示词'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1870,6 +2055,164 @@ export const AssistedPage: React.FC = () => {
                   </div>
                 )}
 
+                {rightTab === 'chat' && (() => {
+                  const lockedShotsCount = shots.filter((s) => s.locked).length;
+                  const renderedShotsCount = shots.filter((s) => Boolean(s.preview_url)).length;
+                  const latestWarnings = (latestDirectorMsg?.critic_warnings || [])
+                    .map((w) => sanitizeDirectorText(w))
+                    .filter(Boolean);
+                  const proposalCount = latestDirectorMsg?.proposals?.length || 0;
+                  const directorTone: 'running' | 'paused' | 'waiting' | 'failed' | 'done' | 'ready' = directorThinking
+                    ? 'running'
+                    : aiPaused
+                      ? 'paused'
+                      : activeJobsList.length > 0
+                        ? 'running'
+                        : failedJobsList.length > 0
+                          ? 'failed'
+                          : chosenProposal
+                            ? 'waiting'
+                            : completedJobsCount > 0
+                              ? 'done'
+                              : 'ready';
+                  const directorBadge = directorThinking
+                    ? '方案推演中'
+                    : aiPaused
+                      ? '已暂停接管'
+                      : activeJobsList.length > 0
+                        ? `生成中 (${activeJobsList.length})`
+                        : failedJobsList.length > 0
+                          ? `待重试 (${failedJobsList.length})`
+                          : chosenProposal
+                            ? '待确认方案'
+                            : '协同就绪';
+                  const directorAction = directorThinking
+                    ? `正在按「${planningDepth === 'deep' ? '深度复核' : '快速方案'}」推演分镜与连续性方案…`
+                    : aiPaused
+                      ? '已暂停 AI 派发 · 可直接修改当前镜或切入精剪'
+                      : activeJobsList.length > 0
+                        ? `正在渲染 ${activeJobsList.length} 个镜头任务（当前：第 ${safeIdx + 1} 镜）`
+                        : failedJobsList.length > 0
+                          ? `${failedJobsList.length} 项镜头任务未完成，可一键定向重修`
+                          : chosenProposal
+                            ? `已规划 ${proposalCount} 组导演提案，当前预览「${sanitizeDirectorText(chosenProposal.title) || chosenProposal.title}」`
+                            : activeShot
+                              ? `聚焦镜头 ${safeIdx + 1}/${shots.length}「${activeShot.title}」，随时听候微调指令`
+                              : '等待建立首个分镜或输入导演构思指令';
+                  const directorRationale = chosenProposal
+                    ? `${chosenProposal.camera_plan ? `运镜规划：${sanitizeDirectorText(chosenProposal.camera_plan)}；` : ''}按「${planningDepth === 'deep' ? '深度连续性复核' : '快速方案推演'}」结合 ${continuityLocks.length} 项画面锁与 ${lockedShotsCount} 个受保护锁定镜头生成差异方案，确认前不会改动原工程。`
+                    : `已挂载 ${characters.length} 项角色与风格锁，锁定镜头（${lockedShotsCount} 镜）全程防改写；你可以随时对比候选、回滚历史版本或直接人工接管。`;
+                  const directorCaps = [
+                    'AI 分镜导演',
+                    planningDepth === 'deep' ? '深度连续性复核' : '快速方案推演',
+                    characters.length > 0 ? `角色与风格锁 (${characters.length})` : '单镜局部精修',
+                    videoWorkersOnline > 0 ? `本地视频算力 ×${videoWorkersOnline}` : aiBrainReady ? '在线编剧大脑' : '结构化导演预演',
+                  ];
+                  const directorNextSteps = chosenProposal
+                    ? [
+                        { id: 'diff', label: '对比差异并采纳', active: true, onClick: () => void handleOpenDiffPreview() },
+                        { id: 'gen', label: '生成当前镜头', onClick: () => activeShot && void submitShotGenerate(project.id, activeShot.id) },
+                        { id: 'manual', label: '进入专业精剪', onClick: () => navigate(`/projects/${project.id}/manual`) },
+                      ]
+                    : [
+                        { id: 'gen', label: activeShot ? `生成第 ${safeIdx + 1} 镜` : '新增分镜', active: true, onClick: () => activeShot && void submitShotGenerate(project.id, activeShot.id) },
+                        { id: 'takes', label: '对比多候选 Take', onClick: () => setTakesOpen(true) },
+                        { id: 'manual', label: '切入多轨精剪', onClick: () => navigate(`/projects/${project.id}/manual`) },
+                      ];
+
+                  return (
+                  <AiProcessVisibilityPanel
+                    variant="director"
+                    testId="assisted-ai-process-bar"
+                    title="AI 导演协同进程"
+                    statusTone={directorTone}
+                    statusBadge={directorBadge}
+                    currentAction={directorAction}
+                    rationale={directorRationale}
+                    capabilities={directorCaps}
+                    warnings={latestWarnings}
+                    defaultExpanded={false}
+                    autoExpandWhenActive
+                    deliverables={[
+                      {
+                        id: 'shots',
+                        label: '分镜',
+                        meta: `${shots.length}镜`,
+                        ready: shots.length > 0,
+                        onClick: () => {
+                          if (activeShot) {
+                            inspectStudioObject({
+                              kind: 'shot',
+                              id: activeShot.id,
+                              projectId: project.id,
+                              title: activeShot.title,
+                              prompt: activeShot.prompt,
+                              assetId: activeShot.asset_id || undefined,
+                              previewUrl: activeShot.preview_url || undefined,
+                              status: activeShot.status,
+                              locked: activeShot.locked,
+                              durationFrames: activeShot.duration_frames,
+                            });
+                          }
+                        },
+                      },
+                      {
+                        id: 'rendered',
+                        label: '实片',
+                        meta: `${renderedShotsCount}镜`,
+                        ready: renderedShotsCount > 0,
+                        onClick: () => setTakesOpen(true),
+                      },
+                      {
+                        id: 'bible',
+                        label: '角色锁',
+                        meta: `${characters.length}项`,
+                        ready: characters.length > 0,
+                        onClick: () => setRightTab('bible'),
+                      },
+                      {
+                        id: 'revisions',
+                        label: '快照',
+                        meta: `${historyItems.length + serverRevisions.length}版`,
+                        ready: historyItems.length + serverRevisions.length > 0,
+                        onClick: () => setRightTab('history'),
+                      },
+                    ]}
+                    qc={{
+                      status:
+                        failedJobsList.length > 0
+                          ? 'fail'
+                          : latestWarnings.length > 0
+                            ? 'warn'
+                            : completedJobsCount > 0
+                              ? 'pass'
+                              : 'pending',
+                      headline:
+                        failedJobsList.length > 0
+                          ? `${failedJobsList.length} 项镜头失败待重试`
+                          : latestWarnings.length > 0
+                            ? `连续性复核提示 ${latestWarnings.length} 条`
+                            : completedJobsCount > 0
+                              ? `已完成 ${completedJobsCount} 项渲染 · 支持一键回滚`
+                              : `已保护 ${lockedShotsCount} 个锁定镜头`,
+                      reworkCount: failedJobsList.length,
+                      onRetryFailed: () => void handleRetryAssisted(),
+                    }}
+                    nextSteps={directorNextSteps}
+                    isRunning={(activeJobsList.length > 0 && !aiPaused) || directorThinking}
+                    isPaused={aiPaused}
+                    hasFailed={failedJobsList.length > 0}
+                    onStartOrResume={handleResumeAssisted}
+                    onPause={() => void handlePauseAssisted()}
+                    onStop={() => void handleStopAssisted()}
+                    onTakeover={() => void handleTakeoverAssisted()}
+                    onRetry={() => void handleRetryAssisted()}
+                    onEditCurrent={() => setQuickEditOpen(true)}
+                    editCurrentLabel="改当前镜"
+                  />
+                  );
+                })()}
+
                 <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
                   {messages.map((m, idx) => {
                     const cleanMsgText = sanitizeDirectorText(m.text) || m.text;
@@ -1990,7 +2333,7 @@ export const AssistedPage: React.FC = () => {
                         ? '拒绝当前待审方案，保持原工程与镜头序列不变'
                         : '当前暂无待审导演方案，无需执行拒绝操作'
                     }
-                    onClick={() => rejectDirectorProposal(project.id)}
+                    onClick={() => void rejectDirectorProposal(project.id, undefined, latestDirectorMsg?.plan_id)}
                     className="flex items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-raised)] py-1.5 text-[12.5px] text-[var(--muted)] hover:border-[var(--error)] hover:text-[var(--error)] disabled:opacity-40"
                   >
                     <XCircle className="h-3.5 w-3.5" />
@@ -2360,8 +2703,23 @@ export const AssistedPage: React.FC = () => {
                 确认差异后再正式写入工程，已锁定镜头与历史版本均受保护，采纳后随时可一键撤销回滚。
               </Dialog.Description>
               {serverPreviewInfo && (
-                <div className="mt-2.5 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-1.5 text-[11.5px] text-[var(--text)]">
-                  {serverPreviewInfo}
+                <div className="mt-2.5 space-y-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-[11.5px] text-[var(--text)]">
+                  <div>{serverPreviewInfo}</div>
+                  {serverPreviewOps.length > 0 && (
+                    <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--muted)]">
+                      {serverPreviewOps.slice(0, 6).map((op, idx) => (
+                        <li key={idx}>
+                          <span className="font-medium text-[var(--text)]">{String(op.command || op.op || '变更操作')}</span>
+                          {op.title ? `：${sanitizeDirectorText(String(op.title))}` : op.prompt ? `：${sanitizeDirectorText(String(op.prompt)).slice(0, 48)}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {serverPreviewWarnings.length > 0 && (
+                    <div className="rounded-md border border-[var(--cinema-mark)]/45 bg-[var(--surface)]/80 px-2.5 py-1.5 text-[11px] text-[var(--cinema-mark)]">
+                      审校提示：{serverPreviewWarnings.join('；')}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2416,7 +2774,7 @@ export const AssistedPage: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setDiffOpen(false);
-                    rejectDirectorProposal(project.id);
+                    void rejectDirectorProposal(project.id, undefined, latestDirectorMsg?.plan_id);
                   }}
                   className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[13px] text-[var(--muted)] hover:text-[var(--error)]"
                 >
@@ -2529,6 +2887,25 @@ export const AssistedPage: React.FC = () => {
               : activeTake?.preview_url || activeShot?.preview_url
           }
           progressPct={aiProgressPct}
+          rationale={
+            chosenProposal
+              ? `依据「${planningDepth === 'deep' ? '深度复核' : '快速方案'}」与 ${continuityLocks.length} 项画面锁生成方案，${shots.filter((s) => s.locked).length} 个锁定镜头受保护。`
+              : `协同微调第 ${safeIdx + 1}/${shots.length} 镜，支持随时暂停、停止、改词或回滚历史版本。`
+          }
+          capabilities={[
+            'AI 分镜导演',
+            planningDepth === 'deep' ? '深度连续性复核' : '快速方案推演',
+            characters.length > 0 ? `角色锁 (${characters.length})` : '画面一致性锁',
+          ]}
+          deliverablesSummary={`分镜 ${shots.length} 镜 · 已完成任务 ${completedJobsCount} 项`}
+          qcSummary={
+            failedJobsList.length > 0
+              ? `${failedJobsList.length} 项待重试`
+              : (latestDirectorMsg?.critic_warnings?.length || 0) > 0
+                ? `${latestDirectorMsg?.critic_warnings?.length} 条连续性复核提示`
+                : '镜头连续性正常'
+          }
+          nextStep={chosenProposal ? '确认差异并写入工程' : '继续对话微调或切入精剪'}
           isRunning={activeJobsList.length > 0 && !aiPaused}
           isPaused={aiPaused}
           hasFailed={failedJobsList.length > 0}
@@ -2569,74 +2946,11 @@ export const AssistedPage: React.FC = () => {
               stateRaw: stLow,
             };
           })}
-          onStartOrResume={() => {
-            setAiPaused(false);
-            if (activeShot) {
-              void submitShotGenerate(project.id, activeShot.id);
-              setToast(`已开始生成镜头 ${safeIdx + 1}「${activeShot.title}」`);
-            }
-          }}
-          onPause={async () => {
-            if (backendOnline && activeJobsList.length > 0) {
-              setToast(`正在向主控发送暂停指令（共 ${activeJobsList.length} 项任务）…`);
-              const results = await Promise.allSettled(
-                activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_paused')),
-              );
-              const okCnt = results.filter((r) => r.status === 'fulfilled').length;
-              const errCnt = results.length - okCnt;
-              const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
-              if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
-              setAiPaused(true);
-              setToast(
-                errCnt > 0
-                  ? `已确认暂停 ${okCnt} 项，另有 ${errCnt} 项停止请求未获主控确认（请刷新核实队列状态）`
-                  : `主控已确认暂停 AI 辅助生成并撤回 ${okCnt} 项待执行队列，可自由修改台词或切入精剪`,
-              );
-              return;
-            }
-            setAiPaused(true);
-            setToast('已暂停 AI 辅助生成，你现在可以自由修改台词或切入精剪');
-          }}
-          onTakeover={async () => {
-            let errCnt = 0;
-            if (backendOnline && activeJobsList.length > 0) {
-              const results = await Promise.allSettled(
-                activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id), 'assisted_human_takeover')),
-              );
-              errCnt = results.filter((r) => r.status === 'rejected').length;
-              const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
-              if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
-            }
-            setAiPaused(true);
-            setQuickEditOpen(true);
-            setToast(
-              errCnt > 0
-                ? `已打开人工接管面板，但有 ${errCnt} 项后台任务取消未获确认，请留意队列状态`
-                : '已确认切换为人工接管并暂停后台队列：可在上方直接改词/换装，或点击顶部切入专业手动精剪',
-            );
-          }}
-          onRetry={async () => {
-            if (!backendOnline) {
-              setToast('主控服务未连接，请先启动主控服务后再重试失败任务', 'warning');
-              return;
-            }
-            const results = await Promise.allSettled(failedJobsList.map((j) => narralumeApi.retryJob(String(j.id))));
-            const okCnt = results.filter((r) => r.status === 'fulfilled').length;
-            setToast(okCnt > 0 ? `已重新提交 ${okCnt} 项失败任务` : '暂无可重试的失败任务或主控未响应', okCnt > 0 ? 'success' : 'warning');
-          }}
-          onStop={async () => {
-            setAiPaused(false);
-            if (backendOnline && activeJobsList.length > 0) {
-              const results = await Promise.allSettled(activeJobsList.map((j) => narralumeApi.cancelJob(String(j.id))));
-              const okCnt = results.filter((r) => r.status === 'fulfilled').length;
-              const errCnt = results.length - okCnt;
-              const refreshed = await narralumeApi.listJobs(project.id).catch(() => null);
-              if (refreshed) setLiveJobs((refreshed.items || []) as Array<Record<string, unknown>>);
-              setToast(errCnt > 0 ? `已停止 ${okCnt} 项，${errCnt} 项取消失败待同步` : `已确认停止全部 ${okCnt} 项镜头生成任务`, errCnt > 0 ? 'warning' : 'success');
-              return;
-            }
-            setToast('当前无运行中的镜头生成任务', 'info');
-          }}
+          onStartOrResume={handleResumeAssisted}
+          onPause={() => void handlePauseAssisted()}
+          onTakeover={() => void handleTakeoverAssisted()}
+          onRetry={() => void handleRetryAssisted()}
+          onStop={() => void handleStopAssisted()}
           onOpenSettings={() => openMediaStudioForShot(activeShot)}
           onRetryJob={(jid) => {
             narralumeApi

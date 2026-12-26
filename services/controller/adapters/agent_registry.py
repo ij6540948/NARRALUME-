@@ -112,7 +112,7 @@ def get_agent_profile(role: str) -> dict[str, Any]:
     custom_skills = _list_custom_skills(role)
     routing = load_cognition_role_routing()
     upstream_skills = (
-        [e["name"] for e in load_playbook_excerpts(str(spec["screenwriting_task"]), "CN", max_skills=4, max_chars_each=200)]
+        [e["name"] for e in load_playbook_excerpts(str(spec["screenwriting_task"]), "CN", max_skills=5, max_chars_each=200)]
         if spec.get("screenwriting_task")
         else []
     )
@@ -173,7 +173,7 @@ def create_custom_agent(
         "timeout_s": 30.0,
     }
     _save_overrides(all_ov)
-    if preferred_vendor in {"auto", "google_gemini", "anthropic_claude", "openai_codex"}:
+    if preferred_vendor in {"auto", "google_gemini", "anthropic_claude", "openai_codex", "openai_compatible", "ollama"}:
         save_cognition_role_routing({slug: preferred_vendor})
     return get_agent_profile(slug)
 
@@ -201,7 +201,7 @@ def update_agent_profile(role: str, patch: dict[str, Any]) -> dict[str, Any]:
             cur[k] = patch[k]
     all_ov[role] = cur
     _save_overrides(all_ov)
-    if patch.get("preferred_vendor") in {"auto", "google_gemini", "anthropic_claude", "openai_codex"}:
+    if patch.get("preferred_vendor") in {"auto", "google_gemini", "anthropic_claude", "openai_codex", "openai_compatible", "ollama"}:
         save_cognition_role_routing({role: str(patch["preferred_vendor"])})
     return get_agent_profile(role)
 
@@ -239,8 +239,9 @@ def compose_agent_system_prompt(
     role: str,
     *,
     market: str = "CN",
+    genre: str | None = None,
     extra_rules: str = "",
-    max_screenwriting_skills: int = 3,
+    max_screenwriting_skills: int = 5,
 ) -> tuple[str, list[str], dict[str, Any]]:
     prof = get_agent_profile(role)
     loaded_skills: list[str] = []
@@ -254,7 +255,7 @@ def compose_agent_system_prompt(
 
     sw_task = (_all_role_specs().get(role) or {}).get("screenwriting_task")
     if sw_task and max_screenwriting_skills > 0:
-        excerpts = load_playbook_excerpts(str(sw_task), market, max_skills=max_screenwriting_skills, max_chars_each=600)
+        excerpts = load_playbook_excerpts(str(sw_task), market, max_skills=max_screenwriting_skills, max_chars_each=600, genre=genre)
         if excerpts:
             parts.append("## 上游专业剧作与视听 Skill 参考\n" + "\n\n".join(f"### [{e['name']}]\n{e['excerpt']}" for e in excerpts))
             loaded_skills.extend(f"screenwriting:{e['name']}" for e in excerpts)

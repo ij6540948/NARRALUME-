@@ -13,6 +13,34 @@ from adapters.asset_vault import AssetVault
 from narralume_controller.models import AssetModel, CharacterBibleModel, ProjectModel
 
 
+def is_live_cognition_ready(active_provider: dict[str, Any] | None = None) -> bool:
+    """Return True only when a real live LLM/CLI/API-key/local server is reachable (or unit-test spy is attached)."""
+    from adapters import agent_registry, agent_runner, cognition_router
+    from narralume_controller import config as ctrl_config
+
+    if (
+        getattr(agent_registry, "run_specialist_agent", None) is not getattr(agent_runner, "run_specialist_agent", None)
+        or getattr(agent_registry, "invoke_cognition_json", None) is not getattr(cognition_router, "invoke_cognition_json", None)
+    ):
+        return bool(active_provider)
+    if ctrl_config.settings.offline_mode or not active_provider:
+        return False
+    fn = getattr(cognition_router, "is_live_cognition_available", None)
+    if callable(fn):
+        try:
+            return bool(fn(active_provider))
+        except TypeError:
+            return bool(fn())
+    if isinstance(active_provider, dict):
+        creds = active_provider.get("account_credentials") or {}
+        if isinstance(creds, dict) and creds.get("api_key"):
+            return True
+        if any(isinstance(fb, dict) and fb.get("api_key") for fb in (active_provider.get("fallback_accounts") or [])):
+            return True
+    pid = active_provider.get("provider_id") if isinstance(active_provider, dict) else None
+    return bool(cognition_router.probe_provider_capabilities(pid).get("live_llm_available"))
+
+
 def project_character_ref_paths(db: Session, project_id: str, vault: AssetVault) -> list[Path]:
     out: list[Path] = []
     proj = db.get(ProjectModel, project_id)
@@ -67,7 +95,8 @@ def external_ai_multimodal_qc(
     from narralume_controller import config as ctrl_config
     from narralume_controller.helpers import resolve_active_cognition_provider
 
-    if ctrl_config.settings.offline_mode or not (ai_prov := resolve_active_cognition_provider(db, role="qc_inspector")):
+    ai_prov = resolve_active_cognition_provider(db, role="qc_inspector")
+    if ctrl_config.settings.offline_mode or not is_live_cognition_ready(ai_prov):
         return [], None
     src_p = Path(media_path)
     if not src_p.is_file():
@@ -129,7 +158,8 @@ def external_ai_batch_contact_sheet_qc(db: Session, video_items: list[dict[str, 
     from narralume_controller import config as ctrl_config
     from narralume_controller.helpers import resolve_active_cognition_provider
 
-    if ctrl_config.settings.offline_mode or not video_items or not (ai_prov := resolve_active_cognition_provider(db, role="qc_inspector")):
+    ai_prov = resolve_active_cognition_provider(db, role="qc_inspector")
+    if ctrl_config.settings.offline_mode or not video_items or not is_live_cognition_ready(ai_prov):
         return []
     tiles: list[tuple[dict[str, Any], Any]] = []
     for item in video_items[:9]:

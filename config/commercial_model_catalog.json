@@ -32,7 +32,7 @@
     "tested_configs": []
   },
   {
-    "id": "hunyuanvideo-1.5-fp8",
+    "id": "hunyuanvideo-1.5",
     "family": "HunyuanVideo 1.5",
     "provider": "Tencent Hunyuan",
     "revision": "hunyuanvideo-1.5-fp8-tiling",
@@ -82,7 +82,7 @@
     "tested_configs": []
   },
   {
-    "id": "seedvr2-3b-int8-upscaler",
+    "id": "seedvr2-3b-int8",
     "family": "SeedVR2 3B",
     "provider": "IceClear / ComfyUI-SeedVR2 (Apache-2.0)",
     "revision": "seedvr2-3b-int8-v1",

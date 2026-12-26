@@ -13,22 +13,28 @@ MARKET_SKILL_MAP: dict[str, list[str]] = {
     "EU": ["sw-korean-french-screenwriting", "sw-story-structure", "sw-dialogue"],
     "JP": ["sw-japanese-screenwriting", "ozu-screenplay-style", "sw-scene-craft"],
     "KR": ["sw-korean-french-screenwriting", "sw-character-conflict", "sw-series-structure"],
+    "SEA": ["sw-chinese-series-practice", "sw-korean-french-screenwriting", "sw-series-structure", "sw-format-adaptation"],
 }
-
 TASK_SKILL_MAP: dict[str, list[str]] = {
     "ideate": ["sw-premise-theme", "sw-genre-anatomy", "sw-series-engine-bible"],
     "script": ["sw-story-structure", "sw-character-bio", "sw-character-conflict", "sw-dialogue", "sw-scene-craft"],
     "storyboard": ["sw-scene-craft", "sw-dialogue", "sw-series-structure"],
     "director": ["sw-scene-craft", "sw-character-conflict", "sw-dialogue", "sw-workflow"],
     "adapt": ["sw-format-adaptation", "sw-genre-anatomy", "sw-dialogue"],
+    "audit": ["sw-writers-room", "sw-series-structure", "sw-character-conflict"],
 }
-
 GENRE_SKILL_MAP: dict[str, list[str]] = {
     "comedy": ["sw-sitcom-comedy", "sw-dialogue", "sw-scene-craft"],
+    "sitcom": ["sw-sitcom-comedy", "sw-dialogue"],
     "prestige": ["succession-series-writing", "chekhov-dramaturgy", "sw-truby-anatomy"],
     "opera": ["sw-chinese-opera-banqiang", "sw-chinese-opera-qupai", "sw-chinese-opera-banqiang-cases", "sw-chinese-opera-qupai-cases"],
-    "short_drama": ["sw-series-structure", "sw-scene-craft", "sw-character-conflict"],
+    "opera_banqiang": ["sw-chinese-opera-banqiang", "sw-chinese-opera-banqiang-cases", "sw-chinese-opera-qupai"],
+    "opera_qupai": ["sw-chinese-opera-qupai", "sw-chinese-opera-qupai-cases", "sw-chinese-opera-banqiang"],
+    "short_drama": ["sw-truby-anatomy", "sw-series-structure", "sw-scene-craft", "sw-character-conflict"],
     "cinema": ["sw-story-structure", "sw-truby-anatomy", "chekhov-dramaturgy"],
+    "cinema_short": ["chekhov-dramaturgy", "sw-truby-anatomy", "sw-scene-craft"],
+    "documentary": ["sw-story-structure", "sw-series-case-studies", "sw-scene-craft"],
+    "brand_film": ["sw-industry-business", "sw-series-case-studies", "sw-premise-theme"],
     "business": ["sw-industry-business", "sw-series-case-studies"],
 }
 
@@ -52,37 +58,23 @@ _SKIP_SECTION_KEYS = ("来源与各书关系", "训练")
 
 def repo_root() -> Path:
     import sys
-
-    cands: list[Path] = []
-    if os.getenv("NARRALUME_APP_ROOT"):
-        cands.append(Path(os.environ["NARRALUME_APP_ROOT"]))
-    meipass = getattr(sys, "_MEIPASS", None)
-    if meipass:
-        cands.extend([Path(meipass), Path(meipass).parent])
+    cands: list[Path] = [Path(os.environ["NARRALUME_APP_ROOT"])] if os.getenv("NARRALUME_APP_ROOT") else []
+    if (mp := getattr(sys, "_MEIPASS", None)):
+        cands.extend([Path(mp), Path(mp).parent])
     if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).resolve().parent
-        cands.extend([exe_dir, exe_dir / "_internal"])
-    here = Path(__file__).resolve()
-    cands.extend([here, *here.parents, Path.cwd()])
-    for p in cands:
-        if (p / "vendor" / "screenwriting-skills").is_dir():
-            return p
-    return cands[0] if cands else Path.cwd()
+        cands.extend([Path(sys.executable).resolve().parent, Path(sys.executable).resolve().parent / "_internal"])
+    cands.extend([here := Path(__file__).resolve(), *here.parents, Path.cwd()])
+    return next((p for p in cands if (p / "vendor" / "screenwriting-skills").is_dir()), cands[0] if cands else Path.cwd())
 
 
 def list_screenwriting_skills() -> list[dict[str, str]]:
-    """Discover all playbooks from locked upstream `vendor/screenwriting-skills`."""
     root = repo_root() / "vendor" / "screenwriting-skills"
-    if not root.is_dir():
-        return []
-    return [{"name": md.parent.name, "path": md.relative_to(root).as_posix()} for md in sorted(root.rglob("SKILL.md"))]
+    return [{"name": md.parent.name, "path": md.relative_to(root).as_posix()} for md in sorted(root.rglob("SKILL.md"))] if root.is_dir() else []
 
 
 def _playbook_routing_cfg() -> dict[str, dict[str, Any]]:
-    """Load editable playbook routing maps from `config/studio_settings.json` with lean built-in fallbacks."""
     try:
         from adapters.studio_config import load_studio_settings
-
         s = load_studio_settings()
     except Exception:
         s = {}
@@ -96,36 +88,36 @@ def _playbook_routing_cfg() -> dict[str, dict[str, Any]]:
 
 
 def _resolve_genre_skills(genre: str | None, genre_map: dict[str, list[str]]) -> list[str]:
-    g = (genre or "").strip().lower()
-    if not g:
+    if not (g := (genre or "").strip().lower()):
         return []
     if g in genre_map:
         return list(genre_map[g] or [])
-    for key, kws in (("comedy", ("comedy", "sitcom", "喜剧", "搞笑")), ("prestige", ("prestige", "succession", "chekhov", "精品", "群像")), ("opera", ("opera", "戏曲", "京剧", "昆曲", "banqiang", "qupai")), ("cinema", ("cinema", "film", "电影"))):
+    for key, kws in (("opera_banqiang", ("banqiang", "京剧", "板腔")), ("opera_qupai", ("qupai", "昆曲", "曲牌")), ("opera", ("opera", "戏曲")), ("documentary", ("documentary", "纪录", "纪实")), ("brand_film", ("brand", "品牌", "商业", "广告", "business")), ("comedy", ("comedy", "sitcom", "喜剧", "搞笑")), ("prestige", ("prestige", "succession", "chekhov", "精品", "群像")), ("cinema_short", ("cinema", "film", "电影"))):
         if any(k in g for k in kws) and key in genre_map:
             return list(genre_map[key] or [])
     return []
 
 
-def load_playbook_excerpts(task: str = "director", market: str = "CN", max_skills: int = 3, max_chars_each: int = 900, *, genre: str | None = None) -> list[dict[str, str]]:
-    """Read real craft rules from matching vendored `SKILL.md` files to inject into prompts."""
+def _balanced_skill_order(genre_skills: list[str], task_skills: list[str], market_skills: list[str]) -> list[str]:
+    picked: list[str] = []
+    for src, q in ((genre_skills, 2), (task_skills, 2), (market_skills, 1)):
+        picked.extend([s for s in src if s not in picked][:q])
+    return list(dict.fromkeys([*picked, *genre_skills, *task_skills, *market_skills]))
+
+
+def load_playbook_excerpts(task: str = "director", market: str = "CN", max_skills: int = 5, max_chars_each: int = 900, *, genre: str | None = None) -> list[dict[str, str]]:
     root = repo_root() / "vendor" / "screenwriting-skills"
     if not root.is_dir():
         return []
     rcfg = _playbook_routing_cfg()
-    tmap, mmap, gmap = rcfg["task_skill_map"], rcfg["market_skill_map"], rcfg["genre_skill_map"]
-    wanted = list(dict.fromkeys([*_resolve_genre_skills(genre, gmap), *(tmap.get(task) or ["sw-scene-craft"]), *(mmap.get((market or "CN").upper()) or [])]))
-    by_name = {md.parent.name: md for md in sorted(root.rglob("SKILL.md"))}
-    excerpts: list[dict[str, str]] = []
+    wanted = _balanced_skill_order(_resolve_genre_skills(genre, rcfg["genre_skill_map"]), list(rcfg["task_skill_map"].get(task) or ["sw-scene-craft"]), list(rcfg["market_skill_map"].get((market or "CN").upper()) or []))
+    by_name, excerpts = {md.parent.name: md for md in sorted(root.rglob("SKILL.md"))}, []
     for name in wanted:
-        p = by_name.get(name)
-        if not p:
+        if not (p := by_name.get(name)):
             continue
         raw = p.read_text(encoding="utf-8", errors="ignore")
-        desc_m = re.search(r"description:\s*(.+)", raw)
-        body = re.sub(r"^---.*?---\s*", "", raw, count=1, flags=re.DOTALL).strip()
-        snippet = (f"{desc_m.group(1).strip()}\n" if desc_m else "") + body[:max_chars_each]
-        excerpts.append({"name": name, "path": p.relative_to(root).as_posix(), "excerpt": snippet.strip()})
+        desc_m, body = re.search(r"description:\s*(.+)", raw), re.sub(r"^---.*?---\s*", "", raw, count=1, flags=re.DOTALL).strip()
+        excerpts.append({"name": name, "path": p.relative_to(root).as_posix(), "excerpt": ((f"{desc_m.group(1).strip()}\n" if desc_m else "") + body[:max_chars_each]).strip()})
         if len(excerpts) >= max_skills:
             break
     return excerpts

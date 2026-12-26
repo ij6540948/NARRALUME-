@@ -92,6 +92,8 @@ def execute_localized_video_retake(
     work_dir: Path,
     on_progress=None,
     asset_files_by_id: dict[str, Path] | None = None,
+    cancel_event=None,
+    on_preview_frame=None,
 ) -> tuple[list[dict[str, Any]], str]:
     """Replace ONLY `[edit_start_s, edit_end_s]` using Wan VACE/Animate or FL2V anchoring & feathered mask blending (A07-06..17, A28-06)."""
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -148,6 +150,8 @@ def execute_localized_video_retake(
 
     # 3. Prefer native Wan VACE/Animate workflow for structural/object/person/bg/motion video edits when ComfyUI exposes WanVaceToVideo!
     win_frames = max(17, ((int(round(win_dur * fps)) - 1) // 4) * 4 + 1)
+    raw_rw = params.get("ref_weights") if isinstance(params.get("ref_weights"), dict) else {}
+    ref_strength = max((float(v) for v in raw_rw.values() if isinstance(v, (int, float))), default=None) if raw_rw else None
     ref_img = id_map.get(ref_img_id) or next((p for p in input_files if p.suffix.lower() in img_exts and p != mask_img), None)
     vace_modes = {"add_object", "remove_object", "replace_object", "replace_bg", "replace_person", "replace_wardrobe", "motion_transfer"}
     use_vace = bool(comfy.get("has_wan_vace") or (edit_mode == "motion_transfer" and comfy.get("has_wan_animate"))) and edit_mode in vace_modes
@@ -173,6 +177,7 @@ def execute_localized_video_retake(
             frames=win_frames,
             fps=fps,
             seed=seed,
+            ref_strength=ref_strength,
         )
     else:
         wf, model_used = build_live_video_workflow(
@@ -187,11 +192,12 @@ def execute_localized_video_retake(
             frames=win_frames,
             fps=fps,
             seed=seed,
+            ref_strength=ref_strength,
         )
     missing = validate_workflow_against_object_info(comfy["url"], wf)
     if missing:
         raise RuntimeError(f"ComfyUI 缺少节点：{', '.join(missing)}")
-    gen_arts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress)
+    gen_arts = submit_and_wait_comfyui(comfy["url"], wf, on_progress=on_progress, cancel_event=cancel_event, on_preview_frame=on_preview_frame)
     gen_win = work_dir / "retake_gen_win.mp4"
     gen_win.write_bytes(gen_arts[0]["bytes"])
     vf_gen_norm = f"{vf_norm},{mode_grade}" if mode_grade else vf_norm

@@ -1,5 +1,6 @@
 {
   "schema_version": "narralume-studio-settings/v1",
+  "max_vlm_images": 8,
   "resolution_presets": {
     "fast_draft_then_upscale": {
       "label": "极速预览 + 后期高清放大（推荐）",
@@ -124,12 +125,85 @@
       "push_in": "slow deliberate dolly push-in camera movement",
       "dolly_in": "smooth dolly push-in camera movement",
       "orbit": "cinematic orbital arc camera movement around subject",
+      "acw": "counter-clockwise orbital arc camera movement around subject",
       "overhead": "high-angle overhead bird's-eye camera perspective",
+      "fpv": "first-person point-of-view immersive handheld camera perspective",
+      "pull_out": "smooth deliberate dolly pull-out camera reveal",
+      "pan_left": "smooth cinematic camera pan left",
+      "pan_right": "smooth cinematic camera pan right",
+      "pan_up": "smooth cinematic camera tilt upward",
+      "pan_down": "smooth cinematic camera tilt downward",
+      "truck_left": "smooth lateral camera trucking left across the scene",
+      "pedestal_up": "smooth vertical camera pedestal rising upward",
       "static": "locked-off tripod cinematic framing"
+    },
+    "previs_prompt_tokens": {
+      "dof": {
+        "shallow": "shallow depth of field, creamy cinematic bokeh, sharp subject isolation",
+        "medium": "natural medium depth of field, balanced foreground and background clarity",
+        "deep": "deep focus cinematography, crisp foreground to background detail"
+      },
+      "actor_pose": {
+        "standing": "character standing naturally with poised cinematic posture",
+        "walking": "character walking forward with natural motion momentum",
+        "confrontation": "two-character dramatic confrontation stance, tense eye-line and body language",
+        "seated": "character seated naturally in scene, expressive upper-body blocking"
+      },
+      "lighting": {
+        "studio_3point": "balanced three-point cinema studio lighting, clean key fill and rim separation",
+        "noir_contrast": "high-contrast film noir hard key lighting, deep dramatic shadows and rim edge",
+        "sunset_warm": "warm golden-hour sunset cinema backlighting, amber highlights and soft haze",
+        "overcast_soft": "soft diffused overcast natural daylight, realistic skin tones and gentle shadows"
+      },
+      "fpv": "first-person point-of-view immersive handheld camera perspective",
+      "truck_left": "smooth lateral camera trucking left across the scene",
+      "pedestal_up": "smooth vertical camera pedestal rising upward",
+      "pull_out": "smooth deliberate dolly pull-out camera reveal",
+      "pan_left": "smooth cinematic camera pan left",
+      "pan_right": "smooth cinematic camera pan right",
+      "pan_up": "smooth cinematic camera tilt upward",
+      "pan_down": "smooth cinematic camera tilt downward",
+      "acw": "counter-clockwise orbital arc camera movement around subject"
     }
+  },
+  "previs_prompt_tokens": {
+    "dof": {
+      "shallow": "shallow depth of field, creamy cinematic bokeh, sharp subject isolation",
+      "medium": "natural medium depth of field, balanced foreground and background clarity",
+      "deep": "deep focus cinematography, crisp foreground to background detail"
+    },
+    "actor_pose": {
+      "standing": "character standing naturally with poised cinematic posture",
+      "walking": "character walking forward with natural motion momentum",
+      "confrontation": "two-character dramatic confrontation stance, tense eye-line and body language",
+      "seated": "character seated naturally in scene, expressive upper-body blocking"
+    },
+    "lighting": {
+      "studio_3point": "balanced three-point cinema studio lighting, clean key fill and rim separation",
+      "noir_contrast": "high-contrast film noir hard key lighting, deep dramatic shadows and rim edge",
+      "sunset_warm": "warm golden-hour sunset cinema backlighting, amber highlights and soft haze",
+      "overcast_soft": "soft diffused overcast natural daylight, realistic skin tones and gentle shadows"
+    },
+    "fpv": "first-person point-of-view immersive handheld camera perspective",
+    "truck_left": "smooth lateral camera trucking left across the scene",
+    "pedestal_up": "smooth vertical camera pedestal rising upward",
+    "pull_out": "smooth deliberate dolly pull-out camera reveal",
+    "pan_left": "smooth cinematic camera pan left",
+    "pan_right": "smooth cinematic camera pan right",
+    "pan_up": "smooth cinematic camera tilt upward",
+    "pan_down": "smooth cinematic camera tilt downward",
+    "acw": "counter-clockwise orbital arc camera movement around subject"
   },
   "nle_presets": {
     "prefer_mlt_melt": true,
+    "resolution_presets": {
+      "16:9": [1920, 1080],
+      "9:16": [1080, 1920],
+      "1:1": [1080, 1080],
+      "4:3": [1440, 1080],
+      "21:9": [2520, 1080],
+      "4:5": [1080, 1350]
+    },
     "effect_filter_map": {
       "blur": "gblur=sigma=4",
       "gaussian_blur": "gblur=sigma=4",
@@ -155,6 +229,7 @@
     ]
   },
   "cognition_router": {
+    "max_vlm_images": 8,
     "local_llm_candidates": [
       ["http://127.0.0.1:8080/v1", "llama.cpp"],
       ["http://127.0.0.1:11434/v1", "ollama"],
@@ -168,6 +243,25 @@
       "openai": ["codex", ["exec"]],
       "gemini": ["gemini", ["-p"]],
       "google": ["gemini", ["-p"]]
+    },
+    "cli_model_flags": {
+      "claude": "--model",
+      "codex": "--model",
+      "gemini": "--model"
+    },
+    "vendor_default_models": {
+      "anthropic_claude": "anthropic/claude-sonnet-4-5",
+      "google_gemini": "gemini/gemini-2.5-pro",
+      "openai_codex": "openai/gpt-4.1",
+      "deepseek": "deepseek/deepseek-chat",
+      "openai_compatible": "openai/gpt-4.1",
+      "ollama": "openai/qwen2.5:14b"
+    },
+    "env_default_models": {
+      "ANTHROPIC_API_KEY": "anthropic/claude-sonnet-4-5",
+      "GEMINI_API_KEY": "gemini/gemini-2.5-pro",
+      "OPENAI_API_KEY": "openai/gpt-4.1",
+      "DEEPSEEK_API_KEY": "deepseek/deepseek-chat"
     }
   },
   "face_identity_models": {
@@ -413,9 +507,21 @@
     "comedy": ["sw-sitcom-comedy", "sw-dialogue", "sw-scene-craft"],
     "prestige": ["succession-series-writing", "chekhov-dramaturgy", "sw-character-conflict"],
     "opera": ["sw-chinese-opera-banqiang", "sw-chinese-opera-qupai", "sw-chinese-opera-banqiang-cases", "sw-chinese-opera-qupai-cases"],
+    "opera_banqiang": ["sw-chinese-opera-banqiang", "sw-chinese-opera-banqiang-cases", "sw-chinese-opera-qupai"],
+    "opera_qupai": ["sw-chinese-opera-qupai", "sw-chinese-opera-qupai-cases", "sw-chinese-opera-banqiang"],
     "short_drama": ["sw-truby-anatomy", "sw-chinese-series-practice", "sw-series-structure", "sw-scene-craft"],
     "cinema_short": ["chekhov-dramaturgy", "sw-truby-anatomy", "sw-scene-craft"],
+    "documentary": ["sw-story-structure", "sw-series-case-studies", "sw-scene-craft"],
+    "brand_film": ["sw-industry-business", "sw-series-case-studies", "sw-premise-theme"],
     "sitcom": ["sw-sitcom-comedy", "sw-dialogue"]
+  },
+  "market_skill_map": {
+    "CN": ["sw-chinese-series-practice", "sw-series-structure", "sw-scene-craft", "sw-dialogue"],
+    "US": ["sw-american-case-studies", "sw-story-structure", "sw-scene-craft", "sw-format-adaptation"],
+    "EU": ["sw-korean-french-screenwriting", "sw-story-structure", "sw-dialogue"],
+    "JP": ["sw-japanese-screenwriting", "ozu-screenplay-style", "sw-scene-craft"],
+    "KR": ["sw-korean-french-screenwriting", "sw-character-conflict", "sw-series-structure"],
+    "SEA": ["sw-chinese-series-practice", "sw-korean-french-screenwriting", "sw-series-structure", "sw-format-adaptation"]
   },
   "previs_bridges": {
     "toonflow_url": "http://127.0.0.1:3000",

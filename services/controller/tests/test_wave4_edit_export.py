@@ -153,7 +153,11 @@ def _verify_jianying_zip(zip_bytes: bytes) -> dict:
         assert len(content.get("tracks") or []) >= 3
         for bucket in ("videos", "audios"):
             for m in (content.get("materials") or {}).get(bucket) or []:
-                assert str(m.get("path", "")).startswith("materials/"), f"non-portable path: {m.get('path')}"
+                mp = str(m.get("path", ""))
+                assert (
+                    mp.startswith("materials/")
+                    or mp.startswith("##_draftpath_placeholder_0E685133-18CE-45ED-8CB8-2904A212EC80_##/materials/")
+                ), f"non-portable path: {mp}"
         assert meta.get("draft_name")
         assert compat.get("library") == "pyJianYingDraft"
         assert compat.get("tested_jianying_versions")

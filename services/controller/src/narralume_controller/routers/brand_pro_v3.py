@@ -18,7 +18,7 @@ from adapters.brand_motion import load_default_motion_templates, render_brand_gr
 
 from ..config import settings
 from ..db import get_db
-from ..helpers import emit_event, record_revision
+from ..helpers import canonical_sha256, emit_event, record_revision
 from ..models import AssetModel, BrandKitModel, ProjectModel
 
 router = APIRouter(prefix="/api/v1", tags=["v3-brand-motion"])
@@ -241,6 +241,7 @@ def render_brand_overlay(project_id: str, req: RenderBrandOverlayReq, db: Sessio
             v2 = {"id": "V2", "name": "叠加与品牌轨", "kind": "graphic", "order": 0, "locked": False, "muted": False, "clips": []}
             tracks.insert(0, v2)
         pip_map = {"top_right": "tr", "top_left": "tl", "bottom_left": "bl", "bottom_right": "br"}
+        resolved_pip = pip_map.get(req.position)
         mounted_clip = {
             "id": f"clip-brand-{uuid.uuid4().hex[:8]}",
             "asset_id": asset_id,
@@ -248,9 +249,10 @@ def render_brand_overlay(project_id: str, req: RenderBrandOverlayReq, db: Sessio
             "timeline_start_frame": max(0, int(req.start_frame)),
             "timeline_duration_frames": max(24, int(req.duration_frames)),
             "source_pts": 0,
-            "pip": pip_map.get(req.position) if req.kind == "logo_overlay" else None,
+            "pip": resolved_pip,
             "transform": {
-                "scale": req.scale if req.kind == "logo_overlay" else 1.0,
+                "position": req.position,
+                "scale": float(req.scale),
                 "opacity": req.opacity,
                 "animation": req.animation,
             },
@@ -261,6 +263,7 @@ def render_brand_overlay(project_id: str, req: RenderBrandOverlayReq, db: Sessio
         }
         v2["clips"] = [*(v2.get("clips") or []), mounted_clip]
         tl["tracks"] = tracks
+        tl["render_hash"] = canonical_sha256(tl)
         proj.timeline_data = tl
         flag_modified(proj, "timeline_data")
         record_revision(db, proj, "brand.mount_overlay", {"kind": req.kind, "asset_id": asset_id})

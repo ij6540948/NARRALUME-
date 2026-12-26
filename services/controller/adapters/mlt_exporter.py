@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-from adapters.mlt_filters import affine_geometry_str, attach_color_filters, attach_dialogue_eq_and_ducking, attach_real_mlt_effects, mlt_consumer_codec_args
+from adapters.mlt_filters import affine_geometry_str, attach_audio_volume_and_fades, attach_color_filters, attach_dialogue_eq_and_ducking, attach_real_mlt_effects, mlt_consumer_codec_args
 try:
     from adapters.studio_config import load_studio_settings
 except ImportError:
@@ -88,7 +88,7 @@ def parse_clip_speed(clip: dict[str, Any]) -> tuple[float, bool]:
     return 1.0, False
 
 
-def _build_media_producer(pid: str, path: Path, clip: dict[str, Any], trk: dict[str, Any], tkind: str, src_in: int, src_out: int, dur_f: int, width: int, height: int, fps: float, effect_map: dict[str, Any], out_dir: Path) -> ET.Element:
+def _build_media_producer(pid: str, path: Path, clip: dict[str, Any], trk: dict[str, Any], tkind: str, src_in: int, src_out: int, dur_f: int, width: int, height: int, fps: float, effect_map: dict[str, Any], out_dir: Path, *, mute_embedded_audio: bool = False) -> ET.Element:
     speed, is_rev = parse_clip_speed(clip)
     prod = ET.Element("producer", id=pid, **{"in": "0", "out": str(src_out)})
     ET.SubElement(prod, "property", name="length").text = str(src_out + 1)
@@ -100,27 +100,21 @@ def _build_media_producer(pid: str, path: Path, clip: dict[str, Any], trk: dict[
         ET.SubElement(prod, "property", name="mlt_service").text = "avformat"
         ET.SubElement(prod, "property", name="resource").text = str(path)
         ET.SubElement(prod, "property", name="eof").text = "pause"
-
+    if mute_embedded_audio:
+        ET.SubElement(prod, "property", name="audio_index").text = "-1"
     attach_real_mlt_effects(prod, list(clip.get("effects") or []), effect_map, pid)
     attach_color_filters(prod, clip.get("color_config"), f"cc_{pid}", out_dir=out_dir)
     if clip.get("transform") or clip.get("pip") or clip.get("keyframes"):
         tr_el = ET.SubElement(prod, "filter", id=f"affine_{pid}")
         ET.SubElement(tr_el, "property", name="mlt_service").text = "affine"
+        if tkind == "graphic" or str(trk.get("id") or "").upper() != "V1":
+            ET.SubElement(tr_el, "property", name="background").text = "colour:0x00000000"
         ET.SubElement(tr_el, "property", name="transition.geometry").text = affine_geometry_str(clip, width, height, fps)
+        if abs(rot := float((clip.get("transform") or {}).get("rotation", 0.0) or 0.0)) > 0.01:
+            ET.SubElement(tr_el, "property", name="transition.fix_rotate_x").text = f"{rot:.2f}"
     if tkind == "audio":
         gain = float(clip.get("gain", 1.0) or 1.0) * float(trk.get("gain", 1.0) or 1.0)
-        if abs(gain - 1.0) > 0.01:
-            vf = ET.SubElement(prod, "filter", id=f"vol_{pid}")
-            ET.SubElement(vf, "property", name="mlt_service").text = "volume"
-            ET.SubElement(vf, "property", name="level").text = f"{max(0.0, min(4.0, gain)):.3f}"
-        if float(clip.get("fade_in_s", 0.0) or 0.0) > 0:
-            fi = ET.SubElement(prod, "filter", id=f"fi_{pid}")
-            ET.SubElement(fi, "property", name="mlt_service").text = "fadeInVolume"
-            ET.SubElement(fi, "property", name="out").text = str(int(round(float(clip["fade_in_s"]) * fps)))
-        if float(clip.get("fade_out_s", 0.0) or 0.0) > 0:
-            fo = ET.SubElement(prod, "filter", id=f"fo_{pid}")
-            ET.SubElement(fo, "property", name="mlt_service").text = "fadeOutVolume"
-            ET.SubElement(fo, "property", name="in").text = str(max(0, dur_f - int(round(float(clip["fade_out_s"]) * fps))))
+        attach_audio_volume_and_fades(prod, pid, gain, float(clip.get("fade_in_s", 0.0) or 0.0), float(clip.get("fade_out_s", 0.0) or 0.0), src_in, src_out, fps)
     return prod
 
 
@@ -153,9 +147,12 @@ def export_mlt_xml(
     sub_font = str(render_plan.get("subtitle_font_name") or tl_cfg.get("subtitle_font_name") or "Microsoft YaHei")
     sub_size = int(render_plan.get("subtitle_font_size") or tl_cfg.get("subtitle_font_size") or 42)
     root = ET.Element("mlt", LC_NUMERIC="C", version="7.0.0", title=str(title or render_plan.get("id", "narralume")))
-    ET.SubElement(root, "profile", width=str(width), height=str(height), frame_rate_num=str(int(round(fps))), frame_rate_den="1", sample_aspect_num="1", sample_aspect_den="1", progressive="1", colorspace="709")
-
-    dialogue_windows: list[tuple[int, int]] = []
+    out_sp = str((render_plan.get("color_config") or {}).get("output_space") or (render_plan.get("color_config") or {}).get("color_space") or "709").lower()
+    prof_cs = "2020" if "2020" in out_sp else ("601" if "601" in out_sp else "709")
+    ET.SubElement(root, "profile", width=str(width), height=str(height), frame_rate_num=str(int(round(fps))), frame_rate_den="1", sample_aspect_num="1", sample_aspect_den="1", progressive="1", colorspace=prof_cs)
+    audio_cfg = render_plan.get("audio_config") if isinstance(render_plan.get("audio_config"), dict) else {}
+    enable_eq, enable_duck = bool(audio_cfg.get("dialogue_eq", True)), bool(audio_cfg.get("sidechain_ducking", True))
+    dialogue_windows, a1_asset_ids = [], set()
     for trk in render_plan.get("tracks", []):
         if trk.get("muted") or str(trk.get("kind") or "") != "audio":
             continue
@@ -163,6 +160,8 @@ def export_mlt_xml(
             for c in flatten_compound_clips(render_plan, list(trk.get("clips", []))):
                 st = max(0, int(c.get("timeline_start_frame", 0)))
                 dialogue_windows.append((st, st + max(1, int(c.get("timeline_duration_frames", 48)))))
+                if c.get("asset_id"):
+                    a1_asset_ids.add(str(c["asset_id"]))
 
     producers, playlists, track_entries, luma_windows = [], [], [], []
     p_idx, max_end_frame, sub_trk_idx = 0, 0, 0
@@ -193,7 +192,7 @@ def export_mlt_xml(
                 src_in, src_out = max(0, int(clip.get("source_pts", 0))), max(0, int(clip.get("source_pts", 0))) + actual_dur - 1
                 p_idx += 1
                 pid = f"producer_{p_idx}"
-                producers.append(_build_media_producer(pid, p, clip, trk, tkind, src_in, src_out, actual_dur, width, height, fps, effect_map, out_mlt.parent))
+                producers.append(_build_media_producer(pid, p, clip, trk, tkind, src_in, src_out, actual_dur, width, height, fps, effect_map, out_mlt.parent, mute_embedded_audio=(str(clip.get("asset_id", "")) in a1_asset_ids)))
                 if c_i % 2 == 0:
                     if actual_start > cur_a:
                         ET.SubElement(pl_a, "blank", length=str(actual_start - cur_a))
@@ -243,7 +242,7 @@ def export_mlt_xml(
                 p_idx += 1
                 pid = f"producer_{p_idx}"
                 src_in, src_out = max(0, int(clip.get("source_pts", 0))), max(0, int(clip.get("source_pts", 0))) + dur_f - 1
-                producers.append(_build_media_producer(pid, p, clip, trk, tkind, src_in, src_out, dur_f, width, height, fps, effect_map, out_mlt.parent))
+                producers.append(_build_media_producer(pid, p, clip, trk, tkind, src_in, src_out, dur_f, width, height, fps, effect_map, out_mlt.parent, mute_embedded_audio=(tkind == "video" and str(clip.get("asset_id", "")) in a1_asset_ids)))
                 ET.SubElement(pl, "entry", producer=pid, **{"in": str(src_in), "out": str(src_out)})
                 if tkind == "audio" and bool(clip.get("loop")) and max_end_frame > start_f + dur_f:
                     rem_cur = start_f + dur_f
@@ -258,7 +257,7 @@ def export_mlt_xml(
         if entry_count > 0:
             if tkind == "subtitle":
                 sub_trk_idx += 1
-            attach_dialogue_eq_and_ducking(pl, tid, tkind, str(trk.get("name") or ""), dialogue_windows)
+            attach_dialogue_eq_and_ducking(pl, tid, tkind, str(trk.get("name") or ""), dialogue_windows, enable_eq=enable_eq, enable_ducking=enable_duck)
             playlists.append(pl)
             track_entries.append((len(track_entries), tid, tkind))
 

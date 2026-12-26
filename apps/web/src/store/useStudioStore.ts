@@ -297,7 +297,7 @@ interface StudioState {
   reorderShots: (projectId: string, orderedIds: string[]) => Promise<void>;
   sendDirectorPrompt: (projectId: string, text: string, planningDepth?: 'normal' | 'deep') => Promise<void>;
   applyDirectorProposal: (projectId: string, planId: string | undefined, optionId: string) => Promise<void>;
-  rejectDirectorProposal: (projectId: string, reason?: string) => void;
+  rejectDirectorProposal: (projectId: string, reason?: string, planId?: string) => Promise<void>;
   rollbackProjectRevision: (projectId: string, targetRevision?: string) => Promise<void>;
   invalidateAutoRunForShot: (projectId: string, shotId: string) => Promise<void>;
   submitShotGenerate: (projectId: string, shotId: string, capability?: string, params?: Record<string, unknown>) => Promise<void>;
@@ -309,7 +309,7 @@ interface StudioState {
   updateColorConfig: (projectId: string, patch: Partial<ColorConfig>) => void;
   updateAudioConfig: (projectId: string, patch: Partial<AudioMixConfig>) => void;
   toggleTrackFlag: (projectId: string, trackId: string, flag: 'muted' | 'locked') => void;
-  appendClipToTrack: (projectId: string, trackId: string, clip: { asset_id: string; shot_id?: string; label: string; text?: string; duration_frames: number; preview_url?: string }) => void;
+  appendClipToTrack: (projectId: string, trackId: string, clip: { asset_id: string; shot_id?: string; label: string; text?: string; duration_frames: number; preview_url?: string }) => Promise<void>;
   updateSubtitleClip: (projectId: string, clipId: string, text: string) => void;
   updateScriptOutline: (
     projectId: string,
@@ -338,7 +338,14 @@ const initialProjects: ProjectRecord[] = [createEmptyWorkspaceShell()];
 
 const clipUpdateTimers = new Map<
   string,
-  { timer: ReturnType<typeof setTimeout>; patch: Partial<TimelineClip>; seq: number }
+  {
+    timer: ReturnType<typeof setTimeout>;
+    patch: Partial<TimelineClip>;
+    seq: number;
+    prevProj: ProjectRecord;
+    prevUndoStack: TimelineState[];
+    prevRedoStack: TimelineState[];
+  }
 >();
 
 const shotUpdateTimers = new Map<
@@ -353,7 +360,7 @@ const shotUpdateTimers = new Map<
 
 const subtitleUpdateTimers = new Map<
   string,
-  { timer: ReturnType<typeof setTimeout>; text: string; seq: number }
+  { timer: ReturnType<typeof setTimeout>; text: string; seq: number; prevProj: ProjectRecord }
 >();
 
 const trackAppendSeq = new Map<string, number>();
@@ -950,8 +957,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   applyDirectorProposal: async (projectId, planId, optionId) => {
     const proj = get().projects.find((p) => p.id === projectId);
+    let snap: { revision: string; label: string; shots: ShotItem[]; ts: string } | null = null;
     if (proj) {
-      const snap = {
+      snap = {
         revision: proj.current_revision,
         label: `采纳 AI 导演方案前（${(proj.shots ?? []).length} 镜）`,
         shots: (proj.shots ?? []).map((s) => ({ ...s })),
@@ -960,7 +968,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set((s) => ({
         projectHistoryStack: {
           ...s.projectHistoryStack,
-          [projectId]: [snap, ...(s.projectHistoryStack[projectId] ?? [])].slice(0, 20),
+          [projectId]: [snap!, ...(s.projectHistoryStack[projectId] ?? [])].slice(0, 20),
         },
       }));
     }
@@ -971,15 +979,52 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         get().setToast('已采纳导演方案并写入新版本（随时可一键撤销回滚）', 'success');
         return;
       } catch (err) {
+        if (snap) {
+          set((s) => ({
+            projectHistoryStack: {
+              ...s.projectHistoryStack,
+              [projectId]: (s.projectHistoryStack[projectId] ?? []).filter((h) => h !== snap),
+            },
+          }));
+        }
+        if (String(err).includes('409')) {
+          await get().selectProject(projectId);
+          get().setToast('工程版本已更新，已自动刷新最新状态，请重新确认后采纳方案', 'warning');
+          return;
+        }
         get().setToast(`采纳导演方案失败：${formatApiError(err)}`, 'error');
         return;
       }
     }
-    await get().addShot(projectId, optionId === 'opt-a' ? '方案一 · 中景跟随' : '方案二 · 侧面推进');
-    get().setToast('已采纳导演方案并加入镜头序列（随时可一键撤销回滚）', 'success');
+    try {
+      await get().addShot(projectId, optionId === 'opt-a' ? '方案一 · 中景跟随' : '方案二 · 侧面推进');
+      get().setToast('已采纳导演方案并加入镜头序列（随时可一键撤销回滚）', 'success');
+    } catch (err) {
+      if (snap) {
+        set((s) => ({
+          projectHistoryStack: {
+            ...s.projectHistoryStack,
+            [projectId]: (s.projectHistoryStack[projectId] ?? []).filter((h) => h !== snap),
+          },
+        }));
+      }
+      get().setToast(`采纳导演方案失败：${formatApiError(err)}`, 'error');
+    }
   },
 
-  rejectDirectorProposal: (projectId, reason) => {
+  rejectDirectorProposal: async (projectId, reason, planId) => {
+    const msgs = get().directorMessages[projectId] ?? [];
+    const resolvedPlanId =
+      planId ||
+      [...msgs].reverse().find((m) => m.role === 'director' && Boolean(m.plan_id))?.plan_id;
+    if (get().backendOnline && isBackendProjectId(projectId) && resolvedPlanId) {
+      try {
+        await narralumeApi.rejectAgentPlan(resolvedPlanId, reason);
+      } catch (err) {
+        get().setToast(`拒绝方案同步失败：${formatApiError(err)}`, 'error');
+        return;
+      }
+    }
     const note = reason?.trim() ? `已拒绝该组方案（理由：${reason.trim()}），原工程与镜头保持不变。` : '已拒绝该组方案，原工程与镜头保持不变。你可以输入新想法重新生成。';
     set((s) => ({
       directorMessages: {
@@ -1061,10 +1106,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   invalidateAutoRunForShot: async (projectId, shotId) => {
     const run = get().workflowRuns[projectId];
-    if (run && get().backendOnline) {
-      narralumeApi.invalidateRun(run.id, [`shot:${shotId}`]).catch((err) => {
-        get().setToast(`通知流水线重算受影响节点失败：${formatApiError(err)}`, 'warning');
-      });
+    if (run && get().backendOnline && !run.id.startsWith('run-')) {
+      try {
+        await narralumeApi.invalidateRun(run.id, [`shot:${shotId}`]);
+        await get().refreshWorkflowRun(projectId);
+        get().setToast('已保存单镜局部修改，仅更新受影响节点，已锁定镜头不受影响', 'success');
+        return;
+      } catch (err) {
+        get().setToast(`通知流水线重算受影响节点失败：${formatApiError(err)}`, 'error');
+        return;
+      }
     }
     if (run) {
       set((s) => ({
@@ -1166,14 +1217,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   splitClip: (projectId, clipId, playheadFrame) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     const prevTl = proj.timeline_data;
+    const prevUndoStack = get().timelineUndoStack;
+    const prevRedoStack = get().timelineRedoStack;
     const ownerTrack = prevTl.tracks.find((t) => t.clips.some((c) => c.id === clipId));
     if (ownerTrack?.locked) {
       get().setToast(`轨道「${ownerTrack.name || ownerTrack.id}」已锁定，请先解锁后再分割`, 'warning');
       return;
     }
+    const tlFps = prevTl.fps && prevTl.fps.den ? Math.max(1, prevTl.fps.num / prevTl.fps.den) : 24;
     const prevClipCount = prevTl.tracks.reduce((sum, t) => sum + t.clips.length, 0);
-    const nextTracks = splitTrackClipWithOpenReel(prevTl.tracks, clipId, playheadFrame);
+    const nextTracks = splitTrackClipWithOpenReel(prevTl.tracks, clipId, playheadFrame, tlFps);
     const nextClipCount = nextTracks.reduce((sum, t) => sum + t.clips.length, 0);
     if (nextTracks === prevTl.tracks || nextClipCount <= prevClipCount) {
       get().setToast('请将播放头移至选中片段内部后再分割', 'warning');
@@ -1185,55 +1240,88 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       timelineRedoStack: [],
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
     }));
-    get().setToast('已按播放头位置分割片段', 'success');
     if (get().backendOnline && isBackendProjectId(projectId)) {
       const syncTl = async () => {
-        const rev = get().projects.find((p) => p.id === projectId)?.current_revision;
         try {
-          const res = await narralumeApi.timelineCommand(projectId, { expected_revision: rev, command: 'replace_tracks', payload: { tracks: nextTracks } });
-          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+          const res = await narralumeApi.timelineCommand(projectId, {
+            expected_revision: prevProj.current_revision,
+            command: 'replace_tracks',
+            payload: { tracks: nextTracks },
+          });
+          set((s) => ({
+            projects: s.projects.map((p) =>
+              p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p,
+            ),
+          }));
+          get().setToast('已按播放头位置分割片段', 'success');
         } catch (err) {
+          set((s) => ({
+            timelineUndoStack: prevUndoStack,
+            timelineRedoStack: prevRedoStack,
+            projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)),
+          }));
           get().setToast(`同步分割到主控失败：${formatApiError(err)}`, 'error');
         }
       };
       void syncTl();
+    } else {
+      get().setToast('已按播放头位置分割片段', 'success');
     }
   },
 
   deleteClip: (projectId, clipId, ripple) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     const prevTl = proj.timeline_data;
+    const prevUndoStack = get().timelineUndoStack;
+    const prevRedoStack = get().timelineRedoStack;
     const ownerTrack = prevTl.tracks.find((t) => t.clips.some((c) => c.id === clipId));
     if (ownerTrack?.locked) {
       get().setToast(`轨道「${ownerTrack.name || ownerTrack.id}」已锁定，请先解锁后再删除`, 'warning');
       return;
     }
-    const nextTracks = deleteTrackClipWithOpenReel(prevTl.tracks, clipId, ripple);
+    const tlFps = prevTl.fps && prevTl.fps.den ? Math.max(1, prevTl.fps.num / prevTl.fps.den) : 24;
+    const nextTracks = deleteTrackClipWithOpenReel(prevTl.tracks, clipId, ripple, tlFps);
     const nextTl: TimelineState = { ...prevTl, tracks: nextTracks };
     set((s) => ({
       timelineUndoStack: [...s.timelineUndoStack.slice(-24), prevTl],
       timelineRedoStack: [],
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
     }));
-    get().setToast(ripple ? '已执行波纹删除并自动收拢间隙' : '已删除选中片段', 'success');
     if (get().backendOnline && isBackendProjectId(projectId)) {
       const syncTl = async () => {
-        const rev = get().projects.find((p) => p.id === projectId)?.current_revision;
         try {
-          const res = await narralumeApi.timelineCommand(projectId, { expected_revision: rev, command: 'replace_tracks', payload: { tracks: nextTracks } });
-          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+          const res = await narralumeApi.timelineCommand(projectId, {
+            expected_revision: prevProj.current_revision,
+            command: 'replace_tracks',
+            payload: { tracks: nextTracks },
+          });
+          set((s) => ({
+            projects: s.projects.map((p) =>
+              p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p,
+            ),
+          }));
+          get().setToast(ripple ? '已执行波纹删除并自动收拢间隙' : '已删除选中片段', 'success');
         } catch (err) {
+          set((s) => ({
+            timelineUndoStack: prevUndoStack,
+            timelineRedoStack: prevRedoStack,
+            projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)),
+          }));
           get().setToast(`同步删除到主控失败：${formatApiError(err)}`, 'error');
         }
       };
       void syncTl();
+    } else {
+      get().setToast(ripple ? '已执行波纹删除并自动收拢间隙' : '已删除选中片段', 'success');
     }
   },
 
   updateColorConfig: (projectId, patch) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     const nextColor = { ...proj.timeline_data.color_config, ...patch };
     const nextTl: TimelineState = { ...proj.timeline_data, color_config: nextColor };
     set((s) => ({
@@ -1241,11 +1329,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
-        .timelineCommand(projectId, { command: 'update_color', payload: { color_config: patch } })
+        .timelineCommand(projectId, {
+          expected_revision: prevProj.current_revision,
+          command: 'update_color',
+          payload: { color_config: patch },
+        })
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id } : p)) }));
         })
         .catch((err) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)) }));
           get().setToast(`保存调色失败：${formatApiError(err)}`, 'error');
         });
     }
@@ -1254,7 +1347,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   updateClip: (projectId, clipId, patch) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     const prevTl = proj.timeline_data;
+    const prevUndoStack = get().timelineUndoStack;
+    const prevRedoStack = get().timelineRedoStack;
     const ownerTrack = prevTl.tracks.find((t) => t.clips.some((c) => c.id === clipId));
     if (ownerTrack?.locked) {
       get().setToast('当前轨道已锁定，请先解锁后再编辑', 'warning');
@@ -1281,12 +1377,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           ? { transform: { ...(existing?.patch?.transform ?? {}), ...(patch.transform ?? {}) } }
           : {}),
       };
+      const baseProj = existing?.prevProj ?? prevProj;
+      const baseUndo = existing?.prevUndoStack ?? prevUndoStack;
+      const baseRedo = existing?.prevRedoStack ?? prevRedoStack;
       const seq = (existing?.seq ?? 0) + 1;
       const timer = setTimeout(() => {
         const cur = clipUpdateTimers.get(key);
         if (!cur || cur.seq !== seq) return;
+        const curRev = get().projects.find((p) => p.id === projectId)?.current_revision ?? cur.prevProj.current_revision;
         narralumeApi
-          .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, ...cur.patch } })
+          .timelineCommand(projectId, {
+            expected_revision: curRev,
+            command: 'update_clip',
+            payload: { clip_id: clipId, ...cur.patch },
+          })
           .then((res) => {
             // Only apply server timeline if no newer local drag edit occurred while in flight
             const latest = clipUpdateTimers.get(key);
@@ -1298,17 +1402,32 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           })
           .catch((err) => {
             const latest = clipUpdateTimers.get(key);
-            if (!latest || latest.seq === seq) clipUpdateTimers.delete(key);
+            if (!latest || latest.seq === seq) {
+              clipUpdateTimers.delete(key);
+              set((s) => ({
+                timelineUndoStack: cur.prevUndoStack,
+                timelineRedoStack: cur.prevRedoStack,
+                projects: s.projects.map((p) => (p.id === projectId ? cur.prevProj : p)),
+              }));
+            }
             get().setToast(`保存片段属性失败：${formatApiError(err)}`, 'error');
           });
       }, 180);
-      clipUpdateTimers.set(key, { timer, patch: mergedPatch, seq });
+      clipUpdateTimers.set(key, {
+        timer,
+        patch: mergedPatch,
+        seq,
+        prevProj: baseProj,
+        prevUndoStack: baseUndo,
+        prevRedoStack: baseRedo,
+      });
     }
   },
 
   updateAudioConfig: (projectId, patch) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     const nextAudio: AudioMixConfig = {
       loudness_lufs: -14,
       sidechain_ducking: true,
@@ -1325,13 +1444,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
-        .timelineCommand(projectId, { command: 'update_audio_config', payload: nextAudio as Record<string, unknown> })
+        .timelineCommand(projectId, {
+          expected_revision: prevProj.current_revision,
+          command: 'update_audio_config',
+          payload: nextAudio as Record<string, unknown>,
+        })
         .then((res) => {
           set((s) => ({
             projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
           }));
         })
         .catch((err) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)) }));
           get().setToast(`保存混音配置失败：${formatApiError(err)}`, 'error');
         });
     }
@@ -1340,6 +1464,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   toggleTrackFlag: (projectId, trackId, flag) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     let nextVal = false;
     const nextTracks = proj.timeline_data.tracks.map((t) => {
       if (t.id !== trackId) return t;
@@ -1353,22 +1478,30 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
-        .timelineCommand(projectId, { command: 'toggle_track', payload: { track_id: trackId, [flag]: nextVal } })
+        .timelineCommand(projectId, {
+          expected_revision: prevProj.current_revision,
+          command: 'toggle_track',
+          payload: { track_id: trackId, [flag]: nextVal },
+        })
         .then((res) => {
           set((s) => ({
             projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)),
           }));
         })
         .catch((err) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)) }));
           get().setToast(`保存轨道状态失败：${formatApiError(err)}`, 'error');
         });
     }
   },
 
-  appendClipToTrack: (projectId, trackId, clipMeta) => {
+  appendClipToTrack: async (projectId, trackId, clipMeta) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     const prevTl = proj.timeline_data;
+    const prevUndoStack = get().timelineUndoStack;
+    const prevRedoStack = get().timelineRedoStack;
     const targetTrack = prevTl.tracks.find((t) => t.id === trackId);
     if (targetTrack?.locked) {
       get().setToast('当前轨道已锁定，请先解锁后再编辑', 'warning');
@@ -1404,26 +1537,40 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       timelineRedoStack: [],
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: nextTl } : p)),
     }));
-    get().setToast(`已拖入素材「${clipMeta.label}」至 ${trackId} 轨道`, 'success');
     if (get().backendOnline && isBackendProjectId(projectId)) {
       const seq = (trackAppendSeq.get(projectId) ?? 0) + 1;
       trackAppendSeq.set(projectId, seq);
-      narralumeApi
-        .timelineCommand(projectId, { command: 'replace_tracks', payload: { tracks: nextTracks } })
-        .then((res) => {
-          if (trackAppendSeq.get(projectId) !== seq) return;
-          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
-        })
-        .catch((err) => {
-          if (trackAppendSeq.get(projectId) !== seq) return;
-          get().setToast(`同步轨道素材失败：${formatApiError(err)}`, 'error');
+      try {
+        const res = await narralumeApi.timelineCommand(projectId, {
+          expected_revision: prevProj.current_revision,
+          command: 'replace_tracks',
+          payload: { tracks: nextTracks },
         });
+        if (trackAppendSeq.get(projectId) !== seq) return;
+        set((s) => ({
+          projects: s.projects.map((p) =>
+            p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p,
+          ),
+        }));
+        get().setToast(`已拖入素材「${clipMeta.label}」至 ${trackId} 轨道`, 'success');
+      } catch (err) {
+        if (trackAppendSeq.get(projectId) !== seq) return;
+        set((s) => ({
+          timelineUndoStack: prevUndoStack,
+          timelineRedoStack: prevRedoStack,
+          projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)),
+        }));
+        get().setToast(`同步轨道素材失败：${formatApiError(err)}`, 'error');
+      }
+    } else {
+      get().setToast(`已拖入素材「${clipMeta.label}」至 ${trackId} 轨道`, 'success');
     }
   },
 
   updateSubtitleClip: (projectId, clipId, text) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     const ownerTrack = proj.timeline_data.tracks.find((t) => t.clips.some((c) => c.id === clipId));
     if (ownerTrack?.locked) {
       get().setToast('当前轨道已锁定，请先解锁后再编辑', 'warning');
@@ -1443,12 +1590,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const key = `${projectId}:${clipId}`;
       const existing = subtitleUpdateTimers.get(key);
       if (existing) clearTimeout(existing.timer);
+      const baseProj = existing?.prevProj ?? prevProj;
       const seq = (existing?.seq ?? 0) + 1;
       const timer = setTimeout(() => {
         const cur = subtitleUpdateTimers.get(key);
         if (!cur || cur.seq !== seq) return;
+        const curRev = get().projects.find((p) => p.id === projectId)?.current_revision ?? cur.prevProj.current_revision;
         narralumeApi
-          .timelineCommand(projectId, { command: 'update_clip', payload: { clip_id: clipId, label: cur.text, text: cur.text } })
+          .timelineCommand(projectId, {
+            expected_revision: curRev,
+            command: 'update_clip',
+            payload: { clip_id: clipId, label: cur.text, text: cur.text },
+          })
           .then((res) => {
             const latest = subtitleUpdateTimers.get(key);
             if (latest && latest.seq !== seq) return;
@@ -1481,16 +1634,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           })
           .catch((err) => {
             const latest = subtitleUpdateTimers.get(key);
-            if (!latest || latest.seq === seq) subtitleUpdateTimers.delete(key);
+            if (!latest || latest.seq === seq) {
+              subtitleUpdateTimers.delete(key);
+              set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? cur.prevProj : p)) }));
+            }
             get().setToast(`保存字幕修改失败：${formatApiError(err)}`, 'error');
           });
       }, 220);
-      subtitleUpdateTimers.set(key, { timer, text, seq });
+      subtitleUpdateTimers.set(key, { timer, text, seq, prevProj: baseProj });
     }
   },
 
   updateScriptOutline: async (projectId, logline, outline) => {
     const existing = get().projects.find((p) => p.id === projectId);
+    const prevProj = existing;
     const prevScenes = Array.isArray(existing?.script_data?.scenes) ? existing.script_data.scenes : [];
     const mergedScenes = outline.map((item, idx) => {
       const prev =
@@ -1504,17 +1661,23 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         p.id === projectId ? { ...p, script_data: { ...(p.script_data || {}), logline, outline, scenes: mergedScenes } } : p,
       ),
     }));
-    get().setToast('已保存多场次剧本大纲', 'success');
     if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
         const res = await narralumeApi.projectCommand(projectId, {
+          expected_revision: prevProj?.current_revision,
           command: 'update_script',
           payload: { logline, outline, scenes: mergedScenes },
         });
         set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
+        get().setToast('已保存多场次剧本大纲', 'success');
       } catch (err) {
+        if (prevProj) {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)) }));
+        }
         get().setToast(`保存剧本失败：${formatApiError(err)}`, 'error');
       }
+    } else {
+      get().setToast('已保存多场次剧本大纲', 'success');
     }
   },
 
@@ -1522,22 +1685,36 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const stack = get().timelineUndoStack;
     const proj = get().projects.find((p) => p.id === projectId);
     if (stack.length === 0 || !proj?.timeline_data) return;
+    const prevProj = proj;
+    const prevUndoStack = stack;
+    const prevRedoStack = get().timelineRedoStack;
     const prev = stack[stack.length - 1];
     set((s) => ({
       timelineUndoStack: s.timelineUndoStack.slice(0, -1),
       timelineRedoStack: [...s.timelineRedoStack, proj.timeline_data!],
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: prev } : p)),
     }));
-    get().setToast('已撤销上一步时间线操作', 'info');
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
-        .timelineCommand(projectId, { command: 'replace_tracks', payload: { tracks: prev.tracks } })
+        .timelineCommand(projectId, {
+          expected_revision: prevProj.current_revision,
+          command: 'replace_tracks',
+          payload: { tracks: prev.tracks },
+        })
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+          get().setToast('已撤销上一步时间线操作', 'info');
         })
         .catch((err) => {
+          set((s) => ({
+            timelineUndoStack: prevUndoStack,
+            timelineRedoStack: prevRedoStack,
+            projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)),
+          }));
           get().setToast(`同步撤销状态失败：${formatApiError(err)}`, 'error');
         });
+    } else {
+      get().setToast('已撤销上一步时间线操作', 'info');
     }
   },
 
@@ -1545,28 +1722,43 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const stack = get().timelineRedoStack;
     const proj = get().projects.find((p) => p.id === projectId);
     if (stack.length === 0 || !proj?.timeline_data) return;
+    const prevProj = proj;
+    const prevUndoStack = get().timelineUndoStack;
+    const prevRedoStack = stack;
     const next = stack[stack.length - 1];
     set((s) => ({
       timelineRedoStack: s.timelineRedoStack.slice(0, -1),
       timelineUndoStack: [...s.timelineUndoStack, proj.timeline_data!],
       projects: s.projects.map((p) => (p.id === projectId ? { ...p, timeline_data: next } : p)),
     }));
-    get().setToast('已重做时间线操作', 'info');
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
-        .timelineCommand(projectId, { command: 'replace_tracks', payload: { tracks: next.tracks } })
+        .timelineCommand(projectId, {
+          expected_revision: prevProj.current_revision,
+          command: 'replace_tracks',
+          payload: { tracks: next.tracks },
+        })
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+          get().setToast('已重做时间线操作', 'info');
         })
         .catch((err) => {
+          set((s) => ({
+            timelineUndoStack: prevUndoStack,
+            timelineRedoStack: prevRedoStack,
+            projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)),
+          }));
           get().setToast(`同步重做状态失败：${formatApiError(err)}`, 'error');
         });
+    } else {
+      get().setToast('已重做时间线操作', 'info');
     }
   },
 
   addTimelineMarker: (projectId, frame, label) => {
     const proj = get().projects.find((p) => p.id === projectId);
     if (!proj?.timeline_data) return;
+    const prevProj = proj;
     const nextMarkers = [...(proj.timeline_data.markers ?? []), { frame, label }];
     set((s) => ({
       projects: s.projects.map((p) =>
@@ -1575,13 +1767,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
     if (get().backendOnline && isBackendProjectId(projectId)) {
       narralumeApi
-        .timelineCommand(projectId, { command: 'add_marker', payload: { frame, label } })
+        .timelineCommand(projectId, {
+          expected_revision: prevProj.current_revision,
+          command: 'add_marker',
+          payload: { frame, label },
+        })
         .then((res) => {
           set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, current_revision: res.revision.id, timeline_data: res.timeline } : p)) }));
+          get().setToast('已添加时间线标记', 'success');
         })
         .catch((err) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)) }));
           get().setToast(`保存时间线标记失败：${formatApiError(err)}`, 'error');
         });
+    } else {
+      get().setToast('已添加时间线标记', 'success');
     }
   },
 
@@ -1635,7 +1835,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       await get().startAutoRun(projectId);
       return;
     }
-    const paused = cur.state === 'WAITING_MANUAL';
+    const paused = ['WAITING_MANUAL', 'PAUSED'].includes(cur.state);
     if (get().backendOnline && isBackendProjectId(projectId) && !cur.id.startsWith('run-')) {
       try {
         const updated = paused ? await narralumeApi.resumeRun(cur.id) : await narralumeApi.pauseRun(cur.id);
@@ -1657,12 +1857,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   approveAutoRunStoryboard: async (projectId) => {
     const cur = get().workflowRuns[projectId];
     if (!cur) return;
+    const nodeStates = (cur.outputs?.node_states ?? {}) as Record<string, string>;
+    const waitingNodeId = Object.entries(nodeStates).find(([, st]) => st === 'WAITING_APPROVAL')?.[0];
+    const targetStepId =
+      cur.steps?.find((st) => st.state === 'WAITING_APPROVAL')?.step_id ||
+      waitingNodeId ||
+      cur.steps?.find((st) => st.state === 'WAITING_MANUAL')?.step_id ||
+      'video_gen';
     if (get().backendOnline && isBackendProjectId(projectId) && !cur.id.startsWith('run-')) {
       try {
-        const updated = await narralumeApi.approveRun(cur.id, 'video_gen', 'approve');
+        const updated = await narralumeApi.approveRun(cur.id, targetStepId, 'approve');
         set((s) => ({
           workflowRuns: { ...s.workflowRuns, [projectId]: { ...cur, ...updated } },
         }));
+        void get().selectProject(projectId);
         get().setToast('已批准分镜方案，等待算力机执行视频渲染', 'success');
         return;
       } catch (err) {
@@ -1676,13 +1884,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         [projectId]: {
           ...cur,
           state: 'WAITING_DEVICE',
-          steps: cur.steps.map((st) => (st.step_id === 'video_gen' ? { ...st, state: 'WAITING_DEVICE' } : st)),
+          steps: cur.steps.map((st) => (st.step_id === targetStepId ? { ...st, state: 'WAITING_DEVICE' } : st)),
         },
       },
     }));
   },
 
   updateProjectSettings: async (projectId, patch) => {
+    const prevProj = get().projects.find((p) => p.id === projectId);
     const nextPrompt = typeof patch.prompt === 'string' ? patch.prompt : undefined;
     const nextTitle =
       typeof patch.title === 'string'
@@ -1707,9 +1916,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (nextPrompt !== undefined) payload.prompt = nextPrompt;
       if (nextTitle !== undefined) payload.title = nextTitle;
       try {
-        const res = await narralumeApi.projectCommand(projectId, { command: 'update_meta', payload });
+        const res = await narralumeApi.projectCommand(projectId, {
+          expected_revision: prevProj?.current_revision,
+          command: 'update_meta',
+          payload,
+        });
         set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? hydrateProjectMedia(res.project) : p)) }));
       } catch (err) {
+        if (prevProj) {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? prevProj : p)) }));
+        }
         get().setToast(`保存项目设定失败：${formatApiError(err)}`, 'error');
       }
     }
@@ -1718,9 +1934,35 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   exportTimelineOtio: async (projectId) => {
     if (get().backendOnline && isBackendProjectId(projectId)) {
       try {
-        await narralumeApi.exportProject(projectId, 'otio', '1080p_rec709');
-        get().setToast('已导出标准专业时间线工程文件（可导入剪辑软件继续精剪）', 'success');
-        return 'otio_exported';
+        const res = await narralumeApi.exportProject(projectId, 'otio', '1080p_rec709');
+        const downloadContent = typeof res.download_content === 'string' ? res.download_content : '';
+        const downloadFilename =
+          typeof res.download_filename === 'string' && res.download_filename ? res.download_filename : `${projectId}.otio`;
+        const downloadMime =
+          typeof res.download_mime === 'string' && res.download_mime ? res.download_mime : 'application/json;charset=utf-8';
+        const downloadUrl = typeof res.download_url === 'string' ? res.download_url : '';
+        if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+          if (downloadContent) {
+            const blob = new Blob([downloadContent], { type: downloadMime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = downloadFilename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } else if (downloadUrl) {
+            const a = document.createElement('a');
+            a.href = downloadUrl;
+            a.download = downloadFilename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          }
+        }
+        get().setToast(`已导出并下载专业时间线工程文件 ${downloadFilename}`, 'success');
+        return downloadFilename;
       } catch (err) {
         get().setToast(`导出工程文件失败：${formatApiError(err)}`, 'error');
         throw err;

@@ -131,16 +131,18 @@ def auto_tag_asset_media(
         else:
             tags.append("人声对白")
 
-    # Optional VLM/LLM enrichment when an active cognition provider is configured
+    # Optional VLM/LLM enrichment when live cognition is actually available
     vlm_summary = ""
-    if active_provider:
+    from adapters.ai_qc_triage import is_live_cognition_ready
+
+    if is_live_cognition_ready(active_provider):
         from adapters.agent_registry import run_specialist_agent
 
         res = run_specialist_agent(
             "asset_librarian",
             f"文件名：{original_name}，类型：{mime}，实测画面指标：{forensics}",
             active_provider=active_provider,
-            image_paths=[file_path] if (file_path.is_file() and mime.startswith("image/")) else None,
+            image_paths=[file_path] if (file_path and file_path.is_file() and mime.startswith("image/")) else None,
             required_keys=["tags", "collection"],
         )
         if res.get("ok") and isinstance(res.get("data"), dict):

@@ -441,6 +441,53 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     });
   }, [refId, recipeId, adaptationId, prodRunId, pid, targetMarket, targetLang, setViralCampaign]);
 
+  // Hydrate persisted viralCampaign.adaptationId from server on mount/refresh
+  useEffect(() => {
+    if (!backendOnline || !adaptationId || adaptedScript) return;
+    let alive = true;
+    narralumeApi
+      .getAdaptation(adaptationId)
+      .then((raw) => {
+        if (!alive || !raw || typeof raw !== 'object') return;
+        const rec = raw as Record<string, unknown>;
+        const scObj = (rec.script as Record<string, unknown> | undefined) || undefined;
+        if (typeof rec.revision === 'number') setAdpRevision(rec.revision);
+        if (typeof rec.QA_state === 'string' || typeof rec.qa_state === 'string') {
+          setAdpQaState(String(rec.QA_state || rec.qa_state || ''));
+        }
+        if (scObj) {
+          setAdaptedScript(scObj);
+          setEditLogline(String(scObj.logline || ''));
+          if (Array.isArray(scObj.scenes)) {
+            setAdaptScenesDraft(scObj.scenes as Array<Record<string, unknown>>);
+          }
+        }
+        if (Array.isArray(rec.alternatives)) {
+          setAdaptAlternatives(rec.alternatives as Array<{ variant?: string; hook?: string }>);
+        }
+        if (rec.originality_similarity && typeof rec.originality_similarity === 'object') {
+          setSimilarityReport(rec.originality_similarity as Record<string, unknown>);
+        }
+        const wb = (rec.world_bible || scObj?.world_bible) as Record<string, unknown> | undefined;
+        if (wb) setWorldBible(wb);
+        const rm = (rec.reconstruction_matrix || scObj?.reconstruction_matrix) as Record<string, unknown> | undefined;
+        if (rm) setReconstructionMatrix(rm);
+        const chars = Array.isArray(rec.characters)
+          ? rec.characters
+          : Array.isArray(scObj?.characters)
+            ? (scObj.characters as Array<Record<string, unknown>>)
+            : null;
+        if (chars) setAdaptedCharacters(chars as Array<Record<string, unknown>>);
+        if (rec.anti_reskin_audit && typeof rec.anti_reskin_audit === 'object') {
+          setAntiReskinAudit(rec.anti_reskin_audit as Record<string, unknown>);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [backendOnline, adaptationId, adaptedScript]);
+
   // Lightweight polling for Element-Swap Remake job so UI never freezes on stale `queued` state
   useEffect(() => {
     if (!backendOnline || !swapReceipt?.job_id) return;
@@ -453,33 +500,39 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         if (cancelled || !job) return;
         const nextState = String(job.state || swapReceipt.state || 'queued');
         const nextWait = typeof job.wait_reason === 'string' && job.wait_reason.trim() ? job.wait_reason.trim() : null;
-        const outputs = (job.outputs && typeof job.outputs === 'object' ? job.outputs : {}) as Record<string, unknown>;
+        const outputsArr = Array.isArray(job.outputs) ? job.outputs : [];
+        const outputsObj = (job.outputs && typeof job.outputs === 'object' && !Array.isArray(job.outputs)
+          ? job.outputs
+          : {}) as Record<string, unknown>;
         const events = Array.isArray(job.events) ? (job.events as Array<Record<string, unknown>>) : [];
         const lastEvt = events.length > 0 ? events[events.length - 1] : null;
         const rawErr =
           nextWait ||
           String(
-            outputs.error ||
-              outputs.detail ||
-              outputs.message ||
+            outputsObj.error ||
+              outputsObj.detail ||
+              outputsObj.message ||
               lastEvt?.error ||
               lastEvt?.detail ||
               lastEvt?.message ||
               '',
           ).trim() ||
           null;
+        const firstArrOut = outputsArr[0];
+        const arrAssetId =
+          typeof firstArrOut === 'string' && firstArrOut.trim()
+            ? firstArrOut.trim()
+            : firstArrOut && typeof firstArrOut === 'object'
+              ? String((firstArrOut as Record<string, unknown>).asset_id || (firstArrOut as Record<string, unknown>).id || '').trim() || null
+              : null;
         const outAssetId =
-          typeof outputs.asset_id === 'string'
-            ? outputs.asset_id
-            : typeof outputs.output_asset_id === 'string'
-              ? outputs.output_asset_id
-              : null;
+          arrAssetId ||
+          (typeof outputsObj.asset_id === 'string' && outputsObj.asset_id.trim() ? outputsObj.asset_id.trim() : null) ||
+          (typeof outputsObj.output_asset_id === 'string' && outputsObj.output_asset_id.trim() ? outputsObj.output_asset_id.trim() : null) ||
+          (typeof job.output_asset_id === 'string' && job.output_asset_id.trim() ? job.output_asset_id.trim() : null);
         const outPreview =
-          typeof outputs.preview_url === 'string'
-            ? outputs.preview_url
-            : outAssetId
-              ? `/api/v1/assets/${outAssetId}/content`
-              : null;
+          (typeof outputsObj.preview_url === 'string' && outputsObj.preview_url.trim() ? outputsObj.preview_url.trim() : null) ||
+          (outAssetId ? `/api/v1/assets/${encodeURIComponent(outAssetId)}/content` : null);
         const prog = typeof job.progress === 'number' ? job.progress : null;
         setSwapReceipt((prev) =>
           prev && prev.job_id === swapReceipt.job_id
@@ -1674,7 +1727,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         target_mode: mode,
         ...(scriptTitle ? { title: scriptTitle } : {}),
       });
-      void bootstrap().then(() => selectProject(res.project_id)).catch(() => {});
+      await bootstrap();
+      await selectProject(res.project_id);
       setToast(
         `已转成独立影视工程《${res.title}》（${res.characters_created} 位角色 · ${res.shots_created} 个镜头）`,
         'success',
@@ -1813,6 +1867,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     if (!prodRunId || !backendOnline) return;
     try {
       const res = await narralumeApi.openVariantInNle(prodRunId, vid);
+      await bootstrap();
+      await selectProject(res.project_id);
       setToast(`已将变体 ${vid}（${res.clips_loaded} 个镜头）载入统一 NLE 时间线`);
       navigate(res.nle_route);
     } catch (err) {
@@ -3808,13 +3864,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
             }
             const st = info ? String(info.status || info.verdict || '').toUpperCase() : '';
             const risk = info ? String(info.reskin_risk || '').toLowerCase() : '';
-            const unmeasured = st === 'UNOBSERVED' || st === 'NOT_MEASURED' || st === 'UNMEASURED';
-            let origPct: number | null = numSim !== null ? Math.max(0, Math.min(100, Math.round((1 - numSim) * 100))) : null;
-            if (d.key === 'anti_reskin' && origPct === null && !unmeasured && (st || risk)) {
-              if (st === 'PASS' || risk === 'low') origPct = 92;
-              else if (risk === 'medium' || st === 'WARN_REVIEW') origPct = 58;
-              else if (risk === 'high' || st === 'BLOCKED_SIMILARITY' || st === 'WARN_HIGH_OVERLAP' || st === 'WARN_RESKIN_DETECTED') origPct = 28;
-            }
+            const unmeasured = st === 'UNOBSERVED' || st === 'NOT_MEASURED' || st === 'UNMEASURED' || st === 'INCOMPLETE_AUDIT';
+            const origPct: number | null = numSim !== null ? Math.max(0, Math.min(100, Math.round((1 - numSim) * 100))) : null;
             const isRowWarn =
               st === 'WARN_HIGH_OVERLAP' ||
               st === 'WARN_RESKIN_DETECTED' ||

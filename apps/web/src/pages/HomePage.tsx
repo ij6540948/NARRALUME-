@@ -207,6 +207,7 @@ export const HomePage: React.FC = () => {
     projects,
     createProjectFromPrompt,
     selectProject,
+    updateProjectSettings,
     openStudioDrawer,
     inspectStudioObject,
     selectedStudioObject,
@@ -383,6 +384,10 @@ export const HomePage: React.FC = () => {
         duration_seconds: durationS,
       });
 
+      if (boundPackIds.length > 0) {
+        await updateProjectSettings(proj.id, { bound_pack_ids: boundPackIds });
+      }
+
       if (attachedFile && backendOnline) {
         try {
           const uploaded = await narralumeApi.uploadAssetFile(attachedFile, proj.id);
@@ -392,7 +397,7 @@ export const HomePage: React.FC = () => {
               await narralumeApi.setProjectCover(proj.id, uploadedId).catch(() => {});
             }
             if (attachedKind === 'video' || attachedKind === 'audio') {
-              useStudioStore.getState().appendClipToTrack(proj.id, attachedKind === 'audio' ? 'A1' : 'V1', {
+              await useStudioStore.getState().appendClipToTrack(proj.id, attachedKind === 'audio' ? 'A1' : 'V1', {
                 asset_id: uploadedId,
                 label: attachedName || (attachedKind === 'audio' ? '上传音频' : '上传视频'),
                 duration_frames: 120,
@@ -403,6 +408,10 @@ export const HomePage: React.FC = () => {
         } catch (uploadErr) {
           setToast(`工程已创建，但附件上传受阻：${formatApiError(uploadErr)}`, 'warning');
         }
+      }
+
+      if (backendOnline) {
+        await selectProject(proj.id);
       }
 
       const query = targetMode === 'manual' && manualTool ? `?tool=${manualTool}` : '';

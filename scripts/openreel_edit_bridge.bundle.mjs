@@ -1,7 +1,7 @@
-// scripts/openreel_edit_bridge.mjs
+// ../../../scratch/narralume/scripts/openreel_edit_bridge.mjs
 import fs from "node:fs";
 
-// vendor/openreel-video/packages/core/src/graphics/types.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/graphics/types.ts
 var DEFAULT_SHAPE_STYLE = {
   fill: {
     type: "solid",
@@ -15,7 +15,7 @@ var DEFAULT_SHAPE_STYLE = {
   }
 };
 
-// vendor/openreel-video/packages/core/src/text/types.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/text/types.ts
 var DEFAULT_TEXT_STYLE = {
   fontFamily: "Inter",
   fontSize: 48,
@@ -30,7 +30,7 @@ var DEFAULT_TEXT_STYLE = {
   letterSpacing: 0
 };
 
-// vendor/openreel-video/packages/core/src/text/rich-text.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/text/rich-text.ts
 var RUN_STYLE_KEYS = [
   "fontFamily",
   "fontWeight",
@@ -126,13 +126,13 @@ function scaleRuns(runs, k) {
   }));
 }
 
-// vendor/openreel-video/packages/core/src/graphic-templates/types.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/graphic-templates/types.ts
 var GRAPHIC_DESIGN_WIDTH = 1920;
 var GRAPHIC_LAYER_MEMBER_KEY = "graphicInstanceId";
 var GRAPHIC_LAYER_ID_KEY = "graphicLayerId";
 var GRAPHIC_MIN_HOLD = 0.1;
 
-// vendor/openreel-video/packages/core/src/graphic-templates/expand.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/graphic-templates/expand.ts
 var graphicMemberId = (instanceId, layerId) => `${instanceId}__${layerId}`;
 var finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
 var round = (value) => Math.round(value * 1e6) / 1e6;
@@ -647,7 +647,7 @@ function expandGraphicInstance(instance, frame) {
   return { textClips, shapeClips, svgClips };
 }
 
-// vendor/openreel-video/packages/core/src/graphic-templates/instances.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/graphic-templates/instances.ts
 var memberOf = (clip) => {
   const value = clip.metadata?.[GRAPHIC_LAYER_MEMBER_KEY];
   return typeof value === "string" ? value : void 0;
@@ -713,11 +713,11 @@ function reconcileGraphicInstances(project) {
   return changed ? { ...next, graphicInstances: kept } : project;
 }
 
-// vendor/openreel-video/packages/core/src/video/speed-engine.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/video/speed-engine.ts
 var SPEED_MIN = 0.1;
 var SPEED_MAX = 20;
 
-// vendor/openreel-video/packages/core/src/audio/audio-effect-routing.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/audio/audio-effect-routing.ts
 var getPanFromAudioEffects = (effects) => {
   const panEffect = effects.find(
     (effect) => effect.type === "pan" && typeof effect.params.value === "number"
@@ -731,7 +731,7 @@ var getPanFromAudioEffects = (effects) => {
   );
 };
 
-// vendor/openreel-video/packages/core/src/audio/clip-audio-resolution.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/audio/clip-audio-resolution.ts
 var LINK_TOLERANCE_SECONDS = 0.01;
 var getClipAudioTrackIndex = (clip) => {
   const sourceTrackIndex = clip.metadata?.sourceAudioTrackIndex;
@@ -763,7 +763,7 @@ var resolveClipBaseVolumeAutomation = (clip, timeline) => {
   return linkedClip?.clip.automation?.volume ?? [];
 };
 
-// vendor/openreel-video/packages/core/src/editing/clip-fragments.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/clip-fragments.ts
 var finite2 = (value) => Number.isFinite(value);
 var clock = (offset, duration) => ({ offset, duration });
 function fragmentFade(clip, offset) {
@@ -1054,7 +1054,7 @@ function prepareClipSplit(project, clipId, time, operationId) {
   return { label: "Split clip", delta: 0, edits, rightClipId };
 }
 
-// vendor/openreel-video/packages/core/src/editing/sync-lock.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/sync-lock.ts
 var EPS = 1e-6;
 var OVERLAY_FIELDS = [
   "textClips",
@@ -1121,7 +1121,7 @@ function assertRangeEmptyOnTracks(project, trackIds, start, end2) {
   if (blocker) throw new SyncLockBlockedError(blocker, start, end2);
 }
 
-// vendor/openreel-video/packages/core/src/editing/premiere-edits.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/premiere-edits.ts
 var EPS2 = 1e-6;
 var ADJACENT = 1e-3;
 var end = (item) => item.startTime + item.duration;
@@ -1572,7 +1572,7 @@ function diffPlan(original, work, label) {
   return { label, delta: 0, edits };
 }
 
-// vendor/openreel-video/packages/core/src/editing/ripple-delete.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/ripple-delete.ts
 var EPS3 = 1e-6;
 function removeClipsById(work, ids) {
   const next = {
@@ -1677,7 +1677,7 @@ function planRemoveGaps(project, trackId, _operationId) {
   return diffPlan(project, work, "Remove gaps");
 }
 
-// vendor/openreel-video/packages/core/src/timeline/project-duration.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/timeline/project-duration.ts
 function timedEnd(item) {
   const startTime = Number.isFinite(item.startTime) ? item.startTime : 0;
   const duration = Number.isFinite(item.duration) ? item.duration : 0;
@@ -1711,7 +1711,7 @@ function calculateProjectDuration(project) {
   return maxEnd;
 }
 
-// vendor/openreel-video/packages/core/src/editing/timeline-tool-edit.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/timeline-tool-edit.ts
 var timelineLists = {
   marker: "markers",
   subtitle: "subtitles"
@@ -1821,7 +1821,7 @@ function applyTimelineToolEdits(project, edits) {
   return reconciled;
 }
 
-// vendor/openreel-video/packages/core/src/editing/clip-speed-edit.ts
+// ../../../scratch/narralume/vendor/openreel-video/packages/core/src/editing/clip-speed-edit.ts
 var EPS4 = 1e-6;
 var MIN_DURATION = 1e-3;
 var clampSpeed = (value) => Math.min(SPEED_MAX, Math.max(SPEED_MIN, value));
@@ -1936,7 +1936,7 @@ function planClipSpeedEdit(project, clipIds, edit, options, operationId) {
   return diffPlan(project, pruneTransitions(work, project), label);
 }
 
-// scripts/openreel_edit_bridge.mjs
+// ../../../scratch/narralume/scripts/openreel_edit_bridge.mjs
 function toOpenReelProject(tracks2, fps2) {
   return {
     id: "narralume-backend-or-bridge",
@@ -1981,7 +1981,7 @@ function toOpenReelProject(tracks2, fps2) {
     }
   };
 }
-function fromOpenReelProject(orProj, originalTracks, fps2) {
+function fromOpenReelProject(orProj, originalTracks, fps2, splitParentId = "") {
   const origById = /* @__PURE__ */ new Map();
   for (const t of originalTracks) {
     for (const c of t.clips || []) origById.set(String(c.id), c);
@@ -1994,11 +1994,12 @@ function fromOpenReelProject(orProj, originalTracks, fps2) {
       const startFrame = Math.max(0, Math.round(oc.startTime * fps2));
       const durFrames = Math.max(1, Math.round(oc.duration * fps2));
       const srcPts = Math.max(0, Math.round((oc.inPoint ?? 0) * fps2));
-      const speedPatch = typeof oc.speed === "number" && Number.isFinite(oc.speed) ? { speed: { rate: oc.speed } } : {};
+      const speedPatch = typeof oc.speed === "number" && Number.isFinite(oc.speed) ? { speed: { num: Math.round(oc.speed * 100), den: 100, rate: oc.speed, reverse: Boolean(base?.speed?.reverse) } } : {};
       if (base) {
         return { ...base, timeline_start_frame: startFrame, timeline_duration_frames: durFrames, source_pts: srcPts, ...speedPatch };
       }
-      const parent = (origTrack.clips || []).find((c) => String(c.asset_id || "") === String(oc.mediaId || ""));
+      const parent = (splitParentId ? origById.get(String(splitParentId)) : null) || origById.get(String(oc.id).replace(/-b$/, "")) || (origTrack.clips || []).find((c) => String(c.asset_id || "") === String(oc.mediaId || ""));
+      const parentSpeedPatch = typeof oc.speed === "number" && Number.isFinite(oc.speed) ? { speed: { num: Math.round(oc.speed * 100), den: 100, rate: oc.speed, reverse: Boolean(parent?.speed?.reverse) } } : {};
       return {
         ...parent || {},
         id: String(oc.id),
@@ -2006,7 +2007,7 @@ function fromOpenReelProject(orProj, originalTracks, fps2) {
         timeline_start_frame: startFrame,
         timeline_duration_frames: durFrames,
         source_pts: srcPts,
-        ...speedPatch
+        ...parentSpeedPatch
       };
     });
     return { ...origTrack, clips: nextClips };
@@ -2021,11 +2022,11 @@ var command = String(req.command || "");
 var nextTracks = tracks;
 if (command === "split_clip") {
   const cid = String(payload.clip_id || "");
-  const splitSec = Number(payload.split_frame || 0) / fps;
+  const splitSec = Number(payload.split_frame ?? payload.frame ?? 0) / fps;
   const orProj = toOpenReelProject(tracks, fps);
   const plan = prepareClipSplit(orProj, cid, splitSec, `${cid}-b`);
   const nextProj = applyTimelineToolEdits(orProj, plan.edits);
-  nextTracks = fromOpenReelProject(nextProj, tracks, fps);
+  nextTracks = fromOpenReelProject(nextProj, tracks, fps, cid);
 } else if (command === "delete_clip") {
   const cid = String(payload.clip_id || "");
   const ripple = Boolean(payload.ripple);
@@ -2039,7 +2040,9 @@ if (command === "split_clip") {
   }
 } else if (command === "retime_clip") {
   const cid = String(payload.clip_id || "");
-  const rate = Math.max(0.25, Math.min(4, Number(payload.speed || payload.rate || 1)));
+  const rawSp = payload.speed ?? payload.rate ?? 1;
+  const parsedSp = typeof rawSp === "object" && rawSp !== null ? Number(rawSp.rate ?? Number(rawSp.num || 1) / Math.max(1, Number(rawSp.den || 1))) : Number(rawSp);
+  const rate = Math.max(0.25, Math.min(4, Number.isFinite(parsedSp) && parsedSp > 0 ? parsedSp : 1));
   const orProj = toOpenReelProject(tracks, fps);
   const plan = planClipSpeedEdit(orProj, [cid], { speed: rate }, { ripple: Boolean(payload.ripple) }, `speed-${cid}`);
   const nextProj = applyTimelineToolEdits(orProj, plan.edits);

@@ -107,7 +107,16 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
   const audioFeat = (analysisData?.audio_features as Record<string, unknown> | null) || null;
   const mediaObserved = Boolean(analysisData?.media_observed);
   const maxTick = shots.length > 0 ? Math.max(240, Number(shots[shots.length - 1]?.end_tick || 240)) : 240;
-  const fps = 24;
+  const tbRaw = analysisData?.timebase as { num?: number; den?: number } | number | undefined;
+  const parsedFps =
+    typeof tbRaw === 'number'
+      ? tbRaw
+      : tbRaw && typeof tbRaw === 'object' && typeof tbRaw.num === 'number'
+        ? tbRaw.num / Math.max(1, Number(tbRaw.den || 1))
+        : typeof analysisData?.fps === 'number'
+          ? (analysisData.fps as number)
+          : 24;
+  const fps = Number.isFinite(parsedFps) && parsedFps > 0 ? parsedFps : 24;
 
   // Real timecode seek when user scrubs syncFrame slider or clicks a shot row
   useEffect(() => {
@@ -122,7 +131,7 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
         }
       }
     }
-  }, [syncFrame]);
+  }, [syncFrame, fps]);
 
   const pickedAsset = libraryAssets.find((a) => a.id === selectedRefAssetId);
   const refVideoSrc = pickedAsset && String(pickedAsset.mime || '').startsWith('video/')

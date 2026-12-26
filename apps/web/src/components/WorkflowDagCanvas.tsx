@@ -138,7 +138,7 @@ function buildDagNodeStyle(themeMode: string, st?: string): React.CSSProperties 
 }
 
 export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }) => {
-  const { backendOnline, theme, setToast } = useStudioStore();
+  const { backendOnline, theme, projects, setToast } = useStudioStore();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<DagNodeData>>(
     INITIAL_NODES.map((n) => ({ ...n, style: buildDagNodeStyle(theme, n.data.state) })),
   );
@@ -153,6 +153,15 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
   const [nlPrompt, setNlPrompt] = useState('先生成剧本和分镜，按画质条件分支生成视频，执行自动质检后导出 1080p 母版');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>('n_cond');
   const [activeDagRun, setActiveDagRun] = useState<WorkflowRunState | null>(null);
+  const syncDagRun = useCallback(
+    (nextRun: WorkflowRunState) => {
+      setActiveDagRun(nextRun);
+      useStudioStore.setState((s) => ({
+        workflowRuns: { ...s.workflowRuns, [projectId]: nextRun },
+      }));
+    },
+    [projectId],
+  );
   const [busy, setBusy] = useState(false);
   const [autoApprove, setAutoApprove] = useState(true);
   const [presetTemplates, setPresetTemplates] = useState<Array<Record<string, unknown>>>([]);
@@ -310,7 +319,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       try {
         const latest = await narralumeApi.getWorkflowRun(activeDagRun.id);
         if (!alive) return;
-        setActiveDagRun(latest);
+        syncDagRun(latest);
         const ns = ((latest.outputs || {}).node_states || {}) as Record<string, string>;
         if (Object.keys(ns).length > 0) {
           setNodes((prev) =>
@@ -330,7 +339,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
       alive = false;
       window.clearInterval(timer);
     };
-  }, [activeDagRun?.id, activeDagRun?.state, backendOnline, setNodes, theme]);
+  }, [activeDagRun?.id, activeDagRun?.state, backendOnline, setNodes, theme, syncDagRun]);
 
   const handleCompileNl = async () => {
     if (!nlPrompt.trim()) {
@@ -392,13 +401,15 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
     if (!wid) return;
     setBusy(true);
     try {
+      const curProj = projects.find((p) => p.id === projectId);
+      const shotItems = (curProj?.shots ?? []).map((s, idx) => s.title || s.id || `镜头 ${idx + 1}`);
       const run = await narralumeApi.startCustomWorkflowRun(wid, projectId, {
         auto_approve: autoApprove,
         mode: 'pro',
         quality: 'high',
-        items: ['镜头A', '镜头B'],
+        items: shotItems.length > 0 ? shotItems : ['镜头 1', '镜头 2'],
       });
-      setActiveDagRun(run);
+      syncDagRun(run);
       const ns = ((run.outputs || {}).node_states || {}) as Record<string, string>;
       setNodes((prev) =>
         prev.map((n) => ({
@@ -426,6 +437,20 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
     }
     try {
       const res = await narralumeApi.invalidateRun(activeDagRun.id, [selectedNodeId]);
+      const latest = await narralumeApi.getWorkflowRun(activeDagRun.id).catch(() => null);
+      if (latest) {
+        syncDagRun(latest);
+        const ns = ((latest.outputs || {}).node_states || {}) as Record<string, string>;
+        if (Object.keys(ns).length > 0) {
+          setNodes((prev) =>
+            prev.map((n) => ({
+              ...n,
+              style: buildDagNodeStyle(theme, ns[n.id] || n.data.state),
+              data: { ...n.data, state: ns[n.id] || n.data.state },
+            })),
+          );
+        }
+      }
       setToast(`已触发局部重算：仅重跑受影响的 ${res.affected_nodes.length} 个下游步骤`, 'success');
     } catch (err) {
       setToast(`局部重算失败：${formatApiError(err)}`, 'error');
@@ -686,7 +711,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                   setBusy(true);
                   try {
                     const updated = await narralumeApi.approveRun(activeDagRun.id, pendingApprovalNodeId, 'approve');
-                    setActiveDagRun(updated);
+                    syncDagRun(updated);
                     setToast('已批准放行，工作流继续执行');
                   } catch (err) {
                     setToast(`放行失败：${formatApiError(err)}`);
@@ -705,7 +730,7 @@ export const WorkflowDagCanvas: React.FC<{ projectId: string }> = ({ projectId }
                   setBusy(true);
                   try {
                     const updated = await narralumeApi.approveRun(activeDagRun.id, pendingApprovalNodeId, 'reject');
-                    setActiveDagRun(updated);
+                    syncDagRun(updated);
                     setToast('已驳回并中止本次工作流运行');
                   } catch (err) {
                     setToast(`驳回失败：${formatApiError(err)}`);

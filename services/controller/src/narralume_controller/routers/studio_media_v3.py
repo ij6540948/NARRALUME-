@@ -575,6 +575,7 @@ class MediaEditTurnReq(BaseModel):
     mask_keyframes: list[dict[str, Any]] = Field(default_factory=list)
     edit_start_s: float = 0.0
     edit_end_s: float = 2.0
+    shot_id: str | None = None
 
 
 @router.get("/projects/{project_id}/media-sessions")
@@ -630,6 +631,7 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
                 edit_end_s=req.edit_end_s,
                 conversation_turn=turn_no,
                 session_id=sid,
+                shot_id=req.shot_id,
             ),
             db,
         )
@@ -642,6 +644,7 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
                 mask_asset_id=req.mask_asset_id,
                 prompt=history_prompt,
                 conversation_turn=turn_no,
+                shot_id=req.shot_id,
             ),
             db,
         )
@@ -651,6 +654,7 @@ def submit_conversational_media_turn(project_id: str, req: MediaEditTurnReq, db:
         "operation": req.operation,
         "source_asset_id": effective_source,
         "requested_source_asset_id": req.source_asset_id,
+        "shot_id": req.shot_id,
         "chained_from_turn": chained_from_turn,
         "job_id": (res.get("jobs") or [{}])[0].get("job_id") if isinstance(res, dict) else None,
     }

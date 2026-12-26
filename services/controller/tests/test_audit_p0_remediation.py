@@ -313,7 +313,15 @@ def test_p0_7_xfade_preserves_exact_1_frame_duration_and_rich_mlt_xml(tmp_path: 
     root = mlt_tree.getroot()
     services = [el.text for el in root.findall(".//property[@name='mlt_service']")]
     assert "avfilter.colorbalance" in services
-    assert "volume" in services and "fadeInVolume" in services and "fadeOutVolume" in services
+    assert "volume" in services
+    # Real MLT fade-in/out uses keyframed volume `level` (dB) rather than Shotcut-only fadeInVolume/fadeOutVolume tags
+    vol_levels = []
+    for flt in root.findall(".//filter"):
+        svc = flt.find("./property[@name='mlt_service']")
+        lvl = flt.find("./property[@name='level']")
+        if svc is not None and svc.text == "volume" and lvl is not None and lvl.text:
+            vol_levels.append(lvl.text)
+    assert any("-70" in lv and "=" in lv for lv in vol_levels), f"Expected keyframed dB fade volume filters, got {vol_levels}"
     assert "mix" in services
 
 

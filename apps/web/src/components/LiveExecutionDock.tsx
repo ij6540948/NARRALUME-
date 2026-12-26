@@ -41,6 +41,11 @@ interface LiveExecutionDockProps {
   hasFailed?: boolean;
   stages?: LiveDockStage[];
   jobs?: LiveDockJobItem[];
+  rationale?: string;
+  capabilities?: string[];
+  deliverablesSummary?: string;
+  qcSummary?: string;
+  nextStep?: string;
   onStartOrResume?: () => void;
   onPause?: () => void;
   onApprove?: () => void;
@@ -72,6 +77,11 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
   hasFailed = false,
   stages = [],
   jobs = [],
+  rationale,
+  capabilities = [],
+  deliverablesSummary,
+  qcSummary,
+  nextStep,
   onStartOrResume,
   onPause,
   onApprove,
@@ -154,9 +164,27 @@ export const LiveExecutionDock: React.FC<LiveExecutionDockProps> = ({
         )}
       </div>
 
-      {/* Expandable live stage & task queue inspection drawer */}
+      {/* Expandable live stage, AI transparency brief & task queue inspection drawer */}
       {expanded && (
         <div className="space-y-3 border-b border-white/10 px-4 py-3.5 text-[12px]">
+          {(rationale || capabilities.length > 0 || deliverablesSummary || qcSummary || nextStep) && (
+            <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-[11.5px]">
+              {rationale && (
+                <div className="leading-relaxed text-white/88">
+                  <span className="font-semibold text-white">AI 决策依据：</span>
+                  <span className="text-white/75">{rationale}</span>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-white/65">
+                {capabilities.length > 0 && (
+                  <span>调用能力：{capabilities.slice(0, 4).join(' · ')}</span>
+                )}
+                {deliverablesSummary && <span>已产出：{deliverablesSummary}</span>}
+                {qcSummary && <span>质检：{qcSummary}</span>}
+                {nextStep && <span className="text-white/90">下一步：{nextStep}</span>}
+              </div>
+            </div>
+          )}
           {stages.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               {stages.map((st, idx) => (

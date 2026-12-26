@@ -192,6 +192,7 @@ class TranscriptApplyCutsReq(BaseModel):
     segments: list[dict[str, Any]]
     deleted_segment_ids: list[str] = Field(default_factory=list)
     asset_id: str | None = None
+    ripple_subtitles: bool = True
     expected_revision: str | None = None
 
 
@@ -202,20 +203,35 @@ def apply_project_transcript_cuts(project_id: str, req: TranscriptApplyCutsReq, 
     _ensure_pre_edit_revision(db, proj, "transcript.pre_cut_snapshot")
 
     fps = _fps_from_project(proj)
-    res = apply_transcript_cuts_to_timeline(proj.timeline_data or {}, req.segments, req.deleted_segment_ids, asset_id=req.asset_id, fps=fps)
-    proj.timeline_data = res["timeline_data"]
+    res = apply_transcript_cuts_to_timeline(
+        proj.timeline_data or {},
+        req.segments,
+        req.deleted_segment_ids,
+        asset_id=req.asset_id,
+        fps=fps,
+        ripple_subtitles=req.ripple_subtitles,
+    )
+    new_tl = dict(res["timeline_data"])
+    new_tl["render_hash"] = canonical_sha256(new_tl)
+    proj.timeline_data = new_tl
     flag_modified(proj, "timeline_data")
     rev = record_revision(
         db,
         proj,
         "transcript.apply_cuts",
-        {"deleted_segment_ids": res["deleted_segment_ids"], "removed_frames": res["removed_frames"], "total_frames": res["total_frames"]},
+        {
+            "deleted_segment_ids": res["deleted_segment_ids"],
+            "removed_frames": res["removed_frames"],
+            "total_frames": res["total_frames"],
+            "ripple_subtitles": req.ripple_subtitles,
+        },
     )
     proj.timeline_data = {**proj.timeline_data, "revision_id": rev.id}
+    proj.timeline_data["render_hash"] = canonical_sha256(proj.timeline_data)
     flag_modified(proj, "timeline_data")
     emit_event(db, "transcript.cuts_applied", {"project_id": project_id, "revision_id": rev.id, "undo_revision_id": rev.parent_id, "removed_frames": res["removed_frames"]}, project_id=project_id)
     db.commit()
-    return {"project_id": project_id, "revision_id": rev.id, "undo_revision_id": rev.parent_id, "engine": res.get("engine_used"), **res}
+    return {"project_id": project_id, "revision_id": rev.id, "undo_revision_id": rev.parent_id, "engine": res.get("engine_used"), "ripple_subtitles": req.ripple_subtitles, **res}
 
 
 # 4. `补17` GET /api/v6/reinforce/smart-rough-cut/presets
@@ -228,6 +244,7 @@ def get_smart_rough_cut_presets():
 class SmartRoughCutReq(BaseModel):
     mode: str = "talking_head"
     asset_ids: list[str] = Field(default_factory=list)
+    apply_to_timeline: bool = True
     expected_revision: str | None = None
 
 
@@ -249,7 +266,6 @@ def execute_project_smart_rough_cut(project_id: str, req: SmartRoughCutReq, db: 
     if not media_entries:
         raise HTTPException(status_code=422, detail={"code": "no_media_asset", "message": "未找到可用于智能粗剪的视频或音频素材"})
 
-    _ensure_pre_edit_revision(db, proj, "smart_rough_cut.pre_snapshot")
     fps = _fps_from_project(proj)
     prev_tracks = {
         str(t.get("id")): copy.deepcopy(t)
@@ -271,6 +287,21 @@ def execute_project_smart_rough_cut(project_id: str, req: SmartRoughCutReq, db: 
             else:
                 merged_tracks.append(trk)
         new_tl["tracks"] = merged_tracks
+    if isinstance(new_tl, dict):
+        new_tl["render_hash"] = canonical_sha256(new_tl)
+
+    if not req.apply_to_timeline:
+        return {
+            "project_id": project_id,
+            "applied": False,
+            "revision_id": proj.current_revision,
+            "undo_revision_id": None,
+            "engine": res.get("engine_used"),
+            **res,
+            "timeline_data": new_tl,
+        }
+
+    _ensure_pre_edit_revision(db, proj, "smart_rough_cut.pre_snapshot")
     proj.timeline_data = new_tl
     flag_modified(proj, "timeline_data")
     rev = record_revision(
@@ -280,10 +311,11 @@ def execute_project_smart_rough_cut(project_id: str, req: SmartRoughCutReq, db: 
         {"mode": req.mode, "clips_created": res["clips_created"], "removed_silence_s": res["removed_silence_s"], "engine_used": res["engine_used"]},
     )
     proj.timeline_data = {**proj.timeline_data, "revision_id": rev.id}
+    proj.timeline_data["render_hash"] = canonical_sha256(proj.timeline_data)
     flag_modified(proj, "timeline_data")
     emit_event(db, "smart_rough_cut.applied", {"project_id": project_id, "mode": req.mode, "revision_id": rev.id, "clips_created": res["clips_created"]}, project_id=project_id)
     db.commit()
-    return {"project_id": project_id, "revision_id": rev.id, "undo_revision_id": rev.parent_id, "engine": res.get("engine_used"), **res}
+    return {"project_id": project_id, "applied": True, "revision_id": rev.id, "undo_revision_id": rev.parent_id, "engine": res.get("engine_used"), **res}
 
 
 # 6. `补19` POST /api/v6/reinforce/projects/{project_id}/long-to-shorts/analyze

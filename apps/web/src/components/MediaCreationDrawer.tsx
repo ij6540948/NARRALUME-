@@ -231,23 +231,25 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   initialSubMode,
   onCameraApplied,
 }) => {
-  const { backendOnline, setToast, studioDrawerContext, liveAvailability, projects } = useStudioStore();
+  const { backendOnline, setToast, studioDrawerContext, liveAvailability, projects, selectProject, bumpStudioObjectsVersion } = useStudioStore();
   const projectAspect = String(projects.find((p) => p.id === projectId)?.settings?.aspect || '16:9');
   const [studioTab, setStudioTab] = useState<'image' | 'video' | 'audio' | 'camera'>(initialTab || 'image');
   const [audioOp, setAudioOp] = useState<'tts' | 'clone' | 'lipsync' | 'music_sfx' | 'asr_clean'>('tts');
   const [audioLang, setAudioLang] = useState('zh-CN');
   const [audioEmotion, setAudioEmotion] = useState('neutral');
   const [cloneVoiceAssetId, setCloneVoiceAssetId] = useState('');
+  const [lipVideoAssetId, setLipVideoAssetId] = useState('');
   const [lipAudioAssetId, setLipAudioAssetId] = useState('');
   const [musicStyleTag, setMusicStyleTag] = useState<string>('史诗电影');
   const [musicDurationS, setMusicDurationS] = useState<number>(30);
   const [musicRefVideoId, setMusicRefVideoId] = useState('');
   const [audioCleanMode, setAudioCleanMode] = useState<'asr' | 'denoise'>('asr');
+  const [vocalSeparation, setVocalSeparation] = useState(true);
   const [cleanMediaAssetId, setCleanMediaAssetId] = useState('');
   const [recentOutputs, setRecentOutputs] = useState<StudioOutputItem[]>([]);
   const [cameraSubView, setCameraSubView] = useState<'3d' | 'track'>('3d');
   const [imageMode, setImageMode] = useState<'generate' | 'edit' | 'layers'>('generate');
-  const [videoMode, setVideoMode] = useState<'generate' | 'edit' | 'enhance' | 'digital_human'>('generate');
+  const [videoMode, setVideoMode] = useState<'generate' | 'edit' | 'extend' | 'enhance' | 'digital_human'>('generate');
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [optimizingPrompt, setOptimizingPrompt] = useState(false);
@@ -293,6 +295,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const [trackRefImageId, setTrackRefImageId] = useState('');
   const [videoEditOp, setVideoEditOp] = useState('retake_range');
   const [sourceVideoAssetId, setSourceVideoAssetId] = useState('');
+  const [driveVideoAssetId, setDriveVideoAssetId] = useState('');
+  const [refImageAssetId, setRefImageAssetId] = useState('');
   const [editStartS, setEditStartS] = useState(0.5);
   const [editEndS, setEditEndS] = useState(2.5);
   const [replacementText, setReplacementText] = useState('');
@@ -334,8 +338,11 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     prevProjectIdRef.current = projectId;
     setSourceImageAssetId('');
     setSourceVideoAssetId('');
+    setDriveVideoAssetId('');
+    setRefImageAssetId('');
     setFirstFrameId('');
     setLastFrameId('');
+    setLipVideoAssetId('');
     setLipAudioAssetId('');
     setCloneVoiceAssetId('');
     setMusicRefVideoId('');
@@ -418,8 +425,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         setVideoMode('enhance');
       } else if (sub === 'extend') {
         setStudioTab('video');
-        setVideoMode('edit');
-        setVideoEditOp('retake_range');
+        setVideoMode('extend');
       } else if (sub === 'video_edit' || sub === 'extract_frame') {
         setStudioTab('video');
         setVideoMode('edit');
@@ -476,11 +482,13 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           );
           if (lowerMime.startsWith('image/') || previewLooksImage) {
             // Never route a portrait PNG/JPG into audio or video lip-sync slots
-          } else if (lowerMime.startsWith('video/') || (!lowerMime && sub === 'audio')) {
+          } else if (lowerMime.startsWith('audio/')) {
+            setLipAudioAssetId(ctxAid);
+            setLipVideoAssetId((prev) => (prev === ctxAid ? '' : prev));
+          } else {
+            setLipVideoAssetId(ctxAid);
             setSourceVideoAssetId(ctxAid);
             setLipAudioAssetId((prev) => (prev === ctxAid ? '' : prev));
-          } else if (lowerMime.startsWith('audio/') || sub === 'audio_lipsync') {
-            setLipAudioAssetId(ctxAid);
           }
         } else if (sub === 'video' || initialTab === 'video') {
           if (mime.startsWith('video/')) {
@@ -517,15 +525,18 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     } else {
       setPrompt(activeShot.prompt || '');
     }
-    setEditSessionId(null);
-    setEditTurnHistory([]);
-    if (!backendOnline) return;
+    if (!backendOnline) {
+      setEditSessionId(null);
+      setEditTurnHistory([]);
+      return;
+    }
     Promise.all([
       narralumeApi.listReferencePacks(projectId).catch(() => ({ items: [] })),
       narralumeApi.listAssets(projectId).catch(() => ({ items: [] })),
       narralumeApi.listCreationPresets(projectId).catch(() => ({ items: [] })),
       narralumeApi.listCapabilityEngines().catch(() => null),
-    ]).then(([pks, asts, prs, caps]) => {
+      narralumeApi.listMediaEditSessions(projectId).catch(() => ({ items: [] })),
+    ]).then(([pks, asts, prs, caps, sessRes]) => {
       setRefPacks(pks.items || []);
       const aItems = asts.items || [];
       setProjectAssets(aItems);
@@ -540,12 +551,13 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       if (ctxAid && studioDrawerContext?.subMode === 'audio_clean') {
         setCleanMediaAssetId(ctxAid);
       } else if (ctxAid && isAudioCtx && ctxMime) {
-        if (ctxMime.startsWith('video/')) {
+        if (ctxMime.startsWith('audio/')) {
+          setLipAudioAssetId(ctxAid);
+          setLipVideoAssetId((prev) => (prev === ctxAid ? '' : prev));
+        } else if (ctxMime.startsWith('video/')) {
+          setLipVideoAssetId(ctxAid);
           setSourceVideoAssetId(ctxAid);
           setLipAudioAssetId((prev) => (prev === ctxAid ? '' : prev));
-        } else if (ctxMime.startsWith('audio/')) {
-          setLipAudioAssetId(ctxAid);
-          setSourceVideoAssetId((prev) => (prev === ctxAid ? '' : prev));
         }
       }
       const firstImg = aItems.find((a) => String(a.mime || '').startsWith('image/'));
@@ -556,9 +568,29 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       }
       if (firstVid && !(ctxAid && isAudioCtx && ctxMime.startsWith('video/'))) {
         setSourceVideoAssetId((prev) => prev || String(firstVid.id));
+        setLipVideoAssetId((prev) => prev || String(firstVid.id));
       }
       setPresets(prs.items || []);
       setVideoCapEngines(caps?.engines_by_capability?.['video.generate'] || []);
+      const sessions = Array.isArray(sessRes?.items) ? sessRes.items : [];
+      const matchingSess =
+        sessions.find((s) => s.media_kind === 'image' && ctxAid && String(s.root_asset_id || '') === ctxAid) ||
+        sessions.find((s) => s.media_kind === 'image') ||
+        null;
+      if (matchingSess && typeof matchingSess.id === 'string') {
+        setEditSessionId(matchingSess.id);
+        const rawTurns = Array.isArray(matchingSess.turns) ? (matchingSess.turns as Array<Record<string, unknown>>) : [];
+        setEditTurnHistory(
+          rawTurns.map((t, idx) => ({
+            turn: Number(t.turn || idx + 1),
+            instruction: String(t.instruction || ''),
+            operation: String(t.operation || 'natural_edit'),
+          })),
+        );
+      } else {
+        setEditSessionId(null);
+        setEditTurnHistory([]);
+      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, backendOnline, projectId, activeShot?.id, studioDrawerContext]);
@@ -649,6 +681,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             if (!cancelled) setProjectAssets(asts.items || []);
           })
           .catch(() => {});
+        void selectProject(projectId);
+        bumpStudioObjectsVersion();
       }
     };
 
@@ -738,8 +772,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           'success',
         );
       } else if (audioOp === 'lipsync') {
-        const lipAssetIds = [sourceVideoAssetId, lipAudioAssetId].filter((id): id is string => Boolean(id && id.trim()));
-        if (!sourceVideoAssetId) {
+        const targetLipVideoId = lipVideoAssetId || sourceVideoAssetId;
+        const lipAssetIds = [targetLipVideoId, lipAudioAssetId].filter((id): id is string => Boolean(id && id.trim()));
+        if (!targetLipVideoId) {
           reportValidation('请先上传或选择一段人物出镜视频，再执行人物口型同步');
           return;
         }
@@ -751,8 +786,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           projectId,
           'audio.lip',
           {
-            video_asset_id: sourceVideoAssetId,
-            source_asset_id: sourceVideoAssetId,
+            video_asset_id: targetLipVideoId,
+            source_asset_id: targetLipVideoId,
             audio_asset_id: lipAudioAssetId || undefined,
             text: prompt.trim() || undefined,
             shot_id: activeShot?.id,
@@ -820,9 +855,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             projectId,
             'audio.mix',
             {
-              mode: 'denoise_separate',
-              denoise: true,
-              vocal_separation: true,
+              mode: vocalSeparation ? 'roformer' : 'denoise',
+              denoise: !vocalSeparation,
+              vocal_separation: vocalSeparation,
               notes: prompt.trim() || undefined,
               source_asset_id: cleanMediaAssetId,
               shot_id: activeShot?.id,
@@ -1059,7 +1094,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           reportValidation('请先上传或选择一张待精修的原图片');
           return;
         }
-        if (editTurnHistory.length > 0 && imageOp !== 'crop' && batchImageIds.length === 0) {
+        if (imageOp !== 'crop' && imageOp !== 'outpaint' && batchImageIds.length === 0) {
           const turnRes = await narralumeApi.submitMediaEditTurn(projectId, {
             media_kind: 'image',
             session_id: editSessionId || undefined,
@@ -1067,9 +1102,11 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
             operation: imageOp,
             instruction: prompt,
             mask_asset_id: maskAssetId || undefined,
+            shot_id: activeShot?.id,
           });
           setEditSessionId(String(turnRes.session.id || ''));
-          setEditTurnHistory((prev) => [...prev, { turn: prev.length + 1, instruction: prompt, operation: imageOp }]);
+          const nextTurnNum = Number(turnRes.turn?.turn || editTurnHistory.length + 1);
+          setEditTurnHistory((prev) => [...prev, { turn: nextTurnNum, instruction: prompt, operation: imageOp }]);
           const dJobs = Array.isArray(turnRes.dispatch?.jobs)
             ? (turnRes.dispatch.jobs as Array<Record<string, unknown>>)
             : [];
@@ -1080,12 +1117,12 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                 id: jid,
                 jobId: jid,
                 kind: 'image',
-                label: `连续改图第 ${editTurnHistory.length + 1} 轮`,
+                label: `连续改图第 ${nextTurnNum} 轮`,
                 state: String(dJobs[0].state || 'queued') as StudioOutputItem['state'],
               },
             ]);
           }
-          setToast(`已提交连续对话式改图第 ${editTurnHistory.length + 1} 轮`, 'success');
+          setToast(`已提交连续对话式改图第 ${nextTurnNum} 轮`, 'success');
         } else {
           const res = await narralumeApi.studioEditImage(projectId, {
             operation: imageOp,
@@ -1112,6 +1149,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                 previewUrl: String(res.preview_url),
               },
             ]);
+            void selectProject(projectId);
+            bumpStudioObjectsVersion();
             setToast('已完成非破坏裁剪，原图完好保留，可在下方滑块前后对比', 'success');
           } else {
             const opLabel = IMAGE_EDIT_OPS.find((o) => o.id === imageOp)?.label || '图像精修';
@@ -1191,6 +1230,38 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           );
         }
         setToast(`已提交 ${res.queued_count} 组视频生成任务，正在实时追踪进度`, 'success');
+      } else if (videoMode === 'extend') {
+        if (!sourceVideoAssetId) {
+          reportValidation('请先上传或选择一段原视频，再执行末帧续写延长');
+          return;
+        }
+        const res = await narralumeApi.createJob(
+          projectId,
+          'video.extend',
+          {
+            prompt: prompt.trim() || '自然顺滑承接原视频末帧动态继续延展',
+            source_asset_id: sourceVideoAssetId,
+            source_video_asset_id: sourceVideoAssetId,
+            duration_seconds: durationS,
+            engine: videoEngine,
+            aspect,
+            resolution: videoResolution,
+            shot_id: activeShot?.id,
+          },
+          [sourceVideoAssetId],
+        );
+        const jid = String(res.id || '');
+        pushOutputs([
+          {
+            id: jid || `ext-${Date.now()}`,
+            jobId: jid || undefined,
+            kind: 'video',
+            label: `末帧续写延长 (+${durationS}s)`,
+            state: String(res.state || 'queued') as StudioOutputItem['state'],
+            waitReason: sanitizePlainText(res.wait_reason as string | undefined) || null,
+          },
+        ]);
+        setToast(`已提交末帧续写延长任务（+${durationS}秒），正在追踪进度`, 'success');
       } else {
         if (!sourceVideoAssetId) {
           reportValidation('请先上传或选择一段待精修的原视频素材');
@@ -1199,6 +1270,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         const res = await narralumeApi.studioEditVideo(projectId, {
           edit_mode: videoEditOp,
           source_video_asset_id: sourceVideoAssetId,
+          drive_video_asset_id: videoEditOp === 'motion_transfer' && driveVideoAssetId ? driveVideoAssetId : undefined,
+          ref_image_asset_id: videoEditOp === 'replace_person' && refImageAssetId ? refImageAssetId : undefined,
           batch_video_asset_ids: batchVideoIds,
           mask_asset_id: maskAssetId || undefined,
           mask_keyframes: maskKeyframes,
@@ -1260,6 +1333,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           assetId: res.asset_id,
         },
       ]);
+      void selectProject(projectId);
+      bumpStudioObjectsVersion();
       setToast(`已在 ${extractTimeS.toFixed(2)}s 处精准提取静止帧并入库，可直接用作下镜首帧或改图`, 'success');
     } catch (err) {
       reportError('提取静态关键帧失败', err);
@@ -1281,7 +1356,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       const saved = await narralumeApi.saveCreationPreset(projectId, {
         name: nameToSave,
         kind: studioTab === 'image' ? 'image' : 'video',
-        config: { aspect, resolution, qualityTier, videoEngine, syncAudio, durationS, negativePrompt },
+        config: { aspect, resolution, videoResolution, qualityTier, videoEngine, syncAudio, durationS, negativePrompt },
       });
       setPresets((prev) => [saved as unknown as { id: string; name: string; kind: string; config: Record<string, unknown> }, ...prev]);
       setPresetName('');
@@ -1363,6 +1438,12 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
         placeholder: '上传下方视频即可直接超分或补帧；也可补充需要重点保真的细节（如：保留自然肤质与电影质感）…',
       };
     }
+    if (videoMode === 'extend') {
+      return {
+        title: '末帧续写后续动作描述',
+        placeholder: '描述原视频结束后希望延展的新动作、运镜与光影变化（如：人物缓缓转身走向霓虹街口）…',
+      };
+    }
     if (videoMode === 'edit') {
       return {
         title: '视频局部精修指令',
@@ -1382,6 +1463,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
   const handleSubPanelAssetsChanged = (created?: VisualPickerAsset) => {
     if (created) {
       setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+      void selectProject(projectId);
+      bumpStudioObjectsVersion();
       return;
     }
     if (!backendOnline) return;
@@ -1389,6 +1472,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       .listAssets(projectId)
       .then((asts) => setProjectAssets(asts.items || []))
       .catch(() => {});
+    void selectProject(projectId);
+    bumpStudioObjectsVersion();
   };
 
   const showRefPacksBar =
@@ -1496,31 +1581,40 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                           setOptimizingPrompt(true);
                           setInlineError(null);
                           try {
-                            const role = studioTab === 'audio' ? (audioOp === 'music_sfx' ? 'music_sfx_supervisor' : 'voice_casting_director') : 'prompt_engineer';
-                            const res = await narralumeApi.workstationAssistAgent({
-                              role,
-                              station: `media_studio_${studioTab}`,
-                              project_id: projectId,
-                              prompt: `请把以下${studioTab === 'audio' ? '音频/配音/配乐' : studioTab === 'video' ? '视频镜头' : '画面'}描述润色成更适合专业 AI 生成的高品质提示词：\n${raw}`,
-                              context: { studio_tab: studioTab, aspect, quality_tier: qualityTier },
+                            const targetEngine =
+                              studioTab === 'video'
+                                ? videoEngine !== 'auto'
+                                  ? videoEngine
+                                  : videoMode === 'extend'
+                                    ? 'video.extend'
+                                    : videoMode === 'edit'
+                                      ? 'video.retake'
+                                      : 'video.generate'
+                                : studioTab === 'image'
+                                  ? imageMode === 'edit'
+                                    ? 'image.edit'
+                                    : 'image.generate'
+                                  : audioOp === 'music_sfx'
+                                    ? 'audio.music'
+                                    : 'audio.tts';
+                            const res = await narralumeApi.optimizePrompt(projectId, {
+                              prompt: raw,
+                              shot_id: activeShot?.id,
+                              target_engine: targetEngine,
                             });
-                            const sd = (res.structured_data || {}) as Record<string, unknown>;
-                            const nextPrompt =
-                              (typeof sd.optimized_prompt === 'string' && sd.optimized_prompt.trim()) ||
-                              (res.suggestions && res.suggestions[0]) ||
-                              res.summary ||
-                              '';
+                            const nextPrompt = (res.optimized_prompt || '').trim();
                             if (nextPrompt) {
                               setPromptUndoText(raw);
                               setPrompt(nextPrompt);
-                              if (typeof sd.negative_prompt === 'string' && sd.negative_prompt.trim()) {
-                                setNegativePrompt(sd.negative_prompt.trim());
+                              if (typeof res.negative_prompt === 'string' && res.negative_prompt.trim()) {
+                                setNegativePrompt(res.negative_prompt.trim());
                               }
+                              const isLive = res.mode === 'live_llm' || (Boolean(res.route_source) && res.route_source !== 'local_template_fallback');
                               setToast(
-                                res.mode === 'live_llm'
-                                  ? `已由【${res.agent_title} · ${res.model}】完成提示词精修`
-                                  : `已生成基础润色提示词（未接在线 AI · 可到设置接入三方订阅解锁深度精修）`,
-                                res.mode === 'live_llm' ? 'success' : 'info',
+                                isLive
+                                  ? '已完成 AI 提示词精修，并自动补充防崩坏反向约束'
+                                  : '已生成基础润色提示词（未接在线 AI · 可到设置接入云端 AI 解锁深度精修）',
+                                isLive ? 'success' : 'info',
                               );
                             }
                           } catch (err) {
@@ -1969,8 +2063,19 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       </details>
                     )}
                     {editTurnHistory.length > 0 && (
-                      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2 text-[11px] text-[var(--muted)]">
-                        连续对话精修记录：{editTurnHistory.map((t) => `第${t.turn}轮`).join(' → ')}
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2 text-[11px] text-[var(--muted)]">
+                        <span>连续对话精修记录：{editTurnHistory.map((t) => `第${t.turn}轮`).join(' → ')}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditSessionId(null);
+                            setEditTurnHistory([]);
+                            setToast('已重置为新改图会话，下次提交将从原图重新开始', 'info');
+                          }}
+                          className="text-[11px] text-[var(--accent)] underline hover:opacity-80"
+                        >
+                          开启新轮次
+                        </button>
                       </div>
                     )}
                   </div>
@@ -2012,6 +2117,17 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       className={`rounded-full px-3 py-1 ${videoMode === 'edit' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
                     >
                       视频局部编辑（去物 / 换字 / 动作迁移 / 提帧）
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="video-tab-extend"
+                      onClick={() => {
+                        setVideoMode('extend');
+                        setInlineError(null);
+                      }}
+                      className={`rounded-full px-3 py-1 ${videoMode === 'extend' ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]' : 'text-[var(--muted)]'}`}
+                    >
+                      末帧续写延长
                     </button>
                     <button
                       type="button"
@@ -2349,13 +2465,60 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       </div>
                     </details>
                   </div>
+                ) : videoMode === 'extend' ? (
+                  <div className="space-y-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-4">
+                    <div className="rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)]/55 px-3 py-2 text-[11.5px] text-[var(--text)]">
+                      末帧续写延长模式：承接原视频最后一帧的画面构图、角色外观与光影节奏，自然续写后续镜头动作。
+                    </div>
+                    <VisualAssetPicker
+                      assets={videoAssets as unknown as VisualPickerAsset[]}
+                      selectedIds={sourceVideoAssetId ? [sourceVideoAssetId] : []}
+                      onChange={(ids) => setSourceVideoAssetId(ids[0] || '')}
+                      mode="single"
+                      filterMime="video/"
+                      compact
+                      maxItems={8}
+                      projectId={projectId}
+                      allowUpload
+                      uploadLabel="上传待续写的原视频"
+                      emptyHint="选择或上传一段视频，系统将从其末帧自然向后续写"
+                      onUploaded={(created) => {
+                        setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                        setSourceVideoAssetId(created.id);
+                        void selectProject(projectId);
+                        bumpStudioObjectsVersion();
+                      }}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/70 px-3.5 py-2.5 text-[12px]">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[var(--muted)]">续写时长：</span>
+                        {[3, 5, 8, 10].map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() => setDurationS(sec)}
+                            className={`rounded-full px-2.5 py-0.5 transition ${
+                              durationS === sec ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]' : 'bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                            }`}
+                          >
+                            +{sec} 秒
+                          </button>
+                        ))}
+                      </div>
+                      <select value={videoEngine} onChange={(e) => setVideoEngine(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[12px]">
+                        <option value="auto">智能推荐默认引擎</option>
+                        {videoCapEngines
+                          .filter((eng) => eng.enabled !== false)
+                          .map((eng) => (
+                            <option key={String(eng.id)} value={String(eng.id)}>
+                              {formatPlainVideoEngineName(eng)}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  </div>
                 ) : (
                   <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
-                    {studioDrawerContext?.subMode === 'extend' && (
-                      <div className="rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)]/55 px-3 py-2 text-[11.5px] text-[var(--text)]">
-                        末帧续写延长模式：已自动载入原视频，可直接调整延续时间段或在上方补充后续镜头动作描述。
-                      </div>
-                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[12px] font-medium text-[var(--text)]">选择视频精修方式与原视频</span>
                       <select value={videoEditOp} onChange={(e) => setVideoEditOp(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px]">
@@ -2381,8 +2544,62 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       onUploaded={(created) => {
                         setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
                         setSourceVideoAssetId(created.id);
+                        void selectProject(projectId);
+                        bumpStudioObjectsVersion();
                       }}
                     />
+                    {videoEditOp === 'motion_transfer' && (
+                      <div className="space-y-1.5 rounded-xl border border-[var(--accent)]/35 bg-[var(--surface)]/75 p-3">
+                        <div className="text-[12px] font-medium text-[var(--text)]">选择动作驱动参考视频（让目标人物跟随其动作）</div>
+                        <VisualAssetPicker
+                          assets={videoAssets as unknown as VisualPickerAsset[]}
+                          selectedIds={driveVideoAssetId ? [driveVideoAssetId] : []}
+                          onChange={(ids) => setDriveVideoAssetId(ids[0] || '')}
+                          mode="single"
+                          filterMime="video/"
+                          compact
+                          maxItems={6}
+                          projectId={projectId}
+                          allowUpload
+                          allowClear
+                          clearLabel="不指定驱动视频"
+                          uploadLabel="上传动作驱动视频"
+                          emptyHint="上传或选择一段包含清晰人物动作的参考视频"
+                          onUploaded={(created) => {
+                            setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                            setDriveVideoAssetId(created.id);
+                            void selectProject(projectId);
+                            bumpStudioObjectsVersion();
+                          }}
+                        />
+                      </div>
+                    )}
+                    {videoEditOp === 'replace_person' && (
+                      <div className="space-y-1.5 rounded-xl border border-[var(--accent)]/35 bg-[var(--surface)]/75 p-3">
+                        <div className="text-[12px] font-medium text-[var(--text)]">选择替换目标人物正面参考图</div>
+                        <VisualAssetPicker
+                          assets={imageAssets as unknown as VisualPickerAsset[]}
+                          selectedIds={refImageAssetId ? [refImageAssetId] : []}
+                          onChange={(ids) => setRefImageAssetId(ids[0] || '')}
+                          mode="single"
+                          filterMime="image/"
+                          compact
+                          maxItems={6}
+                          projectId={projectId}
+                          allowUpload
+                          allowClear
+                          clearLabel="使用文字描述替换"
+                          uploadLabel="上传目标人物参考图"
+                          emptyHint="上传或选择一张清晰人物肖像图作为替换主角"
+                          onUploaded={(created) => {
+                            setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                            setRefImageAssetId(created.id);
+                            void selectProject(projectId);
+                            bumpStudioObjectsVersion();
+                          }}
+                        />
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
                       <label className="space-y-1">
                         <span className="text-[11px] text-[var(--muted)]">修改起点（秒）</span>
@@ -2665,8 +2882,8 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       <div className="text-[12px] font-medium text-[var(--text)]">1. 选择人物出镜视频</div>
                       <VisualAssetPicker
                         assets={videoAssets as unknown as VisualPickerAsset[]}
-                        selectedIds={sourceVideoAssetId ? [sourceVideoAssetId] : []}
-                        onChange={(ids) => setSourceVideoAssetId(ids[0] || '')}
+                        selectedIds={lipVideoAssetId ? [lipVideoAssetId] : []}
+                        onChange={(ids) => setLipVideoAssetId(ids[0] || '')}
                         mode="single"
                         filterMime="video/"
                         compact
@@ -2677,7 +2894,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         emptyHint="选择或上传包含人物正脸的视频片段"
                         onUploaded={(created) => {
                           setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
-                          setSourceVideoAssetId(created.id);
+                          setLipVideoAssetId(created.id);
+                          void selectProject(projectId);
+                          bumpStudioObjectsVersion();
                         }}
                       />
                     </div>
@@ -2833,6 +3052,34 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         </div>
                       </button>
                     </div>
+
+                    {audioCleanMode === 'denoise' && (
+                      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                        <span className="text-[var(--muted)]">处理方式：</span>
+                        <button
+                          type="button"
+                          onClick={() => setVocalSeparation(true)}
+                          className={`rounded-full px-3 py-1 text-[11.5px] transition ${
+                            vocalSeparation
+                              ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                              : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          人声伴奏智能分离
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVocalSeparation(false)}
+                          className={`rounded-full px-3 py-1 text-[11.5px] transition ${
+                            !vocalSeparation
+                              ? 'bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                              : 'bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          纯环境底噪消除
+                        </button>
+                      </div>
+                    )}
 
                     {audioCleanMode === 'asr' && (
                       <div className="flex flex-wrap items-center gap-2 text-[12px]">
@@ -3053,8 +3300,12 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                             const cfg = pr.config || {};
                             if (cfg.aspect) setAspect(String(cfg.aspect));
                             if (cfg.resolution) setResolution(String(cfg.resolution));
+                            if (cfg.videoResolution) setVideoResolution(String(cfg.videoResolution));
+                            if (cfg.qualityTier === 'quality' || cfg.qualityTier === 'fast') setQualityTier(cfg.qualityTier);
                             if (cfg.videoEngine) setVideoEngine(String(cfg.videoEngine));
                             if (typeof cfg.syncAudio === 'boolean') setSyncAudio(cfg.syncAudio);
+                            if (typeof cfg.durationS === 'number' && Number.isFinite(cfg.durationS)) setDurationS(cfg.durationS);
+                            if (typeof cfg.negativePrompt === 'string') setNegativePrompt(cfg.negativePrompt);
                             setToast(`已一键套用预设「${pr.name}」`, 'success');
                           }}
                           className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] text-[var(--accent)]"
@@ -3122,7 +3373,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                                 : '开始超分 + 补帧'
                             : videoMode === 'generate'
                               ? '开始生成视频'
-                              : '执行视频局部编辑'}
+                              : videoMode === 'extend'
+                                ? '开始末帧续写延长'
+                                : '执行视频局部编辑'}
                   </span>
                 </button>
               ) : cameraSubView === 'track' ? (

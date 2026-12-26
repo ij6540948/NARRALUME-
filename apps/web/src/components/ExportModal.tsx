@@ -259,13 +259,17 @@ export const ExportModal: React.FC<{
   const [showProParams, setShowProParams] = useState(PRO_FORMAT_ID_SET.has(defaultFormat));
   const [busy, setBusy] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
+  const [pollingJobId, setPollingJobId] = useState<string | null>(null);
+  const pollingFilenameRef = useRef<string>('');
   const resultRef = useRef<HTMLDivElement | null>(null);
   const [lastResult, setLastResult] = useState<{
     filename?: string;
     content?: string;
     dlUrl?: string;
     mime?: string;
-    deliverables?: Array<{ format?: string; preset?: string; filename?: string; download_url?: string; status?: string }>;
+    degraded?: boolean;
+    degradedNote?: string;
+    deliverables?: Array<{ format?: string; preset?: string; filename?: string; download_url?: string; status?: string; degraded?: boolean }>;
     jianyingReport?: {
       tracks_exported: Record<string, number> | string[];
       clips_exported?: number;
@@ -290,8 +294,92 @@ export const ExportModal: React.FC<{
       setShowProParams(PRO_FORMAT_ID_SET.has(resolvedDefaultFormat));
       setLastResult(null);
       setInlineError(null);
+      setPollingJobId(null);
+    } else {
+      setPollingJobId(null);
     }
   }, [open, resolvedDefaultFormat]);
+
+  useEffect(() => {
+    if (!open || !pollingJobId || !backendOnline) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const resp = await fetch(`/api/v1/jobs/${encodeURIComponent(pollingJobId)}`, {
+          credentials: 'same-origin',
+          headers: { 'X-Narralume-Csrf': '1' },
+        });
+        if (!resp.ok || cancelled) return;
+        const job = (await resp.json()) as Record<string, unknown>;
+        const state = String(job.state || '').toLowerCase();
+        const pct = typeof job.progress === 'number' ? Math.round(job.progress * 100) : null;
+        if (state === 'succeeded') {
+          setPollingJobId(null);
+          const outputs = Array.isArray(job.outputs) ? job.outputs : [];
+          const firstOut = outputs[0];
+          const outAssetId =
+            typeof firstOut === 'string'
+              ? firstOut
+              : firstOut && typeof firstOut === 'object'
+                ? String((firstOut as Record<string, unknown>).asset_id || (firstOut as Record<string, unknown>).id || '')
+                : typeof job.output_asset_id === 'string'
+                  ? job.output_asset_id
+                  : '';
+          const dlUrl =
+            (typeof job.download_url === 'string' && job.download_url) ||
+            (outAssetId ? `/api/v1/assets/${encodeURIComponent(outAssetId)}/content` : undefined);
+          const dlName = pollingFilenameRef.current || `${project.id}.mp4`;
+          const isDegraded =
+            job.degraded === true ||
+            String(job.status || '').toUpperCase() === 'DEGRADED_PREVIEW' ||
+            (job.params && typeof job.params === 'object' && (job.params as Record<string, unknown>).degraded === true);
+          if (dlUrl) {
+            const a = document.createElement('a');
+            a.href = dlUrl;
+            a.download = dlName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          }
+          const summary = isDegraded
+            ? `渲染节点已完成导出（降级预览模式，部分片段未完整合成）：${dlName}`
+            : `渲染节点已完成导出并开始下载：${dlName}`;
+          setLastResult({
+            filename: dlName,
+            dlUrl,
+            degraded: Boolean(isDegraded),
+            degradedNote: isDegraded ? '当前导出结果处于降级预览状态，建议补齐缺失素材或检查渲染环境后重新导出正式母版。' : undefined,
+            summary,
+          });
+          setToast(summary, isDegraded ? 'warning' : 'success');
+        } else if (state === 'failed' || state === 'cancelled') {
+          setPollingJobId(null);
+          const reason = typeof job.wait_reason === 'string' && job.wait_reason ? job.wait_reason : '后台渲染任务执行失败';
+          setInlineError(`后台节点导出未完成：${reason}`);
+          setToast(`后台节点导出未完成：${reason}`, 'error');
+        } else {
+          setLastResult((prev) => ({
+            ...(prev || {}),
+            summary:
+              state === 'running'
+                ? `渲染节点正在合成成片${pct !== null ? ` · ${pct}%` : '…'}`
+                : state === 'waiting_device'
+                  ? '导出任务已入队，正在等待辅助渲染节点上线接单…'
+                  : '导出任务排队中，正在追踪渲染节点进度…',
+          }));
+        }
+      } catch {
+        // retry on next tick
+      }
+    };
+    const t0 = window.setTimeout(() => void poll(), 900);
+    const iv = window.setInterval(() => void poll(), 2200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t0);
+      window.clearInterval(iv);
+    };
+  }, [open, pollingJobId, backendOnline, project.id, setToast]);
 
   useEffect(() => {
     if (!lastResult) return;
@@ -387,26 +475,67 @@ export const ExportModal: React.FC<{
           project.timeline_data?.tracks?.find((t) => t.kind === 'audio')?.clips?.[0]?.asset_id ||
           project.timeline_data?.tracks?.find((t) => t.id === 'V1')?.clips?.[0]?.asset_id ||
           '';
-        const res = await narralumeApi.exportAudioOnly(project.id, firstAsset, 'wav');
+        const res = await narralumeApi.exportAudioOnly(project.id, firstAsset, 'wav', {
+          loudness_lufs: Number(loudness),
+          mix_timeline: true,
+        });
         const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
-        const msg = String(res.message || '已生成高保真纯音频母版');
-        setLastResult({ filename: `${project.id}_audio.wav`, dlUrl, summary: msg });
-        setToast(msg, 'success');
+        const dlContent = typeof res.download_content === 'string' ? res.download_content : undefined;
+        const dlName = (typeof res.filename === 'string' && res.filename) || `${project.id}_audio.wav`;
+        const isDegraded = res.degraded === true || String(res.status || '').toUpperCase() === 'DEGRADED_PREVIEW';
+        if (dlUrl) {
+          const a = document.createElement('a');
+          a.href = dlUrl;
+          a.download = dlName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } else if (dlContent) {
+          triggerBrowserDownload(dlName, dlContent, 'audio/wav');
+        }
+        const msg = isDegraded
+          ? `已生成纯音频母版（降级模式，请检查音轨素材完整性）：${dlName}`
+          : String(res.message || `已生成高保真纯音频母版（${loudness} LUFS）：${dlName}`);
+        setLastResult({
+          filename: dlName,
+          dlUrl,
+          content: dlContent,
+          degraded: isDegraded,
+          degradedNote: isDegraded ? '音频混音导出触发降级预览，请核查音轨素材是否均已落盘。' : undefined,
+          summary: msg,
+        });
+        setToast(msg, isDegraded ? 'warning' : 'success');
         return;
       }
       if (backendOnline && format === 'batch_all') {
-        const res = await narralumeApi.exportBatchMultiFormat(project.id, 'v1');
+        const res = await narralumeApi.exportBatchMultiFormat(project.id, 'v1', {
+          burn_subtitles: burnSubtitles,
+          color_space: colorSpace,
+          loudness_lufs: Number(loudness),
+        });
         const deliverables = (res.deliverables || []) as Array<{
           format?: string;
           preset?: string;
           filename?: string;
           download_url?: string;
           status?: string;
+          degraded?: boolean;
         }>;
         const okCount = deliverables.filter((d) => d.status === 'succeeded' || Boolean(d.download_url)).length;
-        const msg = `批量交付已完成：共处理 ${deliverables.length} 项规格（${okCount} 项已生成可下载文件）`;
-        setLastResult({ summary: msg, deliverables });
-        setToast(msg, 'success');
+        const anyDegraded =
+          (res as Record<string, unknown>).degraded === true ||
+          String((res as Record<string, unknown>).status || '').toUpperCase() === 'DEGRADED_PREVIEW' ||
+          deliverables.some((d) => d.degraded === true || String(d.status || '').toUpperCase() === 'DEGRADED_PREVIEW');
+        const msg = anyDegraded
+          ? `批量交付已完成（部分规格为降级预览）：共处理 ${deliverables.length} 项（${okCount} 项可下载）`
+          : `批量交付已完成：共处理 ${deliverables.length} 项规格（${okCount} 项已生成可下载文件）`;
+        setLastResult({
+          summary: msg,
+          deliverables,
+          degraded: anyDegraded,
+          degradedNote: anyDegraded ? '部分批量交付项触发了降级预览模式，建议逐项确认并检查时间线素材完整性。' : undefined,
+        });
+        setToast(msg, anyDegraded ? 'warning' : 'success');
         return;
       }
       if (backendOnline) {
@@ -438,6 +567,12 @@ export const ExportModal: React.FC<{
         const dlContent = typeof res.download_content === 'string' ? res.download_content : undefined;
         const dlUrl = typeof res.download_url === 'string' ? res.download_url : undefined;
         const dlMime = typeof res.download_mime === 'string' ? res.download_mime : 'application/octet-stream';
+        const isDegraded =
+          res.degraded === true ||
+          String(res.status || res.state || '').toUpperCase() === 'DEGRADED_PREVIEW';
+        const degradedNote = isDegraded
+          ? String(res.degraded_reason || res.detail || '本次成片导出触发降级预览模式（部分画面素材未完整合成），请核查片段状态后再输出最终成片。')
+          : undefined;
         if (dlUrl) {
           const a = document.createElement('a');
           a.href = dlUrl;
@@ -449,26 +584,45 @@ export const ExportModal: React.FC<{
             filename: dlName,
             dlUrl,
             mime: dlMime,
-            summary: `已合成并开始下载「${activeFormatMeta.title}」：${dlName}`,
+            degraded: isDegraded,
+            degradedNote,
+            summary: isDegraded
+              ? `已生成降级预览版「${activeFormatMeta.title}」：${dlName}`
+              : `已合成并开始下载「${activeFormatMeta.title}」：${dlName}`,
           });
-          setToast(`成片导出完成：已开始下载 ${dlName}`, 'success');
+          setToast(
+            isDegraded ? `成片导出提示（降级预览）：已下载 ${dlName}，请检查素材完整性` : `成片导出完成：已开始下载 ${dlName}`,
+            isDegraded ? 'warning' : 'success',
+          );
         } else if (dlName && dlContent) {
           triggerBrowserDownload(dlName, dlContent, dlMime);
           setLastResult({
             filename: dlName,
             content: dlContent,
             mime: dlMime,
+            degraded: isDegraded,
+            degradedNote,
             summary: `已生成并开始下载「${activeFormatMeta.title}」：${dlName}`,
           });
-          setToast(`导出完成：已自动下载 ${dlName}`, 'success');
+          setToast(
+            isDegraded ? `导出完成（含降级提醒）：已下载 ${dlName}` : `导出完成：已自动下载 ${dlName}`,
+            isDegraded ? 'warning' : 'success',
+          );
         } else {
           const st = String(res.state || 'WAITING_DEVICE');
+          const jobId = typeof res.id === 'string' ? res.id : typeof res.job_id === 'string' ? res.job_id : '';
+          if (jobId && (executionMode === 'worker' || !['succeeded', 'failed', 'cancelled'].includes(st.toLowerCase()))) {
+            pollingFilenameRef.current = dlName;
+            setPollingJobId(jobId);
+          }
           const msg =
             st === 'succeeded'
               ? `导出已完成（${activeFormatMeta.title}）`
-              : '已创建导出任务，正在等待本机或渲染节点完成视频合成';
-          setLastResult({ summary: msg });
-          setToast(msg, st === 'succeeded' ? 'success' : 'info');
+              : executionMode === 'worker' && jobId
+                ? '已派发至辅助机后台队列，正在实时追踪渲染进度并在完成后自动下载…'
+                : '已创建导出任务，正在等待本机或渲染节点完成视频合成';
+          setLastResult({ summary: msg, degraded: isDegraded, degradedNote });
+          setToast(msg, isDegraded ? 'warning' : st === 'succeeded' ? 'success' : 'info');
         }
         return;
       }
@@ -778,11 +932,19 @@ export const ExportModal: React.FC<{
             {lastResult && (
               <div
                 ref={resultRef}
-                className="space-y-2 rounded-xl border border-[var(--success)]/50 bg-[var(--success)]/10 px-3.5 py-2.5 text-[12px] text-[var(--text)]"
+                className={`space-y-2 rounded-xl border px-3.5 py-2.5 text-[12px] text-[var(--text)] ${
+                  lastResult.degraded
+                    ? 'border-[var(--cinema-mark)]/60 bg-[var(--cinema-mark)]/10'
+                    : 'border-[var(--success)]/50 bg-[var(--success)]/10'
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
+                    {lastResult.degraded ? (
+                      <AlertCircle className="h-4 w-4 shrink-0 text-[var(--cinema-mark)]" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" />
+                    )}
                     <span>{lastResult.summary}</span>
                   </div>
                   {lastResult.dlUrl ? (
@@ -805,6 +967,15 @@ export const ExportModal: React.FC<{
                     </button>
                   ) : null}
                 </div>
+                {lastResult.degraded && lastResult.degradedNote && (
+                  <div
+                    data-testid="export-degraded-warning"
+                    className="rounded-lg border border-[var(--cinema-mark)]/45 bg-[var(--surface)]/85 px-3 py-2 text-[11.5px] leading-relaxed text-[var(--text)]"
+                  >
+                    <strong className="text-[var(--cinema-mark)]">降级预览提醒：</strong>
+                    {lastResult.degradedNote}
+                  </div>
+                )}
                 {lastResult.jianyingReport && (() => {
                   const report = lastResult.jianyingReport.compatibility_report || {};
                   const tracks = lastResult.jianyingReport.tracks_exported;

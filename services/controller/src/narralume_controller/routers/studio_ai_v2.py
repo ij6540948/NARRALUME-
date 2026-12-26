@@ -13,13 +13,14 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from adapters.asset_vault import AssetVault
-from adapters.auto_pipeline import plan_video_generation_frames, sync_shots_to_timeline
+from adapters.auto_pipeline import _aspect_to_dims, _shot_chars, plan_video_generation_frames, sync_shots_to_timeline
 from adapters.character_consistency import dispatch_character_lora_training, run_cross_shot_consistency_check
 from adapters.dag_engine import execute_dag_frontier
 from adapters.dag_triggers import compile_nl_to_dag, evaluate_due_triggers, list_workflow_triggers, register_workflow_trigger
 from adapters.media_engine import find_ffmpeg_binary
 from adapters.playbook_loader import resolve_gpu_shot_pacing
-from adapters.route_admission import is_gpu_only_task
+from adapters.route_admission import allowed_pools_for_task, is_gpu_only_task
+from adapters.series_continuity import resolve_effective_reference_packs
 from adapters.script_storyboard import (
     build_shot_sound_cues,
     generate_storyboard_from_script,
@@ -315,20 +316,32 @@ def generate_all_shots(project_id: str, req: GenerateAllShotsReq, db: Session = 
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "项目不存在"})
     shots = db.scalars(select(ShotModel).where(ShotModel.project_id == project_id).order_by(ShotModel.order_index)).all()
     chars = _project_characters(db, proj)
-    char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in chars)
-    char_refs = list(dict.fromkeys(str(aid) for c in chars for aid in (c.ref_asset_ids or []) if aid))[:4]
-    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool == "video", WorkerModel.health == "online")).all()
+    packs = resolve_effective_reference_packs(db, proj)
+    pack_ref_ids = list(dict.fromkeys(str(aid) for pk in packs for aid in (pk.ref_asset_ids or []) if aid))
+    pack_ids = [pk.id for pk in packs]
+    pack_notes = [f"[{pk.pack_type}:{pk.name}] {pk.description or ''}".strip() for pk in packs if pk.description or pk.name]
+    pools = allowed_pools_for_task(req.capability) or ["video"]
+    workers = db.scalars(select(WorkerModel).where(WorkerModel.pool.in_(pools), WorkerModel.health == "online")).all()
     aspect = str((proj.settings or {}).get("aspect", "16:9"))
-    w, h = (480, 832) if aspect == "9:16" else ((640, 640) if aspect == "1:1" else (832, 480))
+    res_mode = (proj.settings or {}).get("generation_resolution_mode")
+    w, h = _aspect_to_dims(aspect, res_mode)
     queued: list[dict[str, Any]] = []
     skipped = 0
     for sh in shots:
         if sh.locked or (req.skip_generated and sh.status == "generated"):
             skipped += 1
             continue
+        shot_chars = _shot_chars(sh, chars, {})
+        char_ctx = "；".join(f"{c.name}({c.appearance},{c.costume})" for c in shot_chars)
+        char_refs = list(dict.fromkeys(str(aid) for c in shot_chars for aid in (c.ref_asset_ids or []) if aid))[:4]
+        lora_lock = next((c.lora_lock_id for c in shot_chars if c.lora_lock_id), None)
         for t_idx in range(max(1, min(4, req.takes_per_shot))):
             seed = int(uuid.uuid4().int % 2_000_000_000)
             full_prompt = f"{sh.prompt}" + (f" | 角色锁：{char_ctx}" if char_ctx and char_ctx not in sh.prompt else "")
+            if pack_notes:
+                p_note_str = "；".join(pack_notes)
+                if p_note_str not in full_prompt:
+                    full_prompt = f"{full_prompt} | 资产参考：{p_note_str}"
             state = "queued" if workers or not is_gpu_only_task(req.capability) else "WAITING_DEVICE"
             fplan = plan_video_generation_frames(sh.duration_frames)
             cap_res = resolve_capability_engine_or_422(
@@ -336,6 +349,7 @@ def generate_all_shots(project_id: str, req: GenerateAllShotsReq, db: Session = 
                 override_id=None if req.engine in {"", "auto", "comfyui"} else req.engine,
                 project_settings=proj.settings,
             )
+            merged_inputs = list(dict.fromkeys([*(sh.ref_asset_ids or []), *char_refs, *pack_ref_ids]))[:6]
             params = {
                 **(cap_res["engine_spec"].get("default_params") or {}),
                 "shot_id": sh.id,
@@ -351,13 +365,17 @@ def generate_all_shots(project_id: str, req: GenerateAllShotsReq, db: Session = 
                 "target_timeline_frames": sh.duration_frames,
                 "seed": seed,
                 "camera": sh.camera or {},
+                "character_ref": bool(char_refs or pack_ref_ids),
+                "character_ref_asset_ids": char_refs,
+                "reference_pack_ids": pack_ids,
+                **({"lora_name": lora_lock} if lora_lock else {}),
                 "engine_spec": cap_res["engine_spec"],
             }
             job = JobModel(
                 project_id=project_id,
                 kind=req.capability,
                 input_digest=canonical_sha256(params),
-                input_assets=list(dict.fromkeys([*(sh.ref_asset_ids or []), *char_refs]))[:6],
+                input_assets=merged_inputs,
                 model_ids=cap_res["model_ids"],
                 seed=seed,
                 params=params,

@@ -131,7 +131,7 @@ def smart_reframe_video(
         ffmpeg, "-y", "-i", str(src_video),
         "-vf", vf,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-        *(["-c:a", "copy"] if has_audio else ["-an"]),
+        *(["-c:a", "aac", "-b:a", "192k"] if has_audio else ["-an"]),
         "-movflags", "+faststart",
         str(out_video),
     ]
@@ -149,7 +149,7 @@ def smart_reframe_video(
     }
 
 
-def extract_audio_only(src_media: Path, out_audio: Path, fmt: str = "wav") -> dict[str, Any]:
+def extract_audio_only(src_media: Path, out_audio: Path, fmt: str = "wav", *, loudness_lufs: float | None = None) -> dict[str, Any]:
     """Export standalone audio master (.wav / .mp3) from video or timeline master (A16-12)."""
     ffmpeg = find_ffmpeg_binary("ffmpeg")
     if not ffmpeg:
@@ -157,11 +157,12 @@ def extract_audio_only(src_media: Path, out_audio: Path, fmt: str = "wav") -> di
     _, _, has_audio, dur = _probe_stream_meta(src_media)
     out_audio.parent.mkdir(parents=True, exist_ok=True)
     codec = ["-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2"] if fmt == "wav" else ["-c:a", "libmp3lame", "-b:a", "320k", "-ar", "48000"]
+    af_args = ["-af", f"loudnorm=I={max(-36.0, min(-5.0, float(loudness_lufs))):.1f}:TP=-1.5:LRA=11"] if (has_audio and loudness_lufs is not None) else []
     if has_audio:
-        cmd = [ffmpeg, "-y", "-i", str(src_media), "-vn", *codec, str(out_audio)]
+        cmd = [ffmpeg, "-y", "-i", str(src_media), "-vn", *af_args, *codec, str(out_audio)]
     else:
         cmd = [ffmpeg, "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{dur:.2f}", *codec, str(out_audio)]
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if res.returncode != 0 or not out_audio.is_file():
         raise RuntimeError(f"独立音频导出失败：{res.stderr[-300:]}")
-    return {"status": "succeeded", "format": fmt, "bytes": out_audio.stat().st_size, "synthesized_silence": not has_audio}
+    return {"status": "succeeded", "format": fmt, "bytes": out_audio.stat().st_size, "synthesized_silence": not has_audio, **({"loudness_lufs": float(loudness_lufs)} if loudness_lufs is not None else {})}
