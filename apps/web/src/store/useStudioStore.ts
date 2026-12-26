@@ -153,6 +153,17 @@ function hydrateProjectMedia(p: ProjectRecord, _idx = 0): ProjectRecord {
   };
 }
 
+export interface StudioDrawerContext {
+  assetId?: string;
+  previewUrl?: string;
+  shotId?: string;
+  prompt?: string;
+  subMode?: string;
+  packIds?: string[];
+  promptPrefill?: string;
+  cameraPreset?: Record<string, unknown>;
+}
+
 interface StudioState {
   theme: ThemeMode;
   uiScale: UiScaleMode;
@@ -173,13 +184,7 @@ interface StudioState {
   sharedPlayheadFrame: number;
   studioDrawerOpen: boolean;
   studioDrawerTab: 'image' | 'video' | 'audio' | 'camera';
-  studioDrawerContext: {
-    assetId?: string;
-    previewUrl?: string;
-    shotId?: string;
-    prompt?: string;
-    subMode?: string;
-  } | null;
+  studioDrawerContext: StudioDrawerContext | null;
   copilotOpen: boolean;
   copilotInitialQuery: string;
   viralCampaign: {
@@ -213,7 +218,7 @@ interface StudioState {
   setSharedPlayheadFrame: (frame: number) => void;
   openStudioDrawer: (
     tab: 'image' | 'video' | 'audio' | 'camera',
-    ctx?: { assetId?: string; previewUrl?: string; shotId?: string; prompt?: string; subMode?: string } | null,
+    ctx?: StudioDrawerContext | null,
   ) => void;
   closeStudioDrawer: () => void;
   openCopilot: (query?: string) => void;

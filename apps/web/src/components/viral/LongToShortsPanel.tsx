@@ -20,6 +20,7 @@ import { useStudioStore } from '@/store/useStudioStore';
 
 export interface LongToShortsPanelProps {
   projectId: string;
+  initialAssetId?: string;
   libraryAssets: LibraryAsset[];
   backendOnline: boolean;
   onAssetUploaded?: (created: LibraryAsset) => void;
@@ -66,6 +67,7 @@ function formatScoreDisplay(score: number): string {
 
 export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
   projectId,
+  initialAssetId,
   libraryAssets,
   backendOnline,
   onAssetUploaded,
@@ -80,10 +82,13 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
   );
 
   const [selectedAssetId, setSelectedAssetId] = useState<string>(() => {
+    if (initialAssetId && videoAssets.some((a) => a.id === initialAssetId)) return initialAssetId;
+    if (initialAssetId) return initialAssetId;
     const projVideo = videoAssets.find((a) => a.project_id === projectId);
     return projVideo?.id || videoAssets[0]?.id || '';
   });
   const prevProjectIdRef = useRef<string>(projectId);
+  const lastAppliedInitialRef = useRef<string>(initialAssetId || '');
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
 
@@ -101,6 +106,18 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([]);
   const [createdProjects, setCreatedProjects] = useState<CreatedShortProject[]>([]);
 
+  // Sync explicit OOUX cross-page `initialAssetId` (e.g. from AssetLibrary right-click "智能切竖屏")
+  useEffect(() => {
+    const target = (initialAssetId || '').trim();
+    if (!target || target === lastAppliedInitialRef.current) return;
+    lastAppliedInitialRef.current = target;
+    setSelectedAssetId(target);
+    setClips([]);
+    setSelectedClipIds([]);
+    setCreatedProjects([]);
+    setAnalyzedAssetId('');
+  }, [initialAssetId]);
+
   // When bound project changes, sync selection to the newly bound project's video & clear stale clip state
   useEffect(() => {
     if (prevProjectIdRef.current !== projectId) {
@@ -109,13 +126,17 @@ export const LongToShortsPanel: React.FC<LongToShortsPanelProps> = ({
       setSelectedClipIds([]);
       setCreatedProjects([]);
       setAnalyzedAssetId('');
-      const projVideo = videoAssets.find((a) => a.project_id === projectId);
-      setSelectedAssetId(projVideo?.id || videoAssets[0]?.id || '');
+      if (initialAssetId && videoAssets.some((a) => a.id === initialAssetId)) {
+        setSelectedAssetId(initialAssetId);
+      } else {
+        const projVideo = videoAssets.find((a) => a.project_id === projectId);
+        setSelectedAssetId(projVideo?.id || videoAssets[0]?.id || '');
+      }
     } else if (!selectedAssetId && videoAssets.length > 0) {
       const projVideo = videoAssets.find((a) => a.project_id === projectId);
-      setSelectedAssetId(projVideo?.id || videoAssets[0]?.id || '');
+      setSelectedAssetId(initialAssetId || projVideo?.id || videoAssets[0]?.id || '');
     }
-  }, [projectId, videoAssets, selectedAssetId]);
+  }, [projectId, videoAssets, selectedAssetId, initialAssetId]);
 
   const effectiveAssetId = selectedAssetId || videoAssets[0]?.id || '';
 

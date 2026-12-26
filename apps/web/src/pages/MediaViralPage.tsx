@@ -319,6 +319,8 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
 
   // Wave 4 Element-Swap Remake state (preserve motion/camera, swap character/product/scene with consent)
   const [showElementSwapPanel, setShowElementSwapPanel] = useState(false);
+  const elementSwapSectionRef = useRef<HTMLElement | null>(null);
+  const [deepeningShotId, setDeepeningShotId] = useState<string | null>(null);
   const [swapTarget, setSwapTarget] = useState<'character' | 'product' | 'scene'>('character');
   const [swapTargetAssetId, setSwapTargetAssetId] = useState('');
   const [swapPrompt, setSwapPrompt] = useState('');
@@ -364,18 +366,37 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     [selectProject, setViralCampaign],
   );
 
-  // Sync incoming Home composer handoff params (`refUrl`, `brief`, `assetId`) whenever URL query changes
+  // Sync incoming Home composer & OOUX cross-page handoff params (`refUrl`, `brief`, `assetId`, `swapPackId`, `swapTarget`, `swapAssetId`)
   useEffect(() => {
     const qRefUrl = (searchParams.get('refUrl') || '').trim();
     const qBrief = (searchParams.get('brief') || '').trim();
     const qAssetId = (searchParams.get('assetId') || '').trim();
+    const qSwapPackId = (searchParams.get('swapPackId') || '').trim();
+    const qSwapTarget = (searchParams.get('swapTarget') || '').trim();
+    const qSwapAssetId = (searchParams.get('swapAssetId') || '').trim();
     if (qRefUrl) setRefUrl(qRefUrl);
     if (qBrief) {
       setUserStoryBrief(qBrief);
       setNewThemeOrProduct((prev) => prev || qBrief.slice(0, 60));
     }
     if (qAssetId) setSelectedRefAssetId(qAssetId);
-  }, [searchParams]);
+    if (qSwapPackId || qSwapTarget || qSwapAssetId) {
+      const normalizedTarget: 'character' | 'product' | 'scene' =
+        qSwapTarget === 'product' || qSwapTarget === 'scene' ? qSwapTarget : 'character';
+      setSwapTarget(normalizedTarget);
+      if (qSwapAssetId) {
+        setSwapTargetAssetId(qSwapAssetId);
+      } else if (qSwapPackId) {
+        const matchedPack = referencePacks.find((pk) => pk.id === qSwapPackId);
+        const fallbackAid = matchedPack?.ref_asset_ids?.[0];
+        if (fallbackAid) setSwapTargetAssetId(fallbackAid);
+      }
+      setShowElementSwapPanel(true);
+      window.setTimeout(() => {
+        elementSwapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+    }
+  }, [searchParams, referencePacks]);
 
   // Sync global activeProjectId -> selectedSourceProjectId so jumping from any specific project into /viral?view=shorts|breakdown|adapt never silently falls back to projects[0]
   useEffect(() => {
@@ -1112,15 +1133,17 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
     };
   })();
 
-  const handleDeepenCurrentShotL3 = async () => {
+  const handleDeepenCurrentShotL3 = async (overrideShotId?: string) => {
     if (!refId || !backendOnline) {
       setToast('请先完成至少一次参考视频拆解后再执行当前镜头深度深化', 'warning');
       return;
     }
+    const targetShotId = overrideShotId || (activePlayheadShot?.shot_id ? String(activePlayheadShot.shot_id) : '');
     setViralOpsBusy('deepen');
+    setDeepeningShotId(targetShotId || 'current');
     setViralOpsNotice(null);
     try {
-      const targetShotIds = activePlayheadShot?.shot_id ? [String(activePlayheadShot.shot_id)] : [];
+      const targetShotIds = targetShotId ? [targetShotId] : [];
       const res = await narralumeApi.deepenReferenceShots(refId, {
         shot_ids: targetShotIds,
         goal_profile: breakdownProfile,
@@ -1160,7 +1183,24 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
       setToast(`镜头深度深化失败：${m}`, 'error');
     } finally {
       setViralOpsBusy(null);
+      setDeepeningShotId(null);
     }
+  };
+
+  const handleElementSwapForShot = (
+    shotIndex: number,
+    shot: { shot_id: string; start_tick: number; end_tick: number; role?: string; note?: string },
+  ) => {
+    setSyncFrame(Number(shot.start_tick || 0));
+    setShowElementSwapPanel(true);
+    setSwapPrompt((prev) =>
+      prev.trim()
+        ? prev
+        : `针对第 ${shotIndex + 1} 镜（${shot.shot_id}）完整保留原片动作与运镜节奏，自然替换目标主体并匹配场景光影`,
+    );
+    window.setTimeout(() => {
+      elementSwapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
   };
 
   const handleBackfillForeshadow = async () => {
@@ -2060,217 +2100,450 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                 })}
               />
 
-              {/* Top Commercial Radar Control Bar — Targeted Niche/Keyword/Platform/Threshold Scouting */}
-              <div className="surface-card space-y-4 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
-                      <TrendingUp className="h-4 w-4 text-[var(--accent)]" />
-                      <span>定向爆款视频采集雷达</span>
-                    </div>
-                    <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                      先选题材赛道、关键词、平台与播放量门槛再精准采集，默认自动屏蔽体育/政治/新闻等无关杂讯，支持「先预览勾选再入库」。
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {searchCount > 0 && (
-                      <button
-                        type="button"
-                        data-testid="radar-cleanup-noise-btn"
-                        disabled={radarBusy}
-                        onClick={handleCleanupHistoricalNoise}
-                        className="flex items-center gap-1.5 rounded-full border border-[var(--warning)]/50 bg-[var(--warning)]/10 px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--warning)] disabled:opacity-50"
-                      >
-                        <span>一键清理无关新闻 ({searchCount})</span>
-                      </button>
-                    )}
-                    <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]">
-                      <Import className="h-3.5 w-3.5" />
-                      <span>导入 CSV/JSON</span>
-                      <input
-                        type="file"
-                        accept=".csv,.json"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) void handleBulkImportTrendsFile(f);
-                          e.currentTarget.value = '';
-                        }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowManualTrend((v) => !v)}
-                      className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+              {/* Compact Single-Row Radar Top Bar — 16:9 Viral Video Card Wall Leads Above the Fold */}
+              <div className="surface-card space-y-2.5 p-3.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <TrendingUp className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                    <select
+                      aria-label="题材赛道快选"
+                      value={collectNiche}
+                      onChange={(e) => setCollectNiche(e.target.value)}
+                      className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] outline-none focus:border-[var(--accent)]"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>手动录入</span>
-                    </button>
+                      {collectorNiches.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="relative min-w-[200px] flex-1">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+                    <input
+                      type="text"
+                      data-testid="radar-keywords-input"
+                      value={collectKeywords}
+                      onChange={(e) => setCollectKeywords(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !radarBusy) {
+                          e.preventDefault();
+                          void handleCollectLiveTrends(false);
+                        }
+                      }}
+                      placeholder="关键词搜索（如：悬疑短剧、科幻短片），留空按当前赛道采集…"
+                      className="w-full rounded-full border border-[var(--border)] bg-[var(--bg)] py-1.5 pl-8 pr-3 text-[12.5px] text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="radar-collect-btn"
+                    disabled={radarBusy}
+                    onClick={() => handleCollectLiveTrends(false)}
+                    className="btn-iris flex shrink-0 items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-medium disabled:opacity-60"
+                  >
+                    {radarBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Import className="h-3.5 w-3.5" />}
+                    <span>{radarBusy ? '采集中…' : '立即采集爆款'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="radar-preview-collect-btn"
+                    disabled={radarBusy}
+                    onClick={() => handleCollectLiveTrends(true)}
+                    className="flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-60"
+                  >
+                    {radarBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
+                    <span>预览挑选</span>
+                  </button>
+                  {searchCount > 0 && (
                     <button
                       type="button"
-                      data-testid="radar-preview-collect-btn"
+                      data-testid="radar-cleanup-noise-btn"
                       disabled={radarBusy}
-                      onClick={() => handleCollectLiveTrends(true)}
-                      className="flex items-center gap-1.5 rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2 text-[12.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-60"
+                      onClick={handleCleanupHistoricalNoise}
+                      className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--warning)]/50 bg-[var(--warning)]/10 px-3 py-1.5 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--warning)] disabled:opacity-50"
                     >
-                      {radarBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
-                      <span>先预览挑选</span>
+                      <span>清理新闻 ({searchCount})</span>
                     </button>
-                    <button
-                      type="button"
-                      data-testid="radar-collect-btn"
-                      disabled={radarBusy}
-                      onClick={() => handleCollectLiveTrends(false)}
-                      className="btn-iris flex items-center gap-1.5 rounded-full px-5 py-2 text-[12.5px] font-medium disabled:opacity-60"
-                    >
-                      {radarBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Import className="h-3.5 w-3.5" />}
-                      <span>{radarBusy ? '正在精准筛选采集…' : '按条件精准采集'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Targeted Collection Criteria Panel */}
-                <div data-testid="radar-targeted-criteria" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-3.5 text-[12px]">
-                  {/* Row 1: Niche Presets */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="shrink-0 font-medium text-[var(--text)]">题材赛道：</span>
-                    {collectorNiches.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        data-testid={`radar-niche-${n.id}`}
-                        title={n.description}
-                        onClick={() => setCollectNiche(n.id)}
-                        className={`rounded-full border px-3 py-1 transition ${
-                          collectNiche === n.id
-                            ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
-                        }`}
-                      >
-                        {n.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Row 2: Keywords + Platforms */}
-                  <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[1.2fr_1.4fr]">
-                    <div className="flex items-center gap-2">
-                      <span className="shrink-0 font-medium text-[var(--text)]">精准关键词：</span>
-                      <input
-                        type="text"
-                        data-testid="radar-keywords-input"
-                        value={collectKeywords}
-                        onChange={(e) => setCollectKeywords(e.target.value)}
-                        placeholder="输入关键词（如：悬疑短剧、科幻短片），留空按赛道抓取"
-                        className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="shrink-0 font-medium text-[var(--text)]">采集平台：</span>
-                      {[
-                        { id: 'YouTube', label: 'YouTube 爆款视频' },
-                        { id: 'Bilibili影视', label: 'B站影视榜' },
-                        { id: 'Bilibili', label: 'B站全站热门' },
-                        { id: 'Vimeo精选', label: 'Vimeo 导演短片' },
-                      ].map((pl) => {
-                        const on = collectPlatforms.includes(pl.id);
-                        return (
-                          <button
-                            key={pl.id}
-                            type="button"
-                            onClick={() =>
-                              setCollectPlatforms((prev) => (prev.includes(pl.id) ? prev.filter((x) => x !== pl.id) : [...prev, pl.id]))
-                            }
-                            className={`rounded-full border px-2.5 py-1 text-[11.5px] transition ${
-                              on
-                                ? 'border-[var(--accent)]/60 bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
-                                : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)]'
-                            }`}
-                          >
-                            {on ? '✓ ' : '+ '}
-                            {pl.label}
-                          </button>
-                        );
-                      })}
-                      <label className="ml-1 flex cursor-pointer items-center gap-1 text-[11px] text-[var(--muted)]" title="默认关闭，防止体育/政治/综合新闻混入爆款视频库">
-                        <input
-                          type="checkbox"
-                          checked={collectIncludeNews}
-                          onChange={(e) => setCollectIncludeNews(e.target.checked)}
-                          className="accent-[var(--accent)]"
-                        />
-                        <span>含 Google 综合热搜</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* Row 3: Views threshold + Duration + Noise filter */}
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] pt-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="flex items-center gap-1.5">
-                        <span className="text-[var(--muted)]">最低播放量：</span>
-                        <select
-                          data-testid="radar-min-views-select"
-                          value={collectMinViews}
-                          onChange={(e) => setCollectMinViews(Number(e.target.value))}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--text)]"
-                        >
-                          <option value={0}>不限</option>
-                          <option value={10000}>≥ 1 万播放</option>
-                          <option value={100000}>≥ 10 万播放</option>
-                          <option value={500000}>≥ 50 万播放</option>
-                          <option value={1000000}>≥ 100 万爆款</option>
-                        </select>
-                      </label>
-                      <label className="flex items-center gap-1.5">
-                        <span className="text-[var(--muted)]">视频时长：</span>
-                        <select
-                          data-testid="radar-duration-select"
-                          value={collectDurationBand}
-                          onChange={(e) => setCollectDurationBand(e.target.value as 'any' | 'short' | 'drama' | 'mid')}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--text)]"
-                        >
-                          <option value="any">不限时长</option>
-                          <option value="short">≤ 1 分钟（Shorts/短视频）</option>
-                          <option value="drama">1 ~ 6 分钟（短剧/预告片）</option>
-                          <option value="mid">5 ~ 25 分钟（中视频/微电影）</option>
-                        </select>
-                      </label>
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[var(--text)]">
-                        <input
-                          type="checkbox"
-                          checked={collectExcludeNoise}
-                          onChange={(e) => setCollectExcludeNoise(e.target.checked)}
-                          className="accent-[var(--accent)]"
-                        />
-                        <span>自动屏蔽无关新闻/体育/政治</span>
-                      </label>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11.5px] text-[var(--muted)]">追加屏蔽词：</span>
-                      <input
-                        type="text"
-                        value={collectExcludeCustom}
-                        onChange={(e) => setCollectExcludeCustom(e.target.value)}
-                        placeholder="如：解说, 直播回放, 测评"
-                        className="w-44 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
-                      />
-                    </div>
-                  </div>
-
-                  {lastFilterReport && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface)] px-3 py-1.5 text-[11.5px] text-[var(--muted)]">
-                      <span>
-                        本次定向筛选结果：命中 <strong className="text-[var(--text)]">{lastFilterReport.kept}</strong> 条精准视频 · 自动过滤{' '}
-                        <strong className="text-[var(--text)]">{lastFilterReport.dropped}</strong> 条不匹配项
-                        {lastFilterReport.noiseDropped > 0 ? `（含 ${lastFilterReport.noiseDropped} 条无关新闻/体育政治噪声）` : ''}
-                      </span>
-                      <button type="button" onClick={() => setLastFilterReport(null)} className="text-[11px] hover:text-[var(--text)]">
-                        关闭提示
-                      </button>
-                    </div>
                   )}
                 </div>
+
+                {/* Collapsible Advanced Criteria & Deep Analytics (Default Closed so Cards Appear First Screen!) */}
+                <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-3.5 py-2 text-[12px]">
+                  <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 text-[var(--muted)] hover:text-[var(--text)]">
+                    <span className="flex items-center gap-1.5 font-medium text-[var(--text)]">
+                      <Settings2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      <span>展开高级采集条件 / 数据分析</span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted)]">
+                      <span>平台 {collectPlatforms.length} 个</span>
+                      <span>·</span>
+                      <span>
+                        已分析 {String(cohortSummary?.denominator || candidates.length)} 条样本
+                      </span>
+                      <span>·</span>
+                      <span>跨平台趋势 / 高低分位 / CSV 导入</span>
+                    </span>
+                  </summary>
+
+                  <div className="mt-3 space-y-3 border-t border-[var(--border-subtle)] pt-3">
+                    {/* Targeted Collection Criteria Panel */}
+                    <div data-testid="radar-targeted-criteria" className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/70 p-3 text-[12px]">
+                      {/* Row 1: Niche Presets */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="shrink-0 font-medium text-[var(--text)]">题材赛道：</span>
+                        {collectorNiches.map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            data-testid={`radar-niche-${n.id}`}
+                            title={n.description}
+                            onClick={() => setCollectNiche(n.id)}
+                            className={`rounded-full border px-3 py-1 transition ${
+                              collectNiche === n.id
+                                ? 'border-[var(--accent)] bg-[var(--accent)] font-medium text-[var(--on-accent)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                            }`}
+                          >
+                            {n.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Row 2: Platforms + Import/Manual Tools */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="shrink-0 font-medium text-[var(--text)]">采集平台：</span>
+                          {[
+                            { id: 'YouTube', label: 'YouTube 爆款视频' },
+                            { id: 'Bilibili影视', label: 'B站影视榜' },
+                            { id: 'Bilibili', label: 'B站全站热门' },
+                            { id: 'Vimeo精选', label: 'Vimeo 导演短片' },
+                          ].map((pl) => {
+                            const on = collectPlatforms.includes(pl.id);
+                            return (
+                              <button
+                                key={pl.id}
+                                type="button"
+                                onClick={() =>
+                                  setCollectPlatforms((prev) => (prev.includes(pl.id) ? prev.filter((x) => x !== pl.id) : [...prev, pl.id]))
+                                }
+                                className={`rounded-full border px-2.5 py-1 text-[11.5px] transition ${
+                                  on
+                                    ? 'border-[var(--accent)]/60 bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)]'
+                                }`}
+                              >
+                                {on ? '✓ ' : '+ '}
+                                {pl.label}
+                              </button>
+                            );
+                          })}
+                          <label className="ml-1 flex cursor-pointer items-center gap-1 text-[11px] text-[var(--muted)]" title="默认关闭，防止体育/政治/综合新闻混入爆款视频库">
+                            <input
+                              type="checkbox"
+                              checked={collectIncludeNews}
+                              onChange={(e) => setCollectIncludeNews(e.target.checked)}
+                              className="accent-[var(--accent)]"
+                            />
+                            <span>含 Google 综合热搜</span>
+                          </label>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]">
+                            <Import className="h-3 w-3" />
+                            <span>导入 CSV/JSON</span>
+                            <input
+                              type="file"
+                              accept=".csv,.json"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleBulkImportTrendsFile(f);
+                                e.currentTarget.value = '';
+                              }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setShowManualTrend((v) => !v)}
+                            className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>手动录入</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Row 3: Views threshold + Duration + Noise filter */}
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] pt-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="flex items-center gap-1.5">
+                            <span className="text-[var(--muted)]">最低播放量：</span>
+                            <select
+                              data-testid="radar-min-views-select"
+                              value={collectMinViews}
+                              onChange={(e) => setCollectMinViews(Number(e.target.value))}
+                              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11.5px] text-[var(--text)]"
+                            >
+                              <option value={0}>不限</option>
+                              <option value={10000}>≥ 1 万播放</option>
+                              <option value={100000}>≥ 10 万播放</option>
+                              <option value={500000}>≥ 50 万播放</option>
+                              <option value={1000000}>≥ 100 万爆款</option>
+                            </select>
+                          </label>
+                          <label className="flex items-center gap-1.5">
+                            <span className="text-[var(--muted)]">视频时长：</span>
+                            <select
+                              data-testid="radar-duration-select"
+                              value={collectDurationBand}
+                              onChange={(e) => setCollectDurationBand(e.target.value as 'any' | 'short' | 'drama' | 'mid')}
+                              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11.5px] text-[var(--text)]"
+                            >
+                              <option value="any">不限时长</option>
+                              <option value="short">≤ 1 分钟（Shorts/短视频）</option>
+                              <option value="drama">1 ~ 6 分钟（短剧/预告片）</option>
+                              <option value="mid">5 ~ 25 分钟（中视频/微电影）</option>
+                            </select>
+                          </label>
+                          <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[var(--text)]">
+                            <input
+                              type="checkbox"
+                              checked={collectExcludeNoise}
+                              onChange={(e) => setCollectExcludeNoise(e.target.checked)}
+                              className="accent-[var(--accent)]"
+                            />
+                            <span>自动屏蔽无关新闻/体育/政治</span>
+                          </label>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11.5px] text-[var(--muted)]">追加屏蔽词：</span>
+                          <input
+                            type="text"
+                            value={collectExcludeCustom}
+                            onChange={(e) => setCollectExcludeCustom(e.target.value)}
+                            placeholder="如：解说, 直播回放, 测评"
+                            className="w-44 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
+                          />
+                        </div>
+                      </div>
+
+                      {showManualTrend && (
+                        <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--border-subtle)] pt-2.5 md:grid-cols-[1fr_180px_auto]">
+                          <input
+                            type="text"
+                            value={trendTitle}
+                            onChange={(e) => setTrendTitle(e.target.value)}
+                            placeholder="手动记一条你看到的爆款标题或题材（如：雨夜 3 秒反转悬疑短剧）"
+                            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12.5px]"
+                          />
+                          <input
+                            type="number"
+                            value={trendViews}
+                            onChange={(e) => setTrendViews(e.target.value)}
+                            placeholder="参考播放量（可选）"
+                            className="timecode rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12.5px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleImportTrend}
+                            className="btn-iris rounded-xl px-4 py-1.5 text-[12px] font-medium"
+                          >
+                            录入并分析
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Honest Cohort Analytics Bar + 3-Col Trend Analytics + AI Strategic Brief */}
+                    {cohortSummary && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-raised)]/70 px-3.5 py-2 text-[12px]">
+                        <div className="flex flex-wrap items-center gap-2 text-[var(--muted)]">
+                          <span className="font-medium text-[var(--text)]">
+                            已分析 {String(cohortSummary.denominator || candidates.length)} 条样本
+                          </span>
+                          <span>·</span>
+                          <span>{confidenceLabel(cohortSummary.confidence, cohortSummary.active_metric)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="radar-topic-suggest-btn"
+                          onClick={async () => {
+                            if (!backendOnline) {
+                              setToast('主控服务未连接，无法提炼选题建议', 'warning');
+                              return;
+                            }
+                            try {
+                              const s = await narralumeApi.getTopicSuggestions(targetMarket);
+                              setTopicSuggestions(s.suggestions || []);
+                              setToast(
+                                s.suggestions.length
+                                  ? `已基于 ${s.evidence_count} 条实测样本提炼选题建议`
+                                  : s.notice || '当前样本不足，请先采集更多爆款视频',
+                                s.suggestions.length ? 'success' : 'warning',
+                              );
+                            } catch (err) {
+                              setToast(`提炼高潜选题失败：${formatApiError(err)}`, 'error');
+                            }
+                          }}
+                          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                        >
+                          提炼高潜选题方向
+                        </button>
+                      </div>
+                    )}
+
+                    {trendAnalytics && (() => {
+                      const spreadList = (trendAnalytics.cross_platform_spread ?? trendAnalytics.cross_platform_topics) as Array<Record<string, unknown>> | undefined;
+                      const contrast = (trendAnalytics.hit_vs_flop_contrast as Record<string, unknown> | undefined) || {};
+                      const backtest = ((trendAnalytics.prediction_backtest ?? trendAnalytics.feedback_backtest) as Record<string, unknown> | undefined) || {};
+                      const contrastText =
+                        contrast.status === 'COMPUTED'
+                          ? `爆款均值 ${Number(contrast.hits_mean || 0).toLocaleString()} vs 尾部 ${Number(contrast.flops_mean || 0).toLocaleString()}（${contrast.hit_to_flop_ratio}×）`
+                          : String(contrast.reason || contrast.summary || '至少需 4 条含真实指标样本生成高低分位对照');
+                      const btCount = Number(backtest.observations_used ?? backtest.total_feedback_records ?? backtest.sample_count ?? 0);
+                      const aiBrief =
+                        trendAnalytics.ai_strategic_brief && typeof trendAnalytics.ai_strategic_brief === 'object'
+                          ? (trendAnalytics.ai_strategic_brief as Record<string, unknown>)
+                          : null;
+                      const aiWinningPatterns = Array.isArray(aiBrief?.winning_patterns) ? aiBrief.winning_patterns : [];
+                      const aiDramaPitches = Array.isArray(aiBrief?.next_drama_pitches) ? aiBrief.next_drama_pitches : [];
+                      const aiSummaryText = typeof aiBrief?.summary === 'string' ? aiBrief.summary.trim() : '';
+                      const aiRouteSource = String(trendAnalytics.ai_route_source || '');
+                      return (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 text-[11.5px] sm:grid-cols-3">
+                            <div>
+                              <div className="text-[var(--muted)]">跨平台爆款扩散</div>
+                              <div className="mt-0.5 font-semibold text-[var(--text)]">
+                                {Array.isArray(spreadList) && spreadList.length > 0
+                                  ? `监测到 ${spreadList.length} 个跨端扩散题材`
+                                  : '正在积累跨平台样本'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[var(--muted)]">爆款 vs 平庸对照组</div>
+                              <div className="mt-0.5 font-semibold text-[var(--text)]">{contrastText}</div>
+                            </div>
+                            <div>
+                              <div className="text-[var(--muted)]">历史回流校验样本</div>
+                              <div className="mt-0.5 font-semibold text-[var(--text)]">
+                                {btCount} 条真实发布回流
+                                {backtest.pearson_correlation != null ? ` · 相关性 r=${backtest.pearson_correlation}` : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          {aiBrief && (
+                            <div
+                              data-testid="radar-ai-strategic-brief"
+                              className="space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/25 p-3.5 text-[12px]"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
+                                  <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                                  <span>AI 热点商业分析师战略简报</span>
+                                </div>
+                                {aiRouteSource && (
+                                  <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[10.5px] text-[var(--muted)]">
+                                    {aiRouteSource === 'local_statistical_only' ? '本地统计分析' : `在线 AI 驱动 · ${aiRouteSource}`}
+                                  </span>
+                                )}
+                              </div>
+                              {aiSummaryText && <p className="leading-relaxed text-[var(--text)]">{aiSummaryText}</p>}
+                              {aiWinningPatterns.length > 0 && (
+                                <div className="space-y-1">
+                                  <div className="text-[11px] font-medium text-[var(--muted)]">高胜率爆款规律</div>
+                                  <ul className="list-disc space-y-1 pl-4 text-[11.5px] text-[var(--text)]">
+                                    {aiWinningPatterns.slice(0, 5).map((pat, pIdx) => {
+                                      const txt =
+                                        typeof pat === 'string'
+                                          ? pat
+                                          : typeof pat === 'object' && pat
+                                            ? String(
+                                                (pat as Record<string, unknown>).pattern ||
+                                                  (pat as Record<string, unknown>).title ||
+                                                  (pat as Record<string, unknown>).summary ||
+                                                  (pat as Record<string, unknown>).description ||
+                                                  JSON.stringify(pat),
+                                              )
+                                            : String(pat);
+                                      return <li key={pIdx}>{txt}</li>;
+                                    })}
+                                  </ul>
+                                </div>
+                              )}
+                              {aiDramaPitches.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <div className="text-[11px] font-medium text-[var(--muted)]">推荐立即开拍的原创选题</div>
+                                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                                    {aiDramaPitches.slice(0, 4).map((pitch, pIdx) => {
+                                      const pObj = typeof pitch === 'object' && pitch ? (pitch as Record<string, unknown>) : null;
+                                      const pTitle = pObj
+                                        ? String(pObj.title || pObj.name || pObj.pitch || `爆款选题 #${pIdx + 1}`)
+                                        : String(pitch).slice(0, 36);
+                                      const pDesc = pObj
+                                        ? String(pObj.logline || pObj.hook || pObj.reason || pObj.summary || '')
+                                        : String(pitch);
+                                      return (
+                                        <div
+                                          key={pIdx}
+                                          className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5"
+                                        >
+                                          <div>
+                                            <div className="font-semibold text-[var(--text)]">{pTitle}</div>
+                                            {pDesc && pDesc !== pTitle && (
+                                              <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{pDesc}</p>
+                                            )}
+                                          </div>
+                                          <div className="flex justify-end">
+                                            <button
+                                              type="button"
+                                              onClick={async () => {
+                                                try {
+                                                  const created = await createProjectFromPrompt(
+                                                    `基于 AI 热点战略选题《${pTitle}》（${targetMarket}市场）创作高完播原创短剧：${pDesc}`,
+                                                    'guided',
+                                                  );
+                                                  setToast(`已用战略选题《${pTitle.slice(0, 16)}》立项`, 'success');
+                                                  navigate(`/projects/${created.id}/guided`);
+                                                } catch (err) {
+                                                  setToast(`战略选题立项失败：${formatApiError(err)}`, 'error');
+                                                }
+                                              }}
+                                              className="btn-iris rounded-full px-3 py-0.5 text-[11px] font-medium"
+                                            >
+                                              一键立项
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </details>
+
+                {lastFilterReport && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--bg)]/70 px-3 py-1.5 text-[11.5px] text-[var(--muted)]">
+                    <span>
+                      本次定向筛选结果：命中 <strong className="text-[var(--text)]">{lastFilterReport.kept}</strong> 条精准视频 · 自动过滤{' '}
+                      <strong className="text-[var(--text)]">{lastFilterReport.dropped}</strong> 条不匹配项
+                      {lastFilterReport.noiseDropped > 0 ? `（含 ${lastFilterReport.noiseDropped} 条无关新闻/体育政治噪声）` : ''}
+                    </span>
+                    <button type="button" onClick={() => setLastFilterReport(null)} className="text-[11px] hover:text-[var(--text)]">
+                      关闭提示
+                    </button>
+                  </div>
+                )}
 
                 {/* Preview-Before-Save Curated Picker */}
                 {previewRows.length > 0 && (
@@ -2382,280 +2655,6 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                   </div>
                 )}
 
-                {/* Market + Source Filter Row */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5 text-[12px]">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[var(--muted)]">关注地区：</span>
-                    {[
-                      ['CN', '国内'],
-                      ['US', '北美'],
-                      ['EU', '欧洲'],
-                      ['JP', '日本'],
-                      ['KR', '韩国'],
-                      ['SEA', '东南亚'],
-                    ].map(([code, lbl]) => (
-                      <button
-                        key={code}
-                        type="button"
-                        data-testid={`radar-market-${code}`}
-                        onClick={() => setTargetMarket(code)}
-                        className={`rounded-full border px-3 py-1 font-medium transition ${
-                          targetMarket === code
-                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={trendSort}
-                      onChange={(e) => setTrendSort(e.target.value as 'recent' | 'views_desc' | 'likes_desc')}
-                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
-                    >
-                      <option value="recent">按最新收录</option>
-                      <option value="views_desc">按播放量最高</option>
-                      <option value="likes_desc">按点赞量最高</option>
-                    </select>
-                    <select
-                      value={trendRange}
-                      onChange={(e) => setTrendRange(e.target.value as '' | '24h' | '7d' | '30d')}
-                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] text-[var(--text)]"
-                    >
-                      <option value="">全部时间</option>
-                      <option value="24h">近 24 小时</option>
-                      <option value="7d">近 7 天</option>
-                      <option value="30d">近 30 天</option>
-                    </select>
-                    <div className="flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] p-0.5 text-[11.5px]">
-                      {(
-                        [
-                          { id: 'all', label: `全部 ${candidates.length}` },
-                          { id: 'video', label: `视频榜 ${videoCount}` },
-                          { id: 'search', label: `热搜事件 ${searchCount}` },
-                          { id: 'saved', label: `已收藏 ${savedCount}` },
-                        ] as const
-                      ).map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setTrendSourceFilter(f.id)}
-                          className={`rounded-full px-2.5 py-1 font-medium transition ${
-                            trendSourceFilter === f.id
-                              ? 'bg-[var(--surface)] text-[var(--text)] shadow-2xs'
-                              : 'text-[var(--muted)] hover:text-[var(--text)]'
-                          }`}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Collapsible Manual Trend Entry */}
-                {showManualTrend && (
-                  <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 md:grid-cols-[1fr_180px_auto]">
-                    <input
-                      type="text"
-                      value={trendTitle}
-                      onChange={(e) => setTrendTitle(e.target.value)}
-                      placeholder="手动记一条你看到的爆款标题或题材（如：雨夜 3 秒反转悬疑短剧）"
-                      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[13px]"
-                    />
-                    <input
-                      type="number"
-                      value={trendViews}
-                      onChange={(e) => setTrendViews(e.target.value)}
-                      placeholder="参考播放量（可选）"
-                      className="timecode rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[13px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleImportTrend}
-                      className="btn-iris rounded-xl px-4 py-2 text-[12.5px] font-medium"
-                    >
-                      录入并分析
-                    </button>
-                  </div>
-                )}
-
-                {/* Honest Cohort Analytics Bar (Plain Chinese, zero raw error codes) */}
-                {cohortSummary && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-raised)]/70 px-3.5 py-2.5 text-[12px]">
-                    <div className="flex flex-wrap items-center gap-2 text-[var(--muted)]">
-                      <span className="font-medium text-[var(--text)]">
-                        已分析 {String(cohortSummary.denominator || candidates.length)} 条样本
-                      </span>
-                      <span>·</span>
-                      <span>{confidenceLabel(cohortSummary.confidence, cohortSummary.active_metric)}</span>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="radar-topic-suggest-btn"
-                      onClick={async () => {
-                        if (!backendOnline) {
-                          setToast('主控服务未连接，无法提炼选题建议', 'warning');
-                          return;
-                        }
-                        try {
-                          const s = await narralumeApi.getTopicSuggestions(targetMarket);
-                          setTopicSuggestions(s.suggestions || []);
-                          setToast(
-                            s.suggestions.length
-                              ? `已基于 ${s.evidence_count} 条实测样本提炼选题建议`
-                              : s.notice || '当前样本不足，请先采集更多爆款视频',
-                            s.suggestions.length ? 'success' : 'warning',
-                          );
-                        } catch (err) {
-                          setToast(`提炼高潜选题失败：${formatApiError(err)}`, 'error');
-                        }
-                      }}
-                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
-                    >
-                      提炼高潜选题方向
-                    </button>
-                  </div>
-                )}
-
-                {trendAnalytics && (() => {
-                  const spreadList = (trendAnalytics.cross_platform_spread ?? trendAnalytics.cross_platform_topics) as Array<Record<string, unknown>> | undefined;
-                  const contrast = (trendAnalytics.hit_vs_flop_contrast as Record<string, unknown> | undefined) || {};
-                  const backtest = ((trendAnalytics.prediction_backtest ?? trendAnalytics.feedback_backtest) as Record<string, unknown> | undefined) || {};
-                  const contrastText =
-                    contrast.status === 'COMPUTED'
-                      ? `爆款均值 ${Number(contrast.hits_mean || 0).toLocaleString()} vs 尾部 ${Number(contrast.flops_mean || 0).toLocaleString()}（${contrast.hit_to_flop_ratio}×）`
-                      : String(contrast.reason || contrast.summary || '至少需 4 条含真实指标样本生成高低分位对照');
-                  const btCount = Number(backtest.observations_used ?? backtest.total_feedback_records ?? backtest.sample_count ?? 0);
-                  const aiBrief =
-                    trendAnalytics.ai_strategic_brief && typeof trendAnalytics.ai_strategic_brief === 'object'
-                      ? (trendAnalytics.ai_strategic_brief as Record<string, unknown>)
-                      : null;
-                  const aiWinningPatterns = Array.isArray(aiBrief?.winning_patterns) ? aiBrief.winning_patterns : [];
-                  const aiDramaPitches = Array.isArray(aiBrief?.next_drama_pitches) ? aiBrief.next_drama_pitches : [];
-                  const aiSummaryText = typeof aiBrief?.summary === 'string' ? aiBrief.summary.trim() : '';
-                  const aiRouteSource = String(trendAnalytics.ai_route_source || '');
-                  return (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3 text-[11.5px] sm:grid-cols-3">
-                        <div>
-                          <div className="text-[var(--muted)]">跨平台爆款扩散</div>
-                          <div className="mt-0.5 font-semibold text-[var(--text)]">
-                            {Array.isArray(spreadList) && spreadList.length > 0
-                              ? `监测到 ${spreadList.length} 个跨端扩散题材`
-                              : '正在积累跨平台样本'}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[var(--muted)]">爆款 vs 平庸对照组</div>
-                          <div className="mt-0.5 font-semibold text-[var(--text)]">{contrastText}</div>
-                        </div>
-                        <div>
-                          <div className="text-[var(--muted)]">历史回流校验样本</div>
-                          <div className="mt-0.5 font-semibold text-[var(--text)]">
-                            {btCount} 条真实发布回流
-                            {backtest.pearson_correlation != null ? ` · 相关性 r=${backtest.pearson_correlation}` : ''}
-                          </div>
-                        </div>
-                      </div>
-
-                      {aiBrief && (
-                        <div
-                          data-testid="radar-ai-strategic-brief"
-                          className="space-y-2.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/25 p-3.5 text-[12px]"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
-                              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-                              <span>AI 热点商业分析师战略简报</span>
-                            </div>
-                            {aiRouteSource && (
-                              <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[10.5px] text-[var(--muted)]">
-                                {aiRouteSource === 'local_statistical_only' ? '本地统计分析' : `在线 AI 驱动 · ${aiRouteSource}`}
-                              </span>
-                            )}
-                          </div>
-                          {aiSummaryText && <p className="leading-relaxed text-[var(--text)]">{aiSummaryText}</p>}
-                          {aiWinningPatterns.length > 0 && (
-                            <div className="space-y-1">
-                              <div className="text-[11px] font-medium text-[var(--muted)]">高胜率爆款规律</div>
-                              <ul className="list-disc space-y-1 pl-4 text-[11.5px] text-[var(--text)]">
-                                {aiWinningPatterns.slice(0, 5).map((pat, pIdx) => {
-                                  const txt =
-                                    typeof pat === 'string'
-                                      ? pat
-                                      : typeof pat === 'object' && pat
-                                        ? String(
-                                            (pat as Record<string, unknown>).pattern ||
-                                              (pat as Record<string, unknown>).title ||
-                                              (pat as Record<string, unknown>).summary ||
-                                              (pat as Record<string, unknown>).description ||
-                                              JSON.stringify(pat),
-                                          )
-                                        : String(pat);
-                                  return <li key={pIdx}>{txt}</li>;
-                                })}
-                              </ul>
-                            </div>
-                          )}
-                          {aiDramaPitches.length > 0 && (
-                            <div className="space-y-1.5">
-                              <div className="text-[11px] font-medium text-[var(--muted)]">推荐立即开拍的原创选题</div>
-                              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                                {aiDramaPitches.slice(0, 4).map((pitch, pIdx) => {
-                                  const pObj = typeof pitch === 'object' && pitch ? (pitch as Record<string, unknown>) : null;
-                                  const pTitle = pObj
-                                    ? String(pObj.title || pObj.name || pObj.pitch || `爆款选题 #${pIdx + 1}`)
-                                    : String(pitch).slice(0, 36);
-                                  const pDesc = pObj
-                                    ? String(pObj.logline || pObj.hook || pObj.reason || pObj.summary || '')
-                                    : String(pitch);
-                                  return (
-                                    <div
-                                      key={pIdx}
-                                      className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5"
-                                    >
-                                      <div>
-                                        <div className="font-semibold text-[var(--text)]">{pTitle}</div>
-                                        {pDesc && pDesc !== pTitle && (
-                                          <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{pDesc}</p>
-                                        )}
-                                      </div>
-                                      <div className="flex justify-end">
-                                        <button
-                                          type="button"
-                                          onClick={async () => {
-                                            try {
-                                              const created = await createProjectFromPrompt(
-                                                `基于 AI 热点战略选题《${pTitle}》（${targetMarket}市场）创作高完播原创短剧：${pDesc}`,
-                                                'guided',
-                                              );
-                                              setToast(`已用战略选题《${pTitle.slice(0, 16)}》立项`, 'success');
-                                              navigate(`/projects/${created.id}/guided`);
-                                            } catch (err) {
-                                              setToast(`战略选题立项失败：${formatApiError(err)}`, 'error');
-                                            }
-                                          }}
-                                          className="btn-iris rounded-full px-3 py-0.5 text-[11px] font-medium"
-                                        >
-                                          一键立项
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
                 {topicSuggestions.length > 0 && (
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                     {topicSuggestions.map((ts, idx) => (
@@ -2690,6 +2689,79 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     ))}
                   </div>
                 )}
+
+                {/* Slim Market + Sort + Source Filter Strip Directly Above Video Wall */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[11.5px]">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[
+                      ['CN', '国内'],
+                      ['US', '北美'],
+                      ['EU', '欧洲'],
+                      ['JP', '日本'],
+                      ['KR', '韩国'],
+                      ['SEA', '东南亚'],
+                    ].map(([code, lbl]) => (
+                      <button
+                        key={code}
+                        type="button"
+                        data-testid={`radar-market-${code}`}
+                        onClick={() => setTargetMarket(code)}
+                        className={`rounded-full border px-2.5 py-0.5 font-medium transition ${
+                          targetMarket === code
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--border)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      value={trendSort}
+                      onChange={(e) => setTrendSort(e.target.value as 'recent' | 'views_desc' | 'likes_desc')}
+                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11.5px] text-[var(--text)]"
+                    >
+                      <option value="recent">最新收录</option>
+                      <option value="views_desc">播放最高</option>
+                      <option value="likes_desc">点赞最高</option>
+                    </select>
+                    <select
+                      value={trendRange}
+                      onChange={(e) => setTrendRange(e.target.value as '' | '24h' | '7d' | '30d')}
+                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11.5px] text-[var(--text)]"
+                    >
+                      <option value="">全部时间</option>
+                      <option value="24h">近 24 小时</option>
+                      <option value="7d">近 7 天</option>
+                      <option value="30d">近 30 天</option>
+                    </select>
+                    <div className="flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] p-0.5 text-[11px]">
+                      {(
+                        [
+                          { id: 'all', label: `全部 ${candidates.length}` },
+                          { id: 'video', label: `视频 ${videoCount}` },
+                          { id: 'search', label: `热搜 ${searchCount}` },
+                          { id: 'saved', label: `收藏 ${savedCount}` },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setTrendSourceFilter(f.id)}
+                          className={`rounded-full px-2 py-0.5 font-medium transition ${
+                            trendSourceFilter === f.id
+                              ? 'bg-[var(--surface)] text-[var(--text)] shadow-2xs'
+                              : 'text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Visual Cinema Trend Cards Grid */}
@@ -2953,17 +3025,60 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
               })}
             />
 
-            {/* Compact Analysis Coverage, Goal Profile & Authorized Series Governance Strip */}
+            {/* Primary Hero Above the Fold: Dual-Video Sync Breakdown & OOUX Shot Logsheet */}
+            <ViralBreakdownLogsheet
+              projectId={pid}
+              libraryAssets={libraryAssets}
+              selectedRefAssetId={selectedRefAssetId}
+              refKeyframeUrl={refKeyframeUrl}
+              sourcePreviewUrl={sourceProject?.shots?.[0]?.preview_url || sourceProject?.cover_url}
+              refUrl={refUrl}
+              refPermission={refPermission}
+              autoDownloadUrl={autoDownloadUrl}
+              syncFrame={syncFrame}
+              refId={refId}
+              analyzedRefIds={analyzedRefIds}
+              refRevision={refRevision}
+              analysisData={analysisData}
+              recipeTraits={sanitizedRecipeTraits}
+              recipeConflicts={sanitizedRecipeConflicts}
+              videoMd={sanitizedVideoMd}
+              busy={breakdownBusy}
+              deepeningShotId={deepeningShotId}
+              onSelectRefAsset={(id) => {
+                setSelectedRefAssetId(id);
+                if (id) setRefKeyframeUrl(`/api/v1/assets/${id}/content`);
+              }}
+              onAssetUploaded={(created: VisualPickerAsset) => {
+                const lib = created as unknown as LibraryAsset;
+                setLibraryAssets((prev) => [lib, ...prev.filter((x) => x.id !== lib.id)]);
+                setUploadedAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                setSelectedRefAssetId(created.id);
+                setRefKeyframeUrl(`/api/v1/assets/${created.id}/content`);
+              }}
+              onRefUrlChange={setRefUrl}
+              onPermissionChange={setRefPermission}
+              onAutoDownloadChange={setAutoDownloadUrl}
+              onSyncFrameChange={setSyncFrame}
+              onAnalyze={handleAnalyzeReference}
+              onShotCommand={handleRefShotCommand}
+              onFuseReferences={handleFuseReferences}
+              onProceedAdapt={() => setTab('adapt')}
+              onDeepenShot={(_idx, shot) => void handleDeepenCurrentShotL3(shot.shot_id)}
+              onElementSwapShot={(idx, shot) => handleElementSwapForShot(idx, shot)}
+            />
+
+            {/* Compact Breakdown Governance Toolbar (Moved Below Logsheet) */}
             <section
               data-testid="viral-breakdown-governance-bar"
-              className="surface-card space-y-3 p-4 text-[12px]"
+              className="surface-card space-y-2.5 p-3.5 text-[12px]"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     data-testid="viral-analysis-coverage-badge"
                     title={coverageInfo.detail}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                       coverageInfo.tier === 'L3'
                         ? 'border-[var(--success)]/45 bg-[var(--success)]/12 text-[var(--success)]'
                         : coverageInfo.tier === 'L2'
@@ -2980,28 +3095,27 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                             : 'bg-[var(--muted-dim)]'
                       }`}
                     />
-                    <span>拆解覆盖：{coverageInfo.label}</span>
+                    <span>覆盖：{coverageInfo.label}</span>
                   </span>
                   {coverageInfo.reaExecuted && (
-                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                      智能视觉预检已完成
+                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
+                      视觉预检完成
                     </span>
                   )}
-                  <label className="flex items-center gap-1.5">
-                    <span className="text-[var(--muted)]">拆解目标：</span>
-                    <select
-                      data-testid="viral-goal-profile-select"
-                      value={breakdownProfile}
-                      onChange={(e) => setBreakdownProfile(e.target.value as ReferenceBreakdownProfileKey)}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text)]"
-                    >
-                      {(Object.keys(GOAL_PROFILE_META) as ReferenceBreakdownProfileKey[]).map((key) => (
-                        <option key={key} value={key}>
-                          {GOAL_PROFILE_META[key].label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <select
+                    aria-label="拆解目标"
+                    data-testid="viral-goal-profile-select"
+                    title={GOAL_PROFILE_META[breakdownProfile].desc}
+                    value={breakdownProfile}
+                    onChange={(e) => setBreakdownProfile(e.target.value as ReferenceBreakdownProfileKey)}
+                    className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--text)]"
+                  >
+                    {(Object.keys(GOAL_PROFILE_META) as ReferenceBreakdownProfileKey[]).map((key) => (
+                      <option key={key} value={key}>
+                        {GOAL_PROFILE_META[key].label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -3012,17 +3126,17 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                     onClick={() => void handleDeepenCurrentShotL3()}
                     title={
                       !refId
-                        ? '请先在下方导入并完成至少一次参考视频拆解后再深化单镜语义'
+                        ? '请先在上方导入并完成至少一次参考视频拆解后再深化单镜语义'
                         : viralOpsBusy !== null
                           ? '当前拆解任务进行中，请稍候'
                           : activePlayheadShot?.shot_id
                             ? `对当前镜头（${activePlayheadShot.shot_id}）补充深度视觉语义解析`
                             : '深化当前镜头深度视觉语义'
                     }
-                    className="btn-iris flex items-center gap-1 rounded-full px-3 py-1 text-[11.5px] font-medium disabled:opacity-45"
+                    className="btn-iris flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium disabled:opacity-45"
                   >
                     {viralOpsBusy === 'deepen' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-                    <span>增量深化当前镜头语义</span>
+                    <span>深化当前镜</span>
                   </button>
                   <button
                     type="button"
@@ -3036,10 +3150,10 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                           : '按关键词在前序已拆解镜头中检索道具与视觉伏笔'
                     }
                     onClick={() => setShowForeshadowPanel((v) => !v)}
-                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
+                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                   >
                     <Search className="h-3 w-3" />
-                    <span>跨集视觉伏笔回查</span>
+                    <span>伏笔回查</span>
                   </button>
                   <button
                     type="button"
@@ -3053,10 +3167,20 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                           : '将辅助算力机完成的对白转写与字幕提取结果同步写入配方'
                     }
                     onClick={() => void handleSyncRecipeAuxResults()}
-                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
+                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-45"
                   >
                     {viralOpsBusy === 'sync_aux' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-                    <span>同步异步配音/字幕结果到配方</span>
+                    <span>同步配音/字幕</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="viral-series-ingest-toggle-btn"
+                    onClick={() => setShowSeriesIngestPanel((v) => !v)}
+                    className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                  >
+                    {showSeriesIngestPanel ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                    <FolderPlus className="h-3 w-3" />
+                    <span>整剧导入 ({analyzedRefIds.length})</span>
                   </button>
                   <button
                     type="button"
@@ -3070,25 +3194,13 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                           : '撤回该参考素材授权并阻断后续拆解与翻拍派发'
                     }
                     onClick={() => void handleRevokeReferenceAuthorization()}
-                    className="flex items-center gap-1 rounded-full border border-[var(--error)]/55 bg-[var(--error)]/12 px-3 py-1 text-[11.5px] font-medium text-[var(--error)] hover:bg-[var(--error)]/20 disabled:border-[var(--border)] disabled:bg-[var(--surface-raised)] disabled:text-[var(--muted)] disabled:opacity-75"
+                    className="flex items-center gap-1 rounded-full border border-[var(--error)]/55 bg-[var(--error)]/12 px-2.5 py-1 text-[11px] font-medium text-[var(--error)] hover:bg-[var(--error)]/20 disabled:border-[var(--border)] disabled:bg-[var(--surface-raised)] disabled:text-[var(--muted)] disabled:opacity-75"
                   >
                     {viralOpsBusy === 'revoke' ? <Loader2 className="h-3 w-3 animate-spin" /> : <ShieldOff className="h-3 w-3" />}
-                    <span>撤回参考授权</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="viral-series-ingest-toggle-btn"
-                    onClick={() => setShowSeriesIngestPanel((v) => !v)}
-                    className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3 py-1 text-[11.5px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
-                  >
-                    {showSeriesIngestPanel ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-                    <FolderPlus className="h-3 w-3" />
-                    <span>整剧授权参考导入 ({analyzedRefIds.length})</span>
+                    <span>撤回授权</span>
                   </button>
                 </div>
               </div>
-
-              <div className="text-[11.5px] text-[var(--muted)]">{GOAL_PROFILE_META[breakdownProfile].desc}</div>
 
               {viralOpsNotice && (
                 <div
@@ -3311,8 +3423,9 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
               )}
             </section>
 
-            {/* Collapsible Element-Swap Remake Card (Preserve Motion/Camera · Swap Character/Product/Scene) */}
+            {/* On-Demand Element-Swap Remake Card (Below Logsheet; Auto-Expands & Scrolls on Shot Action!) */}
             <section
+              ref={elementSwapSectionRef}
               data-testid="viral-element-swap-card"
               className="surface-card overflow-hidden text-[12px]"
             >
@@ -3341,7 +3454,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                 <div className="space-y-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg)]/55 p-4">
                   {!refId && (
                     <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-[11.5px] text-[var(--text)]">
-                      提示：请先在下方导入并完成至少一次参考视频拆解，绑定参考原片后即可一键派发元素替换式复刻。
+                      提示：请先在上方拉片台导入并完成至少一次参考视频拆解，绑定参考原片后即可一键派发元素替换式复刻。
                     </div>
                   )}
 
@@ -3597,45 +3710,6 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
                 </div>
               )}
             </section>
-
-            <ViralBreakdownLogsheet
-              projectId={pid}
-              libraryAssets={libraryAssets}
-              selectedRefAssetId={selectedRefAssetId}
-              refKeyframeUrl={refKeyframeUrl}
-              sourcePreviewUrl={sourceProject?.shots?.[0]?.preview_url || sourceProject?.cover_url}
-              refUrl={refUrl}
-              refPermission={refPermission}
-              autoDownloadUrl={autoDownloadUrl}
-              syncFrame={syncFrame}
-              refId={refId}
-              analyzedRefIds={analyzedRefIds}
-              refRevision={refRevision}
-              analysisData={analysisData}
-              recipeTraits={sanitizedRecipeTraits}
-              recipeConflicts={sanitizedRecipeConflicts}
-              videoMd={sanitizedVideoMd}
-              busy={breakdownBusy}
-              onSelectRefAsset={(id) => {
-                setSelectedRefAssetId(id);
-                if (id) setRefKeyframeUrl(`/api/v1/assets/${id}/content`);
-              }}
-              onAssetUploaded={(created: VisualPickerAsset) => {
-                const lib = created as unknown as LibraryAsset;
-                setLibraryAssets((prev) => [lib, ...prev.filter((x) => x.id !== lib.id)]);
-                setUploadedAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
-                setSelectedRefAssetId(created.id);
-                setRefKeyframeUrl(`/api/v1/assets/${created.id}/content`);
-              }}
-              onRefUrlChange={setRefUrl}
-              onPermissionChange={setRefPermission}
-              onAutoDownloadChange={setAutoDownloadUrl}
-              onSyncFrameChange={setSyncFrame}
-              onAnalyze={handleAnalyzeReference}
-              onShotCommand={handleRefShotCommand}
-              onFuseReferences={handleFuseReferences}
-              onProceedAdapt={() => setTab('adapt')}
-            />
           </div>
         )}
 
@@ -3644,6 +3718,7 @@ export const MediaViralPage: React.FC<MediaViralPageProps> = ({ zoneMode = 'asse
         {tab === 'shorts' && (
           <LongToShortsPanel
             projectId={pid}
+            initialAssetId={selectedRefAssetId || undefined}
             libraryAssets={libraryAssets}
             backendOnline={backendOnline}
             onAssetUploaded={(created) => {

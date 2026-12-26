@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
+import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import {
   ArrowRight,
+  AtSign,
   BookOpen,
   Camera,
   Check,
@@ -10,7 +12,9 @@ import {
   Copy,
   ExternalLink,
   GitCompareArrows,
+  GripVertical,
   History,
+  Image as ImageIcon,
   Lock,
   Maximize2,
   MoreHorizontal,
@@ -30,6 +34,7 @@ import {
   User,
   Volume2,
   VolumeX,
+  Wand2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -38,17 +43,18 @@ import { AppShell } from '@/components/AppShell';
 import { AssetMentionInput } from '@/components/AssetMentionInput';
 import { BeforeAfterCompare } from '@/components/BeforeAfterCompare';
 import { FlowingNMark } from '@/components/BrandLogo';
+import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
-import { MediaCreationDrawer } from '@/components/MediaCreationDrawer';
 import { MediaPreview } from '@/components/MediaPreview';
+import { StudioDropdownMenu, StudioSlider } from '@/components/StudioControls';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
-import { useStudioStore } from '@/store/useStudioStore';
-import type { DirectorMessage, RealTakeItem } from '@/lib/types';
+import { isBackendProjectId, useStudioStore } from '@/store/useStudioStore';
+import type { DirectorMessage, RealTakeItem, ShotItem } from '@/lib/types';
 
 interface TakeCandidate {
   id: string;
@@ -85,6 +91,195 @@ function sanitizeDirectorText(raw?: string | null): string {
     .trim();
 }
 
+function extractAssetIdFromPreviewUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const m = url.match(/\/api\/v1\/assets\/([^/?#]+)/i);
+  if (!m || !m[1]) return undefined;
+  try {
+    return decodeURIComponent(m[1]).trim() || undefined;
+  } catch {
+    return m[1].trim() || undefined;
+  }
+}
+
+function isMediaUrlVideo(url?: string | null, mime?: string | null): boolean {
+  const m = (mime || '').toLowerCase().trim();
+  if (m.startsWith('video/')) return true;
+  if (m.startsWith('image/')) return false;
+  const u = (url || '').trim();
+  if (/\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(u)) return true;
+  if (/\.(png|jpe?g|webp|gif|bmp|avif|svg)(\?.*)?$/i.test(u)) return false;
+  return false;
+}
+
+const DraggableAssistedShotCard: React.FC<{
+  shot: ShotItem;
+  idx: number;
+  active: boolean;
+  isSampling: boolean;
+  onSelect: () => void;
+  onToggleLock: () => void;
+  onSingleGenerate: () => void;
+  onOpenRefine: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onDropReorder: (fromId: string, toId: string) => void;
+}> = ({
+  shot,
+  idx,
+  active,
+  isSampling,
+  onSelect,
+  onToggleLock,
+  onSingleGenerate,
+  onOpenRefine,
+  onDuplicate,
+  onDelete,
+  onDropReorder,
+}) => {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const cleanDrag = draggable({
+      element: el,
+      getInitialData: () => ({ kind: 'assisted-shot', shotId: shot.id }),
+    });
+    const cleanDrop = dropTargetForElements({
+      element: el,
+      onDragEnter: () => setDragOver(true),
+      onDragLeave: () => setDragOver(false),
+      onDrop: ({ source }) => {
+        setDragOver(false);
+        if (source.data.kind === 'assisted-shot') {
+          const fromId = String(source.data.shotId || '');
+          if (fromId && fromId !== shot.id) {
+            onDropReorder(fromId, shot.id);
+          }
+        }
+      },
+    });
+    return () => {
+      cleanDrag();
+      cleanDrop();
+    };
+  }, [shot.id, onDropReorder]);
+
+  return (
+    <div
+      ref={cardRef}
+      title="点击切换监看 · 拖拽卡片调整镜头排序"
+      className={`group relative aspect-[16/10] w-[124px] shrink-0 cursor-grab overflow-hidden rounded-xl border bg-[#0E0E0D] transition-all active:cursor-grabbing lg:w-full ${
+        dragOver
+          ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]'
+          : active
+            ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/45 shadow-md'
+            : isSampling
+              ? 'border-emerald-400/70 ring-1 ring-emerald-400/40'
+              : 'border-[var(--border-subtle)] opacity-85 hover:opacity-100'
+      }`}
+    >
+      <button type="button" onClick={onSelect} className="h-full w-full">
+        <MediaPreview
+          compact
+          src={shot.preview_url}
+          alt={shot.title}
+          className="h-full w-full object-cover"
+        />
+      </button>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 via-black/20 to-transparent px-2 pb-1.5 pt-4 text-[10px] text-white">
+        <div className="flex items-center justify-between gap-1">
+          <span className="truncate font-medium">{shot.title}</span>
+          <span className="timecode shrink-0 text-[9.5px] text-white/75">
+            {((shot.duration_frames || 72) / 24).toFixed(1)}s
+          </span>
+        </div>
+      </div>
+      <span className="timecode pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded bg-black/72 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-sm">
+        <GripVertical className="h-2.5 w-2.5 opacity-60" />
+        {String(idx + 1).padStart(2, '0')}
+        {isSampling ? ' · 采样中' : ''}
+      </span>
+      <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
+        {shot.locked && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleLock();
+            }}
+            title="已锁定 · 点击解锁"
+            className="rounded-full bg-white p-1 text-[#111110] backdrop-blur-sm"
+          >
+            <Lock className="h-2.5 w-2.5" />
+          </button>
+        )}
+        <StudioDropdownMenu
+          align="end"
+          side="bottom"
+          contentClassName="w-[208px]"
+          items={[
+            {
+              id: 'lock',
+              label: shot.locked ? '解锁镜头' : '锁定镜头',
+              desc: shot.locked ? '允许 AI 导演与重拍修改此镜' : '防止后续批量生成或提案误改',
+              icon: shot.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />,
+              onSelect: onToggleLock,
+            },
+            {
+              id: 'retake',
+              label: '单镜试拍生成',
+              desc: '仅重跑本镜画面，不干扰其他镜头',
+              icon: <Sparkles className="h-3.5 w-3.5" />,
+              disabled: shot.locked,
+              onSelect: onSingleGenerate,
+            },
+            {
+              id: 'refine',
+              label: '精修 / 局部改图',
+              desc: '打开媒体工坊对本镜进行精修或运镜',
+              icon: <Wand2 className="h-3.5 w-3.5" />,
+              onSelect: onOpenRefine,
+            },
+            {
+              id: 'duplicate',
+              label: '复制镜头',
+              desc: '按本镜描述复制一镜追加到末尾',
+              icon: <Copy className="h-3.5 w-3.5" />,
+              onSelect: onDuplicate,
+            },
+            {
+              id: 'delete',
+              label: '删除镜头',
+              desc: shot.locked ? '请先解锁后再删除' : '从当前镜头序列中移除该镜',
+              icon: <Trash2 className="h-3.5 w-3.5" />,
+              danger: true,
+              disabled: shot.locked,
+              separatorBefore: true,
+              onSelect: onDelete,
+            },
+          ]}
+          trigger={
+            <button
+              type="button"
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`镜头 ${idx + 1} 快捷菜单`}
+              title="镜头快捷操作"
+              className={`rounded-full bg-black/68 p-1 text-white/90 backdrop-blur-sm transition-opacity hover:bg-[var(--accent)] hover:text-[var(--on-accent)] ${
+                active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+              }`}
+            >
+              <MoreHorizontal className="h-3 w-3" />
+            </button>
+          }
+        />
+      </div>
+    </div>
+  );
+};
+
 export const AssistedPage: React.FC = () => {
   const navigate = useNavigate();
   const { projectId } = useParams<{ projectId?: string }>();
@@ -103,7 +298,9 @@ export const AssistedPage: React.FC = () => {
     rollbackProjectRevision,
     updateShot,
     addShot,
+    reorderShots,
     submitShotGenerate,
+    openStudioDrawer,
     activeShotId,
     setActiveShotId,
     sharedPlayheadFrame,
@@ -127,7 +324,6 @@ export const AssistedPage: React.FC = () => {
   const [quickEditOpen, setQuickEditOpen] = useState(false);
   const [takesOpen, setTakesOpen] = useState(false);
   const [takesCompareMode, setTakesCompareMode] = useState(false);
-  const [studioDrawerOpen, setStudioDrawerOpen] = useState(false);
   const [cloudFlowOpen, setCloudFlowOpen] = useState(false);
   const [cloudFlowBusy, setCloudFlowBusy] = useState(false);
   const [flowHandoff, setFlowHandoff] = useState<Record<string, unknown> | null>(null);
@@ -147,34 +343,6 @@ export const AssistedPage: React.FC = () => {
   const [agentSessions, setAgentSessions] = useState<Array<{ id: string; mode: string; message_count: number; messages?: unknown[]; created_at: string }>>([]);
   const [agentAuditLogs, setAgentAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [showAuditLogs, setShowAuditLogs] = useState(false);
-  const [monitorMoreOpen, setMonitorMoreOpen] = useState(false);
-  const [chatMenuOpen, setChatMenuOpen] = useState(false);
-  const monitorMoreRef = useRef<HTMLDivElement | null>(null);
-  const chatMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!monitorMoreOpen && !chatMenuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (monitorMoreOpen && monitorMoreRef.current && !monitorMoreRef.current.contains(e.target as Node)) {
-        setMonitorMoreOpen(false);
-      }
-      if (chatMenuOpen && chatMenuRef.current && !chatMenuRef.current.contains(e.target as Node)) {
-        setChatMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMonitorMoreOpen(false);
-        setChatMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [monitorMoreOpen, chatMenuOpen]);
 
   useEffect(() => {
     if (projectId) selectProject(projectId);
@@ -501,6 +669,81 @@ export const AssistedPage: React.FC = () => {
         : [];
   const activeTakeId = activeShot ? selectedTakesByShot[activeShot.id] || shotTakes[0]?.id : '';
   const activeTake = shotTakes.find((t) => t.id === activeTakeId) || shotTakes[0];
+  const matchedRealTake = realTakes.find((t) => t.id === activeTake?.id);
+  const activeShotPreviewUrl = activeTake?.preview_url || activeShot?.preview_url || undefined;
+  const activeShotAssetId =
+    matchedRealTake?.output_asset_ids?.[0] ||
+    (activeShot?.asset_id && !activeShot.asset_id.startsWith('placeholder') ? activeShot.asset_id : undefined) ||
+    extractAssetIdFromPreviewUrl(activeShotPreviewUrl);
+  const isActiveShotVideo = isMediaUrlVideo(activeShotPreviewUrl, activeTake?.mime);
+
+  const openMediaStudioForShot = (shot?: ShotItem, subMode?: string) => {
+    const target = shot || activeShot;
+    if (target?.id) setActiveShotId(target.id);
+    const pUrl = target?.id === activeShot?.id ? activeShotPreviewUrl : target?.preview_url || undefined;
+    const aid =
+      target?.id === activeShot?.id
+        ? activeShotAssetId
+        : (target?.asset_id && !target.asset_id.startsWith('placeholder') ? target.asset_id : undefined) ||
+          extractAssetIdFromPreviewUrl(pUrl);
+    const vid = isMediaUrlVideo(pUrl, target?.id === activeShot?.id ? activeTake?.mime : undefined);
+    openStudioDrawer(vid ? 'video' : 'image', {
+      shotId: target?.id,
+      assetId: aid,
+      previewUrl: pUrl,
+      subMode,
+      promptPrefill: target?.prompt,
+    });
+  };
+
+  const handleReorderShots = (fromId: string, toId: string) => {
+    const ids = shots.map((s) => s.id);
+    const fi = ids.indexOf(fromId);
+    const ti = ids.indexOf(toId);
+    if (fi < 0 || ti < 0 || fi === ti) return;
+    const next = [...ids];
+    const [moved] = next.splice(fi, 1);
+    next.splice(ti, 0, moved);
+    void reorderShots(project.id, next);
+  };
+
+  const handleDeleteShot = async (shot: ShotItem) => {
+    if (shot.locked) {
+      setToast('当前镜头已锁定受保护，请先解锁后再删除', 'warning');
+      return;
+    }
+    const remaining = shots.filter((s) => s.id !== shot.id);
+    useStudioStore.setState((s) => ({
+      projects: s.projects.map((p) => (p.id === project.id ? { ...p, shots: remaining } : p)),
+    }));
+    if (activeShot?.id === shot.id) {
+      setSelectedShotIdx((prev) => Math.max(0, Math.min(prev, Math.max(0, remaining.length - 1))));
+      setActiveShotId(remaining[0]?.id ?? null);
+    }
+    if (backendOnline && isBackendProjectId(project.id)) {
+      try {
+        const res = await narralumeApi.projectCommand(project.id, {
+          expected_revision: project.current_revision,
+          command: 'delete_shot',
+          payload: { shot_id: shot.id },
+        });
+        if (res?.project) {
+          useStudioStore.setState((s) => ({
+            projects: s.projects.map((p) =>
+              p.id === project.id
+                ? { ...p, current_revision: res.revision?.id || res.project.current_revision, shots: res.project.shots ?? remaining }
+                : p,
+            ),
+          }));
+        }
+      } catch (err) {
+        setToast(`删除镜头同步失败：${formatApiError(err)}`, 'error');
+        void selectProject(project.id);
+        return;
+      }
+    }
+    setToast(`已删除镜头「${shot.title}」`, 'success');
+  };
 
   const jumpToShot = (idx: number) => {
     setSelectedShotIdx(idx);
@@ -771,52 +1014,33 @@ export const AssistedPage: React.FC = () => {
               const active = idx === safeIdx;
               const isSampling = livePreview.shotId === shot.id && Boolean(livePreview.activeJobId);
               return (
-                <div
+                <DraggableAssistedShotCard
                   key={shot.id}
-                  className={`group relative aspect-[16/10] w-[124px] shrink-0 overflow-hidden rounded-xl border bg-[#0E0E0D] transition-all lg:w-full ${
-                    active
-                      ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/45 shadow-md'
-                      : isSampling
-                        ? 'border-emerald-400/70 ring-1 ring-emerald-400/40'
-                        : 'border-[var(--border-subtle)] opacity-85 hover:opacity-100'
-                  }`}
-                >
-                  <button type="button" onClick={() => jumpToShot(idx)} className="h-full w-full">
-                    <MediaPreview
-                      compact
-                      src={shot.preview_url}
-                      alt={shot.title}
-                      className="h-full w-full object-cover"
-                    />
-                  </button>
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 via-black/20 to-transparent px-2 pb-1.5 pt-4 text-[10px] text-white">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="truncate font-medium">{shot.title}</span>
-                      <span className="timecode shrink-0 text-[9.5px] text-white/75">
-                        {((shot.duration_frames || 72) / 24).toFixed(1)}s
-                      </span>
-                    </div>
-                  </div>
-                  <span className="timecode pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/72 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-sm">
-                    {String(idx + 1).padStart(2, '0')}
-                    {isSampling ? ' · 采样中' : ''}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateShot(project.id, shot.id, { locked: !shot.locked });
-                      setToast(shot.locked ? `已解锁镜头 ${idx + 1}` : `已锁定镜头 ${idx + 1}，防止误改`);
-                    }}
-                    title={shot.locked ? '点击解锁' : '点击锁定防误改'}
-                    className={`absolute right-1.5 top-1.5 rounded-full p-1 backdrop-blur-sm transition-opacity ${
-                      shot.locked
-                        ? 'bg-white text-[#111110] opacity-100'
-                        : 'bg-black/62 text-white/80 opacity-0 group-hover:opacity-100 hover:bg-black/85'
-                    }`}
-                  >
-                    {shot.locked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
-                  </button>
-                </div>
+                  shot={shot}
+                  idx={idx}
+                  active={active}
+                  isSampling={isSampling}
+                  onSelect={() => jumpToShot(idx)}
+                  onToggleLock={() => {
+                    updateShot(project.id, shot.id, { locked: !shot.locked });
+                    setToast(shot.locked ? `已解锁镜头 ${idx + 1}` : `已锁定镜头 ${idx + 1}，防止误改`);
+                  }}
+                  onSingleGenerate={() => {
+                    jumpToShot(idx);
+                    void submitShotGenerate(project.id, shot.id);
+                  }}
+                  onOpenRefine={() => {
+                    jumpToShot(idx);
+                    const vid = isMediaUrlVideo(shot.preview_url);
+                    openMediaStudioForShot(shot, shot.preview_url ? (vid ? 'video_edit' : 'image_edit') : undefined);
+                  }}
+                  onDuplicate={() => {
+                    void addShot(project.id, `${shot.title} (副本)`, shot.prompt);
+                    setToast(`已复制镜头「${shot.title}」`, 'success');
+                  }}
+                  onDelete={() => void handleDeleteShot(shot)}
+                  onDropReorder={handleReorderShots}
+                />
               );
             })}
             <button
@@ -945,14 +1169,14 @@ export const AssistedPage: React.FC = () => {
                 <span data-testid="ai-playhead-tc" className="timecode shrink-0 text-[11.5px]">
                   {formatShortDuration(playheadFrame)} / {formatShortDuration(totalFrames)}
                 </span>
-                <input
-                  type="range"
+                <StudioSlider
+                  value={playheadFrame}
                   min={0}
                   max={totalFrames}
-                  value={playheadFrame}
-                  onChange={(e) => setPlayheadFrame(Number(e.target.value))}
-                  aria-label="AI 辅助序列播放进度条"
-                  className="h-1.5 min-w-[80px] flex-1 cursor-pointer accent-[var(--accent)]"
+                  step={1}
+                  ariaLabel="AI 辅助序列播放进度条"
+                  className="min-w-[80px] flex-1"
+                  onValueChange={(val) => setPlayheadFrame(Math.round(val))}
                 />
                 <button
                   type="button"
@@ -1025,59 +1249,52 @@ export const AssistedPage: React.FC = () => {
                 <button
                   type="button"
                   data-testid="ai-open-media-studio-btn"
-                  onClick={() => setStudioDrawerOpen(true)}
+                  onClick={() => openMediaStudioForShot(activeShot)}
                   className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text)] transition hover:border-[var(--accent)]"
                 >
                   <SlidersHorizontal className="h-3 w-3" />
                   <span>精修与运镜</span>
                 </button>
 
-                <div ref={monitorMoreRef} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setMonitorMoreOpen((v) => !v)}
-                    aria-label="更多镜头操作"
-                    title="末帧续写、锁定镜头与云端订阅出片"
-                    className={`flex h-7 w-7 items-center justify-center rounded-full border transition ${
-                      monitorMoreOpen
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
-                        : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    <MoreHorizontal className="h-3.5 w-3.5" />
-                  </button>
-                  {monitorMoreOpen && activeShot && (
-                    <div className="absolute bottom-full right-0 z-40 mb-1.5 w-[180px] space-y-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[12px] text-[var(--text)] shadow-xl">
-                      <button
-                        type="button"
-                        disabled={activeShot.locked}
-                        onClick={() => {
-                          setMonitorMoreOpen(false);
+                {activeShot && (
+                  <StudioDropdownMenu
+                    align="end"
+                    side="top"
+                    testId="ai-monitor-more-menu"
+                    contentClassName="w-[214px]"
+                    items={[
+                      {
+                        id: 'extend',
+                        label: '末帧续写延长',
+                        desc: activeShot.locked
+                          ? '当前镜头已锁定'
+                          : !isActiveShotVideo || (!activeShotAssetId && !activeShotPreviewUrl)
+                            ? '请先生成动态视频后再执行末帧续写'
+                            : '衔接尾帧自然延长当前镜头',
+                        icon: <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />,
+                        disabled: activeShot.locked || !isActiveShotVideo || (!activeShotAssetId && !activeShotPreviewUrl),
+                        onSelect: () => {
                           void submitShotGenerate(project.id, activeShot.id, 'video.extend');
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--surface-raised)] disabled:opacity-40"
-                      >
-                        <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-                        <span>末帧续写延长</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMonitorMoreOpen(false);
+                        },
+                      },
+                      {
+                        id: 'lock',
+                        label: activeShot.locked ? '解锁当前镜头' : '锁定满意镜头',
+                        desc: activeShot.locked ? '恢复允许重拍与提案覆盖' : '保护当前镜头不被后续改动覆盖',
+                        icon: activeShot.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />,
+                        onSelect: () => {
                           updateShot(project.id, activeShot.id, { locked: !activeShot.locked });
                           setToast(activeShot.locked ? '已解除该镜头锁定' : '已锁定该满意镜头，后续改动不会覆盖');
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--surface-raised)]"
-                      >
-                        {activeShot.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                        <span>{activeShot.locked ? '解锁当前镜头' : '锁定满意镜头'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="ai-cloud-veo-btn"
-                        disabled={cloudFlowBusy}
-                        onClick={async () => {
-                          setMonitorMoreOpen(false);
+                        },
+                      },
+                      {
+                        id: 'cloud',
+                        label: cloudFlowBusy ? '准备通道中…' : '云端协作出片',
+                        desc: '直连或导出云端创作包回流本镜',
+                        icon: <Cloud className="h-3.5 w-3.5" />,
+                        disabled: cloudFlowBusy,
+                        separatorBefore: true,
+                        onSelect: () => {
                           setCloudFlowOpen(true);
                           setQuickEditOpen(false);
                           setTakesOpen(false);
@@ -1090,38 +1307,70 @@ export const AssistedPage: React.FC = () => {
                             return;
                           }
                           setCloudFlowBusy(true);
-                          try {
-                            const res = await narralumeApi.googleVeoGenerate({
-                              project_id: project.id,
-                              shot_id: activeShot.id,
-                              aspect_ratio: project.settings?.aspect || '16:9',
-                            });
-                            if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
-                              updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
-                              setToast('云端通道已生成成片并自动挂载至本镜头与时间线！');
-                              setCloudFlowOpen(false);
-                            } else if (res.flow_handoff && typeof res.flow_handoff === 'object') {
-                              setFlowHandoff(res.flow_handoff as Record<string, unknown>);
-                              setToast('已生成云端创作包，可直接使用订阅积分生成并回传');
+                          void (async () => {
+                            try {
+                              const res = await narralumeApi.googleVeoGenerate({
+                                project_id: project.id,
+                                shot_id: activeShot.id,
+                                aspect_ratio: project.settings?.aspect || '16:9',
+                              });
+                              if (res.status === 'SUCCEEDED' && typeof res.preview_url === 'string') {
+                                updateShot(project.id, activeShot.id, { preview_url: res.preview_url, status: 'ready' });
+                                setToast('云端通道已生成成片并自动挂载至本镜头与时间线！');
+                                setCloudFlowOpen(false);
+                              } else if (res.flow_handoff && typeof res.flow_handoff === 'object') {
+                                setFlowHandoff(res.flow_handoff as Record<string, unknown>);
+                                setToast('已生成云端创作包，可直接使用订阅积分生成并回传');
+                              }
+                            } catch (err) {
+                              const ho = await narralumeApi
+                                .googleFlowHandoff(project.id, activeShot.id, project.settings?.aspect || '16:9')
+                                .catch(() => null);
+                              if (ho) setFlowHandoff(ho);
+                              setToast(`云端直连提示：${formatApiError(err)}`);
+                            } finally {
+                              setCloudFlowBusy(false);
                             }
-                          } catch (err) {
-                            const ho = await narralumeApi.googleFlowHandoff(project.id, activeShot.id, project.settings?.aspect || '16:9').catch(() => null);
-                            if (ho) setFlowHandoff(ho);
-                            setToast(`云端直连提示：${formatApiError(err)}`);
-                          } finally {
-                            setCloudFlowBusy(false);
-                          }
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--surface-raised)] disabled:opacity-40"
+                          })();
+                        },
+                      },
+                    ]}
+                    trigger={
+                      <button
+                        type="button"
+                        aria-label="更多镜头操作"
+                        title="末帧续写、锁定镜头与云端协作出片"
+                        className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
                       >
-                        <Cloud className="h-3.5 w-3.5" />
-                        <span>{cloudFlowBusy ? '准备通道中…' : '云端协作出片'}</span>
+                        <MoreHorizontal className="h-3.5 w-3.5" />
                       </button>
-                    </div>
-                  )}
-                </div>
+                    }
+                  />
+                )}
               </div>
             </div>
+
+            {/* Object-Oriented Shot Contextual Action Strip (Directly below monitor, zero page leave!) */}
+            {activeShot && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+                <ContextualActionBar
+                  compact
+                  projectId={project.id}
+                  objectType={isActiveShotVideo ? 'video' : 'image'}
+                  assetId={activeShotAssetId}
+                  shotId={activeShot.id}
+                  previewUrl={activeShotPreviewUrl}
+                  mime={activeTake?.mime || undefined}
+                  prompt={activeShot.prompt}
+                  label={activeShot.title}
+                  onExtendShot={
+                    !activeShot.locked && isActiveShotVideo && (activeShotAssetId || activeShotPreviewUrl)
+                      ? () => void submitShotGenerate(project.id, activeShot.id, 'video.extend')
+                      : undefined
+                  }
+                />
+              </div>
+            )}
 
             {/* Inline Collapsible Drawers (Only Rendered When Actively Opened) */}
             {cloudFlowOpen && activeShot && (
@@ -1435,55 +1684,65 @@ export const AssistedPage: React.FC = () => {
                       <span>差异预览</span>
                     </button>
                     {backendOnline && (
-                      <div ref={chatMenuRef} className="relative">
-                        <button
-                          type="button"
-                          onClick={() => setChatMenuOpen((v) => !v)}
-                          aria-label="会话与素材整理菜单"
-                          className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                        >
-                          <MoreHorizontal className="h-3.5 w-3.5" />
-                        </button>
-                        {chatMenuOpen && (
-                          <div className="absolute right-0 top-full z-40 mt-1.5 w-[164px] space-y-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[11.5px] shadow-xl">
-                            <button
-                              type="button"
-                              data-testid="ai-new-session-btn"
-                              onClick={async () => {
-                                setChatMenuOpen(false);
+                      <StudioDropdownMenu
+                        align="end"
+                        side="bottom"
+                        testId="ai-chat-more-menu"
+                        contentClassName="w-[208px]"
+                        items={[
+                          {
+                            id: 'new-session',
+                            label: '+ 新建导演会话',
+                            desc: '开启干净上下文独立推演新方案',
+                            icon: <Plus className="h-3.5 w-3.5" />,
+                            badge: (
+                              <span className="timecode rounded-full bg-[var(--surface-raised)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                                {Math.max(1, agentSessions.length)}
+                              </span>
+                            ),
+                            onSelect: () => {
+                              void (async () => {
                                 try {
                                   const s = await narralumeApi.createAgentSession(project.id, 'assisted');
-                                  setAgentSessions((prev) => [{ id: s.id, mode: 'assisted', message_count: 0, messages: [], created_at: new Date().toISOString() }, ...prev]);
+                                  setAgentSessions((prev) => [
+                                    { id: s.id, mode: 'assisted', message_count: 0, messages: [], created_at: new Date().toISOString() },
+                                    ...prev,
+                                  ]);
                                   setActiveAgentSession(project.id, s.id, []);
                                   setToast(`已新建导演会话（共 ${agentSessions.length + 1} 个）`, 'success');
                                 } catch (err) {
                                   setToast(`新建导演会话失败：${formatApiError(err)}`, 'error');
                                 }
-                              }}
-                              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[var(--text)] hover:bg-[var(--surface-raised)]"
-                            >
-                              <span>+ 新建导演会话</span>
-                              <span className="timecode text-[10px] text-[var(--muted)]">{Math.max(1, agentSessions.length)}</span>
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="ai-auto-organize-btn"
-                              onClick={async () => {
-                                setChatMenuOpen(false);
+                              })();
+                            },
+                          },
+                          {
+                            id: 'auto-organize',
+                            label: '自动整理项目素材',
+                            desc: '按镜头与资产类型归档整理工程素材',
+                            icon: <Sparkles className="h-3.5 w-3.5" />,
+                            onSelect: () => {
+                              void (async () => {
                                 try {
                                   const res = await narralumeApi.agentAutoOrganize(project.id);
                                   setToast(`AI 导演已自动整理 ${res.organized_count} 项项目素材并归档`, 'success');
                                 } catch (err) {
                                   setToast(`自动整理素材失败：${formatApiError(err)}`, 'error');
                                 }
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text)] hover:bg-[var(--surface-raised)]"
-                            >
-                              <span>自动整理项目素材</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                              })();
+                            },
+                          },
+                        ]}
+                        trigger={
+                          <button
+                            type="button"
+                            aria-label="会话与素材整理菜单"
+                            className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                          >
+                            <MoreHorizontal className="h-3.5 w-3.5" />
+                          </button>
+                        }
+                      />
                     )}
                   </div>
                 </div>
@@ -1736,8 +1995,34 @@ export const AssistedPage: React.FC = () => {
                     <div className="text-[11.5px] text-[var(--muted)]">形象：{ch.appearance}</div>
                     <div className="text-[11.5px] text-[var(--muted)]">服装：{ch.costume}</div>
                     <div className="text-[11.5px] text-[var(--muted)]">音色：{ch.voice}</div>
-                    {(!ch.packType || ch.packType === 'character') && (
-                      <div className="pt-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mention = `@${ch.name} `;
+                          setChatInput((prev) => (prev.endsWith(mention) ? prev : `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${mention}`));
+                          setRightTab('chat');
+                          setToast(`已将 @${ch.name} 引用填入导演对话`, 'info');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                      >
+                        <AtSign className="h-3 w-3" />
+                        <span>@ 引用进导演对话</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openStudioDrawer('image', {
+                            shotId: activeShot?.id,
+                            promptPrefill: `角色定妆照：${ch.name}（${ch.role}），外观：${ch.appearance}，服装：${ch.costume}，电影棚拍半身肖像，干净中性背景，面部清晰且跨镜一致`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                      >
+                        <ImageIcon className="h-3 w-3" />
+                        <span>AI 生成定妆照</span>
+                      </button>
+                      {(!ch.packType || ch.packType === 'character') && (
                         <button
                           type="button"
                           onClick={async () => {
@@ -1752,12 +2037,12 @@ export const AssistedPage: React.FC = () => {
                               setToast(`专属模型训练提示：${formatApiError(err)}`);
                             }
                           }}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
+                          className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
                         >
                           训练角色专属身份模型
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 ))}
                 <div className="mt-auto space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3">
@@ -1871,19 +2156,7 @@ export const AssistedPage: React.FC = () => {
           </aside>
         </div>
 
-        {/* Wave 2 Commercial Image/Video Creation, Konva Mask & 3D Camera Studio Drawer */}
-        <MediaCreationDrawer
-          open={studioDrawerOpen}
-          onOpenChange={setStudioDrawerOpen}
-          projectId={project.id}
-          activeShot={activeShot}
-          onCameraApplied={(cam) => {
-            if (activeShot) {
-              updateShot(project.id, activeShot.id, { camera: { ...activeShot.camera, ...cam } });
-              setToast(`已将 3D 运镜（${cam.shot_size} · ${cam.movement} · ${cam.lens_mm}mm）绑定至当前镜头`);
-            }
-          }}
-        />
+        {/* Global MediaCreationDrawer in AppShell is invoked via openStudioDrawer */}
 
         {/* Before / After Diff Preview Modal wired to /agent/plans/{id}/preview */}
         <Dialog.Root open={diffOpen} onOpenChange={setDiffOpen}>
@@ -2180,7 +2453,7 @@ export const AssistedPage: React.FC = () => {
             }
             setToast('当前无运行中的镜头生成任务', 'info');
           }}
-          onOpenSettings={() => setStudioDrawerOpen(true)}
+          onOpenSettings={() => openMediaStudioForShot(activeShot)}
           onRetryJob={(jid) => {
             narralumeApi
               .retryJob(jid)

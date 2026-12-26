@@ -28,6 +28,7 @@ import { ContextualActionBar } from './ContextualActionBar';
 import { DigitalHumanPanel } from './DigitalHumanPanel';
 import { LayerDecomposePanel } from './LayerDecomposePanel';
 import { MediaPreview } from './MediaPreview';
+import { StudioSlider } from './StudioControls';
 import { StudioPrevisTools, type Camera3DConfig, type CropBoxPayload } from './StudioPrevisTools';
 import { VisualAssetPicker, formatFriendlyAssetName, type VisualPickerAsset } from './VisualAssetPicker';
 import { VoiceDictationButton } from './VoiceDictationButton';
@@ -161,6 +162,17 @@ function extractJobErrorMessage(job: Record<string, unknown>): string {
     }
   }
   return '任务执行失败，请检查算力机状态或输入素材后重试';
+}
+
+function extractAssetIdFromUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const match = url.match(/\/api\/v1\/assets\/([^/?#]+)/);
+  if (!match || !match[1]) return undefined;
+  try {
+    return decodeURIComponent(match[1]).trim() || undefined;
+  } catch {
+    return match[1].trim() || undefined;
+  }
 }
 
 function extractJobOutputAssetId(job: Record<string, unknown>): string | undefined {
@@ -347,13 +359,42 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       setMaskAssetId(null);
       setMotionRanking([]);
       setInlineError(null);
+      setSelectedPackIds([]);
+      setFirstFrameId('');
+      setLastFrameId('');
       return;
     }
     setInlineError(null);
     setAspect(projectAspect || '16:9');
     if (initialTab) setStudioTab(initialTab);
     const sub = studioDrawerContext?.subMode || initialSubMode;
-    const ctxAid = studioDrawerContext?.assetId;
+    const ctxAid = studioDrawerContext?.assetId || extractAssetIdFromUrl(studioDrawerContext?.previewUrl);
+
+    if (Array.isArray(studioDrawerContext?.packIds) && studioDrawerContext.packIds.length > 0) {
+      const validPacks = studioDrawerContext.packIds.filter((id) => typeof id === 'string' && id.trim().length > 0);
+      setSelectedPackIds(validPacks);
+    } else {
+      setSelectedPackIds([]);
+    }
+    if (!ctxAid) {
+      setFirstFrameId('');
+      setLastFrameId('');
+    }
+
+    if (studioDrawerContext?.cameraPreset && typeof studioDrawerContext.cameraPreset === 'object') {
+      const cp = studioDrawerContext.cameraPreset;
+      const validSizes = new Set(['wide', 'medium', 'closeup', 'overhead', 'fpv']);
+      const validDofs = new Set(['shallow', 'medium', 'deep']);
+      setCameraConfig((prev) => ({
+        ...prev,
+        ...(typeof cp.shot_size === 'string' && validSizes.has(cp.shot_size) ? { shot_size: cp.shot_size } : {}),
+        ...(typeof cp.movement === 'string' && cp.movement.trim() ? { movement: cp.movement.trim() } : {}),
+        ...(typeof cp.lens_mm === 'number' && cp.lens_mm > 0 ? { lens_mm: cp.lens_mm } : {}),
+        ...(typeof cp.dof === 'string' && validDofs.has(cp.dof) ? { dof: cp.dof as 'shallow' | 'medium' | 'deep' } : {}),
+        ...(typeof cp.speed === 'number' && cp.speed >= 0.3 && cp.speed <= 2.0 ? { speed: cp.speed } : {}),
+      }));
+    }
+
     if (sub || ctxAid) {
       if (sub === 'image_layers' || sub === 'layers' || sub === 'decompose_layers' || sub === 'layer_decompose') {
         setStudioTab('image');
@@ -375,6 +416,10 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       } else if (sub === 'video_enhance' || sub === 'enhance_video' || sub === 'video_upscale') {
         setStudioTab('video');
         setVideoMode('enhance');
+      } else if (sub === 'extend') {
+        setStudioTab('video');
+        setVideoMode('edit');
+        setVideoEditOp('retake_range');
       } else if (sub === 'video_edit' || sub === 'extract_frame') {
         setStudioTab('video');
         setVideoMode('edit');
@@ -394,7 +439,13 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       if (ctxAid) {
         const matched = projectAssets.find((a) => String(a.id) === ctxAid);
         const mime = String(matched?.mime || '');
-        if (sub?.startsWith('image') || sub === 'layers' || sub === 'decompose_layers' || sub === 'layer_decompose' || initialTab === 'image') {
+        if (sub === 'digital_human' || sub === 'video_digital_human' || sub === 'talking_head') {
+          if (mime.startsWith('audio/')) {
+            setLipAudioAssetId(ctxAid);
+          } else {
+            setSourceImageAssetId(ctxAid);
+          }
+        } else if (sub?.startsWith('image') || sub === 'layers' || sub === 'decompose_layers' || sub === 'layer_decompose' || initialTab === 'image') {
           setSourceImageAssetId(ctxAid);
         } else if (
           sub === 'video_edit' ||
@@ -415,18 +466,14 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
           } else {
             setLipAudioAssetId(ctxAid);
           }
-        } else if (initialTab === 'video') {
+        } else if (sub === 'video' || initialTab === 'video') {
           if (mime.startsWith('video/')) {
             setSourceVideoAssetId(ctxAid);
           } else if (mime.startsWith('audio/')) {
             setLipAudioAssetId(ctxAid);
           } else {
-            if (sub === 'digital_human' || sub === 'video_digital_human' || sub === 'talking_head') {
-              setSourceImageAssetId(ctxAid);
-            } else {
-              setVideoMode('generate');
-              setFirstFrameId(ctxAid);
-            }
+            setVideoMode('generate');
+            setFirstFrameId(ctxAid);
           }
         } else {
           setSourceVideoAssetId(ctxAid);
@@ -441,7 +488,9 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
     if (!open) return;
     const isStandaloneRoute =
       typeof window !== 'undefined' && !window.location.pathname.startsWith('/projects/');
-    if (studioDrawerContext?.prompt !== undefined) {
+    if (studioDrawerContext?.promptPrefill && studioDrawerContext.promptPrefill.trim()) {
+      setPrompt(studioDrawerContext.promptPrefill);
+    } else if (studioDrawerContext?.prompt !== undefined) {
       setPrompt(studioDrawerContext.prompt);
     } else if (studioDrawerContext?.shotId && activeShot) {
       setPrompt(activeShot.prompt || '');
@@ -464,7 +513,7 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
       setRefPacks(pks.items || []);
       const aItems = asts.items || [];
       setProjectAssets(aItems);
-      const ctxAid = studioDrawerContext?.assetId;
+      const ctxAid = studioDrawerContext?.assetId || extractAssetIdFromUrl(studioDrawerContext?.previewUrl);
       const ctxAsset = ctxAid ? aItems.find((a) => String(a.id) === ctxAid) : undefined;
       const ctxMime = String(ctxAsset?.mime || '');
       const isAudioCtx =
@@ -1877,19 +1926,31 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       <div className="text-[11px] text-[var(--success)]">已绑定局部涂抹选区（未涂抹区域自动保持原图不变）</div>
                     )}
                     {imageAssets.length > 1 && (
-                      <div className="space-y-1.5 pt-1">
-                        <div className="text-[11.5px] text-[var(--muted)]">可选：同时多选其他图片批量套用本次编辑（已选 {batchImageIds.length} 张）</div>
-                        <VisualAssetPicker
-                          assets={imageAssets as unknown as VisualPickerAsset[]}
-                          selectedIds={batchImageIds}
-                          onChange={setBatchImageIds}
-                          mode="multiple"
-                          filterMime="image/"
-                          compact
-                          maxItems={8}
-                          allowUpload={false}
-                        />
-                      </div>
+                      <details className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/65 px-3 py-2">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[11.5px] font-medium text-[var(--muted)] hover:text-[var(--text)] [&::-webkit-details-marker]:hidden">
+                          <span className="flex items-center gap-1.5">
+                            <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
+                            <span>多图批量套用（可选：同时应用本次编辑到其他图片）</span>
+                          </span>
+                          {batchImageIds.length > 0 && (
+                            <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent)]">
+                              已选 {batchImageIds.length} 张
+                            </span>
+                          )}
+                        </summary>
+                        <div className="mt-2.5">
+                          <VisualAssetPicker
+                            assets={imageAssets as unknown as VisualPickerAsset[]}
+                            selectedIds={batchImageIds}
+                            onChange={setBatchImageIds}
+                            mode="multiple"
+                            filterMime="image/"
+                            compact
+                            maxItems={8}
+                            allowUpload={false}
+                          />
+                        </div>
+                      </details>
                     )}
                     {editTurnHistory.length > 0 && (
                       <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2 text-[11px] text-[var(--muted)]">
@@ -2080,52 +2141,28 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                       </label>
                     </div>
 
-                    {/* Visual First-Frame & Optional Last-Frame Pickers */}
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
-                        <div className="text-[12px] font-medium text-[var(--text)]">首帧参考图（选填，留空则纯文生视频）</div>
-                        <VisualAssetPicker
-                          assets={imageAssets as unknown as VisualPickerAsset[]}
-                          selectedIds={firstFrameId ? [firstFrameId] : []}
-                          onChange={(ids) => setFirstFrameId(ids[0] || '')}
-                          mode="single"
-                          filterMime="image/"
-                          compact
-                          maxItems={6}
-                          projectId={projectId}
-                          allowUpload
-                          allowClear
-                          clearLabel="纯文生视频"
-                          uploadLabel="上传首帧图"
-                          emptyHint="上传首帧参考图以图生视频"
-                          onUploaded={(created) => {
-                            setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
-                            setFirstFrameId(created.id);
-                          }}
-                        />
-                      </div>
-                      <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
-                        <div className="text-[12px] font-medium text-[var(--text)]">尾帧画面锚点（选填，用于精准收尾过渡）</div>
-                        <VisualAssetPicker
-                          assets={imageAssets as unknown as VisualPickerAsset[]}
-                          selectedIds={lastFrameId ? [lastFrameId] : []}
-                          onChange={(ids) => setLastFrameId(ids[0] || '')}
-                          mode="single"
-                          filterMime="image/"
-                          compact
-                          maxItems={6}
-                          projectId={projectId}
-                          allowUpload
-                          allowClear
-                          clearLabel="自由发挥收尾"
-                          uploadLabel="上传尾帧图"
-                          emptyHint="可选上传结束帧画面"
-                          onUploaded={(created) => {
-                            setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
-                            setLastFrameId(created.id);
-                          }}
-                        />
-                      </div>
+                    {/* Visual First-Frame Picker (Clean First Screen) */}
+                    <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3">
+                      <div className="text-[12px] font-medium text-[var(--text)]">首帧参考图（选填，留空则纯文生视频）</div>
+                      <VisualAssetPicker
+                        assets={imageAssets as unknown as VisualPickerAsset[]}
+                        selectedIds={firstFrameId ? [firstFrameId] : []}
+                        onChange={(ids) => setFirstFrameId(ids[0] || '')}
+                        mode="single"
+                        filterMime="image/"
+                        compact
+                        maxItems={6}
+                        projectId={projectId}
+                        allowUpload
+                        allowClear
+                        clearLabel="纯文生视频"
+                        uploadLabel="上传首帧图"
+                        emptyHint="上传首帧参考图以图生视频"
+                        onUploaded={(created) => {
+                          setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                          setFirstFrameId(created.id);
+                        }}
+                      />
                     </div>
 
                     {/* Friendly Segmented Pills for Duration, Batch Count & Sync Audio */}
@@ -2174,74 +2211,135 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         <button
                           type="button"
                           onClick={() => setMotionTrackPts([])}
-                          className="text-[11px] text-[var(--muted)] hover:text-[var(--text)] underline"
+                          className="text-[11px] text-[var(--muted)] underline hover:text-[var(--text)]"
                         >
                           清除轨迹
                         </button>
                       </div>
                     )}
 
-                    {imageAssets.length > 0 && (
-                      <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3.5 py-2.5 text-[11.5px]">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[var(--muted)]">
-                            多关键帧锚点与构图引导（已选 {multiKeyframes.length} 帧）
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <select
-                              value={controlSignalType}
-                              onChange={(e) => setControlSignalType(e.target.value as '' | 'canny_edge' | 'depth_proxy' | 'pose_silhouette')}
-                              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11.5px]"
-                            >
-                              <option value="">构图参考：自动</option>
-                              <option value="canny_edge">按线条轮廓生成</option>
-                              <option value="depth_proxy">按空间景深生成</option>
-                              <option value="pose_silhouette">按人物姿态生成</option>
-                            </select>
-                            {controlSignalType && (firstFrameId || sourceImageAssetId || imageAssets[0]) && backendOnline && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  setInlineError(null);
-                                  const srcId = firstFrameId || sourceImageAssetId || String(imageAssets[0]?.id || '');
-                                  if (!srcId) {
-                                    reportValidation('请先上传或选择一张参考图后再提取构图参考');
-                                    return;
-                                  }
-                                  try {
-                                    const cs = await narralumeApi.extractControlSignal(projectId, srcId, controlSignalType);
-                                    setControlSignalAssetId(cs.asset_id);
-                                    setCompareAfterUrl(cs.preview_url);
-                                    setToast('已提取构图参考图并绑定', 'success');
-                                  } catch (err) {
-                                    reportError('构图提取失败', err);
-                                  }
-                                }}
-                                className="rounded-lg border border-[var(--accent)] px-2.5 py-1 text-[11.5px] text-[var(--accent)]"
-                              >
-                                提取参考图
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        {imageAssets.length > 1 && (
+                    {/* Progressive Disclosure: Last-Frame Anchor, Multi-Keyframes & Control/Camera Signals */}
+                    <details className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 px-3.5 py-2.5">
+                      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-[12px] font-medium text-[var(--muted)] hover:text-[var(--text)] [&::-webkit-details-marker]:hidden">
+                        <span className="flex items-center gap-1.5">
+                          <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
+                          <span>高阶画面与运镜控制（尾帧图 · 多关键帧锚点 · 构图 / 运镜参考信号）</span>
+                        </span>
+                        <span className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                          {lastFrameId && (
+                            <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
+                              已设尾帧
+                            </span>
+                          )}
+                          {multiKeyframes.length > 0 && (
+                            <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
+                              {multiKeyframes.length} 关键帧
+                            </span>
+                          )}
+                          {controlSignalType && (
+                            <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
+                              已绑构图信号
+                            </span>
+                          )}
+                        </span>
+                      </summary>
+                      <div className="mt-3 space-y-3 border-t border-[var(--border-subtle)] pt-3">
+                        <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/65 p-3">
+                          <div className="text-[12px] font-medium text-[var(--text)]">尾帧画面锚点（选填，用于精准收尾过渡）</div>
                           <VisualAssetPicker
                             assets={imageAssets as unknown as VisualPickerAsset[]}
-                            selectedIds={multiKeyframes}
-                            onChange={setMultiKeyframes}
-                            mode="multiple"
+                            selectedIds={lastFrameId ? [lastFrameId] : []}
+                            onChange={(ids) => setLastFrameId(ids[0] || '')}
+                            mode="single"
                             filterMime="image/"
                             compact
-                            maxItems={8}
-                            allowUpload={false}
-                            emptyHint="可多选关键帧作为连续画面过渡锚点"
+                            maxItems={6}
+                            projectId={projectId}
+                            allowUpload
+                            allowClear
+                            clearLabel="自由发挥收尾"
+                            uploadLabel="上传尾帧图"
+                            emptyHint="可选上传结束帧画面"
+                            onUploaded={(created) => {
+                              setProjectAssets((prev) => [created as unknown as Record<string, unknown>, ...prev]);
+                              setLastFrameId(created.id);
+                            }}
                           />
-                        )}
+                        </div>
+
+                        <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/65 px-3 py-2.5 text-[11.5px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[var(--muted)]">
+                              多关键帧锚点与构图 / 运镜参考信号（已选 {multiKeyframes.length} 帧 · 当前机位 {cameraConfig.shot_size}/{cameraConfig.movement}）
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={controlSignalType}
+                                onChange={(e) => setControlSignalType(e.target.value as '' | 'canny_edge' | 'depth_proxy' | 'pose_silhouette')}
+                                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px]"
+                              >
+                                <option value="">构图参考：自动</option>
+                                <option value="canny_edge">按线条轮廓生成</option>
+                                <option value="depth_proxy">按空间景深生成</option>
+                                <option value="pose_silhouette">按人物姿态生成</option>
+                              </select>
+                              {controlSignalType && (firstFrameId || sourceImageAssetId || imageAssets[0]) && backendOnline && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setInlineError(null);
+                                    const srcId = firstFrameId || sourceImageAssetId || String(imageAssets[0]?.id || '');
+                                    if (!srcId) {
+                                      reportValidation('请先上传或选择一张参考图后再提取构图参考');
+                                      return;
+                                    }
+                                    try {
+                                      const cs = await narralumeApi.extractControlSignal(projectId, srcId, controlSignalType);
+                                      setControlSignalAssetId(cs.asset_id);
+                                      setCompareAfterUrl(cs.preview_url);
+                                      setToast('已提取构图参考图并绑定', 'success');
+                                    } catch (err) {
+                                      reportError('构图提取失败', err);
+                                    }
+                                  }}
+                                  className="rounded-lg border border-[var(--accent)] px-2.5 py-1 text-[11.5px] text-[var(--accent)]"
+                                >
+                                  提取参考图
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setStudioTab('camera')}
+                                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px] text-[var(--text)] hover:border-[var(--accent)]"
+                              >
+                                调整 3D 运镜 / 轨迹
+                              </button>
+                            </div>
+                          </div>
+                          {imageAssets.length > 1 && (
+                            <VisualAssetPicker
+                              assets={imageAssets as unknown as VisualPickerAsset[]}
+                              selectedIds={multiKeyframes}
+                              onChange={setMultiKeyframes}
+                              mode="multiple"
+                              filterMime="image/"
+                              compact
+                              maxItems={8}
+                              allowUpload={false}
+                              emptyHint="可多选关键帧作为连续画面过渡锚点"
+                            />
+                          )}
+                        </div>
                       </div>
-                    )}
+                    </details>
                   </div>
                 ) : (
                   <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5">
+                    {studioDrawerContext?.subMode === 'extend' && (
+                      <div className="rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)]/55 px-3 py-2 text-[11.5px] text-[var(--text)]">
+                        末帧续写延长模式：已自动载入原视频，可直接调整延续时间段或在上方补充后续镜头动作描述。
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[12px] font-medium text-[var(--text)]">选择视频精修方式与原视频</span>
                       <select value={videoEditOp} onChange={(e) => setVideoEditOp(e.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px]">
@@ -2638,15 +2736,15 @@ export const MediaCreationDrawer: React.FC<MediaCreationDrawerProps> = ({
                         </div>
                       </div>
                       <div className="flex items-center gap-3">
-                        <input
-                          type="range"
+                        <StudioSlider
                           min={10}
                           max={60}
                           step={5}
+                          defaultValue={30}
                           value={musicDurationS}
-                          onChange={(e) => setMusicDurationS(Number(e.target.value))}
-                          aria-label="配乐时长（秒）"
-                          className="h-1.5 flex-1 cursor-pointer accent-[var(--accent)]"
+                          onValueChange={setMusicDurationS}
+                          ariaLabel="配乐时长（秒）"
+                          className="flex-1"
                         />
                         <span className="timecode w-10 text-right text-[12px] font-semibold text-[var(--text)]">
                           {musicDurationS}s

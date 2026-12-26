@@ -33,7 +33,7 @@ import {
 import { AppShell } from '@/components/AppShell';
 import { CloudAccountsPanel } from '@/components/CloudAccountsPanel';
 import { ModelsQueueOpsPanel } from '@/components/ModelsQueueOpsPanel';
-import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
+import { StudioConfirmDialog, StudioSelect, StudioSwitch } from '@/components/StudioControls';
 import { StudioSettingsTemplatesPanel } from '@/components/StudioSettingsTemplatesPanel';
 import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import {
@@ -203,6 +203,18 @@ export const SettingsComputePage: React.FC = () => {
   const [autostartSupportsReg, setAutostartSupportsReg] = useState<boolean>(true);
   const [autostartNote, setAutostartNote] = useState<string>('');
   const [autostartBusy, setAutostartBusy] = useState<boolean>(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+
+  // Progressive disclosure for heavy system ops (Temporal PG + Queue Ops) while keeping quick daily-safety actions accessible
+  const [showAdvancedSystemOps, setShowAdvancedSystemOps] = useState<boolean>(false);
+  const [quickDiagInfo, setQuickDiagInfo] = useState<Record<string, unknown> | null>(null);
+  const [quickBackupReceipt, setQuickBackupReceipt] = useState<string>('');
 
   const markLoadFailure = (label: string) =>
     setLoadFailures((prev) => (prev.includes(label) ? prev : [...prev, label]));
@@ -326,22 +338,7 @@ export const SettingsComputePage: React.FC = () => {
     }
   };
 
-  const handleMigrateLocalVault = async () => {
-    if (!backendOnline) {
-      setToast('主控端未连接，无法迁移本地旧资产');
-      return;
-    }
-    if (!storageRouting?.storage.is_external_vault) {
-      setToast('请先填写并保存独立文件服务器共享路径，再执行本地旧资产校验迁移');
-      return;
-    }
-    const count = storageRouting.storage.local_existing_objects_count ?? 0;
-    const confirmed = window.confirm(
-      `确认将主控本地默认素材库中的旧资产${count > 0 ? `（共 ${count} 个对象）` : ''}校验迁移至当前独立文件服务器？\n\n` +
-        `目标仓库：${storageRouting.storage.vault_dir}\n` +
-        '迁移过程会逐文件复制并执行 SHA-256 哈希校验，确保内容完整不丢失。是否继续？',
-    );
-    if (!confirmed) return;
+  const runMigrateLocalVaultConfirmed = async () => {
     setVaultMigrating(true);
     setVaultMigrationMsg(null);
     try {
@@ -362,6 +359,27 @@ export const SettingsComputePage: React.FC = () => {
     } finally {
       setVaultMigrating(false);
     }
+  };
+
+  const handleMigrateLocalVault = () => {
+    if (!backendOnline) {
+      setToast('主控端未连接，无法迁移本地旧资产');
+      return;
+    }
+    if (!storageRouting?.storage.is_external_vault) {
+      setToast('请先填写并保存独立文件服务器共享路径，再执行本地旧资产校验迁移');
+      return;
+    }
+    const count = storageRouting.storage.local_existing_objects_count ?? 0;
+    setPendingConfirm({
+      title: '校验迁移主控本地旧资产',
+      description:
+        `确认将主控本地默认素材库中的旧资产${count > 0 ? `（共 ${count} 个对象）` : ''}校验迁移至当前独立文件服务器？\n` +
+        `目标仓库：${storageRouting.storage.vault_dir}\n` +
+        '迁移过程会逐文件复制并执行 SHA-256 哈希校验，确保内容完整不丢失。',
+      confirmLabel: '开始校验迁移',
+      onConfirm: runMigrateLocalVaultConfirmed,
+    });
   };
 
   const handleRunTemporalAction = async (
@@ -1175,7 +1193,8 @@ export const SettingsComputePage: React.FC = () => {
               </div>
             )}
 
-            {liveWorkers.length > 0 && (
+            {/* 1. Online GPU Nodes (Primary Above-the-Fold Status) */}
+            {liveWorkers.length > 0 ? (
               <div data-testid="settings-live-workers" className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {liveWorkers.map((w) => {
                   const m = (w.metrics as Record<string, unknown>) || {};
@@ -1210,356 +1229,18 @@ export const SettingsComputePage: React.FC = () => {
                   );
                 })}
               </div>
+            ) : (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-4 py-3 text-[12.5px] text-[var(--muted)]">
+                当前暂未检测到在线显卡算力节点；请在下方获取一次性配对码或复制永久配置接入本机 / 局域网算力电脑。
+              </div>
             )}
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {(pools.length > 0
-                ? pools
-                : [
-                    {
-                      pool_id: 'video',
-                      devices_spec: ['RTX 5080 16GB', 'RTX 5070 Ti 16GB ×4', 'RTX 5060 Ti 16GB'],
-                      hold_reason: '等待更多 50 系主力电脑接入（专职视频与高清图像生成）',
-                    },
-                    {
-                      pool_id: 'aux_cuda',
-                      devices_spec: ['RTX 3050 8GB'],
-                      hold_reason: '专职配音、配乐、字幕识别与降噪，不占用主力视频显卡',
-                    },
-                    {
-                      pool_id: 'aux_amd',
-                      devices_spec: ['AMD Radeon RX 6700 10GB', 'AMD Radeon RX 6600 8GB'],
-                      hold_reason: '专职 AMF 硬件成片导出、转码与 Vulkan 图像/补帧辅助',
-                    },
-                  ]
-              ).map((pool) => (
-                <div key={String(pool.pool_id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-[var(--text)]">
-                      {String(pool.pool_id) === 'video'
-                        ? '主力视频与画面算力组'
-                        : String(pool.pool_id) === 'aux_cuda'
-                          ? '3050 音频与字幕辅助组'
-                          : String(pool.pool_id) === 'aux_amd'
-                            ? 'AMD 渲染/补帧辅助组'
-                            : String(pool.pool_id) === 'external'
-                              ? '外部云端/扩展算力组'
-                              : String(pool.pool_id) === 'cpu'
-                                ? 'CPU 编解码与整理辅助组'
-                                : `辅助算力组：${String(pool.pool_id)}`}
-                    </span>
-                    <span className={`text-[11.5px] ${pool.hold_reason ? 'text-[var(--muted)]' : 'text-[var(--success)]'}`}>{pool.hold_reason ? '待接入' : '已就绪'}</span>
-                  </div>
-                  <div className="mt-1.5 text-[12px] text-[var(--muted)]">
-                    规划设备：{Array.isArray(pool.devices_spec) ? pool.devices_spec.join(' / ') : ''}
-                  </div>
-                  {Boolean(pool.hold_reason) && (
-                    <div className="mt-1.5 text-[12px] text-[var(--muted-dim)]">
-                      {String(pool.hold_reason)
-                        .replace(/^WAITING_DEVICE:\s*/i, '')
-                        .replace(/\baux_cuda\b/g, '3050 音频辅助')
-                        .replace(/\baux_amd\b/g, 'AMD 渲染/补帧辅助')
-                        .replace(/\bexternal\b/g, '外部云端/扩展算力组')
-                        .replace(/\bcpu\b/g, 'CPU 辅助')}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Certified GPU Qualifications & Hardware Isolation Ledger (listGpuQualifications) */}
-            <div
-              data-testid="settings-gpu-qualifications-panel"
-              className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12px]"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
-                    <ShieldCheck className="h-4 w-4 text-[var(--success)]" />
-                    <span>显卡准入认证与硬件隔离状态（50系 / 3050 / AMD RX 6700·6600）</span>
-                  </div>
-                  <div className="mt-0.5 text-[11.5px] text-[var(--muted)]">
-                    基于 SQLite 准入台账强制校验每张显卡的已认证任务范围：50 系专职视频/生图，3050 专职音频/字幕，AMD 卡专职 AMF 渲染/Vulkan 补帧，严禁越池抢占显存。
-                  </div>
-                </div>
-                <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                  已登记 {gpuQualifications.length} 张显卡
-                </span>
-              </div>
-
-              {gpuQualifications.length === 0 ? (
-                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-                  {[
-                    {
-                      name: 'RTX 5080 / 5070 Ti / 5060 Ti (16GB)',
-                      pool: '50系主力视频池',
-                      caps: ['视频生成', '关键帧生图', '高清超分补帧'],
-                      isolation: '严格隔离：不承接配音、ASR/OCR 与低优转码杂活',
-                    },
-                    {
-                      name: 'RTX 3050 (8GB)',
-                      pool: '3050 音频/识别辅助池',
-                      caps: ['角色配音', '口型同步', '语音转字幕', '画面字幕识别'],
-                      isolation: '严格隔离：严禁承接 16GB 级视频生成重活',
-                    },
-                    {
-                      name: 'AMD Radeon RX 6700 / 6600',
-                      pool: 'AMD 渲染/补帧辅助池',
-                      caps: ['成片母版渲染', '代理转码', 'Vulkan 补帧'],
-                      isolation: '严格隔离：严禁承接 CUDA/SeedVR2 重型超分',
-                    },
-                  ].map((item) => (
-                    <div key={item.name} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-                      <div className="font-semibold text-[var(--text)]">{item.name}</div>
-                      <div className="mt-0.5 text-[11px] text-[var(--accent)]">{item.pool}</div>
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {item.caps.map((c) => (
-                          <span key={c} className="rounded-full bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">
-                            {c}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="mt-2 text-[11px] text-[var(--muted)]">{item.isolation}</div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                  {gpuQualifications.map((q) => {
-                    const wid = String(q.worker_id || q.device_uuid || '');
-                    const poolKey = String(q.pool || '').toLowerCase();
-                    const approved = Boolean(q.approved);
-                    const tasks = Array.isArray(q.enabled_tasks) ? (q.enabled_tasks as string[]) : [];
-                    const isolationRule =
-                      poolKey === 'video'
-                        ? '隔离红线：仅承接视频/图像/超分主力任务，禁止杂活抢卡'
-                        : poolKey === 'aux_cuda'
-                          ? '隔离红线：专职配音/口型/ASR/OCR，禁止视频生成重活'
-                          : poolKey === 'aux_amd'
-                            ? '隔离红线：专职 AMF 压片/代理转码/Vulkan 补帧，禁止 CUDA 重型超分'
-                            : poolKey === 'external'
-                              ? '隔离红线：外部云端/扩展算力组按配额与策略路由'
-                              : '隔离红线：按所属算力池准入边界派发';
-                    return (
-                      <div key={wid} className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="truncate font-semibold text-[var(--text)]">{String(q.gpu_name || wid)}</div>
-                            <div className="text-[11px] text-[var(--muted)]">
-                              {WORKER_POOL_LABELS[poolKey] || poolKey} · {String(q.note || '硬件隔离保护生效')}
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
-                                approved
-                                  ? 'bg-[var(--success)]/15 text-[var(--success)]'
-                                  : 'bg-[var(--error)]/15 text-[var(--error)]'
-                              }`}
-                            >
-                              {approved ? '已认证准入' : '已暂停准入'}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={qualTogglingId === wid}
-                              onClick={() => void handleToggleGpuQualification(q)}
-                              className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-                            >
-                              {qualTogglingId === wid ? '更新中…' : approved ? '暂停准入' : '恢复准入'}
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {tasks.length > 0 ? (
-                            tasks.map((tk) => (
-                              <span
-                                key={tk}
-                                className="rounded-full bg-[var(--accent-soft)]/50 px-2 py-0.5 text-[10.5px] text-[var(--text)]"
-                              >
-                                {CAPABILITY_LABELS[tk] || tk}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="text-[11px] text-[var(--muted-dim)]">按所属算力池默认能力准入</span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-[var(--muted)]">{isolationRule}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Active Thermal Throttle & Pool Pause Policy Enforcement (preview -> apply) */}
-            <div data-testid="settings-cluster-policy-panel" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
-                    <Thermometer className="h-4 w-4 text-[var(--accent)]" />
-                    <span>显卡温控限流与算力池暂停策略</span>
-                  </div>
-                  <div className="mt-0.5 text-[12px] text-[var(--muted)]">
-                    实时下发至主控租约调度器：显卡超过温控上限或所属算力池被暂停时，自动停止向其派发新任务。
-                  </div>
-                </div>
-                <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-                  策略版本 v{clusterPolicyRevision}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <label className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-[var(--text)]">显卡温控上限 (°C)</span>
-                    <span className="timecode text-[12px] font-semibold text-[var(--accent)]">{clusterMaxTempC}°C</span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="range"
-                      min={55}
-                      max={95}
-                      step={1}
-                      value={clusterMaxTempC}
-                      onChange={(e) => setClusterMaxTempC(Number(e.target.value))}
-                      className="flex-1 accent-[var(--accent)]"
-                    />
-                    <input
-                      type="number"
-                      data-testid="cluster-max-temp-input"
-                      min={50}
-                      max={95}
-                      value={clusterMaxTempC}
-                      onChange={(e) => setClusterMaxTempC(Number(e.target.value))}
-                      className="timecode w-16 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-right text-[12px] text-[var(--text)]"
-                    />
-                  </div>
-                  <div className="text-[11px] text-[var(--muted)]">
-                    推荐设置 78–85°C；显卡温度达到上限后暂停派单，待降温后自动恢复。
-                  </div>
-                </label>
-
-                <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-                  <div className="font-medium text-[var(--text)]">暂停指定算力池</div>
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      [
-                        ['video', '主力视频卡'],
-                        ['aux_cuda', '辅助音频卡'],
-                        ['aux_amd', 'AMD 辅助卡 · AMF/Vulkan'],
-                        ['cpu', '主控CPU'],
-                      ] as const
-                    ).map(([poolId, lbl]) => {
-                      const paused = pausedPools.includes(poolId);
-                      return (
-                        <button
-                          key={poolId}
-                          type="button"
-                          data-testid={`cluster-pause-pool-${poolId}`}
-                          onClick={() =>
-                            setPausedPools((prev) =>
-                              prev.includes(poolId) ? prev.filter((x) => x !== poolId) : [...prev, poolId],
-                            )
-                          }
-                          className={`rounded-full border px-3 py-1 text-[11.5px] font-medium transition ${
-                            paused
-                              ? 'border-[var(--error)]/60 bg-[var(--error)]/12 text-[var(--error)]'
-                              : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
-                          }`}
-                        >
-                          {paused ? `已暂停 · ${lbl}` : lbl}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="text-[11px] text-[var(--muted)]">
-                    点击勾选需要临时暂停接单的算力池，不会中断已在运行中的单个步骤。
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="cluster-policy-apply-btn"
-                    disabled={clusterPolicyBusy}
-                    onClick={() => void handleApplyClusterPolicy()}
-                    className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-medium disabled:opacity-50"
-                  >
-                    {clusterPolicyBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    <span>{clusterPolicyBusy ? '正在校验并下发…' : '预检并应用温控与池策略'}</span>
-                  </button>
-                  {pausedPools.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={clusterPolicyBusy}
-                      onClick={() => void handleApplyClusterPolicy([])}
-                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-                    >
-                      恢复全部算力池
-                    </button>
-                  )}
-                </div>
-                {clusterPolicyStatus && (
-                  <span data-testid="cluster-policy-status" className="text-[12px] text-[var(--accent)]">
-                    {clusterPolicyStatus}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* LAN Multi-Device Access Panel (iPad / Phone / Other PCs on the same Wi-Fi/LAN) */}
-            <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-4 text-[12.5px]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Smartphone className="h-4 w-4 text-[var(--accent)]" />
-                  <span className="font-semibold text-[var(--text)]">局域网多端访问（iPad / 手机 / 电脑浏览器直连控制）</span>
-                </div>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                    lanEnabled
-                      ? 'bg-[var(--success)]/15 text-[var(--success)]'
-                      : 'bg-[var(--surface-raised)] text-[var(--muted)]'
-                  }`}
-                >
-                  {lanEnabled
-                    ? `已监听 ${lanBindHost || '0.0.0.0'} 全网卡`
-                    : `仅本机回环 (${lanBindHost || '127.0.0.1'})`}
-                </span>
-              </div>
-              <p className="text-[12px] text-[var(--muted)]">
-                同一局域网 / Wi-Fi 下的 iPad、手机或其他电脑打开下方地址，即可直接预览成片、操控全自动制片暂停/接管、并上传本地相册视频素材：
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {(lanUrls.length > 0 ? lanUrls : [typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000']).map((url) => (
-                  <div
-                    key={url}
-                    className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5"
-                  >
-                    <code className="timecode text-[12.5px] font-semibold text-[var(--text)]">{url}</code>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(url).catch(() => {});
-                        setToast(`已复制局域网控制地址：${url}`);
-                      }}
-                      className="flex items-center gap-1 rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
-                    >
-                      <Copy className="h-3 w-3" />
-                      <span>复制</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Clean Add New Worker Computer Wizard */}
-            <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-4 text-[12.5px]">
+            {/* 2. Add New Worker Computer Pairing Wizard (Default Expanded & Prominent Above the Fold) */}
+            <div className="space-y-3 rounded-2xl border border-[var(--accent)]/35 bg-[var(--bg)]/55 p-4 text-[12.5px]">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <KeyRound className="h-4 w-4 text-[var(--accent)]" />
-                  <span className="font-semibold text-[var(--text)]">添加局域网新算力电脑</span>
+                  <span className="font-semibold text-[var(--text)]">添加局域网新算力电脑（配对向导）</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <code data-testid="settings-pairing-code" className="timecode rounded-lg bg-[var(--surface-raised)] px-3 py-1 font-semibold text-[var(--accent)]">
@@ -1621,77 +1302,539 @@ export const SettingsComputePage: React.FC = () => {
               )}
             </div>
 
-            {/* Tiered Multi-GPU / RTX 3050 / AMD RX 6700·6600 Specialization Routing */}
-            <div data-testid="settings-hardware-affinity-panel" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4">
+            {/* 3. LAN Multi-Device Access Panel (Everyday iPad / Phone / Browser Access) */}
+            <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-4 text-[12.5px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-[14px] font-semibold text-[var(--text)]">全机群多卡优先级分工（5080 / 5070 Ti / 5060 Ti / 3050 / AMD RX 6700·6600）</div>
-                  <div className="text-[12px] text-[var(--muted)]">
-                    5080 吃重镜、5070 Ti 同模型连跑、5060 Ti 优先关键帧与超分、3050 专职 CUDA 音频口型、A 卡优先 AMF 硬件压片与 Vulkan 补帧。
+                <div className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-[var(--accent)]" />
+                  <span className="font-semibold text-[var(--text)]">局域网多端访问（iPad / 手机 / 电脑浏览器直连控制）</span>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    lanEnabled
+                      ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                      : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                  }`}
+                >
+                  {lanEnabled
+                    ? `已监听 ${lanBindHost || '0.0.0.0'} 全网卡`
+                    : `仅本机回环 (${lanBindHost || '127.0.0.1'})`}
+                </span>
+              </div>
+              <p className="text-[12px] text-[var(--muted)]">
+                同一局域网 / Wi-Fi 下的 iPad、手机或其他电脑打开下方地址，即可直接预览成片、操控全自动制片暂停/接管、并上传本地相册视频素材：
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(lanUrls.length > 0 ? lanUrls : [typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000']).map((url) => (
+                  <div
+                    key={url}
+                    className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5"
+                  >
+                    <code className="timecode text-[12.5px] font-semibold text-[var(--text)]">{url}</code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(url).catch(() => {});
+                        setToast(`已复制局域网控制地址：${url}`);
+                      }}
+                      className="flex items-center gap-1 rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>复制</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 4. Progressive Disclosure: Advanced Cluster Scheduling, Qualifications & Thermal Policy */}
+            <details
+              data-testid="settings-cluster-advanced-details"
+              className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-4 text-[12.5px]"
+            >
+              <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 font-semibold text-[var(--text)]">
+                <span className="flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
+                  <span>高级集群调度与准入策略</span>
+                </span>
+                <span className="flex flex-wrap items-center gap-2 text-[11.5px] font-normal text-[var(--muted)]">
+                  <span>已认证 {gpuQualifications.length} 卡</span>
+                  <span>·</span>
+                  <span>温控上限 {clusterMaxTempC}°C</span>
+                  <span>·</span>
+                  <span>分层亲和调度{affinityEnabled ? '已启用' : '已关闭'}</span>
+                  <span className="rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">
+                    点击展开
+                  </span>
+                </span>
+              </summary>
+
+              <div className="mt-4 space-y-4 border-t border-[var(--border-subtle)] pt-4">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {(pools.length > 0
+                    ? pools
+                    : [
+                        {
+                          pool_id: 'video',
+                          devices_spec: ['RTX 5080 16GB', 'RTX 5070 Ti 16GB ×4', 'RTX 5060 Ti 16GB'],
+                          hold_reason: '等待更多 50 系主力电脑接入（专职视频与高清图像生成）',
+                        },
+                        {
+                          pool_id: 'aux_cuda',
+                          devices_spec: ['RTX 3050 8GB'],
+                          hold_reason: '专职配音、配乐、字幕识别与降噪，不占用主力视频显卡',
+                        },
+                        {
+                          pool_id: 'aux_amd',
+                          devices_spec: ['AMD Radeon RX 6700 10GB', 'AMD Radeon RX 6600 8GB'],
+                          hold_reason: '专职 AMF 硬件成片导出、转码与 Vulkan 图像/补帧辅助',
+                        },
+                      ]
+                  ).map((pool) => (
+                    <div key={String(pool.pool_id)} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-[var(--text)]">
+                          {String(pool.pool_id) === 'video'
+                            ? '主力视频与画面算力组'
+                            : String(pool.pool_id) === 'aux_cuda'
+                              ? '3050 音频与字幕辅助组'
+                              : String(pool.pool_id) === 'aux_amd'
+                                ? 'AMD 渲染/补帧辅助组'
+                                : String(pool.pool_id) === 'external'
+                                  ? '外部云端/扩展算力组'
+                                  : String(pool.pool_id) === 'cpu'
+                                    ? 'CPU 编解码与整理辅助组'
+                                    : `辅助算力组：${String(pool.pool_id)}`}
+                        </span>
+                        <span className={`text-[11.5px] ${pool.hold_reason ? 'text-[var(--muted)]' : 'text-[var(--success)]'}`}>{pool.hold_reason ? '待接入' : '已就绪'}</span>
+                      </div>
+                      <div className="mt-1.5 text-[12px] text-[var(--muted)]">
+                        规划设备：{Array.isArray(pool.devices_spec) ? pool.devices_spec.join(' / ') : ''}
+                      </div>
+                      {Boolean(pool.hold_reason) && (
+                        <div className="mt-1.5 text-[12px] text-[var(--muted-dim)]">
+                          {String(pool.hold_reason)
+                            .replace(/^WAITING_DEVICE:\s*/i, '')
+                            .replace(/\baux_cuda\b/g, '3050 音频辅助')
+                            .replace(/\baux_amd\b/g, 'AMD 渲染/补帧辅助')
+                            .replace(/\bexternal\b/g, '外部云端/扩展算力组')
+                            .replace(/\bcpu\b/g, 'CPU 辅助')}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Certified GPU Qualifications & Hardware Isolation Ledger (listGpuQualifications) */}
+                <div
+                  data-testid="settings-gpu-qualifications-panel"
+                  className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12px]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
+                        <ShieldCheck className="h-4 w-4 text-[var(--success)]" />
+                        <span>显卡准入认证与硬件隔离状态（50系 / 3050 / AMD RX 6700·6600）</span>
+                      </div>
+                      <div className="mt-0.5 text-[11.5px] text-[var(--muted)]">
+                        基于 SQLite 准入台账强制校验每张显卡的已认证任务范围：50 系专职视频/生图，3050 专职音频/字幕，AMD 卡专职 AMF 渲染/Vulkan 补帧，严禁越池抢占显存。
+                      </div>
+                    </div>
+                    <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                      已登记 {gpuQualifications.length} 张显卡
+                    </span>
+                  </div>
+
+                  {gpuQualifications.length === 0 ? (
+                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                      {[
+                        {
+                          name: 'RTX 5080 / 5070 Ti / 5060 Ti (16GB)',
+                          pool: '50系主力视频池',
+                          caps: ['视频生成', '关键帧生图', '高清超分补帧'],
+                          isolation: '严格隔离：不承接配音、ASR/OCR 与低优转码杂活',
+                        },
+                        {
+                          name: 'RTX 3050 (8GB)',
+                          pool: '3050 音频/识别辅助池',
+                          caps: ['角色配音', '口型同步', '语音转字幕', '画面字幕识别'],
+                          isolation: '严格隔离：严禁承接 16GB 级视频生成重活',
+                        },
+                        {
+                          name: 'AMD Radeon RX 6700 / 6600',
+                          pool: 'AMD 渲染/补帧辅助池',
+                          caps: ['成片母版渲染', '代理转码', 'Vulkan 补帧'],
+                          isolation: '严格隔离：严禁承接 CUDA/SeedVR2 重型超分',
+                        },
+                      ].map((item) => (
+                        <div key={item.name} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
+                          <div className="font-semibold text-[var(--text)]">{item.name}</div>
+                          <div className="mt-0.5 text-[11px] text-[var(--accent)]">{item.pool}</div>
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {item.caps.map((c) => (
+                              <span key={c} className="rounded-full bg-[var(--bg)] px-2 py-0.5 text-[10.5px] text-[var(--text)]">
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="mt-2 text-[11px] text-[var(--muted)]">{item.isolation}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                      {gpuQualifications.map((q) => {
+                        const wid = String(q.worker_id || q.device_uuid || '');
+                        const poolKey = String(q.pool || '').toLowerCase();
+                        const approved = Boolean(q.approved);
+                        const tasks = Array.isArray(q.enabled_tasks) ? (q.enabled_tasks as string[]) : [];
+                        const isolationRule =
+                          poolKey === 'video'
+                            ? '隔离红线：仅承接视频/图像/超分主力任务，禁止杂活抢卡'
+                            : poolKey === 'aux_cuda'
+                              ? '隔离红线：专职配音/口型/ASR/OCR，禁止视频生成重活'
+                              : poolKey === 'aux_amd'
+                                ? '隔离红线：专职 AMF 压片/代理转码/Vulkan 补帧，禁止 CUDA 重型超分'
+                                : poolKey === 'external'
+                                  ? '隔离红线：外部云端/扩展算力组按配额与策略路由'
+                                  : '隔离红线：按所属算力池准入边界派发';
+                        return (
+                          <div key={wid} className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="truncate font-semibold text-[var(--text)]">{String(q.gpu_name || wid)}</div>
+                                <div className="text-[11px] text-[var(--muted)]">
+                                  {WORKER_POOL_LABELS[poolKey] || poolKey} · {String(q.note || '硬件隔离保护生效')}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                                    approved
+                                      ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                                      : 'bg-[var(--error)]/15 text-[var(--error)]'
+                                  }`}
+                                >
+                                  {approved ? '已认证准入' : '已暂停准入'}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={qualTogglingId === wid}
+                                  onClick={() => void handleToggleGpuQualification(q)}
+                                  className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                                >
+                                  {qualTogglingId === wid ? '更新中…' : approved ? '暂停准入' : '恢复准入'}
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {tasks.length > 0 ? (
+                                tasks.map((tk) => (
+                                  <span
+                                    key={tk}
+                                    className="rounded-full bg-[var(--accent-soft)]/50 px-2 py-0.5 text-[10.5px] text-[var(--text)]"
+                                  >
+                                    {CAPABILITY_LABELS[tk] || tk}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-[11px] text-[var(--muted-dim)]">按所属算力池默认能力准入</span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[var(--muted)]">{isolationRule}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Active Thermal Throttle & Pool Pause Policy Enforcement (preview -> apply) */}
+                <div data-testid="settings-cluster-policy-panel" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 text-[12.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
+                        <Thermometer className="h-4 w-4 text-[var(--accent)]" />
+                        <span>显卡温控限流与算力池暂停策略</span>
+                      </div>
+                      <div className="mt-0.5 text-[12px] text-[var(--muted)]">
+                        实时下发至主控租约调度器：显卡超过温控上限或所属算力池被暂停时，自动停止向其派发新任务。
+                      </div>
+                    </div>
+                    <span className="timecode rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+                      策略版本 v{clusterPolicyRevision}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <label className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-[var(--text)]">显卡温控上限 (°C)</span>
+                        <span className="timecode text-[12px] font-semibold text-[var(--accent)]">{clusterMaxTempC}°C</span>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="range"
+                          min={55}
+                          max={95}
+                          step={1}
+                          value={clusterMaxTempC}
+                          onChange={(e) => setClusterMaxTempC(Number(e.target.value))}
+                          className="flex-1 accent-[var(--accent)]"
+                        />
+                        <input
+                          type="number"
+                          data-testid="cluster-max-temp-input"
+                          min={50}
+                          max={95}
+                          value={clusterMaxTempC}
+                          onChange={(e) => setClusterMaxTempC(Number(e.target.value))}
+                          className="timecode w-16 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-right text-[12px] text-[var(--text)]"
+                        />
+                      </div>
+                      <div className="text-[11px] text-[var(--muted)]">
+                        推荐设置 78–85°C；显卡温度达到上限后暂停派单，待降温后自动恢复。
+                      </div>
+                    </label>
+
+                    <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
+                      <div className="font-medium text-[var(--text)]">暂停指定算力池</div>
+                      <div className="flex flex-wrap gap-2">
+                        {(
+                          [
+                            ['video', '主力视频卡'],
+                            ['aux_cuda', '辅助音频卡'],
+                            ['aux_amd', 'AMD 辅助卡 · AMF/Vulkan'],
+                            ['cpu', '主控CPU'],
+                          ] as const
+                        ).map(([poolId, lbl]) => {
+                          const paused = pausedPools.includes(poolId);
+                          return (
+                            <button
+                              key={poolId}
+                              type="button"
+                              data-testid={`cluster-pause-pool-${poolId}`}
+                              onClick={() =>
+                                setPausedPools((prev) =>
+                                  prev.includes(poolId) ? prev.filter((x) => x !== poolId) : [...prev, poolId],
+                                )
+                              }
+                              className={`rounded-full border px-3 py-1 text-[11.5px] font-medium transition ${
+                                paused
+                                  ? 'border-[var(--error)]/60 bg-[var(--error)]/12 text-[var(--error)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+                              }`}
+                            >
+                              {paused ? `已暂停 · ${lbl}` : lbl}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="text-[11px] text-[var(--muted)]">
+                        点击勾选需要临时暂停接单的算力池，不会中断已在运行中的单个步骤。
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="cluster-policy-apply-btn"
+                        disabled={clusterPolicyBusy}
+                        onClick={() => void handleApplyClusterPolicy()}
+                        className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-medium disabled:opacity-50"
+                      >
+                        {clusterPolicyBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>{clusterPolicyBusy ? '正在校验并下发…' : '预检并应用温控与池策略'}</span>
+                      </button>
+                      {pausedPools.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={clusterPolicyBusy}
+                          onClick={() => void handleApplyClusterPolicy([])}
+                          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                        >
+                          恢复全部算力池
+                        </button>
+                      )}
+                    </div>
+                    {clusterPolicyStatus && (
+                      <span data-testid="cluster-policy-status" className="text-[12px] text-[var(--accent)]">
+                        {clusterPolicyStatus}
+                      </span>
+                    )}
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 text-[12px]">
-                  <label className="flex items-center gap-1.5 text-[var(--text)]">
-                    <input
-                      type="checkbox"
-                      data-testid="affinity-enabled-checkbox"
-                      checked={affinityEnabled}
-                      disabled={storageSaving}
-                      onChange={(e) => {
-                        void handleSaveStorageRouting({ affinity_enabled: e.target.checked });
-                      }}
-                    />
-                    <span>启用精细分层调度</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 text-[var(--text)]">
-                    <input
-                      type="checkbox"
-                      data-testid="peer-yield-checkbox"
-                      checked={peerYieldEnabled}
-                      disabled={storageSaving}
-                      onChange={(e) => {
-                        void handleSaveStorageRouting({ peer_yield_enabled: e.target.checked });
-                      }}
-                    />
-                    <span>A卡在线时3050/CPU主动让出压片</span>
-                  </label>
+
+                {/* Tiered Multi-GPU / RTX 3050 / AMD RX 6700·6600 Specialization Routing */}
+                <div data-testid="settings-hardware-affinity-panel" className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[14px] font-semibold text-[var(--text)]">全机群多卡优先级分工（5080 / 5070 Ti / 5060 Ti / 3050 / AMD RX 6700·6600）</div>
+                      <div className="text-[12px] text-[var(--muted)]">
+                        5080 吃重镜、5070 Ti 同模型连跑、5060 Ti 优先关键帧与超分、3050 专职 CUDA 音频口型、A 卡优先 AMF 硬件压片与 Vulkan 补帧。
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-[12px]">
+                      <label className="flex items-center gap-1.5 text-[var(--text)]">
+                        <input
+                          type="checkbox"
+                          data-testid="affinity-enabled-checkbox"
+                          checked={affinityEnabled}
+                          disabled={storageSaving}
+                          onChange={(e) => {
+                            void handleSaveStorageRouting({ affinity_enabled: e.target.checked });
+                          }}
+                        />
+                        <span>启用精细分层调度</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-[var(--text)]">
+                        <input
+                          type="checkbox"
+                          data-testid="peer-yield-checkbox"
+                          checked={peerYieldEnabled}
+                          disabled={storageSaving}
+                          onChange={(e) => {
+                            void handleSaveStorageRouting({ peer_yield_enabled: e.target.checked });
+                          }}
+                        />
+                        <span>A卡在线时3050/CPU主动让出压片</span>
+                      </label>
+                    </div>
+                  </div>
+                  {storageRouting && (
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+                      {(storageRouting.hardware_affinity?.profiles || []).map((prof) => {
+                        const matched = (storageRouting.matched_workers || []).filter((w) => w.profile_id === prof.id);
+                        const prefLabels = (prof.preferred_tasks || [])
+                          .slice(0, 4)
+                          .map((task) => CAPABILITY_LABELS[task] || task);
+                        return (
+                          <div key={prof.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 text-[12px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--text)]">{prof.label}</span>
+                              <span className="timecode shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
+                                {matched.length} 台匹配
+                              </span>
+                            </div>
+                            <div className="mt-1.5 text-[11px] text-[var(--muted)]">
+                              优先：{prefLabels.length > 0 ? prefLabels.join(' · ') : '按池默认调度'}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
-              {storageRouting && (
-                <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
-                  {(storageRouting.hardware_affinity?.profiles || []).map((prof) => {
-                    const matched = (storageRouting.matched_workers || []).filter((w) => w.profile_id === prof.id);
-                    const prefLabels = (prof.preferred_tasks || [])
-                      .slice(0, 4)
-                      .map((task) => CAPABILITY_LABELS[task] || task);
-                    return (
-                      <div key={prof.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 text-[12px]">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[var(--text)]">{prof.label}</span>
-                          <span className="timecode shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--muted)]">
-                            {matched.length} 台匹配
-                          </span>
-                        </div>
-                        <div className="mt-1.5 text-[11px] text-[var(--muted)]">
-                          优先：{prefLabels.length > 0 ? prefLabels.join(' · ') : '按池默认调度'}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            </details>
           </section>
         )}
 
         {/* TAB 5: SYSTEM MAINTENANCE, RADAR BUDGET & BACKUP */}
         {activeTab === 'system' && (
           <div className="space-y-5">
-            {/* Independent File Server Media Vault vs Local SSD Database Separation */}
-            <section data-testid="settings-file-server-vault-panel" className="surface-card space-y-4 p-6">
+            {/* 1. Windows Silent Autostart on Boot (Everyday Top Setting) */}
+            <section data-testid="settings-windows-autostart-panel" className="surface-card flex flex-wrap items-center justify-between gap-4 p-5">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
+                  <span>开机自动静默启动主控</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      autostartEnabled
+                        ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                        : 'bg-[var(--surface-raised)] text-[var(--muted)]'
+                    }`}
+                  >
+                    {autostartEnabled ? '已启用' : '未启用'}
+                  </span>
+                </div>
+                <p className="text-[12px] text-[var(--muted)]">
+                  在 Windows 登录时自动于后台静默启动主控服务（不自动弹出浏览器窗口），卸载或覆盖升级时完整保留本地配置与作品数据。
+                  {autostartNote ? `（状态：${autostartNote}）` : ''}
+                </p>
+              </div>
+              <div className={autostartBusy || !backendOnline ? 'pointer-events-none opacity-50' : ''}>
+                <StudioSwitch
+                  testId="settings-autostart-switch"
+                  checked={autostartEnabled}
+                  onCheckedChange={(v) => {
+                    if (!autostartBusy && backendOnline) void handleToggleAutostart(v);
+                  }}
+                  ariaLabel="开机自动静默启动主控"
+                />
+              </div>
+            </section>
+
+            {/* 2. Market Radar Data Source & Monthly Budget Cap (Default Visible!) */}
+            <section className="surface-card space-y-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-[15.5px] font-semibold">
+                    <Radar className="h-4 w-4 text-[var(--accent)]" />
+                    <span>热点雷达数据源与每月费用封顶</span>
+                  </div>
+                  <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                    默认完全使用免费开源热点源（零费用）；如需更多海外平台数据，可设置每月最高消费上限，到达上限自动停止扣费。
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5 text-[13px]">
+                  <span className="text-[var(--muted)]">开启付费扩展数据源</span>
+                  <StudioSwitch
+                    testId="settings-radar-budget-switch"
+                    ariaLabel="开启付费扩展数据源"
+                    checked={radarPaidEnabled}
+                    onCheckedChange={(v) => {
+                      const nextCap = v && radarCapUsd <= 0 ? 25 : radarCapUsd;
+                      const nextProv = v ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only';
+                      void persistRadarBudget(v, nextCap, nextProv);
+                      setToast(v ? `已开启扩展热点源并持久化（每月最高 $${nextCap} 自动封顶）` : '已切回 100% 免费热点源并同步后端');
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 md:grid-cols-2">
+                <div className="space-y-1.5 text-[12.5px]">
+                  <div className="text-[var(--muted)]">数据来源</div>
+                  <StudioSelect
+                    value={radarPaidEnabled ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only'}
+                    onValueChange={(prov) => void persistRadarBudget(prov !== 'oss_only', radarCapUsd, prov)}
+                    className="w-full"
+                    options={[
+                      { value: 'oss_only', label: '纯免费公开源（零费用）' },
+                      { value: 'tikhub', label: 'TikHub 短视频榜单服务（预算封顶）' },
+                      { value: 'apify', label: 'Apify 趋势采集服务（预算封顶）' },
+                    ]}
+                  />
+                </div>
+                <div className="space-y-1.5 text-[12.5px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--muted)]">每月最高预算上限</span>
+                    <span data-testid="settings-radar-cap-value" className="timecode font-semibold text-[var(--accent)]">
+                      ${radarPaidEnabled ? radarCapUsd : 0} / 月
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={200}
+                    step={5}
+                    disabled={!radarPaidEnabled}
+                    value={radarCapUsd}
+                    onChange={(e) => void persistRadarBudget(radarPaidEnabled, Number(e.target.value), radarProvider)}
+                    className="w-full accent-[var(--accent)] disabled:opacity-40"
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Independent File Server Media Vault vs Local SSD Database Separation */}
+            <section data-testid="settings-file-server-vault-panel" className="surface-card space-y-4 p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
+                  <div className="flex flex-wrap items-center gap-2 text-[15.5px] font-semibold text-[var(--text)]">
                     <HardDriveDownload className="h-4.5 w-4.5 text-[var(--accent)]" />
                     <span>独立文件服务器素材库与主控本地库分离</span>
                     <span className="rounded-full bg-[var(--success)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)]">
@@ -1810,235 +1953,116 @@ export const SettingsComputePage: React.FC = () => {
               )}
             </section>
 
-            {/* Windows Silent Autostart on Boot */}
-            <section data-testid="settings-windows-autostart-panel" className="surface-card flex flex-wrap items-center justify-between gap-4 p-5">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
-                  <span>开机自动静默启动主控</span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                      autostartEnabled
-                        ? 'bg-[var(--success)]/15 text-[var(--success)]'
-                        : 'bg-[var(--surface-raised)] text-[var(--muted)]'
-                    }`}
-                  >
-                    {autostartEnabled ? '已启用' : '未启用'}
-                  </span>
-                </div>
-                <p className="text-[12px] text-[var(--muted)]">
-                  在 Windows 登录时自动于后台静默启动主控服务（不自动弹出浏览器窗口），卸载或覆盖升级时完整保留本地配置与作品数据。
-                  {autostartNote ? `（状态：${autostartNote}）` : ''}
-                </p>
-              </div>
-              <div className={autostartBusy || !backendOnline ? 'pointer-events-none opacity-50' : ''}>
-                <StudioSwitch
-                  testId="settings-autostart-switch"
-                  checked={autostartEnabled}
-                  onCheckedChange={(v) => {
-                    if (!autostartBusy && backendOnline) void handleToggleAutostart(v);
-                  }}
-                  ariaLabel="开机自动静默启动主控"
-                />
-              </div>
-            </section>
-
-            {/* Temporal Production Durable Orchestration & Database Protection Diagnostics */}
-            <section data-testid="settings-temporal-ops-panel" className="surface-card space-y-4 p-6">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
-                    <Database className="h-4.5 w-4.5 text-[var(--accent)]" />
-                    <span>Temporal 正式耐久编排与数据库保护</span>
-                    {(() => {
-                      const h = temporalOps?.health;
-                      const isProdPg = Boolean(
-                        h?.connected &&
-                          (h.external_cluster_connected || h.active_engine === 'temporal' || h.active_engine === 'temporal_production_pg'),
-                      );
-                      const isDevOnly = !isProdPg && h?.active_engine === 'temporal_dev_test_only';
-                      const badgeText = !temporalOps
-                        ? backendOnline
-                          ? temporalOpsLoading
-                            ? '检测中…'
-                            : '待检测'
-                          : '主控未连接'
-                        : isProdPg
-                          ? '正式耐久集群在线'
-                          : isDevOnly
-                            ? '仅开发测试模式（非正式集群）'
-                            : '正式编排集群离线';
-                      return (
-                        <span
-                          data-testid="temporal-ops-status-badge"
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                            isProdPg
-                              ? 'bg-[var(--success)]/15 text-[var(--success)]'
-                              : isDevOnly
-                                ? 'bg-[var(--warning)]/15 text-[var(--warning)]'
-                                : 'bg-[var(--error)]/15 text-[var(--error)]'
-                          }`}
-                        >
-                          {badgeText}
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                    实时监测主控 Temporal + PostgreSQL 耐久编排集群、一致性盘点与业务库 narralume.db 热备份。
-                  </p>
-                </div>
-
+            {/* 4. Progressive Disclosure: Advanced System Ops, Temporal Durable Orchestration & Queue Ops */}
+            <section data-testid="settings-temporal-ops-panel" className="surface-card space-y-3 p-5">
+              {/* Calm 1-Line Quick Safety Bar (Keeps Daily Backup & Diagnostics Accessible Without DevOps Overload) */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    data-testid="temporal-ops-ui-link"
-                    href={String(temporalOps?.health?.temporal_ui_url || (temporalOps?.config?.temporal_ui_url as string | undefined) || 'http://127.0.0.1:8233')}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>打开 Temporal Web UI (8233)</span>
-                  </a>
+                  <Wrench className="h-4 w-4 text-[var(--accent)]" />
+                  <span className="text-[15px] font-semibold text-[var(--text)]">高级系统运维、耐久编排与灾备</span>
+                  {(() => {
+                    const h = temporalOps?.health;
+                    const isProdPg = Boolean(
+                      h?.connected &&
+                        (h.external_cluster_connected || h.active_engine === 'temporal' || h.active_engine === 'temporal_production_pg'),
+                    );
+                    const isDevOnly = !isProdPg && h?.active_engine === 'temporal_dev_test_only';
+                    const badgeText = !temporalOps
+                      ? backendOnline
+                        ? temporalOpsLoading
+                          ? '检测中…'
+                          : '待检测'
+                        : '主控未连接'
+                      : isProdPg
+                        ? '正式耐久集群在线'
+                        : isDevOnly
+                          ? '仅开发测试模式（非正式集群）'
+                          : '正式编排集群离线';
+                    return (
+                      <span
+                        data-testid="temporal-ops-status-badge"
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                          isProdPg
+                            ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                            : isDevOnly
+                              ? 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                              : 'bg-[var(--error)]/15 text-[var(--error)]'
+                        }`}
+                      >
+                        {badgeText}
+                      </span>
+                    );
+                  })()}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void loadTemporalOps()}
-                    className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                    data-testid="temporal-ops-backup-sqlite-btn"
+                    disabled={temporalActionBusy !== null}
+                    onClick={() => void handleRunTemporalAction('backup_business_sqlite')}
+                    className="btn-iris flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium disabled:opacity-50"
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 ${temporalOpsLoading ? 'animate-spin' : ''}`} />
-                    <span>刷新</span>
+                    {temporalActionBusy === 'backup_business_sqlite' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <HardDriveDownload className="h-3.5 w-3.5" />
+                    )}
+                    <span>备份业务库</span>
                   </button>
-                </div>
-              </div>
-
-              {/* Connection & Consistency Audit Summary Cards */}
-              <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
-                  <div className="text-[11px] text-[var(--muted)]">编排端点与命名空间</div>
-                  <div className="timecode mt-1 font-semibold text-[var(--text)]">
-                    {temporalOps?.health?.endpoint || '127.0.0.1:7233'}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-[var(--muted-dim)]">
-                    namespace: {temporalOps?.health?.namespace || 'default'} · SDK {temporalOps?.health?.temporal_sdk || '-'}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
-                  <div className="text-[11px] text-[var(--muted)]">活跃耐久工作流</div>
-                  <div className="timecode mt-1 text-[20px] font-semibold text-[var(--text)]">
-                    {temporalOps?.consistency_audit?.active_workflow_runs ?? 0}
-                  </div>
-                  <div className="text-[11px] text-[var(--muted-dim)]">进行中 / 等待算力 / 等待门禁</div>
-                </div>
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
-                  <div className="text-[11px] text-[var(--muted)]">一致性盘点 · 缺失工件</div>
-                  <div
-                    className={`timecode mt-1 text-[20px] font-semibold ${
-                      (temporalOps?.consistency_audit?.missing_artifact_records?.length ?? 0) > 0
-                        ? 'text-[var(--error)]'
-                        : 'text-[var(--success)]'
-                    }`}
-                  >
-                    {temporalOps?.consistency_audit?.missing_artifact_records?.length ?? 0}
-                  </div>
-                  <div className="text-[11px] text-[var(--muted-dim)]">已成功任务的磁盘文件校验</div>
-                </div>
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3.5">
-                  <div className="text-[11px] text-[var(--muted)]">一致性盘点 · 孤立租约任务</div>
-                  <div
-                    className={`timecode mt-1 text-[20px] font-semibold ${
-                      (temporalOps?.consistency_audit?.orphaned_leased_jobs?.length ?? 0) > 0
-                        ? 'text-[var(--warning)]'
-                        : 'text-[var(--success)]'
-                    }`}
-                  >
-                    {temporalOps?.consistency_audit?.orphaned_leased_jobs?.length ?? 0}
-                  </div>
-                  <div className="text-[11px] text-[var(--muted-dim)]">离线算力机残留租约检测</div>
-                </div>
-              </div>
-
-              {/* 1-Click Backup & Temporal Stack Maintenance Buttons */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  data-testid="temporal-ops-backup-sqlite-btn"
-                  disabled={temporalActionBusy !== null}
-                  onClick={() => void handleRunTemporalAction('backup_business_sqlite')}
-                  className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-medium disabled:opacity-50"
-                >
-                  {temporalActionBusy === 'backup_business_sqlite' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <HardDriveDownload className="h-3.5 w-3.5" />
+                  {!showAdvancedSystemOps && (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="system-diagnostics-btn"
+                        onClick={async () => {
+                          if (!backendOnline) {
+                            setToast('主控端未连接，启动主控后可执行本机依赖与端口冲突诊断', 'warning');
+                            return;
+                          }
+                          try {
+                            const d = await narralumeApi.getSystemDiagnostics();
+                            setQuickDiagInfo(d);
+                            setToast(
+                              d.healthy
+                                ? '本机依赖与端口诊断全部健康'
+                                : `发现 ${(d.conflicts as string[] | undefined)?.length || 0} 项环境提示`,
+                              d.healthy ? 'success' : 'warning',
+                            );
+                          } catch (err) {
+                            setToast(`执行系统环境诊断失败：${formatApiError(err)}`, 'error');
+                          }
+                        }}
+                        className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        一键环境诊断
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="system-portable-backup-btn"
+                        onClick={async () => {
+                          if (!backendOnline) {
+                            setToast('启动主控端后可生成带完整校验和的全库便携备份');
+                            return;
+                          }
+                          try {
+                            const res = await narralumeApi.createPortableBackup();
+                            const shaShort = String(res.checksum_sha256 || '').slice(0, 12);
+                            setQuickBackupReceipt(
+                              `已生成并校验全库备份（${res.roundtrip_verified ? '往返校验通过' : '异常'}${shaShort ? ` · SHA-256: ${shaShort}…` : ''}）：${res.backup_path}`,
+                            );
+                            setToast(`全库便携备份生成且校验通过${shaShort ? `（校验和 ${shaShort}…）` : ''}`);
+                          } catch (err) {
+                            setToast(`备份失败：${formatApiError(err)}`, 'error');
+                          }
+                        }}
+                        className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        全库便携备份校验
+                      </button>
+                    </>
                   )}
-                  <span>立即备份业务库 narralume.db</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="temporal-ops-backup-pg-btn"
-                  disabled={temporalActionBusy !== null}
-                  onClick={() => void handleRunTemporalAction('backup_now')}
-                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-                >
-                  {temporalActionBusy === 'backup_now' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Database className="h-3.5 w-3.5" />
-                  )}
-                  <span>立即备份 Temporal PG</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="temporal-ops-health-btn"
-                  disabled={temporalActionBusy !== null}
-                  onClick={() => void handleRunTemporalAction('health_check')}
-                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-                >
-                  {temporalActionBusy === 'health_check' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Activity className="h-3.5 w-3.5" />
-                  )}
-                  <span>检测服务健康</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="temporal-ops-restart-btn"
-                  disabled={temporalActionBusy !== null}
-                  onClick={() => void handleRunTemporalAction('restart_stack')}
-                  className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-                >
-                  {temporalActionBusy === 'restart_stack' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RotateCcw className="h-3.5 w-3.5" />
-                  )}
-                  <span>重启 Temporal 栈</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="temporal-ops-bootstrap-btn"
-                  disabled={temporalActionBusy !== null}
-                  onClick={() => {
-                    const ok = window.confirm(
-                      '确认执行「一键部署 WSL2 Temporal」？\n\n' +
-                        '该操作将运行本机部署脚本（scripts/setup_master_temporal_wsl.ps1）：\n' +
-                        '1. 检查并配置 WSL2 Ubuntu 与原生 Docker，过程中可能弹出 Windows 管理员权限 (UAC) 授权提示；\n' +
-                        '2. 自动拉起 Temporal + PostgreSQL 耐久编排容器栈与定时备份任务；\n' +
-                        '3. 主控业务库 narralume.db 保持本地不动，不会被覆盖。\n\n' +
-                        '是否立即开始部署？',
-                    );
-                    if (!ok) return;
-                    void handleRunTemporalAction('bootstrap_install');
-                  }}
-                  className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-4 py-1.5 text-[12px] font-medium text-[var(--accent)] hover:border-[var(--accent)] disabled:opacity-50"
-                >
-                  {temporalActionBusy === 'bootstrap_install' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Wrench className="h-3.5 w-3.5" />
-                  )}
-                  <span>一键部署 WSL2 Temporal</span>
-                </button>
+                </div>
               </div>
 
               {temporalActionResult && (
@@ -2066,132 +2090,270 @@ export const SettingsComputePage: React.FC = () => {
                 </div>
               )}
 
-              {/* Existing PostgreSQL Backups List */}
-              <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5 text-[12px]">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-[var(--text)]">
-                    Temporal PostgreSQL 历史备份 ({temporalOps?.backups?.length ?? 0})
-                  </span>
-                  {temporalOps?.consistency_audit?.checked_at && (
-                    <span className="timecode text-[11px] text-[var(--muted-dim)]">
-                      盘点时间：{temporalOps.consistency_audit.checked_at.slice(0, 19).replace('T', ' ')}
-                    </span>
-                  )}
-                </div>
-                {!temporalOps?.backups || temporalOps.backups.length === 0 ? (
-                  <div className="text-[11.5px] text-[var(--muted)]">
-                    暂无 PostgreSQL 归档备份（点击「立即备份 Temporal PG」将在 ~/.narralume/backups/temporal_pg 生成 PostgreSQL 数据库快照（gzip 压缩））。
+              {!showAdvancedSystemOps && quickDiagInfo && (
+                <div className="space-y-1 rounded-xl bg-[var(--bg)]/60 p-3 text-[12px] text-[var(--muted)]">
+                  <div>系统：{String(quickDiagInfo.os)} · 数据目录：{String(quickDiagInfo.data_dir)} · 模型目录：{String(quickDiagInfo.models_dir)}</div>
+                  <div>
+                    冲突检测：
+                    {((quickDiagInfo.conflicts as string[]) || []).length === 0
+                      ? '无端口或核心依赖冲突'
+                      : (quickDiagInfo.conflicts as string[]).join('；')}
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                    {temporalOps.backups.map((bk) => (
-                      <div
-                        key={bk.name}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface)] px-3 py-1.5 text-[11.5px]"
-                      >
-                        <span className="timecode min-w-0 flex-1 truncate text-[var(--text)]" title={bk.name}>
-                          {bk.name}
-                        </span>
-                        <span className="timecode shrink-0 text-[var(--muted)]">
-                          {bk.size >= 1024 * 1024
-                            ? `${(bk.size / (1024 * 1024)).toFixed(2)} MB`
-                            : `${Math.max(1, Math.round(bk.size / 1024))} KB`}
-                        </span>
+                </div>
+              )}
+
+              {!showAdvancedSystemOps && quickBackupReceipt && (
+                <div className="rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 px-3 py-2 text-[12px] text-[var(--text)]">
+                  {quickBackupReceipt}
+                </div>
+              )}
+
+              <details
+                data-testid="settings-system-advanced-details"
+                open={showAdvancedSystemOps}
+                onToggle={(e) => setShowAdvancedSystemOps(e.currentTarget.open)}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/45 p-3.5 text-[12px]"
+              >
+                <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 font-medium text-[var(--text)]">
+                  <span className="flex items-center gap-1.5">
+                    <Database className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span>展开完整运维诊断：Temporal 耐久编排、PostgreSQL 备份还原与任务队列运维</span>
+                  </span>
+                  <span className="text-[11px] text-[var(--muted)]">
+                    {showAdvancedSystemOps ? '收起' : `PG 备份 ${temporalOps?.backups?.length ?? 0} 份 · 点击展开`}
+                  </span>
+                </summary>
+
+                {showAdvancedSystemOps && (
+                  <div className="mt-4 space-y-5 border-t border-[var(--border-subtle)] pt-4">
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="text-[14.5px] font-semibold text-[var(--text)]">
+                            Temporal 正式耐久编排与数据库保护
+                          </div>
+                          <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                            实时监测主控 Temporal + PostgreSQL 耐久编排集群、一致性盘点与业务库 narralume.db 热备份。
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            data-testid="temporal-ops-ui-link"
+                            href={String(temporalOps?.health?.temporal_ui_url || (temporalOps?.config?.temporal_ui_url as string | undefined) || 'http://127.0.0.1:8233')}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>打开 Temporal Web UI (8233)</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void loadTemporalOps()}
+                            className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                          >
+                            <RefreshCw className={`h-3.5 w-3.5 ${temporalOpsLoading ? 'animate-spin' : ''}`} />
+                            <span>刷新</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Connection & Consistency Audit Summary Cards */}
+                      <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
+                          <div className="text-[11px] text-[var(--muted)]">编排端点与命名空间</div>
+                          <div className="timecode mt-1 font-semibold text-[var(--text)]">
+                            {temporalOps?.health?.endpoint || '127.0.0.1:7233'}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--muted-dim)]">
+                            namespace: {temporalOps?.health?.namespace || 'default'} · SDK {temporalOps?.health?.temporal_sdk || '-'}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
+                          <div className="text-[11px] text-[var(--muted)]">活跃耐久工作流</div>
+                          <div className="timecode mt-1 text-[20px] font-semibold text-[var(--text)]">
+                            {temporalOps?.consistency_audit?.active_workflow_runs ?? 0}
+                          </div>
+                          <div className="text-[11px] text-[var(--muted-dim)]">进行中 / 等待算力 / 等待门禁</div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
+                          <div className="text-[11px] text-[var(--muted)]">一致性盘点 · 缺失工件</div>
+                          <div
+                            className={`timecode mt-1 text-[20px] font-semibold ${
+                              (temporalOps?.consistency_audit?.missing_artifact_records?.length ?? 0) > 0
+                                ? 'text-[var(--error)]'
+                                : 'text-[var(--success)]'
+                            }`}
+                          >
+                            {temporalOps?.consistency_audit?.missing_artifact_records?.length ?? 0}
+                          </div>
+                          <div className="text-[11px] text-[var(--muted-dim)]">已成功任务的磁盘文件校验</div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
+                          <div className="text-[11px] text-[var(--muted)]">一致性盘点 · 孤立租约任务</div>
+                          <div
+                            className={`timecode mt-1 text-[20px] font-semibold ${
+                              (temporalOps?.consistency_audit?.orphaned_leased_jobs?.length ?? 0) > 0
+                                ? 'text-[var(--warning)]'
+                                : 'text-[var(--success)]'
+                            }`}
+                          >
+                            {temporalOps?.consistency_audit?.orphaned_leased_jobs?.length ?? 0}
+                          </div>
+                          <div className="text-[11px] text-[var(--muted-dim)]">离线算力机残留租约检测</div>
+                        </div>
+                      </div>
+
+                      {/* 1-Click Backup & Temporal Stack Maintenance Buttons */}
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          data-testid={`temporal-ops-restore-btn-${bk.name}`}
+                          data-testid="temporal-ops-backup-pg-btn"
+                          disabled={temporalActionBusy !== null}
+                          onClick={() => void handleRunTemporalAction('backup_now')}
+                          className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                        >
+                          {temporalActionBusy === 'backup_now' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Database className="h-3.5 w-3.5" />
+                          )}
+                          <span>立即备份 Temporal PG</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="temporal-ops-health-btn"
+                          disabled={temporalActionBusy !== null}
+                          onClick={() => void handleRunTemporalAction('health_check')}
+                          className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                        >
+                          {temporalActionBusy === 'health_check' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Activity className="h-3.5 w-3.5" />
+                          )}
+                          <span>检测服务健康</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="temporal-ops-restart-btn"
+                          disabled={temporalActionBusy !== null}
+                          onClick={() => void handleRunTemporalAction('restart_stack')}
+                          className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                        >
+                          {temporalActionBusy === 'restart_stack' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          )}
+                          <span>重启 Temporal 栈</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="temporal-ops-bootstrap-btn"
                           disabled={temporalActionBusy !== null}
                           onClick={() => {
-                            const first = window.confirm(
-                              `警告：即将使用备份文件「${bk.name}」覆盖还原 Temporal PostgreSQL 编排数据库！\n` +
-                                '还原期间 Temporal 服务将短暂停止并重启，编排历史将回滚至该备份时间点。\n\n' +
-                                '确认要恢复此备份吗？',
-                            );
-                            if (!first) return;
-                            const second = window.confirm(
-                              `二次安全确认：确定将 Temporal PostgreSQL 不可逆地恢复至「${bk.name}」？\n（本地业务库 narralume.db 不会受到影响）`,
-                            );
-                            if (!second) return;
-                            void handleRunTemporalAction('restore_backup', bk.name);
+                            setPendingConfirm({
+                              title: '一键部署 WSL2 Temporal',
+                              description:
+                                '该操作将运行本机部署脚本（scripts/setup_master_temporal_wsl.ps1）：检查并配置 WSL2 Ubuntu 与 Docker（可能触发管理员权限提示），自动拉起 Temporal + PostgreSQL 编排栈与定时备份任务。主控业务库 narralume.db 保持本地不动。',
+                              confirmLabel: '开始部署',
+                              onConfirm: () => handleRunTemporalAction('bootstrap_install'),
+                            });
                           }}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--error)]/45 bg-[var(--error)]/8 px-2.5 py-0.5 text-[11px] font-medium text-[var(--error)] hover:bg-[var(--error)]/15 disabled:opacity-50"
+                          className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-4 py-1.5 text-[12px] font-medium text-[var(--accent)] hover:border-[var(--accent)] disabled:opacity-50"
                         >
-                          {restoringBackupName === bk.name && <Loader2 className="h-3 w-3 animate-spin" />}
-                          <span>{restoringBackupName === bk.name ? '恢复中…' : '恢复此备份'}</span>
+                          {temporalActionBusy === 'bootstrap_install' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Wrench className="h-3.5 w-3.5" />
+                          )}
+                          <span>一键部署 WSL2 Temporal</span>
                         </button>
                       </div>
-                    ))}
+
+                      {/* Existing PostgreSQL Backups List */}
+                      <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5 text-[12px]">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-[var(--text)]">
+                            Temporal PostgreSQL 历史备份 ({temporalOps?.backups?.length ?? 0})
+                          </span>
+                          {temporalOps?.consistency_audit?.checked_at && (
+                            <span className="timecode text-[11px] text-[var(--muted-dim)]">
+                              盘点时间：{temporalOps.consistency_audit.checked_at.slice(0, 19).replace('T', ' ')}
+                            </span>
+                          )}
+                        </div>
+                        {!temporalOps?.backups || temporalOps.backups.length === 0 ? (
+                          <div className="text-[11.5px] text-[var(--muted)]">
+                            暂无 PostgreSQL 归档备份（点击「立即备份 Temporal PG」将在 ~/.narralume/backups/temporal_pg 生成 PostgreSQL 数据库快照（gzip 压缩））。
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            {temporalOps.backups.map((bk) => (
+                              <div
+                                key={bk.name}
+                                className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg)] px-3 py-1.5 text-[11.5px]"
+                              >
+                                <span className="timecode min-w-0 flex-1 truncate text-[var(--text)]" title={bk.name}>
+                                  {bk.name}
+                                </span>
+                                <span className="timecode shrink-0 text-[var(--muted)]">
+                                  {bk.size >= 1024 * 1024
+                                    ? `${(bk.size / (1024 * 1024)).toFixed(2)} MB`
+                                    : `${Math.max(1, Math.round(bk.size / 1024))} KB`}
+                                </span>
+                                <button
+                                  type="button"
+                                  data-testid={`temporal-ops-restore-btn-${bk.name}`}
+                                  disabled={temporalActionBusy !== null}
+                                  onClick={() => {
+                                    setPendingConfirm({
+                                      title: `确认恢复备份「${bk.name}」`,
+                                      description:
+                                        '即将使用该备份不可逆地覆盖还原 Temporal PostgreSQL 编排数据库，还原期间服务将短暂停止并重启，编排历史回滚至该时间点（本地业务库 narralume.db 不受影响）。',
+                                      confirmLabel: '确认覆盖还原',
+                                      danger: true,
+                                      onConfirm: () => handleRunTemporalAction('restore_backup', bk.name),
+                                    });
+                                  }}
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--error)]/45 bg-[var(--error)]/8 px-2.5 py-0.5 text-[11px] font-medium text-[var(--error)] hover:bg-[var(--error)]/15 disabled:opacity-50"
+                                >
+                                  {restoringBackupName === bk.name && <Loader2 className="h-3 w-3 animate-spin" />}
+                                  <span>{restoringBackupName === bk.name ? '恢复中…' : '恢复此备份'}</span>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Queue Ops, Benchmarks, Diagnostics & Portable Backup */}
+                    <ModelsQueueOpsPanel section="ops" />
                   </div>
                 )}
-              </div>
+              </details>
             </section>
-
-            <section className="surface-card space-y-4 p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 text-[16px] font-semibold">
-                    <Radar className="h-4 w-4 text-[var(--accent)]" />
-                    <span>热点雷达数据源与每月费用封顶</span>
-                  </div>
-                  <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                    默认完全使用免费开源热点源（零费用）；如需更多海外平台数据，可设置每月最高消费上限，到达上限自动停止扣费。
-                  </p>
-                </div>
-                <div className="flex items-center gap-2.5 text-[13px]">
-                  <span className="text-[var(--muted)]">开启付费扩展数据源</span>
-                  <StudioSwitch
-                    testId="settings-radar-budget-switch"
-                    ariaLabel="开启付费扩展数据源"
-                    checked={radarPaidEnabled}
-                    onCheckedChange={(v) => {
-                      const nextCap = v && radarCapUsd <= 0 ? 25 : radarCapUsd;
-                      const nextProv = v ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only';
-                      void persistRadarBudget(v, nextCap, nextProv);
-                      setToast(v ? `已开启扩展热点源并持久化（每月最高 $${nextCap} 自动封顶）` : '已切回 100% 免费热点源并同步后端');
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-4 md:grid-cols-2">
-                <div className="space-y-1.5 text-[12.5px]">
-                  <div className="text-[var(--muted)]">数据来源</div>
-                  <StudioSelect
-                    value={radarPaidEnabled ? (radarProvider === 'oss_only' ? 'tikhub' : radarProvider) : 'oss_only'}
-                    onValueChange={(prov) => void persistRadarBudget(prov !== 'oss_only', radarCapUsd, prov)}
-                    className="w-full"
-                    options={[
-                      { value: 'oss_only', label: '纯免费公开源（零费用）' },
-                      { value: 'tikhub', label: 'TikHub 短视频榜单服务（预算封顶）' },
-                      { value: 'apify', label: 'Apify 趋势采集服务（预算封顶）' },
-                    ]}
-                  />
-                </div>
-                <div className="space-y-1.5 text-[12.5px]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[var(--muted)]">每月最高预算上限</span>
-                    <span data-testid="settings-radar-cap-value" className="timecode font-semibold text-[var(--accent)]">
-                      ${radarPaidEnabled ? radarCapUsd : 0} / 月
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={5}
-                    max={200}
-                    step={5}
-                    disabled={!radarPaidEnabled}
-                    value={radarCapUsd}
-                    onChange={(e) => void persistRadarBudget(radarPaidEnabled, Number(e.target.value), radarProvider)}
-                    className="w-full accent-[var(--accent)] disabled:opacity-40"
-                  />
-                </div>
-              </div>
-            </section>
-
-            <ModelsQueueOpsPanel section="ops" />
           </div>
         )}
       </div>
+      <StudioConfirmDialog
+        open={Boolean(pendingConfirm)}
+        onOpenChange={(open) => {
+          if (!open) setPendingConfirm(null);
+        }}
+        title={pendingConfirm?.title || ''}
+        description={pendingConfirm?.description || ''}
+        confirmLabel={pendingConfirm?.confirmLabel || '确认'}
+        danger={pendingConfirm?.danger}
+        onConfirm={() => {
+          const fn = pendingConfirm?.onConfirm;
+          setPendingConfirm(null);
+          if (fn) void fn();
+        }}
+      />
     </AppShell>
   );
 };

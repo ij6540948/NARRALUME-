@@ -383,194 +383,186 @@ export const PublishMonitorPanel: React.FC = () => {
         buildContext={() => ({ summary, monitored_count: items.length })}
       />
 
-      {/* Top 4-Card Commercial KPI Strip */}
-      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-        <div className="surface-card p-4">
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
-            <span>全网在监作品</span>
-            <Eye className="h-3.5 w-3.5" />
-          </div>
-          <div className="timecode mt-1.5 text-[24px] font-semibold text-[var(--text)]">{summary.total_monitored || 0}</div>
-          <div className="mt-1 text-[11px] text-[var(--muted-dim)]">
-            {ytDlpOk ? '多平台公开播放量与留存监测已就绪' : '公开接口监测就绪 · 支持导入创作者后台报表'}
-          </div>
-        </div>
-        <div className="surface-card p-4">
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
-            <span>实测累计播放量</span>
-            <TrendingUp className="h-3.5 w-3.5 text-[var(--success)]" />
-          </div>
-          <div className="timecode mt-1.5 text-[24px] font-semibold text-[var(--text)]">{fmtNum(summary.total_views || 0)}</div>
-          <div className="mt-1 text-[11px] text-[var(--muted-dim)]">仅计入实测公开接口与创作者后台真实快照</div>
-        </div>
-        <div className="surface-card p-4">
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
-            <span>当前合计小时增速</span>
-            <Activity className="h-3.5 w-3.5 text-[var(--accent)]" />
-          </div>
-          <div className="timecode mt-1.5 text-[24px] font-semibold text-[var(--text)]">
-            +{fmtNum(Math.round(summary.combined_views_per_hour || 0))}/h
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--muted-dim)]">后台定时自动巡检计算真实起量速度</div>
-        </div>
-        <div className="surface-card p-4">
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
-            <span>爆款起量 / 停滞预警</span>
-            <TrendingUp className="h-3.5 w-3.5 text-[var(--accent)]" />
-          </div>
-          <div className="timecode mt-1.5 flex items-baseline gap-2 text-[24px] font-semibold">
-            <span className="text-[var(--cinema-mark)]">{summary.breakout_count || 0}</span>
-            <span className="text-[13px] font-normal text-[var(--muted-dim)]">/</span>
-            <span className="text-[var(--warning)]">{summary.stalled_count || 0}</span>
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--muted-dim)]">发现低起量作品及时切换开场钩子复投</div>
-        </div>
-      </div>
-
-      {/* Add Published Video & Batch Controls Bar */}
-      <section className="surface-card space-y-4 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[15.5px] font-semibold text-[var(--text)]">添加已发布视频至全球浏览量监察</div>
-            <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-              支持 YouTube / Shorts / 抖音 / TikTok / B站 / Instagram Reels / Vimeo；公开播放量自动定时巡检，完播率与 3 秒留存支持创作者后台 CSV 一键导入。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]">
-              <Import className="h-3.5 w-3.5" />
-              <span>导入创作者后台 CSV</span>
-              <input
-                type="file"
-                accept=".csv,.json"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleCsvImport(f);
-                  e.currentTarget.value = '';
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              data-testid="monitor-open-wall-btn"
-              onClick={() => navigate('/wall?view=monitor')}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
-            >
-              <Monitor className="h-3.5 w-3.5" />
-              <span>独立副屏大屏模式</span>
-            </button>
-            <button
-              type="button"
-              data-testid="monitor-poll-all-btn"
-              disabled={busyPollAll || items.length === 0}
-              title={
-                items.length === 0
-                  ? '请先在下方添加至少一条已发布视频链接后再执行全量巡检'
-                  : busyPollAll
-                    ? '正在全量巡检，请稍候'
-                    : '立即巡检全部在监视频的最新播放与互动指标'
-              }
-              onClick={handlePollAll}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${busyPollAll ? 'animate-spin' : ''}`} />
-              <span>{busyPollAll ? '正在全量巡检…' : '立即巡检全部'}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[1.6fr_110px_130px_140px_auto]">
+      {/* Compact Single-Row Quick Add Bar + Collapsible Advanced Binding Options */}
+      <section className="surface-card space-y-2.5 p-4">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="text"
             data-testid="monitor-url-input"
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !busyAdd) {
+                e.preventDefault();
+                void handleAddMonitor();
+              }
+            }}
             placeholder="粘贴已发布视频链接（YouTube / Shorts / 抖音 / TikTok / B站 / Reels / Vimeo）…"
-            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[13px] text-[var(--text)]"
+            className="min-w-[240px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[13px] text-[var(--text)] outline-none focus:border-[var(--accent)]"
           />
-          <select
-            value={market}
-            onChange={(e) => setMarket(e.target.value)}
-            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-[12.5px] text-[var(--text)]"
-          >
-            <option value="US">北美 US</option>
-            <option value="CN">国内 CN</option>
-            <option value="JP">日本 JP</option>
-            <option value="KR">韩国 KR</option>
-            <option value="EU">欧洲 EU</option>
-            <option value="SEA">东南亚 SEA</option>
-          </select>
-          <select
-            value={platformHint}
-            onChange={(e) => setPlatformHint(e.target.value)}
-            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-[12.5px] text-[var(--text)]"
-          >
-            <option value="">自动识别平台</option>
-            <option value="YouTube">YouTube</option>
-            <option value="YouTube Shorts">YouTube Shorts</option>
-            <option value="抖音">抖音</option>
-            <option value="TikTok">TikTok</option>
-            <option value="Bilibili">Bilibili</option>
-            <option value="Instagram Reels">Instagram Reels</option>
-            <option value="小红书">小红书</option>
-          </select>
-          <select
-            value={intervalMin}
-            onChange={(e) => setIntervalMin(Number(e.target.value))}
-            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-[12.5px] text-[var(--text)]"
-          >
-            <option value={60}>每 1 小时自动巡检</option>
-            <option value={360}>每 6 小时自动巡检</option>
-            <option value={1440}>每 24 小时巡检</option>
-            <option value={0}>仅手动巡检</option>
-          </select>
           <button
             type="button"
             data-testid="monitor-add-btn"
             disabled={busyAdd}
             onClick={handleAddMonitor}
-            className="btn-iris flex items-center justify-center gap-1.5 rounded-full px-5 py-2 text-[12.5px] font-semibold disabled:opacity-60"
+            className="btn-iris flex shrink-0 items-center justify-center gap-1.5 rounded-full px-5 py-2 text-[12.5px] font-semibold disabled:opacity-60"
           >
             {busyAdd ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            <span>{busyAdd ? '拉取中…' : '加入监察'}</span>
+            <span>{busyAdd ? '拉取中…' : '添加监控'}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="monitor-poll-all-btn"
+            disabled={busyPollAll || items.length === 0}
+            title={
+              items.length === 0
+                ? '请先添加至少一条已发布视频链接后再执行全量巡检'
+                : busyPollAll
+                  ? '正在全量巡检，请稍候'
+                  : '立即巡检全部在监视频的最新播放与互动指标'
+            }
+            onClick={handlePollAll}
+            className="flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${busyPollAll ? 'animate-spin' : ''}`} />
+            <span>{busyPollAll ? '巡检中…' : '立即巡检全部'}</span>
+          </button>
+          <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]">
+            <Import className="h-3.5 w-3.5" />
+            <span>导入 CSV</span>
+            <input
+              type="file"
+              accept=".csv,.json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleCsvImport(f);
+                e.currentTarget.value = '';
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="monitor-open-wall-btn"
+            onClick={() => navigate('/wall?view=monitor')}
+            className="flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+          >
+            <Monitor className="h-3.5 w-3.5" />
+            <span>大屏模式</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <select
-            value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-1.5 text-[12px] text-[var(--muted)]"
-          >
-            <option value="">可选：关联叙光工程（便于回溯分镜与爆款配方）</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            value={hookLabel}
-            onChange={(e) => setHookLabel(e.target.value)}
-            placeholder="可选：标记所用开场钩子/变体（如：V01 视觉悬念开场）"
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-3 py-1.5 text-[12px] text-[var(--text)]"
-          />
-        </div>
+        <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 px-3.5 py-2 text-[12px]">
+          <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 text-[var(--muted)] hover:text-[var(--text)]">
+            <span className="font-medium text-[var(--text)]">高级绑定选项（地区 · 平台 · 巡检频率 · 关联工程与开场钩子）</span>
+            <span className="text-[11px] text-[var(--muted)]">
+              {market} · {platformHint || '自动识别平台'} ·{' '}
+              {intervalMin === 0 ? '仅手动' : intervalMin >= 1440 ? '每 24h' : `每 ${Math.round(intervalMin / 60)}h`}
+              {projectId ? ' · 已绑工程' : ''}
+            </span>
+          </summary>
+          <div className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <select
+                value={market}
+                onChange={(e) => setMarket(e.target.value)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+              >
+                <option value="US">北美 US</option>
+                <option value="CN">国内 CN</option>
+                <option value="JP">日本 JP</option>
+                <option value="KR">韩国 KR</option>
+                <option value="EU">欧洲 EU</option>
+                <option value="SEA">东南亚 SEA</option>
+              </select>
+              <select
+                value={platformHint}
+                onChange={(e) => setPlatformHint(e.target.value)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+              >
+                <option value="">自动识别平台</option>
+                <option value="YouTube">YouTube</option>
+                <option value="YouTube Shorts">YouTube Shorts</option>
+                <option value="抖音">抖音</option>
+                <option value="TikTok">TikTok</option>
+                <option value="Bilibili">Bilibili</option>
+                <option value="Instagram Reels">Instagram Reels</option>
+                <option value="小红书">小红书</option>
+              </select>
+              <select
+                value={intervalMin}
+                onChange={(e) => setIntervalMin(Number(e.target.value))}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
+              >
+                <option value={60}>每 1 小时自动巡检</option>
+                <option value={360}>每 6 小时自动巡检</option>
+                <option value={1440}>每 24 小时巡检</option>
+                <option value={0}>仅手动巡检</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <select
+                value={projectId}
+                onChange={(e) => setProjectId(e.target.value)}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+              >
+                <option value="">可选：关联叙光工程（便于回溯分镜与爆款配方）</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={hookLabel}
+                onChange={(e) => setHookLabel(e.target.value)}
+                placeholder="可选：标记所用开场钩子/变体（如：V01 视觉悬念开场）"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text)]"
+              />
+            </div>
+          </div>
+        </details>
       </section>
 
-      {/* Monitored Video Feed */}
-      {items.length === 0 ? (
-        <div className="surface-card flex flex-col items-center justify-center gap-2.5 py-14 text-center">
-          <Eye className="h-8 w-8 text-[var(--muted)]" />
-          <div className="text-[15px] font-semibold text-[var(--text)]">尚未添加发布监控视频</div>
-          <p className="max-w-lg text-[12.5px] leading-relaxed text-[var(--muted)]">
-            将你上传到 YouTube、抖音、TikTok、B 站或 Reels 的作品链接粘贴到上方，系统即可持续跟踪播放量曲线、小时增速、互动率与完播表现。
-          </p>
+      {/* Monitored Video Feed — Promoted Above the Fold */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[14.5px] font-semibold text-[var(--text)]">
+              在监视频列表 ({summary.total_monitored || items.length})
+            </span>
+            <span className="rounded-full bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
+              {ytDlpOk ? '多平台公开播放量自动巡检就绪' : '公开接口就绪 · 支持 CSV 导入完播与留存'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--muted)]">
+            <span>
+              累计播放 <strong className="timecode text-[var(--text)]">{fmtNum(summary.total_views || 0)}</strong>
+            </span>
+            <span>
+              小时增速{' '}
+              <strong className="timecode text-[var(--success)]">
+                +{fmtNum(Math.round(summary.combined_views_per_hour || 0))}/h
+              </strong>
+            </span>
+            <span>
+              起量 <strong className="timecode text-[var(--cinema-mark)]">{summary.breakout_count || 0}</strong> / 停滞{' '}
+              <strong className="timecode text-[var(--warning)]">{summary.stalled_count || 0}</strong>
+            </span>
+          </div>
         </div>
-      ) : (
-        <div className="space-y-3">
+
+        {items.length === 0 ? (
+          <div className="surface-card flex flex-col items-center justify-center gap-2.5 py-12 text-center">
+            <Eye className="h-8 w-8 text-[var(--muted)]" />
+            <div className="text-[15px] font-semibold text-[var(--text)]">尚未添加发布监控视频</div>
+            <p className="max-w-lg text-[12.5px] leading-relaxed text-[var(--muted)]">
+              将你上传到 YouTube、抖音、TikTok、B 站或 Reels 的作品链接粘贴到上方单行输入框，系统即可持续跟踪播放量曲线、小时增速、互动率与完播表现。
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
           {items.map((item) => {
             const an = item.analytics;
             const badge = alertBadge(an?.alert_level || 'tracking');
@@ -834,8 +826,53 @@ export const PublishMonitorPanel: React.FC = () => {
               </article>
             );
           })}
+          </div>
+        )}
+      </section>
+
+      {/* Commercial KPI Summary Strip (Below Feed so Monitored Video Cards Lead Above the Fold) */}
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <div className="surface-card p-3.5">
+          <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+            <span>全网在监作品</span>
+            <Eye className="h-3.5 w-3.5" />
+          </div>
+          <div className="timecode mt-1 text-[22px] font-semibold text-[var(--text)]">{summary.total_monitored || 0}</div>
+          <div className="mt-0.5 text-[11px] text-[var(--muted-dim)]">
+            {ytDlpOk ? '多平台公开播放量与留存监测已就绪' : '公开接口监测就绪 · 支持导入创作者后台报表'}
+          </div>
         </div>
-      )}
+        <div className="surface-card p-3.5">
+          <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+            <span>实测累计播放量</span>
+            <TrendingUp className="h-3.5 w-3.5 text-[var(--success)]" />
+          </div>
+          <div className="timecode mt-1 text-[22px] font-semibold text-[var(--text)]">{fmtNum(summary.total_views || 0)}</div>
+          <div className="mt-0.5 text-[11px] text-[var(--muted-dim)]">仅计入实测公开接口与创作者后台真实快照</div>
+        </div>
+        <div className="surface-card p-3.5">
+          <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+            <span>当前合计小时增速</span>
+            <Activity className="h-3.5 w-3.5 text-[var(--accent)]" />
+          </div>
+          <div className="timecode mt-1 text-[22px] font-semibold text-[var(--text)]">
+            +{fmtNum(Math.round(summary.combined_views_per_hour || 0))}/h
+          </div>
+          <div className="mt-0.5 text-[11px] text-[var(--muted-dim)]">后台定时自动巡检计算真实起量速度</div>
+        </div>
+        <div className="surface-card p-3.5">
+          <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+            <span>爆款起量 / 停滞预警</span>
+            <TrendingUp className="h-3.5 w-3.5 text-[var(--accent)]" />
+          </div>
+          <div className="timecode mt-1 flex items-baseline gap-2 text-[22px] font-semibold">
+            <span className="text-[var(--cinema-mark)]">{summary.breakout_count || 0}</span>
+            <span className="text-[13px] font-normal text-[var(--muted-dim)]">/</span>
+            <span className="text-[var(--warning)]">{summary.stalled_count || 0}</span>
+          </div>
+          <div className="mt-0.5 text-[11px] text-[var(--muted-dim)]">发现低起量作品及时切换开场钩子复投</div>
+        </div>
+      </div>
     </div>
   );
 };

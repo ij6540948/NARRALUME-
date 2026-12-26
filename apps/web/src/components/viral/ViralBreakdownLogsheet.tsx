@@ -2,16 +2,20 @@ import React, { useEffect, useRef } from 'react';
 import {
   CheckCircle2,
   GitMerge,
+  Image as ImageIcon,
   Layers,
+  Loader2,
   Scissors,
   ShieldAlert,
   Sparkles,
   Volume2,
+  Wand2,
 } from 'lucide-react';
 
 import { MediaPreview } from '@/components/MediaPreview';
 import { VisualAssetPicker, type VisualPickerAsset } from '@/components/VisualAssetPicker';
 import type { LibraryAsset } from '@/components/AssetLibraryPanel';
+import { useStudioStore } from '@/store/useStudioStore';
 
 export interface AnalyzedShotItem {
   shot_id: string;
@@ -50,6 +54,10 @@ interface Props {
   onShotCommand: (cmd: 'split' | 'merge' | 'annotate', payload: Record<string, unknown>) => void;
   onFuseReferences: () => void;
   onProceedAdapt: () => void;
+  deepeningShotId?: string | null;
+  onDeepenShot?: (shotIndex: number, shot: AnalyzedShotItem) => void;
+  onElementSwapShot?: (shotIndex: number, shot: AnalyzedShotItem) => void;
+  onKeyframeRemakeShot?: (shotIndex: number, shot: AnalyzedShotItem) => void;
 }
 
 const BEAT_ROLES = [
@@ -88,7 +96,12 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
   onShotCommand,
   onFuseReferences,
   onProceedAdapt,
+  deepeningShotId,
+  onDeepenShot,
+  onElementSwapShot,
+  onKeyframeRemakeShot,
 }) => {
+  const { openStudioDrawer } = useStudioStore();
   const refVideoEl = useRef<HTMLVideoElement | null>(null);
   const shots = Array.isArray(analysisData?.shots) ? (analysisData?.shots as AnalyzedShotItem[]) : [];
   const audioFeat = (analysisData?.audio_features as Record<string, unknown> | null) || null;
@@ -352,83 +365,157 @@ export const ViralBreakdownLogsheet: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="max-h-[380px] space-y-2 overflow-y-auto pr-1">
+              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
                 {shots.map((sh, idx) => {
                   const kfId = sh.keyframe_asset_ids?.[0];
                   const durS = Math.max(0.1, (Number(sh.end_tick || 0) - Number(sh.start_tick || 0)) / fps);
                   const curRole = sh.role || (idx === 0 ? 'golden_3s_hook' : idx === shots.length - 1 ? 'climax_cta' : 'beat_escalation');
+                  const roleLabel = BEAT_ROLES.find((r) => r.id === curRole)?.label || '节奏节点';
+                  const traitText = recipeTraits[idx]?.trait ? String(recipeTraits[idx].trait) : sh.note ? String(sh.note) : '';
+                  const isActiveShot =
+                    syncFrame >= Number(sh.start_tick || 0) && syncFrame <= Number(sh.end_tick || 0);
+                  const isDeepeningThis = deepeningShotId === sh.shot_id;
+                  const keyframePreviewUrl = kfId ? `/api/v1/assets/${kfId}/content` : refKeyframeUrl || undefined;
+                  const keyframePrompt = `参考第 ${idx + 1} 镜（${roleLabel} · ${durS.toFixed(1)}s）构图与情绪节拍进行原创仿拍${traitText ? `：${traitText}` : ''}，保留光影节奏与景别张力，替换为全新原创主体`;
                   return (
                     <div
                       key={`${sh.shot_id}-${idx}`}
-                      className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/65 p-2.5 text-[12px] hover:border-[var(--border)]"
+                      data-testid={`viral-logsheet-shot-row-${idx}`}
+                      className={`space-y-2 rounded-xl border p-2.5 text-[12px] transition ${
+                        isActiveShot
+                          ? 'border-[var(--accent)]/60 bg-[var(--accent-soft)]/20 shadow-2xs'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg)]/65 hover:border-[var(--border)]'
+                      }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => onSyncFrameChange(Number(sh.start_tick || 0))}
-                        title="点击同步定位视频到此镜头"
-                        className="h-12 w-20 shrink-0 overflow-hidden rounded-lg bg-[#151515]"
-                      >
-                        <MediaPreview
-                          compact
-                          src={kfId ? `/api/v1/assets/${kfId}/content` : refKeyframeUrl}
-                          alt={sh.shot_id}
-                          className="h-full w-full object-cover"
-                        />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => onSyncFrameChange(Number(sh.start_tick || 0))}
+                          title="点击同步定位视频到此镜头"
+                          className="h-12 w-20 shrink-0 overflow-hidden rounded-lg bg-[#151515]"
+                        >
+                          <MediaPreview
+                            compact
+                            src={keyframePreviewUrl || null}
+                            alt={sh.shot_id}
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
 
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="timecode rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--on-accent)]">
-                            镜 {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <span className="timecode text-[11.5px] font-medium text-[var(--text)]">
-                            {fmtTc(sh.start_tick)} – {fmtTc(sh.end_tick)} ({durS.toFixed(1)}s)
-                          </span>
-                          <select
-                            value={curRole}
-                            onChange={(e) => onShotCommand('annotate', { shot_id: sh.shot_id, role: e.target.value })}
-                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--text)]"
-                          >
-                            {BEAT_ROLES.map((r) => (
-                              <option key={r.id} value={r.id}>{r.label}</option>
-                            ))}
-                          </select>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="timecode rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--on-accent)]">
+                              镜 {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <span className="timecode text-[11.5px] font-medium text-[var(--text)]">
+                              {fmtTc(sh.start_tick)} – {fmtTc(sh.end_tick)} ({durS.toFixed(1)}s)
+                            </span>
+                            <select
+                              value={curRole}
+                              onChange={(e) => onShotCommand('annotate', { shot_id: sh.shot_id, role: e.target.value })}
+                              className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--text)]"
+                            >
+                              {BEAT_ROLES.map((r) => (
+                                <option key={r.id} value={r.id}>{r.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="truncate text-[11px] text-[var(--muted)]">
+                            {traitText || `骨架节点 ${sh.shot_id} · 可映射到原创分镜`}
+                          </div>
                         </div>
-                        <div className="truncate text-[11px] text-[var(--muted)]">
-                          {recipeTraits[idx]?.trait ? String(recipeTraits[idx].trait) : `骨架节点 ${sh.shot_id} · 可映射到原创分镜`}
-                        </div>
-                      </div>
 
-                      {refId && (
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            title="按中点或当前播放头拆分为两镜"
-                            onClick={() =>
-                              onShotCommand('split', {
-                                shot_id: sh.shot_id,
-                                split_tick:
-                                  syncFrame > sh.start_tick && syncFrame < sh.end_tick
-                                    ? syncFrame
-                                    : Math.floor((sh.start_tick + sh.end_tick) / 2),
-                              })
-                            }
-                            className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] hover:border-[var(--accent)]"
-                          >
-                            <Scissors className="h-3 w-3" /> 拆
-                          </button>
-                          {idx < shots.length - 1 && (
+                        {refId && (
+                          <div className="flex shrink-0 items-center gap-1">
                             <button
                               type="button"
-                              title="与下一镜头合并"
-                              onClick={() => onShotCommand('merge', { shot_id: sh.shot_id })}
+                              title="按中点或当前播放头拆分为两镜"
+                              onClick={() =>
+                                onShotCommand('split', {
+                                  shot_id: sh.shot_id,
+                                  split_tick:
+                                    syncFrame > sh.start_tick && syncFrame < sh.end_tick
+                                      ? syncFrame
+                                      : Math.floor((sh.start_tick + sh.end_tick) / 2),
+                                })
+                              }
                               className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] hover:border-[var(--accent)]"
                             >
-                              <GitMerge className="h-3 w-3" /> 并
+                              <Scissors className="h-3 w-3" /> 拆
                             </button>
-                          )}
+                            {idx < shots.length - 1 && (
+                              <button
+                                type="button"
+                                title="与下一镜头合并"
+                                onClick={() => onShotCommand('merge', { shot_id: sh.shot_id })}
+                                className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] hover:border-[var(--accent)]"
+                              >
+                                <GitMerge className="h-3 w-3" /> 并
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* OOUX Shot-Level In-Place Action Bar */}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border-subtle)]/70 pt-2">
+                        <span className="text-[10.5px] text-[var(--muted-dim)]">本镜就地操作：</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            data-testid={`viral-shot-deepen-btn-${idx}`}
+                            disabled={!refId || busy || Boolean(deepeningShotId)}
+                            title={!refId ? '完成参考视频拆解后可深化单镜语义' : `对第 ${idx + 1} 镜补充深度视觉语义解析`}
+                            onClick={() => {
+                              onSyncFrameChange(Number(sh.start_tick || 0));
+                              onDeepenShot?.(idx, sh);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] disabled:opacity-45"
+                          >
+                            {isDeepeningThis ? (
+                              <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />
+                            ) : (
+                              <Sparkles className="h-3 w-3 text-[var(--accent)]" />
+                            )}
+                            <span>{isDeepeningThis ? '深化中…' : '深化语义'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`viral-shot-swap-btn-${idx}`}
+                            disabled={!refId || busy}
+                            title={!refId ? '完成参考视频拆解后可展开元素替换复刻' : `展开元素替换面板并针对第 ${idx + 1} 镜换主角/商品/场景`}
+                            onClick={() => {
+                              onSyncFrameChange(Number(sh.start_tick || 0));
+                              onElementSwapShot?.(idx, sh);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] disabled:opacity-45"
+                          >
+                            <Wand2 className="h-3 w-3 text-[var(--accent)]" />
+                            <span>元素替换</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`viral-shot-keyframe-remake-btn-${idx}`}
+                            title={`带入第 ${idx + 1} 镜关键帧与节拍构图，不离开当前页直接生图仿拍`}
+                            onClick={() => {
+                              onSyncFrameChange(Number(sh.start_tick || 0));
+                              if (onKeyframeRemakeShot) {
+                                onKeyframeRemakeShot(idx, sh);
+                              } else {
+                                openStudioDrawer('image', {
+                                  assetId: kfId || undefined,
+                                  previewUrl: keyframePreviewUrl,
+                                  prompt: keyframePrompt,
+                                });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/45 bg-[var(--accent-soft)]/50 px-2.5 py-0.5 text-[11px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                          >
+                            <ImageIcon className="h-3 w-3" />
+                            <span>关键帧仿拍</span>
+                          </button>
                         </div>
-                      )}
+                      </div>
                     </div>
                   );
                 })}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   CheckSquare,
   Copy,
@@ -11,19 +12,32 @@ import {
   Layers,
   List,
   Maximize2,
+  Mic,
+  MoreHorizontal,
   Music,
+  Scissors,
   Search,
   Sparkles,
+  SplitSquareHorizontal,
   Square,
   Star,
   Tag,
   Trash2,
   Upload,
+  UserCheck,
+  UserSquare2,
+  Wand2,
+  Zap,
 } from 'lucide-react';
 
 import { ContextualActionBar } from './ContextualActionBar';
 import { MediaLightboxModal, type LightboxAssetItem } from './MediaLightboxModal';
 import { MediaPreview } from './MediaPreview';
+import {
+  StudioConfirmDialog,
+  StudioDropdownMenu,
+  type StudioDropdownMenuItem,
+} from './StudioControls';
 import { formatFriendlyAssetName, getAssetMediaKindLabel } from './VisualAssetPicker';
 import { WorkstationAgentStrip } from './WorkstationAgentStrip';
 import { formatApiError, narralumeApi } from '@/lib/api';
@@ -62,6 +76,26 @@ function formatCleanAssetTitle(asset: { original_name?: string; mime?: string; i
   return friendly;
 }
 
+function getAssetKind(asset: { mime?: string }): 'image' | 'video' | 'audio' {
+  const m = String(asset.mime || '').toLowerCase();
+  if (m.startsWith('video/')) return 'video';
+  if (m.startsWith('audio/')) return 'audio';
+  return 'image';
+}
+
+function getAssetMediaUrl(asset: { id: string; content_url?: string }): string {
+  return asset.content_url || `/api/v1/assets/${asset.id}/content`;
+}
+
+interface AssetActionEntry {
+  id: string;
+  label: string;
+  desc?: string;
+  icon: React.ReactNode;
+  danger?: boolean;
+  run: () => void;
+}
+
 export interface LibraryAsset extends LightboxAssetItem {
   project_id?: string | null;
   sha256?: string;
@@ -77,13 +111,15 @@ interface AssetLibraryPanelProps {
 
 /**
  * Commercial Asset Library Panel (A01-03/05/06/07/11, A02-04/07, A03-01..07/15/16, A26-03/05/06, A29-04).
+ * Object-First UX: hover quick-creation actions on every card + categorized right-click & dropdown menus.
  */
 export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   projectId,
   onAssetsLoaded,
   onAddToRefPack,
 }) => {
-  const { projects, backendOnline, setToast } = useStudioStore();
+  const navigate = useNavigate();
+  const { projects, backendOnline, setToast, openStudioDrawer, appendClipToTrack } = useStudioStore();
   const [assets, setAssets] = useState<LibraryAsset[]>([]);
   const [knownCollections, setKnownCollections] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -99,6 +135,10 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [lightboxAsset, setLightboxAsset] = useState<LibraryAsset | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; asset: LibraryAsset } | null>(null);
+  const [openMenuAssetId, setOpenMenuAssetId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<
+    { mode: 'single'; asset: LibraryAsset } | { mode: 'batch'; count: number } | null
+  >(null);
   const [batchTagInput, setBatchTagInput] = useState('');
   const [batchCollectionInput, setBatchCollectionInput] = useState('');
   const [copyTargetProjectId, setCopyTargetProjectId] = useState('');
@@ -190,8 +230,15 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
 
   useEffect(() => {
     const closeMenu = () => setContextMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
     window.addEventListener('click', closeMenu);
-    return () => window.removeEventListener('click', closeMenu);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const visibleAssets = (() => {
@@ -273,7 +320,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const runBatch = async (action: 'tag' | 'move_collection' | 'copy_to_project' | 'delete') => {
+  const executeBatch = async (action: 'tag' | 'move_collection' | 'copy_to_project' | 'delete') => {
     if (selectedIds.length === 0) {
       setToast('请先勾选至少一项素材后再执行批量操作', 'warning');
       return;
@@ -315,6 +362,336 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
     } catch (err) {
       setToast(`批量操作失败：${formatApiError(err)}`, 'error');
     }
+  };
+
+  const runBatch = (action: 'tag' | 'move_collection' | 'copy_to_project' | 'delete') => {
+    if (selectedIds.length === 0) {
+      setToast('请先勾选至少一项素材后再执行批量操作', 'warning');
+      return;
+    }
+    if (action === 'delete') {
+      setPendingDelete({ mode: 'batch', count: selectedIds.length });
+      return;
+    }
+    void executeBatch(action);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    if (pendingDelete.mode === 'batch') {
+      await executeBatch('delete');
+      return;
+    }
+    const target = pendingDelete.asset;
+    if (!backendOnline) {
+      setAssets((prev) => prev.filter((x) => x.id !== target.id));
+      setSelectedIds((prev) => prev.filter((id) => id !== target.id));
+      setToast('已移除本地预览素材', 'success');
+      return;
+    }
+    try {
+      await narralumeApi.batchAssets({ asset_ids: [target.id], action: 'delete' });
+      setSelectedIds((prev) => prev.filter((id) => id !== target.id));
+      setToast('已删除素材记录', 'success');
+      await loadAssets();
+    } catch (err) {
+      setToast(`删除素材失败：${formatApiError(err)}`, 'error');
+    }
+  };
+
+  const handleSendToTimeline = (asset: LibraryAsset, lane: 'V1' | 'A1') => {
+    appendClipToTrack(projectId, lane, {
+      asset_id: asset.id,
+      label: formatCleanAssetTitle(asset),
+      duration_frames: 96,
+      preview_url: getAssetMediaUrl(asset),
+    });
+    setToast(
+      lane === 'A1' ? '已加入多轨时间线（A1 音轨）' : '已加入多轨时间线（V1 视频轨）',
+      'success',
+      { label: '前往精剪', route: `/projects/${projectId}/manual` },
+    );
+  };
+
+  const handleAutoTagAsset = async (asset: LibraryAsset) => {
+    if (!backendOnline) {
+      setToast('主控服务未连接，无法执行 AI 自动打标', 'warning');
+      return;
+    }
+    try {
+      const res = await narralumeApi.autoTagAsset(asset.id);
+      setToast(`AI 已打标：${((res.asset.tags as string[]) || []).join('、')}`, 'success');
+      await loadAssets();
+    } catch (err) {
+      setToast(`AI 自动打标失败：${formatApiError(err)}`, 'error');
+    }
+  };
+
+  const handleCopyMention = (asset: LibraryAsset) => {
+    const token = `@[${asset.original_name}](${asset.id})`;
+    navigator.clipboard?.writeText(token).catch(() => {});
+    setToast(`已复制引用：${token}`, 'success');
+  };
+
+  const handleSaveToRefPack = (asset: LibraryAsset) => {
+    if (onAddToRefPack) {
+      onAddToRefPack(asset);
+      return;
+    }
+    navigate('/media?tab=packs');
+  };
+
+  const buildAssetActionGroups = (asset: LibraryAsset): {
+    creation: AssetActionEntry[];
+    management: AssetActionEntry[];
+  } => {
+    const kind = getAssetKind(asset);
+    const previewUrl = getAssetMediaUrl(asset);
+
+    let creation: AssetActionEntry[];
+    if (kind === 'image') {
+      creation = [
+        {
+          id: 'img-to-video',
+          label: '以此图生视频',
+          desc: '设为首帧直接生成动态镜头',
+          icon: <Film className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('video', { subMode: 'video', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'img-edit',
+          label: '局部改图与换装',
+          desc: '涂抹改服装、换背景或重绘细节',
+          icon: <Wand2 className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('image', { subMode: 'image_edit', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'img-layers',
+          label: '一键拆透明图层',
+          desc: '自动分离主体、前景与背景图层',
+          icon: <Layers className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('image', { subMode: 'image_layers', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'img-digital-human',
+          label: '数字人口播',
+          desc: '以本图人物驱动口播视频与唇形同步',
+          icon: <UserSquare2 className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('video', { subMode: 'digital_human', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'img-refpack',
+          label: '存入角色/场景/道具参考包',
+          desc: '锁定外观特征，跨镜 @ 直接调用',
+          icon: <UserCheck className="h-3.5 w-3.5" />,
+          run: () => handleSaveToRefPack(asset),
+        },
+      ];
+    } else if (kind === 'video') {
+      creation = [
+        {
+          id: 'vid-enhance',
+          label: '4K 超分与 60fps 补帧',
+          desc: '画质放大与高帧率运动平滑',
+          icon: <Zap className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('video', { subMode: 'video_enhance', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'vid-edit',
+          label: '局部精修与去物',
+          desc: '局部重拍、消除杂物或替换文字',
+          icon: <Wand2 className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('video', { subMode: 'video_edit', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'vid-shorts',
+          label: '智能切竖屏',
+          desc: '自动识别高光切 9:16 短视频',
+          icon: <Scissors className="h-3.5 w-3.5" />,
+          run: () =>
+            navigate(
+              `/viral?view=shorts&assetId=${encodeURIComponent(asset.id)}&projectId=${encodeURIComponent(projectId)}`,
+            ),
+        },
+        {
+          id: 'vid-timeline',
+          label: '加入多轨时间线',
+          desc: '放入 V1 视频轨，不中断当前浏览',
+          icon: <Film className="h-3.5 w-3.5" />,
+          run: () => handleSendToTimeline(asset, 'V1'),
+        },
+        {
+          id: 'vid-breakdown',
+          label: '送入爆款拆解',
+          desc: '拉片提取节奏骨架并支持本土改编',
+          icon: <SplitSquareHorizontal className="h-3.5 w-3.5" />,
+          run: () =>
+            navigate(
+              `/viral?view=breakdown&assetId=${encodeURIComponent(asset.id)}&projectId=${encodeURIComponent(projectId)}`,
+            ),
+        },
+      ];
+    } else {
+      creation = [
+        {
+          id: 'aud-clean',
+          label: '降噪与语音转字幕',
+          desc: '清理环境底噪并自动生成时间码字幕',
+          icon: <Mic className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('audio', { subMode: 'audio_clean', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'aud-digital-human',
+          label: '驱动数字人口播',
+          desc: '以本音频驱动人物形象生成口播视频',
+          icon: <UserSquare2 className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('video', { subMode: 'digital_human', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'aud-lipsync',
+          label: '驱动人物口型同步',
+          desc: '将本音轨对口型同步至既有视频镜头',
+          icon: <Sparkles className="h-3.5 w-3.5" />,
+          run: () => openStudioDrawer('audio', { subMode: 'audio_lipsync', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'aud-timeline',
+          label: '加入多轨时间线',
+          desc: '挂载到 A1 音轨，不中断当前浏览',
+          icon: <Music className="h-3.5 w-3.5" />,
+          run: () => handleSendToTimeline(asset, 'A1'),
+        },
+      ];
+    }
+
+    const management: AssetActionEntry[] = [
+      {
+        id: 'mgr-lightbox',
+        label: '高清预览灯箱',
+        icon: <Maximize2 className="h-3.5 w-3.5" />,
+        run: () => setLightboxAsset(asset),
+      },
+      {
+        id: 'mgr-popout',
+        label: '独立窗口打开监看',
+        icon: <ExternalLink className="h-3.5 w-3.5" />,
+        run: () =>
+          window.open(
+            `/preview/${encodeURIComponent(asset.id)}`,
+            '_blank',
+            'width=1180,height=720,noopener',
+          ),
+      },
+      {
+        id: 'mgr-autotag',
+        label: 'AI 自动打标',
+        icon: <Sparkles className="h-3.5 w-3.5" />,
+        run: () => void handleAutoTagAsset(asset),
+      },
+      {
+        id: 'mgr-copy',
+        label: '复制 @ 引用',
+        icon: <Copy className="h-3.5 w-3.5" />,
+        run: () => handleCopyMention(asset),
+      },
+      {
+        id: 'mgr-delete',
+        label: '删除该素材',
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        danger: true,
+        run: () => setPendingDelete({ mode: 'single', asset }),
+      },
+    ];
+
+    return { creation, management };
+  };
+
+  const buildDropdownItems = (asset: LibraryAsset): StudioDropdownMenuItem[] => {
+    const { creation, management } = buildAssetActionGroups(asset);
+    const items: StudioDropdownMenuItem[] = [];
+    creation.forEach((entry) => {
+      items.push({
+        id: entry.id,
+        label: entry.label,
+        desc: entry.desc,
+        icon: entry.icon,
+        onSelect: entry.run,
+      });
+    });
+    management.forEach((entry, idx) => {
+      items.push({
+        id: entry.id,
+        label: entry.label,
+        icon: entry.icon,
+        danger: entry.danger,
+        separatorBefore: idx === 0 || Boolean(entry.danger),
+        onSelect: entry.run,
+      });
+    });
+    return items;
+  };
+
+  const getPrimaryHoverActions = (asset: LibraryAsset): Array<{
+    id: string;
+    label: string;
+    title: string;
+    icon: React.ReactNode;
+    run: () => void;
+  }> => {
+    const kind = getAssetKind(asset);
+    const previewUrl = getAssetMediaUrl(asset);
+    if (kind === 'image') {
+      return [
+        {
+          id: 'quick-i2v',
+          label: '图生视频',
+          title: '以此图作为首帧直接生成动态视频',
+          icon: <Film className="h-3 w-3" />,
+          run: () => openStudioDrawer('video', { subMode: 'video', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'quick-edit-layers',
+          label: '改图/拆图层',
+          title: '局部改图、换装或一键拆透明图层',
+          icon: <Wand2 className="h-3 w-3" />,
+          run: () => openStudioDrawer('image', { subMode: 'image_edit', assetId: asset.id, previewUrl }),
+        },
+      ];
+    }
+    if (kind === 'video') {
+      return [
+        {
+          id: 'quick-4k',
+          label: '4K 超分',
+          title: '4K 超分放大与 60fps 丝滑补帧',
+          icon: <Zap className="h-3 w-3" />,
+          run: () => openStudioDrawer('video', { subMode: 'video_enhance', assetId: asset.id, previewUrl }),
+        },
+        {
+          id: 'quick-timeline',
+          label: '加入时间线',
+          title: '加入多轨时间线（V1 视频轨，不中断当前浏览）',
+          icon: <Scissors className="h-3 w-3" />,
+          run: () => handleSendToTimeline(asset, 'V1'),
+        },
+      ];
+    }
+    return [
+      {
+        id: 'quick-asr',
+        label: '转字幕',
+        title: '降噪并自动识别生成精准时间码字幕',
+        icon: <Mic className="h-3 w-3" />,
+        run: () => openStudioDrawer('audio', { subMode: 'audio_clean', assetId: asset.id, previewUrl }),
+      },
+      {
+        id: 'quick-lipsync',
+        label: '对口型',
+        title: '以本音频驱动人物口型同步或数字人口播',
+        icon: <UserSquare2 className="h-3 w-3" />,
+        run: () => openStudioDrawer('audio', { subMode: 'audio_lipsync', assetId: asset.id, previewUrl }),
+      },
+    ];
   };
 
   const handleLoadQuota = async () => {
@@ -680,88 +1057,82 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
       {selectedIds.length > 0 && (() => {
         const singleSelected = selectedIds.length === 1 ? assets.find((a) => a.id === selectedIds[0]) : undefined;
         return (
-        <div
-          data-testid="asset-batch-bar"
-          className="surface-card space-y-2.5 border-[var(--accent)]/60 bg-[var(--accent-soft)]/50 px-4 py-3 text-[12px]"
-        >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 font-medium text-[var(--text)]">
-            <CheckSquare className="h-4 w-4 text-[var(--accent)]" />
-            <span>已选中 {selectedIds.length} 项素材</span>
-            <button type="button" onClick={() => setSelectedIds([])} className="text-[11px] text-[var(--muted)] underline">
-              取消全选
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={batchTagInput}
-              onChange={(e) => setBatchTagInput(e.target.value)}
-              placeholder="批量打标（逗号分隔）"
-              className="w-[140px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px]"
-            />
-            <button type="button" onClick={() => runBatch('tag')} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 hover:border-[var(--accent)]">
-              <Tag className="mr-1 inline h-3 w-3" />打标
-            </button>
-
-            <input
-              type="text"
-              value={batchCollectionInput}
-              onChange={(e) => setBatchCollectionInput(e.target.value)}
-              placeholder="移入集合名"
-              className="w-[110px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px]"
-            />
-            <button type="button" onClick={() => runBatch('move_collection')} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 hover:border-[var(--accent)]">
-              <FolderInput className="mr-1 inline h-3 w-3" />归集
-            </button>
-
-            {projects.length > 0 && (
-              <>
-                <select
-                  value={copyTargetProjectId || projects[0]?.id || ''}
-                  onChange={(e) => setCopyTargetProjectId(e.target.value)}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11.5px]"
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title}
-                    </option>
-                  ))}
-                </select>
-                <button type="button" onClick={() => runBatch('copy_to_project')} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 hover:border-[var(--accent)]">
-                  <Copy className="mr-1 inline h-3 w-3" />跨项目复用
+          <div
+            data-testid="asset-batch-bar"
+            className="surface-card space-y-2.5 border-[var(--accent)]/60 bg-[var(--accent-soft)]/50 px-4 py-3 text-[12px]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 font-medium text-[var(--text)]">
+                <CheckSquare className="h-4 w-4 text-[var(--accent)]" />
+                <span>已选中 {selectedIds.length} 项素材</span>
+                <button type="button" onClick={() => setSelectedIds([])} className="text-[11px] text-[var(--muted)] underline">
+                  取消全选
                 </button>
-              </>
-            )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={batchTagInput}
+                  onChange={(e) => setBatchTagInput(e.target.value)}
+                  placeholder="批量打标（逗号分隔）"
+                  className="w-[140px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px]"
+                />
+                <button type="button" onClick={() => runBatch('tag')} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 hover:border-[var(--accent)]">
+                  <Tag className="mr-1 inline h-3 w-3" />打标
+                </button>
 
-            <button
-              type="button"
-              onClick={() => runBatch('delete')}
-              className="rounded-lg border border-[var(--error)]/50 px-2.5 py-1 text-[var(--error)] hover:bg-[var(--error)]/10"
-            >
-              <Trash2 className="mr-1 inline h-3 w-3" />删除
-            </button>
+                <input
+                  type="text"
+                  value={batchCollectionInput}
+                  onChange={(e) => setBatchCollectionInput(e.target.value)}
+                  placeholder="移入集合名"
+                  className="w-[110px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11.5px]"
+                />
+                <button type="button" onClick={() => runBatch('move_collection')} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 hover:border-[var(--accent)]">
+                  <FolderInput className="mr-1 inline h-3 w-3" />归集
+                </button>
+
+                {projects.length > 0 && (
+                  <>
+                    <select
+                      value={copyTargetProjectId || projects[0]?.id || ''}
+                      onChange={(e) => setCopyTargetProjectId(e.target.value)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11.5px]"
+                    >
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" onClick={() => runBatch('copy_to_project')} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 hover:border-[var(--accent)]">
+                      <Copy className="mr-1 inline h-3 w-3" />跨项目复用
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => runBatch('delete')}
+                  className="rounded-lg border border-[var(--error)]/50 px-2.5 py-1 text-[var(--error)] hover:bg-[var(--error)]/10"
+                >
+                  <Trash2 className="mr-1 inline h-3 w-3" />删除
+                </button>
+              </div>
+            </div>
+            {singleSelected && (
+              <div className="border-t border-[var(--border-subtle)] pt-2">
+                <ContextualActionBar
+                  compact
+                  objectType={getAssetKind(singleSelected)}
+                  projectId={projectId}
+                  assetId={singleSelected.id}
+                  previewUrl={getAssetMediaUrl(singleSelected)}
+                  label={singleSelected.original_name}
+                />
+              </div>
+            )}
           </div>
-        </div>
-        {singleSelected && (
-          <div className="border-t border-[var(--border-subtle)] pt-2">
-            <ContextualActionBar
-              compact
-              objectType={
-                (singleSelected.mime || '').startsWith('video/')
-                  ? 'video'
-                  : (singleSelected.mime || '').startsWith('audio/')
-                    ? 'audio'
-                    : 'image'
-              }
-              projectId={projectId}
-              assetId={singleSelected.id}
-              previewUrl={singleSelected.content_url || `/api/v1/assets/${singleSelected.id}/content`}
-              label={singleSelected.original_name}
-            />
-          </div>
-        )}
-        </div>
         );
       })()}
 
@@ -773,106 +1144,172 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
         </div>
       ) : viewMode === 'grid' ? (
         <div className="space-y-4">
-        <div data-testid="asset-grid-view" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {visibleAssets.slice(0, visibleLimit).map((a) => {
-            const checked = selectedIds.includes(a.id);
-            const isVisual = a.mime.startsWith('image/') || a.mime.startsWith('video/');
-            const thumb = a.thumb_url || (isVisual && a.content_url ? a.content_url : null);
-            const friendlyTitle = formatCleanAssetTitle(a);
-            return (
-              <div
-                key={a.id}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setContextMenu({ x: e.clientX, y: e.clientY, asset: a });
-                }}
-                className={`surface-card group relative overflow-hidden transition-all ${
-                  checked ? 'ring-2 ring-[var(--accent)]' : 'hover:border-[var(--accent)]/60'
-                }`}
-              >
-                {/* Selection checkbox & quick fullscreen trigger */}
-                <button
-                  type="button"
-                  onClick={() => toggleSelect(a.id)}
-                  aria-label={`选择 ${friendlyTitle}`}
-                  className={`absolute left-2.5 top-2.5 z-10 rounded-md p-1 transition ${
-                    checked ? 'bg-white text-[#111318] shadow' : 'bg-black/60 text-white/90 hover:bg-black/80'
+          <div data-testid="asset-grid-view" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {visibleAssets.slice(0, visibleLimit).map((a) => {
+              const checked = selectedIds.includes(a.id);
+              const isVisual = a.mime.startsWith('image/') || a.mime.startsWith('video/');
+              const thumb = a.thumb_url || (isVisual && a.content_url ? a.content_url : null);
+              const friendlyTitle = formatCleanAssetTitle(a);
+              const quickActions = getPrimaryHoverActions(a);
+              const isMenuOpen = openMenuAssetId === a.id;
+
+              return (
+                <div
+                  key={a.id}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setContextMenu({ x: e.clientX, y: e.clientY, asset: a });
+                  }}
+                  className={`surface-card group relative overflow-hidden transition-all ${
+                    checked ? 'ring-2 ring-[var(--accent)]' : 'hover:border-[var(--accent)]/60'
                   }`}
                 >
-                  {checked ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLightboxAsset(a)}
-                  title="全屏预览与标签编辑"
-                  aria-label="全屏预览"
-                  className="absolute right-2.5 top-2.5 z-10 rounded-md bg-black/60 p-1 text-white/90 opacity-0 transition-opacity hover:bg-black/80 group-hover:opacity-100"
-                >
-                  <Maximize2 className="h-4 w-4" />
-                </button>
+                  {/* Top-left selection checkbox */}
+                  <button
+                    type="button"
+                    onClick={() => toggleSelect(a.id)}
+                    aria-label={`选择 ${friendlyTitle}`}
+                    className={`absolute left-2.5 top-2.5 z-20 rounded-md p-1 transition ${
+                      checked ? 'bg-white text-[#111318] shadow' : 'bg-black/60 text-white/90 hover:bg-black/80'
+                    }`}
+                  >
+                    {checked ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
+                  </button>
 
-                {/* Neutral dark preview stage per visual spec */}
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setLightboxAsset(a)}
-                  onKeyDown={(e) => e.key === 'Enter' && setLightboxAsset(a)}
-                  className="relative flex aspect-[16/10] w-full cursor-pointer items-center justify-center bg-[#151515]"
-                >
-                  {thumb ? (
-                    <MediaPreview src={thumb} mime={a.mime} alt={friendlyTitle} className="h-full w-full object-cover" />
-                  ) : a.mime.startsWith('video/') ? (
-                    <Film className="h-9 w-9 text-[var(--muted-dim)]" />
-                  ) : a.mime.startsWith('audio/') ? (
-                    <Music className="h-9 w-9 text-[var(--muted-dim)]" />
-                  ) : (
-                    <ImageIcon className="h-9 w-9 text-[var(--muted-dim)]" />
-                  )}
-                  <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
-                    {getAssetMediaKindLabel(a.mime)}
-                  </span>
-                </div>
-
-                <div className="space-y-2 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="truncate text-[13px] font-medium text-[var(--text)]" title={a.original_name}>
-                      {friendlyTitle}
-                    </div>
-                    {a.favorite ? <Star className="h-3.5 w-3.5 shrink-0 fill-[var(--accent)] text-[var(--accent)]" /> : null}
+                  {/* Top-right quick lightbox + full Object-First action menu (···) */}
+                  <div
+                    className={`absolute right-2.5 top-2.5 z-20 flex items-center gap-1 transition-opacity ${
+                      isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                    }`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setLightboxAsset(a)}
+                      title="全屏预览与标签编辑"
+                      aria-label="全屏预览"
+                      className="rounded-md bg-black/65 p-1.5 text-white/90 backdrop-blur-xs transition hover:bg-black/85"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    </button>
+                    <StudioDropdownMenu
+                      open={isMenuOpen}
+                      onOpenChange={(v) => setOpenMenuAssetId(v ? a.id : null)}
+                      align="end"
+                      side="bottom"
+                      contentClassName="w-[244px]"
+                      testId={`asset-card-menu-${a.id}`}
+                      items={buildDropdownItems(a)}
+                      trigger={
+                        <button
+                          type="button"
+                          aria-label={`更多操作：${friendlyTitle}`}
+                          title="展开全部 AI 创作与管理能力"
+                          className="rounded-md bg-black/65 p-1.5 text-white/90 backdrop-blur-xs transition hover:bg-black/85"
+                        >
+                          <MoreHorizontal className="h-3.5 w-3.5" />
+                        </button>
+                      }
+                    />
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 text-[10.5px] text-[var(--muted)]">
-                    <span className="rounded-full bg-[var(--bg)] px-2 py-0.5">{a.collection || '未分类素材'}</span>
-                    {semanticHitScores && semanticHitScores[a.id] != null && (
-                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
-                        相关度 {Math.round(Math.min(1, Math.max(0, semanticHitScores[a.id])) * 100)}%
-                      </span>
+
+                  {/* Neutral dark preview stage with hover Object-First quick-creation bar */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setLightboxAsset(a)}
+                    onKeyDown={(e) => e.key === 'Enter' && setLightboxAsset(a)}
+                    className="relative flex aspect-[16/10] w-full cursor-pointer items-center justify-center overflow-hidden bg-[#151515]"
+                  >
+                    {thumb ? (
+                      <MediaPreview src={thumb} mime={a.mime} alt={friendlyTitle} className="h-full w-full object-cover" />
+                    ) : a.mime.startsWith('video/') ? (
+                      <Film className="h-9 w-9 text-[var(--muted-dim)]" />
+                    ) : a.mime.startsWith('audio/') ? (
+                      <Music className="h-9 w-9 text-[var(--muted-dim)]" />
+                    ) : (
+                      <ImageIcon className="h-9 w-9 text-[var(--muted-dim)]" />
                     )}
-                    {(a.tags || []).slice(0, 3).map((tg) => (
-                      <span key={tg} className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
-                        {tg}
-                      </span>
-                    ))}
+
+                    {/* Media type pill (idle state) */}
+                    <span
+                      className={`pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm transition-opacity ${
+                        isMenuOpen ? 'opacity-0' : 'group-hover:opacity-0'
+                      }`}
+                    >
+                      {getAssetMediaKindLabel(a.mime)}
+                    </span>
+
+                    {/* Hover Object-First Quick Actions Bar (2 primary media-matched actions, no checkbox needed) */}
+                    <div
+                      data-testid={`asset-card-quick-actions-${a.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className={`absolute inset-x-0 bottom-0 z-10 flex items-center gap-1.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2.5 pb-2.5 pt-7 transition-opacity ${
+                        isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                      }`}
+                    >
+                      {quickActions.map((act, idx) => (
+                        <button
+                          key={act.id}
+                          type="button"
+                          title={act.title}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            act.run();
+                          }}
+                          className={`flex flex-1 items-center justify-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap backdrop-blur-sm transition ${
+                            idx === 0
+                              ? 'bg-[var(--accent)] text-[var(--on-accent)] hover:opacity-95'
+                              : 'border border-white/25 bg-black/55 text-white hover:border-white/50 hover:bg-black/75'
+                          }`}
+                        >
+                          {act.icon}
+                          <span>{act.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="truncate text-[13px] font-medium text-[var(--text)]" title={a.original_name}>
+                        {friendlyTitle}
+                      </div>
+                      {a.favorite ? <Star className="h-3.5 w-3.5 shrink-0 fill-[var(--accent)] text-[var(--accent)]" /> : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 text-[10.5px] text-[var(--muted)]">
+                      <span className="rounded-full bg-[var(--bg)] px-2 py-0.5">{a.collection || '未分类素材'}</span>
+                      {semanticHitScores && semanticHitScores[a.id] != null && (
+                        <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
+                          相关度 {Math.round(Math.min(1, Math.max(0, semanticHitScores[a.id])) * 100)}%
+                        </span>
+                      )}
+                      {(a.tags || []).slice(0, 3).map((tg) => (
+                        <span key={tg} className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
+                          {tg}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-        {visibleAssets.length > visibleLimit && (
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={() => setVisibleLimit((n) => n + 24)}
-              className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 py-1.5 text-[12.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-            >
-              加载更多素材（已显示 {visibleLimit} / {visibleAssets.length}）
-            </button>
+              );
+            })}
           </div>
-        )}
+          {visibleAssets.length > visibleLimit && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((n) => n + 24)}
+                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 py-1.5 text-[12.5px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+              >
+                加载更多素材（已显示 {visibleLimit} / {visibleAssets.length}）
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div data-testid="asset-list-view" className="surface-card overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-[12.5px]">
+          <table className="w-full min-w-[740px] text-left text-[12.5px]">
             <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg)]/60 text-[11.5px] text-[var(--muted)]">
               <tr>
                 <th className="w-10 px-3 py-2.5">选</th>
@@ -886,6 +1323,7 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {visibleAssets.map((a) => {
                 const checked = selectedIds.includes(a.id);
+                const quickActions = getPrimaryHoverActions(a);
                 return (
                   <tr
                     key={a.id}
@@ -924,14 +1362,33 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
                     </td>
                     <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1.5">
-                        <button type="button" onClick={() => setLightboxAsset(a)} className="rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] hover:border-[var(--accent)]">
-                          预览
-                        </button>
-                        {onAddToRefPack && (
-                          <button type="button" onClick={() => onAddToRefPack(a)} className="rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] hover:border-[var(--accent)]">
-                            加入参考包
+                        {quickActions.map((act) => (
+                          <button
+                            key={act.id}
+                            type="button"
+                            title={act.title}
+                            onClick={act.run}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                          >
+                            {act.icon}
+                            <span>{act.label}</span>
                           </button>
-                        )}
+                        ))}
+                        <StudioDropdownMenu
+                          align="end"
+                          side="bottom"
+                          contentClassName="w-[244px]"
+                          items={buildDropdownItems(a)}
+                          trigger={
+                            <button
+                              type="button"
+                              aria-label={`更多操作：${formatCleanAssetTitle(a)}`}
+                              className="rounded-lg border border-[var(--border)] p-1 text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                            >
+                              <MoreHorizontal className="h-3.5 w-3.5" />
+                            </button>
+                          }
+                        />
                       </div>
                     </td>
                   </tr>
@@ -942,90 +1399,86 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
         </div>
       )}
 
-      {/* Right-Click Context Menu (A01-06) */}
-      {contextMenu && (
-        <div
-          data-testid="asset-context-menu"
-          style={{ left: Math.min(contextMenu.x, window.innerWidth - 220), top: Math.min(contextMenu.y, window.innerHeight - 280) }}
-          className="fixed z-50 w-[200px] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[12px] shadow-2xl"
-        >
-          {[
-            { icon: Maximize2, label: '全屏灯箱预览', run: () => setLightboxAsset(contextMenu.asset) },
-            {
-              icon: ExternalLink,
-              label: '独立窗口打开监看',
-              run: () => window.open(`/preview/${encodeURIComponent(contextMenu.asset.id)}`, '_blank', 'width=1180,height=720,noopener'),
-            },
-            {
-              icon: Sparkles,
-              label: 'AI 自动识别打标',
-              run: async () => {
-                if (!backendOnline) {
-                  setToast('主控服务未连接，无法执行 AI 自动识别打标', 'warning');
-                  return;
-                }
-                try {
-                  const res = await narralumeApi.autoTagAsset(contextMenu.asset.id);
-                  setToast(`AI 已打标：${((res.asset.tags as string[]) || []).join('、')}`, 'success');
-                  await loadAssets();
-                } catch (err) {
-                  setToast(`AI 自动打标失败：${formatApiError(err)}`, 'error');
-                }
-              },
-            },
-            {
-              icon: Layers,
-              label: '加入参考资产包',
-              run: () => onAddToRefPack?.(contextMenu.asset),
-            },
-            {
-              icon: Copy,
-              label: '复制 @素材引用',
-              run: () => {
-                navigator.clipboard?.writeText(`@[${contextMenu.asset.original_name}](${contextMenu.asset.id})`).catch(() => {});
-                setToast(`已复制引用：@[${contextMenu.asset.original_name}](${contextMenu.asset.id})`);
-              },
-            },
-            {
-              icon: Trash2,
-              label: '删除该素材',
-              danger: true,
-              run: async () => {
-                if (!backendOnline) {
-                  setAssets((prev) => prev.filter((x) => x.id !== contextMenu.asset.id));
-                  setToast('已移除本地预览素材', 'success');
-                  return;
-                }
-                try {
-                  await narralumeApi.batchAssets({ asset_ids: [contextMenu.asset.id], action: 'delete' });
-                  setToast('已删除素材记录', 'success');
-                  await loadAssets();
-                } catch (err) {
-                  setToast(`删除素材失败：${formatApiError(err)}`, 'error');
-                }
-              },
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
+      {/* Categorized Right-Click Context Menu: AI Creation & Refine + Asset Management */}
+      {contextMenu && (() => {
+        const { creation, management } = buildAssetActionGroups(contextMenu.asset);
+        const menuLeft = Math.max(12, Math.min(contextMenu.x, window.innerWidth - 264));
+        const menuTop = Math.max(12, Math.min(contextMenu.y, window.innerHeight - 440));
+        return (
+          <div
+            data-testid="asset-context-menu"
+            onClick={(e) => e.stopPropagation()}
+            style={{ left: menuLeft, top: menuTop }}
+            className="fixed z-[120] max-h-[calc(100vh-24px)] w-[248px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[12px] shadow-2xl"
+          >
+            <div className="px-2.5 pb-1 pt-1 text-[10.5px] font-semibold tracking-wide text-[var(--muted)]">
+              AI 创作与精修
+            </div>
+            {creation.map((item) => (
               <button
-                key={item.label}
+                key={item.id}
                 type="button"
                 onClick={() => {
                   item.run();
                   setContextMenu(null);
                 }}
-                className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--surface-raised)] ${
-                  item.danger ? 'text-[var(--error)]' : 'text-[var(--text)]'
-                }`}
+                className="flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text)] transition-colors hover:bg-[var(--surface-raised)]"
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{item.label}</span>
+                <span className="mt-0.5 shrink-0 text-[var(--accent)]">{item.icon}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] font-medium">{item.label}</span>
+                  {item.desc && (
+                    <span className="block truncate text-[10.5px] text-[var(--muted)]">{item.desc}</span>
+                  )}
+                </span>
               </button>
-            );
-          })}
-        </div>
-      )}
+            ))}
+
+            <div className="my-1.5 h-px bg-[var(--border-subtle)]" />
+
+            <div className="px-2.5 pb-1 pt-0.5 text-[10.5px] font-semibold tracking-wide text-[var(--muted)]">
+              资产管理
+            </div>
+            {management.map((item) => (
+              <React.Fragment key={item.id}>
+                {item.danger && <div className="my-1 h-px bg-[var(--border-subtle)]" />}
+                <button
+                  type="button"
+                  onClick={() => {
+                    item.run();
+                    setContextMenu(null);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+                    item.danger
+                      ? 'text-[var(--error)] hover:bg-[var(--error)]/10'
+                      : 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
+                  }`}
+                >
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className="truncate">{item.label}</span>
+                </button>
+              </React.Fragment>
+            ))}
+          </div>
+        );
+      })()}
+
+      {/* Commercial Confirm Dialog for Single & Batch Asset Deletion */}
+      <StudioConfirmDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(v) => !v && setPendingDelete(null)}
+        testId="asset-delete-confirm-dialog"
+        danger
+        title={
+          pendingDelete?.mode === 'batch'
+            ? `确认删除选中的 ${pendingDelete.count} 项素材？`
+            : `确认删除素材「${pendingDelete ? formatCleanAssetTitle(pendingDelete.asset) : ''}」？`
+        }
+        description="删除后该素材记录将从素材库移除；如已被时间线或参考包引用，请先确认不再需要后再执行。"
+        confirmLabel="确认删除"
+        cancelLabel="取消"
+        onConfirm={handleConfirmDelete}
+      />
 
       <MediaLightboxModal
         asset={lightboxAsset}

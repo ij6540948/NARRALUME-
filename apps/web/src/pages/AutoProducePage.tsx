@@ -24,6 +24,7 @@ import {
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Unlock,
   Volume2,
   VolumeX,
@@ -136,6 +137,7 @@ export const AutoProducePage: React.FC = () => {
     addShot,
     invalidateAutoRunForShot,
     submitShotGenerate,
+    openStudioDrawer,
     setToast,
   } = useStudioStore();
 
@@ -1770,7 +1772,7 @@ export const AutoProducePage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-1 px-2.5 py-2 text-[11px] text-[var(--muted)]">
+                    <div className="flex flex-wrap items-center justify-between gap-1 px-2.5 py-2 text-[11px] text-[var(--muted)]">
                       <button
                         type="button"
                         data-testid={`auto-lock-shot-${idx}`}
@@ -1793,6 +1795,22 @@ export const AutoProducePage: React.FC = () => {
                       >
                         <Pencil className="h-3 w-3" />
                         <span>局部改</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`auto-refine-shot-${idx}`}
+                        title="在当前页打开画面/视频精修抽屉，不离开自动成片工作台"
+                        onClick={() =>
+                          openStudioDrawer('video', {
+                            shotId: shot.id,
+                            previewUrl: shot.preview_url || undefined,
+                            prompt: shot.prompt || undefined,
+                          })
+                        }
+                        className="flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>精修画面</span>
                       </button>
                       <button
                         type="button"
@@ -2013,228 +2031,256 @@ export const AutoProducePage: React.FC = () => {
         {/* SUB-TAB 3: QUALITY CHECKS & POST-PUBLISH FEEDBACK LOOP */}
         {prodScope === 'single' && project && subTab === 'quality' && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {/* Quality Audit + Cross-Shot Face/Costume Consistency + Human Review */}
-            <section className="surface-card space-y-4 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[17px] font-semibold">
-                  <ShieldCheck className="h-4.5 w-4.5 text-[var(--accent)]" />
-                  <span>技术与人脸一致性质检 + 人工签核</span>
-                </div>
-                <div className="flex items-center gap-2 text-[11.5px]">
-                  <StudioSwitch checked={consistencyAutoFix} onCheckedChange={setConsistencyAutoFix} ariaLabel="偏离自动重拍" />
-                  <span className="text-[var(--muted)]">偏离自动重拍</span>
-                  <button
-                    type="button"
-                    data-testid="auto-consistency-check-btn"
-                    onClick={async () => {
-                      if (!backendOnline) {
-                        setToast('连接主控端后执行多帧人脸与服装一致性核验');
-                        return;
-                      }
-                      try {
-                        const res = await narralumeApi.checkProjectConsistency(project.id, 0.55, consistencyAutoFix);
-                        setConsistencyResult(res);
-                        setToast(`跨镜人物一致性核验完成：状态 ${String(res.status)}`);
-                      } catch (err) {
-                        setToast(`一致性核验失败：${formatApiError(err)}`, 'error');
-                      }
-                    }}
-                    className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 font-medium text-[var(--accent)]"
-                  >
-                    执行跨镜人脸核验
-                  </button>
-                </div>
-              </div>
-              {consistencyResult && (
-                <div data-testid="auto-consistency-result" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/70 p-3 text-[12px]">
-                  <div className="font-medium text-[var(--text)]">
-                    跨镜角色核验结果：{String(consistencyResult.status)} · 引擎：{String(consistencyResult.engine || '视觉一致性引擎')}
+            {/* Left Column: Clean 2-Card Layered Separation (① Review & Consistency QC | ② Chapter Orchestration & Take Selection) */}
+            <div className="space-y-5">
+              {/* Card ①: 审片签核与一致性质控 */}
+              <section data-testid="auto-quality-review-card" className="surface-card space-y-4 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[17px] font-semibold">
+                    <ShieldCheck className="h-4.5 w-4.5 text-[var(--accent)]" />
+                    <span>审片签核与一致性质控</span>
                   </div>
-                  {typeof consistencyResult.reason === 'string' && (
-                    <div className="mt-1 text-[var(--muted)]">{consistencyResult.reason}</div>
-                  )}
-                </div>
-              )}
-
-              <div className="space-y-2.5">
-                {qualityChecks.map((q, idx) => (
-                  <div key={idx} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12.5px]">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-[var(--text)]">{q.check}</span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                          q.status === 'PASS'
-                            ? 'bg-[var(--success)]/20 text-[var(--success)]'
-                            : q.status === 'FAIL'
-                              ? 'bg-[var(--error)]/20 text-[var(--error)]'
-                              : 'bg-[var(--warning)]/20 text-[var(--warning)]'
-                        }`}
-                      >
-                        {q.status === 'PASS' ? '通过' : q.status === 'FAIL' ? '需重做' : '待实机完成'}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[12px] text-[var(--muted)]">{q.detail}</p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
-                {shots.filter((s) => Boolean(s.preview_url)).length === 0 && (
-                  <div className="rounded-xl border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-3 py-2 text-[11.5px] text-[var(--muted)]">
-                    当前 <strong className="text-[var(--warning)]">0 / {shots.length} 镜</strong> 已产出实片，建议待镜头画面渲染并审片后再正式放行进入发布池。
-                  </div>
-                )}
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="font-medium text-[var(--text)]">提交人工复核意见</span>
-                  <StudioSelect
-                    value={reviewStatus}
-                    onValueChange={(v) => setReviewStatus(v as 'PASS' | 'FAIL')}
-                    options={[
-                      { value: 'PASS', label: '通过并放行' },
-                      { value: 'FAIL', label: '打回局部重拍' },
-                    ]}
-                  />
-                </div>
-                <textarea
-                  rows={2}
-                  value={reviewNote}
-                  placeholder="审片后填写人工复核意见（例如：镜头节奏、人物服装与音画同步核验结论）…"
-                  onChange={(e) => setReviewNote(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="auto-review-submit-btn"
-                    onClick={handleSubmitHumanReview}
-                    className="btn-iris rounded-full px-5 py-1.5 text-[12.5px] font-medium"
-                  >
-                    提交质检签核
-                  </button>
-                  {run && backendOnline && (
+                  <div className="flex items-center gap-2 text-[11.5px]">
+                    <StudioSwitch checked={consistencyAutoFix} onCheckedChange={setConsistencyAutoFix} ariaLabel="偏离自动重拍" />
+                    <span className="text-[var(--muted)]">偏离自动重拍</span>
                     <button
                       type="button"
-                      data-testid="auto-final-review-rework-btn"
+                      data-testid="auto-consistency-check-btn"
                       onClick={async () => {
-                        const targetShot = selectedTakeShotId || shots[0]?.id;
-                        const decision = reviewStatus === 'PASS' ? 'approve' : 'rework';
+                        if (!backendOnline) {
+                          setToast('连接主控端后执行多帧人脸与服装一致性核验');
+                          return;
+                        }
                         try {
-                          const res = await narralumeApi.submitAutoFilmFinalReview(project.id, run.id, {
-                            decision,
-                            notes: reviewNote,
-                            rework_shot_ids: decision === 'rework' && targetShot ? [targetShot] : [],
-                          });
-                          await refreshWorkflowRun(project.id);
-                          setToast(
-                            decision === 'approve'
-                              ? '成片终审已放行通过'
-                              : `成片终审已打回定向返工（保护已锁镜，重修镜头数：${String((res.requeued_jobs as unknown[] | undefined)?.length ?? 1)}）`,
-                            'success',
-                          );
+                          const res = await narralumeApi.checkProjectConsistency(project.id, 0.55, consistencyAutoFix);
+                          setConsistencyResult(res);
+                          setToast(`跨镜人物一致性核验完成：状态 ${String(res.status)}`);
                         } catch (err) {
-                          setToast(`终审提交失败：${formatApiError(err)}`, 'error');
+                          setToast(`一致性核验失败：${formatApiError(err)}`, 'error');
                         }
                       }}
-                      className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12px] font-medium text-[var(--accent)]"
+                      className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-3 py-1 font-medium text-[var(--accent)]"
                     >
-                      {reviewStatus === 'PASS' ? '成片终审放行' : '打回选中镜定向返工'}
+                      执行跨镜人脸核验
                     </button>
+                  </div>
+                </div>
+                {consistencyResult && (
+                  <div data-testid="auto-consistency-result" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/70 p-3 text-[12px]">
+                    <div className="font-medium text-[var(--text)]">
+                      跨镜角色核验结果：{String(consistencyResult.status)} · 引擎：{String(consistencyResult.engine || '视觉一致性引擎')}
+                    </div>
+                    {typeof consistencyResult.reason === 'string' && (
+                      <div className="mt-1 text-[var(--muted)]">{consistencyResult.reason}</div>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  {qualityChecks.map((q, idx) => (
+                    <div key={idx} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-3 text-[12.5px]">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-[var(--text)]">{q.check}</span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                            q.status === 'PASS'
+                              ? 'bg-[var(--success)]/20 text-[var(--success)]'
+                              : q.status === 'FAIL'
+                                ? 'bg-[var(--error)]/20 text-[var(--error)]'
+                                : 'bg-[var(--warning)]/20 text-[var(--warning)]'
+                          }`}
+                        >
+                          {q.status === 'PASS' ? '通过' : q.status === 'FAIL' ? '需重做' : '待实机完成'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[12px] text-[var(--muted)]">{q.detail}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+                  {shots.filter((s) => Boolean(s.preview_url)).length === 0 && (
+                    <div className="rounded-xl border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-3 py-2 text-[11.5px] text-[var(--muted)]">
+                      当前 <strong className="text-[var(--warning)]">0 / {shots.length} 镜</strong> 已产出实片，建议待镜头画面渲染并审片后再正式放行进入发布池。
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    data-testid="auto-remediate-btn"
-                    onClick={async () => {
-                      if (!backendOnline) {
-                        setToast('启动主控端后可执行一致性质检自动调参重拍', 'warning');
-                        return;
-                      }
-                      try {
-                        const res = await narralumeApi.autoRemediateProject(project.id);
-                        const jobs = Array.isArray(res.retuned_jobs) ? res.retuned_jobs.length : 0;
-                        const locked = Array.isArray(res.skipped_human_locked) ? res.skipped_human_locked.length : 0;
-                        setToast(`自动质控闭环完成：自动调参重拍 ${jobs} 镜（跳过人工锁定 ${locked} 镜）`, 'success');
-                      } catch (err) {
-                        setToast(`一致性质控自动调参失败：${formatApiError(err)}`, 'error');
-                      }
-                    }}
-                    className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--accent)] hover:border-[var(--accent)]"
-                  >
-                    一致性质控自动调参重拍
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="auto-chapter-plan-btn"
-                    onClick={async () => {
-                      if (!backendOnline) {
-                        setToast('请先启动主控服务后再规划长片章节', 'warning');
-                        return;
-                      }
-                      try {
-                        const ch = await narralumeApi.planChapters(project.id, 60);
-                        setToast(`已按 60 秒分段规划 ${ch.total_chapters} 个长片章节（总计 ${ch.total_seconds}s）`, 'success');
-                      } catch (err) {
-                        setToast(`长片章节规划失败：${formatApiError(err)}`, 'error');
-                      }
-                    }}
-                    className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                  >
-                    长片章节规划
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="auto-chapter-merge-btn"
-                    onClick={async () => {
-                      if (!backendOnline) {
-                        setToast('请先启动主控服务后再执行章节合流渲染', 'warning');
-                        return;
-                      }
-                      try {
-                        const merged = await narralumeApi.renderMergeChapters(project.id);
-                        setToast(`已完成多章节分段渲染并合流母版（章节数 ${String(merged.chapters_rendered ?? merged.total_chapters ?? 1)}）`, 'success');
-                      } catch (err) {
-                        setToast(`章节合流渲染失败：${formatApiError(err)}`, 'error');
-                      }
-                    }}
-                    className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
-                  >
-                    章节合流渲染
-                  </button>
-                  {shots.length > 0 && (
-                    <div className="flex items-center gap-1.5">
-                      <StudioSelect
-                        value={selectedTakeShotId || shots[0].id}
-                        onValueChange={setSelectedTakeShotId}
-                        options={shots.map((s, idx) => ({ value: s.id, label: `镜${idx + 1}·${s.title.slice(0, 8)}` }))}
-                      />
+                  <div className="flex items-center justify-between text-[13px]">
+                    <span className="font-medium text-[var(--text)]">提交人工复核意见</span>
+                    <StudioSelect
+                      value={reviewStatus}
+                      onValueChange={(v) => setReviewStatus(v as 'PASS' | 'FAIL')}
+                      options={[
+                        { value: 'PASS', label: '通过并放行' },
+                        { value: 'FAIL', label: '打回局部重拍' },
+                      ]}
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={reviewNote}
+                    placeholder="审片后填写人工复核意见（例如：镜头节奏、人物服装与音画同步核验结论）…"
+                    onChange={(e) => setReviewNote(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-[12.5px] text-[var(--text)] placeholder:text-[var(--muted-dim)]"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="auto-review-submit-btn"
+                      onClick={handleSubmitHumanReview}
+                      className="btn-iris rounded-full px-5 py-1.5 text-[12.5px] font-medium"
+                    >
+                      提交质检签核
+                    </button>
+                    {run && backendOnline && (
                       <button
                         type="button"
-                        data-testid="auto-select-take-btn"
+                        data-testid="auto-final-review-rework-btn"
                         onClick={async () => {
-                          const tid = selectedTakeShotId || shots[0]?.id;
-                          if (!backendOnline) {
-                            setToast('请先启动主控服务后再执行候选去重选片', 'warning');
-                            return;
+                          const targetShot = selectedTakeShotId || shots[0]?.id;
+                          const decision = reviewStatus === 'PASS' ? 'approve' : 'rework';
+                          try {
+                            const res = await narralumeApi.submitAutoFilmFinalReview(project.id, run.id, {
+                              decision,
+                              notes: reviewNote,
+                              rework_shot_ids: decision === 'rework' && targetShot ? [targetShot] : [],
+                            });
+                            await refreshWorkflowRun(project.id);
+                            setToast(
+                              decision === 'approve'
+                                ? '成片终审已放行通过'
+                                : `成片终审已打回定向返工（保护已锁镜，重修镜头数：${String((res.requeued_jobs as unknown[] | undefined)?.length ?? 1)}）`,
+                              'success',
+                            );
+                          } catch (err) {
+                            setToast(`终审提交失败：${formatApiError(err)}`, 'error');
                           }
-                          if (!tid) {
-                            setToast('请先选择需要评估候选镜头的目标分镜', 'warning');
+                        }}
+                        className="rounded-full border border-[var(--accent)]/60 bg-[var(--accent-soft)] px-4 py-1.5 text-[12px] font-medium text-[var(--accent)]"
+                      >
+                        {reviewStatus === 'PASS' ? '成片终审放行' : '打回选中镜定向返工'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="auto-remediate-btn"
+                      onClick={async () => {
+                        if (!backendOnline) {
+                          setToast('启动主控端后可执行一致性质检自动调参重拍', 'warning');
+                          return;
+                        }
+                        try {
+                          const res = await narralumeApi.autoRemediateProject(project.id);
+                          const jobs = Array.isArray(res.retuned_jobs) ? res.retuned_jobs.length : 0;
+                          const locked = Array.isArray(res.skipped_human_locked) ? res.skipped_human_locked.length : 0;
+                          setToast(`自动质控闭环完成：自动调参重拍 ${jobs} 镜（跳过人工锁定 ${locked} 镜）`, 'success');
+                        } catch (err) {
+                          setToast(`一致性质控自动调参失败：${formatApiError(err)}`, 'error');
+                        }
+                      }}
+                      className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--accent)] hover:border-[var(--accent)]"
+                    >
+                      一致性质控自动调参重拍
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Card ②: 长片章节编排与多候选选优 */}
+              <section data-testid="auto-chapter-take-card" className="surface-card space-y-4 p-5">
+                <div>
+                  <div className="flex items-center gap-2 text-[16px] font-semibold text-[var(--text)]">
+                    <Layers className="h-4.5 w-4.5 text-[var(--accent)]" />
+                    <span>长片章节编排与多候选选优</span>
+                  </div>
+                  <p className="mt-1 text-[12px] text-[var(--muted)]">
+                    按 60 秒分段规划长片并合流母版，或针对单镜多候选素材自动去重评分选出最佳镜头。
+                  </p>
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/55 p-3.5 text-[12px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-[var(--text)]">长片分段规划与母版合流</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="auto-chapter-plan-btn"
+                        onClick={async () => {
+                          if (!backendOnline) {
+                            setToast('请先启动主控服务后再规划长片章节', 'warning');
                             return;
                           }
                           try {
-                            const sel = await narralumeApi.autoSelectBestTake(project.id, tid);
-                            setToast(`自动去重评分选片完成（去重 ${sel.duplicates_removed}）：${sel.rationale}`, 'success');
+                            const ch = await narralumeApi.planChapters(project.id, 60);
+                            setToast(`已按 60 秒分段规划 ${ch.total_chapters} 个长片章节（总计 ${ch.total_seconds}s）`, 'success');
                           } catch (err) {
-                            setToast(`候选去重选片失败：${formatApiError(err)}`, 'error');
+                            setToast(`长片章节规划失败：${formatApiError(err)}`, 'error');
                           }
                         }}
-                        className="rounded-full border border-[var(--border)] px-4 py-1.5 text-[12px] text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                        className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
                       >
-                        候选去重选片
+                        长片章节规划
                       </button>
+                      <button
+                        type="button"
+                        data-testid="auto-chapter-merge-btn"
+                        onClick={async () => {
+                          if (!backendOnline) {
+                            setToast('请先启动主控服务后再执行章节合流渲染', 'warning');
+                            return;
+                          }
+                          try {
+                            const merged = await narralumeApi.renderMergeChapters(project.id);
+                            setToast(`已完成多章节分段渲染并合流母版（章节数 ${String(merged.chapters_rendered ?? merged.total_chapters ?? 1)}）`, 'success');
+                          } catch (err) {
+                            setToast(`章节合流渲染失败：${formatApiError(err)}`, 'error');
+                          }
+                        }}
+                        className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                      >
+                        章节合流渲染
+                      </button>
+                    </div>
+                  </div>
+
+                  {shots.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+                      <span className="font-medium text-[var(--text)]">单镜多候选去重选片</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StudioSelect
+                          value={selectedTakeShotId || shots[0].id}
+                          onValueChange={setSelectedTakeShotId}
+                          options={shots.map((s, idx) => ({ value: s.id, label: `镜${idx + 1}·${s.title.slice(0, 8)}` }))}
+                        />
+                        <button
+                          type="button"
+                          data-testid="auto-select-take-btn"
+                          onClick={async () => {
+                            const tid = selectedTakeShotId || shots[0]?.id;
+                            if (!backendOnline) {
+                              setToast('请先启动主控服务后再执行候选去重选片', 'warning');
+                              return;
+                            }
+                            if (!tid) {
+                              setToast('请先选择需要评估候选镜头的目标分镜', 'warning');
+                              return;
+                            }
+                            try {
+                              const sel = await narralumeApi.autoSelectBestTake(project.id, tid);
+                              setToast(`自动去重评分选片完成（去重 ${sel.duplicates_removed}）：${sel.rationale}`, 'success');
+                            } catch (err) {
+                              setToast(`候选去重选片失败：${formatApiError(err)}`, 'error');
+                            }
+                          }}
+                          className="rounded-full border border-[var(--accent)]/55 bg-[var(--accent-soft)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                        >
+                          候选去重选片
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
-              </div>
-            </section>
+              </section>
+            </div>
 
             {/* Post-Publish Feedback Loop */}
             <section className="surface-card space-y-4 p-5">

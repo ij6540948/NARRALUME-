@@ -7,20 +7,26 @@ import {
   Check,
   Clock,
   Download,
+  ExternalLink,
   Film,
   FolderArchive,
   GripHorizontal,
+  Image as ImageIcon,
+  Layers,
   Lock,
   MessageSquarePlus,
+  MoreHorizontal,
   Pause,
   Pencil,
   Play,
   Plus,
   RotateCcw,
   Sparkles,
+  Trash2,
   Unlock,
   UserCheck,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
@@ -31,13 +37,13 @@ import { ExportModal, type ExportFormatId } from '@/components/ExportModal';
 import { LiveExecutionDock } from '@/components/LiveExecutionDock';
 import { LiveSamplingOverlay } from '@/components/LiveSamplingOverlay';
 import { MediaPreview } from '@/components/MediaPreview';
-import { StudioSelect } from '@/components/StudioControls';
+import { StudioDropdownMenu, StudioSelect, StudioSlider } from '@/components/StudioControls';
 import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { WorkstationAgentStrip } from '@/components/WorkstationAgentStrip';
 import { useLiveJobPreview } from '@/hooks/useLiveJobPreview';
 import { formatApiError, narralumeApi } from '@/lib/api';
 import { formatShortDuration } from '@/lib/nleCore';
-import { useStudioStore } from '@/store/useStudioStore';
+import { isBackendProjectId, useStudioStore } from '@/store/useStudioStore';
 import type { ShotItem } from '@/lib/types';
 
 const STEPS = [
@@ -76,6 +82,38 @@ function getShotBoundCharacterNames(shot: ShotItem): string[] {
   return Array.from(new Set([...fromCamera, ...fromStates]));
 }
 
+function extractAssetIdFromPreviewUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const m = url.match(/\/api\/v1\/assets\/([^/?#]+)/i);
+  if (!m || !m[1]) return undefined;
+  try {
+    return decodeURIComponent(m[1]).trim() || undefined;
+  } catch {
+    return m[1].trim() || undefined;
+  }
+}
+
+function resolveShotRealAssetId(shot?: Pick<ShotItem, 'asset_id' | 'preview_url'> | null): string | undefined {
+  if (!shot) return undefined;
+  const raw = shot.asset_id?.trim();
+  if (raw && !raw.startsWith('placeholder') && !raw.startsWith('clip-') && !raw.startsWith('local-')) {
+    return raw;
+  }
+  return extractAssetIdFromPreviewUrl(shot.preview_url);
+}
+
+function isPreviewUrlVideo(url?: string | null, mime?: string | null, shotStatus?: string | null): boolean {
+  const m = (mime || '').toLowerCase().trim();
+  if (m.startsWith('video/')) return true;
+  if (m.startsWith('image/')) return false;
+  const u = (url || '').trim();
+  if (/\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(u)) return true;
+  if (/\.(png|jpe?g|webp|gif|bmp|avif|svg)(\?.*)?$/i.test(u)) return false;
+  const st = (shotStatus || '').toLowerCase();
+  if (st.includes('video') || st.includes('render')) return true;
+  return false;
+}
+
 const DraggableShotCard: React.FC<{
   shot: ShotItem;
   index: number;
@@ -88,7 +126,11 @@ const DraggableShotCard: React.FC<{
   canUndoPrompt?: boolean;
   onUndoPrompt?: () => void;
   onOpenCamera?: () => void;
+  onGenerateShot?: () => void;
+  onRefineShot?: () => void;
+  onDecomposeLayers?: () => void;
   onOpenDirector?: () => void;
+  onDeleteShot?: () => void;
   onGoToCharacters?: () => void;
   onDropReorder: (fromId: string, toId: string) => void;
 }> = ({
@@ -103,7 +145,11 @@ const DraggableShotCard: React.FC<{
   canUndoPrompt,
   onUndoPrompt,
   onOpenCamera,
+  onGenerateShot,
+  onRefineShot,
+  onDecomposeLayers,
   onOpenDirector,
+  onDeleteShot,
   onGoToCharacters,
   onDropReorder,
 }) => {
@@ -310,60 +356,121 @@ const DraggableShotCard: React.FC<{
       ) : (
         <div className="space-y-1.5 px-4 py-3 text-[13px]">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[12px] font-semibold text-[var(--text)]">
-                {index + 1}
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                title="拖拽镜头卡片调整排序"
+                className="flex cursor-grab items-center gap-1 text-[var(--muted-dim)] hover:text-[var(--text)]"
+              >
+                <GripHorizontal className="h-3.5 w-3.5 shrink-0" />
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[12px] font-semibold text-[var(--text)]">
+                  {index + 1}
+                </span>
               </span>
               <span className="truncate font-medium text-[var(--text)]">{shot.title}</span>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2.5 text-[12px] text-[var(--muted)]">
-              <span className="timecode">{formatShortDuration(shot.duration_frames)}</span>
-              <span className="h-3.5 w-px bg-[var(--border-subtle)]" />
-              <button
-                type="button"
-                onClick={() => onUpdate({ locked: !shot.locked })}
-                title={shot.locked ? '解锁镜头' : '锁定满意镜头，防误改'}
-                className={`flex items-center gap-1 ${shot.locked ? 'text-[var(--accent)]' : 'hover:text-[var(--text)]'}`}
-              >
-                {shot.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                <span>{shot.locked ? '已锁' : '锁定'}</span>
-              </button>
+            <div className="flex shrink-0 items-center gap-1.5 text-[12px] text-[var(--muted)]">
               <button
                 type="button"
                 onClick={onToggleEdit}
-                className="flex items-center gap-1 hover:text-[var(--text)]"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11.5px] text-[var(--text)] transition hover:border-[var(--accent)]"
               >
-                <Pencil className="h-3.5 w-3.5" />
+                <Pencil className="h-3 w-3" />
                 <span>编辑</span>
               </button>
               {onOpenCamera && (
                 <button
                   type="button"
                   onClick={onOpenCamera}
-                  title="进入 3D 运镜工作台调整机位"
-                  className="hover:text-[var(--accent)]"
+                  title="打开 3D 导演运镜调整机位与景别"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-0.5 text-[11.5px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
                 >
-                  3D运镜
+                  <span>3D 运镜</span>
                 </button>
               )}
-              {onOpenDirector && (
+              {onGenerateShot && (
                 <button
                   type="button"
-                  onClick={onOpenDirector}
-                  title="进入 AI 辅助导演模式精细打磨该镜"
-                  className="hover:text-[var(--accent)]"
+                  disabled={shot.locked}
+                  title={shot.locked ? '当前镜头已锁定，请先在菜单中解锁后再生成' : '立即提交当前单镜生成'}
+                  onClick={onGenerateShot}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/55 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-[var(--on-accent)] disabled:opacity-45"
                 >
-                  AI导演细调
+                  <Sparkles className="h-3 w-3" />
+                  <span>单镜生成</span>
                 </button>
               )}
-              <span
-                title="拖拽镜头卡片调整排序"
-                className="flex cursor-grab items-center gap-1 hover:text-[var(--text)]"
-              >
-                <GripHorizontal className="h-3.5 w-3.5" />
-                <span>排序</span>
-              </span>
+              <StudioDropdownMenu
+                align="end"
+                side="bottom"
+                contentClassName="w-[214px]"
+                items={[
+                  {
+                    id: 'lock',
+                    label: shot.locked ? '解锁镜头' : '锁定镜头',
+                    desc: shot.locked ? '恢复允许重拆与重生成' : '保护满意镜头不被误改',
+                    icon: shot.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />,
+                    onSelect: () => onUpdate({ locked: !shot.locked }),
+                  },
+                  ...(onRefineShot
+                    ? [
+                        {
+                          id: 'refine',
+                          label: '局部改图 / 精修',
+                          desc: '原地打开创作工坊局部重绘、换装或去物',
+                          icon: <Wand2 className="h-3.5 w-3.5" />,
+                          onSelect: onRefineShot,
+                        },
+                      ]
+                    : []),
+                  ...(onDecomposeLayers
+                    ? [
+                        {
+                          id: 'layers',
+                          label: '拆透明图层',
+                          desc: '将主体、前景与背景自动拆分为独立图层',
+                          icon: <Layers className="h-3.5 w-3.5" />,
+                          onSelect: onDecomposeLayers,
+                        },
+                      ]
+                    : []),
+                  ...(onOpenDirector
+                    ? [
+                        {
+                          id: 'director',
+                          label: 'AI 导演细调',
+                          desc: '携带当前镜头进入 AI 辅助导演精细打磨',
+                          icon: <Sparkles className="h-3.5 w-3.5" />,
+                          onSelect: onOpenDirector,
+                        },
+                      ]
+                    : []),
+                  ...(onDeleteShot
+                    ? [
+                        {
+                          id: 'delete',
+                          label: '删除镜头',
+                          desc: shot.locked ? '请先解锁后再删除' : '从分镜表中移除本镜头',
+                          icon: <Trash2 className="h-3.5 w-3.5" />,
+                          danger: true,
+                          disabled: shot.locked,
+                          separatorBefore: true,
+                          onSelect: onDeleteShot,
+                        },
+                      ]
+                    : []),
+                ]}
+                trigger={
+                  <button
+                    type="button"
+                    aria-label={`镜头 ${index + 1} 更多操作`}
+                    title="更多镜头操作（锁定、局部精修、拆图层、AI 导演细调、删除）"
+                    className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                  </button>
+                }
+              />
             </div>
           </div>
           {boundCharNames.length > 0 && (
@@ -403,6 +510,7 @@ export const GuidedPage: React.FC = () => {
     updateProjectSettings,
     openStudioDrawer,
     setActiveShotId,
+    workflowRuns,
     backendOnline,
     videoWorkersOnline,
     setToast,
@@ -441,6 +549,7 @@ export const GuidedPage: React.FC = () => {
   const [charAppearanceInput, setCharAppearanceInput] = useState('');
   const [charCostumeInput, setCharCostumeInput] = useState('');
   const [charSaving, setCharSaving] = useState(false);
+  const [projectAssets, setProjectAssets] = useState<Array<{ id: string; mime?: string; name?: string }>>([]);
 
   const [scenes, setScenes] = useState<EditableScene[]>([]);
   const loadedProjectIdRef = useRef<string | null>(null);
@@ -550,6 +659,35 @@ export const GuidedPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project?.id, backendOnline, project?.script_data]);
 
+  // Hydrate real project asset metadata in Steps 4 & 5 so ContextualActionBar receives accurate MIME & real assetId
+  useEffect(() => {
+    if (!backendOnline || !project?.id || !isBackendProjectId(project.id)) {
+      setProjectAssets([]);
+      return;
+    }
+    if (project.guided_step !== 4 && project.guided_step !== 5) return;
+    let alive = true;
+    narralumeApi
+      .listAssets(project.id)
+      .then((res) => {
+        if (!alive) return;
+        const mapped = (res.items || [])
+          .map((a) => ({
+            id: String(a.id || '').trim(),
+            mime: String(a.mime || a.media_type || '').trim() || undefined,
+            name: String(a.original_name || a.filename || '').trim() || undefined,
+          }))
+          .filter((a) => Boolean(a.id));
+        setProjectAssets(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [backendOnline, project?.id, project?.guided_step, project?.current_revision]);
+
+  const assetMimeById = new Map(projectAssets.map((a) => [a.id, a.mime || '']));
+
   const shots = project?.shots ?? [];
   const v1Track = (project?.timeline_data?.tracks ?? []).find((t) => t.id === 'V1' || t.kind === 'video');
   const v1ReadyClips = (v1Track?.clips ?? []).filter(
@@ -563,6 +701,7 @@ export const GuidedPage: React.FC = () => {
       ? shots.map((s) => ({
           id: s.id,
           title: s.title,
+          asset_id: resolveShotRealAssetId(s),
           preview_url: s.preview_url || undefined,
           duration_frames: Math.max(24, s.duration_frames || 144),
         }))
@@ -570,12 +709,16 @@ export const GuidedPage: React.FC = () => {
         ? v1ReadyClips.map((c, idx) => ({
             id: c.id || `v1-clip-${idx}`,
             title: c.label || `时间线视频片段 ${idx + 1}`,
+            asset_id:
+              (c.asset_id && !c.asset_id.startsWith('placeholder') && !c.asset_id.startsWith('clip-') ? c.asset_id : undefined) ||
+              extractAssetIdFromPreviewUrl(c.preview_url),
             preview_url: c.preview_url || (c.asset_id ? `/api/v1/assets/${c.asset_id}/content` : undefined),
             duration_frames: Math.max(24, c.timeline_duration_frames || 120),
           }))
         : shots.map((s) => ({
             id: s.id,
             title: s.title,
+            asset_id: resolveShotRealAssetId(s),
             preview_url: s.preview_url || undefined,
             duration_frames: Math.max(24, s.duration_frames || 144),
           }));
@@ -756,6 +899,57 @@ export const GuidedPage: React.FC = () => {
     accF += dur;
   }
   const previewSeekSec = Math.max(0, (previewFrame - previewShotStartFrame) / 24);
+  const exportedVideoAsset = projectAssets.find(
+    (a) =>
+      (a.mime || '').toLowerCase().startsWith('video/') &&
+      /(export|final|master|render|成片)/i.test(a.name || ''),
+  );
+  const anyVideoAsset = projectAssets.find((a) => (a.mime || '').toLowerCase().startsWith('video/'));
+  const step5MasterAssetId =
+    workflowRuns[project.id]?.outputs?.master_asset_id ||
+    exportedVideoAsset?.id ||
+    previewShot?.asset_id ||
+    step5PreviewItems.find((it) => Boolean(it.asset_id))?.asset_id ||
+    anyVideoAsset?.id ||
+    undefined;
+  const step5MasterPreviewUrl =
+    workflowRuns[project.id]?.outputs?.download_url ||
+    (step5MasterAssetId ? `/api/v1/assets/${step5MasterAssetId}/content` : previewShot?.preview_url);
+
+  const handleDeleteGuidedShot = async (shot: ShotItem) => {
+    if (shot.locked) {
+      setToast('当前镜头已锁定受保护，请先解锁后再删除', 'warning');
+      return;
+    }
+    const remaining = shots.filter((s) => s.id !== shot.id);
+    if (editingShotId === shot.id) setEditingShotId(null);
+    useStudioStore.setState((s) => ({
+      projects: s.projects.map((p) => (p.id === project.id ? { ...p, shots: remaining } : p)),
+    }));
+    if (backendOnline && isBackendProjectId(project.id)) {
+      try {
+        const res = await narralumeApi.projectCommand(project.id, {
+          expected_revision: project.current_revision,
+          command: 'delete_shot',
+          payload: { shot_id: shot.id },
+        });
+        if (res?.project) {
+          useStudioStore.setState((s) => ({
+            projects: s.projects.map((p) =>
+              p.id === project.id
+                ? { ...p, current_revision: res.revision?.id || res.project.current_revision, shots: res.project.shots ?? remaining }
+                : p,
+            ),
+          }));
+        }
+      } catch (err) {
+        setToast(`删除镜头同步失败：${formatApiError(err)}`, 'error');
+        void selectProject(project.id);
+        return;
+      }
+    }
+    setToast(`已删除镜头「${shot.title}」`, 'success');
+  };
 
   const flushCurrentStepEdits = async () => {
     if (dictationFlushTimerRef.current) {
@@ -1757,6 +1951,28 @@ export const GuidedPage: React.FC = () => {
                             {ch.costume || '保持标志性服装款式一致'}
                           </div>
                         </div>
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openStudioDrawer('image', {
+                                promptPrefill: `角色定妆图：${ch.name}（${ch.role}），外观：${ch.appearance || '五官清晰、气质鲜明'}，服装：${ch.costume || '标志性服装'}，电影人物设定图，半身正面棚拍柔光，跨镜外观一致`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/55 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)] transition hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                          >
+                            <ImageIcon className="h-3 w-3" />
+                            <span>AI 生成定妆图</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigate('/media?tab=packs')}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--text)]"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            <span>前往角色参考库</span>
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2146,12 +2362,44 @@ export const GuidedPage: React.FC = () => {
                   }}
                   onOpenCamera={() => {
                     setActiveShotId(shot.id);
-                    openStudioDrawer('camera', { shotId: shot.id, previewUrl: shot.preview_url || undefined });
+                    openStudioDrawer('camera', {
+                      shotId: shot.id,
+                      assetId: resolveShotRealAssetId(shot),
+                      previewUrl: shot.preview_url || undefined,
+                      promptPrefill: shot.prompt,
+                    });
+                  }}
+                  onGenerateShot={() => {
+                    setActiveShotId(shot.id);
+                    void submitShotGenerate(project.id, shot.id, genCapability);
+                  }}
+                  onRefineShot={() => {
+                    setActiveShotId(shot.id);
+                    const aid = resolveShotRealAssetId(shot);
+                    const isVid = isPreviewUrlVideo(shot.preview_url, aid ? assetMimeById.get(aid) : undefined, shot.status);
+                    openStudioDrawer(isVid ? 'video' : 'image', {
+                      shotId: shot.id,
+                      assetId: aid,
+                      previewUrl: shot.preview_url || undefined,
+                      subMode: isVid ? 'video_edit' : 'image_edit',
+                      promptPrefill: shot.prompt,
+                    });
+                  }}
+                  onDecomposeLayers={() => {
+                    setActiveShotId(shot.id);
+                    openStudioDrawer('image', {
+                      shotId: shot.id,
+                      assetId: resolveShotRealAssetId(shot),
+                      previewUrl: shot.preview_url || undefined,
+                      subMode: 'image_layers',
+                      promptPrefill: shot.prompt,
+                    });
                   }}
                   onOpenDirector={() => {
                     setActiveShotId(shot.id);
                     navigate(`/projects/${project.id}/assisted`);
                   }}
+                  onDeleteShot={() => void handleDeleteGuidedShot(shot)}
                   onGoToCharacters={() => void handleGoToStep(2)}
                   onDropReorder={handleDropReorder}
                 />
@@ -2219,54 +2467,37 @@ export const GuidedPage: React.FC = () => {
           </div>
         )}
 
-        {/* Step 4: Honest Per-Shot Generation Monitor & Safe Batch Confirmation Queue */}
-        {step === 4 && (
+        {/* Step 4: Honest Per-Shot Generation Monitor & Unified Batch Control Bar */}
+        {step === 4 && (() => {
+          const unlockedShotsCount = shots.filter((s) => !s.locked).length;
+          const lockedShotsCount = shots.length - unlockedShotsCount;
+          const showConfirmHighlight = awaitingBatchConfirm && unlockedShotsCount > 0 && !hasActiveGuidedJobs;
+          return (
           <div className={`space-y-4 ${hasActiveGuidedJobs ? 'pb-24' : 'pb-4'}`}>
-            {awaitingBatchConfirm && shots.filter((s) => !s.locked).length > 0 && !hasActiveGuidedJobs && (
-              <div
-                data-testid="guided-batch-confirm-banner"
-                className="surface-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/55 bg-[var(--accent-soft)]/60 px-4 py-3.5 text-[13px]"
-              >
-                <div className="space-y-0.5">
-                  <div className="font-semibold text-[var(--text)]">
-                    分镜已确认，尚未推送 GPU 队列 · 请先核对生成模式再启动
-                  </div>
-                  <div className="text-[12px] text-[var(--muted)]">
-                    将生成 {shots.filter((s) => !s.locked).length} 个未锁定镜头（已锁定 {shots.filter((s) => s.locked).length} 镜受保护）；建议新手先选「先出高清首帧关键帧」预览构图再生成动态视频。
-                  </div>
+            <div
+              data-testid={showConfirmHighlight ? 'guided-batch-confirm-banner' : 'guided-batch-control-bar'}
+              className={`surface-card flex flex-wrap items-center justify-between gap-3 p-4 ${
+                showConfirmHighlight ? 'border-[var(--accent)]/55 bg-[var(--accent-soft)]/55' : ''
+              }`}
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
+                  <Clock className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                  <span>
+                    {showConfirmHighlight
+                      ? `分镜已确认，尚未推送算力队列 · 准备生成 ${unlockedShotsCount} 镜（已锁 ${lockedShotsCount} 镜受保护）`
+                      : videoWorkersOnline > 0
+                        ? `已连接 ${videoWorkersOnline} 台本地主力算力机，可直接并发生成镜头`
+                        : '等待算力机上线：镜头任务可先持久化入队，待显卡节点上线后自动接管渲染'}
+                  </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAwaitingBatchConfirm(false)}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
-                  >
-                    稍后逐镜提交
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="guided-confirm-start-batch-btn"
-                    onClick={async () => {
-                      setAwaitingBatchConfirm(false);
-                      await generateAllShots(project.id, genCapability);
-                    }}
-                    className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-medium"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>立即开始批量生成（{shots.filter((s) => !s.locked).length} 镜）</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="flex items-center gap-2.5 text-[14px]">
-                <Clock className="h-4 w-4 text-[var(--accent)]" />
-                <span>
-                  {videoWorkersOnline > 0
-                    ? `已连接 ${videoWorkersOnline} 台本地主力算力机，可直接并发生成镜头`
-                    : '等待算力机上线：镜头任务可先持久化入队，待显卡节点上线后自动接管渲染'}
-                </span>
+                {showConfirmHighlight && (
+                  <p className="text-[12px] text-[var(--muted)]">
+                    {videoWorkersOnline > 0
+                      ? `本地 ${videoWorkersOnline} 台主力算力机在线 · 建议先核对右侧模式（可先出高清首帧关键帧预览构图，再生成动态视频）。`
+                      : '当前暂无算力机在线，提交后任务将安全排队待显卡上线自动接管；也可先选「先出高清首帧关键帧」预览构图。'}
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StudioSelect
@@ -2278,13 +2509,23 @@ export const GuidedPage: React.FC = () => {
                     { value: 'image.keyframe', label: '先出高清首帧关键帧' },
                   ]}
                 />
+                {showConfirmHighlight && (
+                  <button
+                    type="button"
+                    onClick={() => setAwaitingBatchConfirm(false)}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--muted)] hover:text-[var(--text)]"
+                  >
+                    稍后逐镜提交
+                  </button>
+                )}
                 <button
                   type="button"
-                  disabled={shots.filter((s) => !s.locked).length === 0}
+                  data-testid="guided-confirm-start-batch-btn"
+                  disabled={unlockedShotsCount === 0}
                   title={
                     shots.length === 0
                       ? '当前工程尚未建立分镜，请先返回第 3 步拆镜'
-                      : shots.filter((s) => !s.locked).length === 0
+                      : unlockedShotsCount === 0
                         ? '全部镜头均已锁定受保护，请先解锁需要重新生成的镜头'
                         : '按当前所选模式批量提交全部未锁定镜头至生成队列'
                   }
@@ -2295,7 +2536,9 @@ export const GuidedPage: React.FC = () => {
                   className="btn-iris flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium disabled:opacity-40"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>立即开始批量生成</span>
+                  <span>
+                    {unlockedShotsCount > 0 ? `立即开始批量生成（${unlockedShotsCount} 镜）` : '立即开始批量生成'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -2330,11 +2573,15 @@ export const GuidedPage: React.FC = () => {
                   </button>
                 </div>
               )}
-              {shots.map((shot, idx) => (
+              {shots.map((shot, idx) => {
+                const shotAssetId = resolveShotRealAssetId(shot);
+                const shotMime = shotAssetId ? assetMimeById.get(shotAssetId) : undefined;
+                const shotIsVideo = isPreviewUrlVideo(shot.preview_url, shotMime, shot.status);
+                return (
                 <div key={shot.id} className="surface-card space-y-2.5 p-3.5">
                   <div className="flex items-center gap-4">
                     <div className="h-20 w-36 shrink-0 overflow-hidden rounded-xl bg-[#151515]">
-                      <MediaPreview compact src={shot.preview_url} alt={shot.title} className="h-full w-full object-cover" />
+                      <MediaPreview compact src={shot.preview_url} mime={shotMime} alt={shot.title} className="h-full w-full object-cover" />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
@@ -2384,20 +2631,25 @@ export const GuidedPage: React.FC = () => {
                     <div className="border-t border-[var(--border-subtle)] pt-2">
                       <ContextualActionBar
                         compact
-                        objectType="video"
+                        objectType={shotIsVideo ? 'video' : 'image'}
                         projectId={project.id}
+                        assetId={shotAssetId}
+                        mime={shotMime}
                         shotId={shot.id}
                         previewUrl={shot.preview_url}
+                        prompt={shot.prompt}
                         label={shot.title}
                         onExtendShot={() => submitShotGenerate(project.id, shot.id, 'video.extend')}
                       />
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Step 5: Playable Sequence Preview (Supporting Both Generated Shots & Imported V1 Timeline Clips) & Commercial Export Hub */}
         {step === 5 && (
@@ -2444,14 +2696,14 @@ export const GuidedPage: React.FC = () => {
                   {previewPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 </button>
                 <span className="timecode">{formatShortDuration(previewFrame)} / {formatShortDuration(totalFrames)}</span>
-                <input
-                  type="range"
+                <StudioSlider
+                  value={previewFrame}
                   min={0}
                   max={totalFrames}
-                  value={previewFrame}
-                  onChange={(e) => setPreviewFrame(Number(e.target.value))}
-                  aria-label="成片预演进度"
-                  className="flex-1 accent-[var(--accent)]"
+                  step={1}
+                  ariaLabel="成片预演进度"
+                  className="flex-1"
+                  onValueChange={(val) => setPreviewFrame(Math.round(val))}
                 />
               </div>
             </div>
@@ -2556,7 +2808,13 @@ export const GuidedPage: React.FC = () => {
 
               <div className="border-t border-[var(--border-subtle)] pt-3">
                 <div className="mb-1.5 text-[11.5px] font-medium text-[var(--muted)]">成片之后，还可以继续做什么</div>
-                <ContextualActionBar objectType="export" projectId={project.id} label={project.title} />
+                <ContextualActionBar
+                  objectType="export"
+                  projectId={project.id}
+                  assetId={step5MasterAssetId}
+                  previewUrl={step5MasterPreviewUrl}
+                  label={project.title}
+                />
               </div>
             </div>
           </div>

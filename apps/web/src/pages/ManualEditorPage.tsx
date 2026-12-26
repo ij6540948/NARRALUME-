@@ -4,7 +4,9 @@ import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-d
 import {
   Box,
   Check,
+  ChevronDown,
   ChevronsLeft,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -16,6 +18,7 @@ import {
   Magnet,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   MousePointer2,
   Music,
   Palette,
@@ -23,6 +26,7 @@ import {
   Play,
   Plus,
   Redo2,
+  RotateCcw,
   Scissors,
   Search,
   SkipBack,
@@ -35,16 +39,24 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  Wand2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/AppShell';
 import { BrandMotionPanel } from '@/components/BrandMotionPanel';
+import { ContextualActionBar } from '@/components/ContextualActionBar';
 import { ExportModal, type ExportFormatId } from '@/components/ExportModal';
 import { MediaPreview } from '@/components/MediaPreview';
 import { ReinforceEditingPanels, type ReinforceSectionId } from '@/components/nle/ReinforceEditingPanels';
-import { StudioSelect, StudioSwitch } from '@/components/StudioControls';
+import {
+  StudioDropdownMenu,
+  StudioSelect,
+  StudioSlider,
+  StudioSwitch,
+  type StudioDropdownMenuItem,
+} from '@/components/StudioControls';
 import { StudioPrevisTools } from '@/components/StudioPrevisTools';
 import { formatFriendlyAssetName } from '@/components/VisualAssetPicker';
 import { WaveformTrack } from '@/components/WaveformTrack';
@@ -58,7 +70,7 @@ import {
   removeTrackGapsWithOpenReel,
 } from '@/lib/nleCore';
 import { isBackendProjectId, useStudioStore } from '@/store/useStudioStore';
-import type { TimelineState, TimelineTrack } from '@/lib/types';
+import type { TimelineClip, TimelineState, TimelineTrack } from '@/lib/types';
 
 interface BinItem {
   id: string;
@@ -168,16 +180,45 @@ const DraggableBinClip: React.FC<{
   );
 };
 
+type ClipMenuActionType = 'split' | 'duplicate' | 'reverse' | 'extract_frame' | 'ai_edit' | 'ripple_delete';
+
 const DropTrackLane: React.FC<{
   track: TimelineTrack;
   selectedClipId: string;
   pxPerFrame: number;
   playheadLeftPx: number;
-  onSelectClip: (id: string) => void;
+  tool: 'select' | 'hand' | 'trim';
+  fpsInt: number;
+  snapFrame: (rawFrame: number) => number;
+  onSelectClip: (id: string, kind: TimelineTrack['kind']) => void;
+  onMoveClip: (clipId: string, nextStartFrame: number) => void;
+  onTrimClip: (clipId: string, nextDurationFrames: number) => void;
+  onClipMenuAction: (action: ClipMenuActionType, clip: TimelineClip, track: TimelineTrack) => void;
   onDropBinClip: (trackId: string, data: Record<string, unknown>) => void;
-}> = ({ track, selectedClipId, pxPerFrame, playheadLeftPx, onSelectClip, onDropBinClip }) => {
+}> = ({
+  track,
+  selectedClipId,
+  pxPerFrame,
+  playheadLeftPx,
+  tool,
+  fpsInt,
+  snapFrame,
+  onSelectClip,
+  onMoveClip,
+  onTrimClip,
+  onClipMenuAction,
+  onDropBinClip,
+}) => {
   const laneRef = useRef<HTMLDivElement | null>(null);
   const [over, setOver] = useState(false);
+  const [menuClipId, setMenuClipId] = useState<string | null>(null);
+  const [dragState, setDragState] = useState<{
+    clipId: string;
+    mode: 'move' | 'trim';
+    startFrame: number;
+    durationFrames: number;
+  } | null>(null);
+  const justDraggedRef = useRef(false);
 
   useEffect(() => {
     const el = laneRef.current;
@@ -194,6 +235,155 @@ const DropTrackLane: React.FC<{
       },
     });
   }, [track.id, onDropBinClip]);
+
+  const startClipDrag = (
+    e: React.MouseEvent,
+    clip: TimelineClip,
+    mode: 'move' | 'trim',
+  ) => {
+    if (e.button !== 0 || track.locked || tool === 'hand') return;
+    const targetEl = e.target as HTMLElement | null;
+    if (mode === 'move' && targetEl?.closest('button,[data-clip-menu-trigger="true"],[data-clip-trim-handle="true"]')) {
+      return;
+    }
+    if (mode === 'trim') {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const startX = e.clientX;
+    const origStart = clip.timeline_start_frame;
+    const origDur = clip.timeline_duration_frames;
+    let moved = false;
+    let latestStart = origStart;
+    let latestDur = origDur;
+
+    const onMove = (mv: MouseEvent) => {
+      const dx = mv.clientX - startX;
+      if (!moved && Math.abs(dx) < 4) return;
+      moved = true;
+      const deltaFrames = Math.round(dx / Math.max(0.1, pxPerFrame));
+      if (mode === 'move') {
+        const raw = Math.max(0, origStart + deltaFrames);
+        latestStart = Math.max(0, snapFrame(raw));
+        setDragState({ clipId: clip.id, mode, startFrame: latestStart, durationFrames: origDur });
+      } else {
+        latestDur = Math.max(12, origDur + deltaFrames);
+        setDragState({ clipId: clip.id, mode, startFrame: origStart, durationFrames: latestDur });
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragState(null);
+      if (moved) {
+        justDraggedRef.current = true;
+        window.setTimeout(() => {
+          justDraggedRef.current = false;
+        }, 120);
+        if (mode === 'move' && latestStart !== origStart) {
+          onMoveClip(clip.id, latestStart);
+        } else if (mode === 'trim' && latestDur !== origDur) {
+          onTrimClip(clip.id, latestDur);
+        }
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const buildClipMenuItems = (clip: TimelineClip): StudioDropdownMenuItem[] => {
+    const isVisual = track.kind === 'video' || track.kind === 'graphic';
+    const isAudio = track.kind === 'audio';
+    const items: StudioDropdownMenuItem[] = [
+      {
+        id: 'split',
+        label: '在播放头分割',
+        desc: '按播放头位置一分为二（否则从中点分割）',
+        icon: <Scissors className="h-3.5 w-3.5" />,
+        disabled: track.locked,
+        onSelect: () => onClipMenuAction('split', clip, track),
+      },
+      {
+        id: 'duplicate',
+        label: '复制片段',
+        desc: `复制当前片段追加至 ${track.id} 轨道`,
+        icon: <Copy className="h-3.5 w-3.5" />,
+        disabled: track.locked,
+        onSelect: () => onClipMenuAction('duplicate', clip, track),
+      },
+    ];
+    if (isVisual || isAudio) {
+      items.push({
+        id: 'reverse',
+        label: clip.speed?.reverse ? '取消倒放' : '倒放切换',
+        desc: clip.speed?.reverse ? '恢复正向时间流播放' : '启用片段倒放效果',
+        icon: <RotateCcw className="h-3.5 w-3.5" />,
+        disabled: track.locked,
+        onSelect: () => onClipMenuAction('reverse', clip, track),
+      });
+    }
+    if (track.kind === 'video') {
+      items.push({
+        id: 'extract_frame',
+        label: '提取关键帧',
+        desc: '截取高清静帧供分镜或改图复用',
+        icon: <ImageIcon className="h-3.5 w-3.5" />,
+        onSelect: () => onClipMenuAction('extract_frame', clip, track),
+      });
+    }
+    if (isVisual || isAudio) {
+      items.push({
+        id: 'ai_edit',
+        label: isAudio ? 'AI 降噪 / 口型同步' : 'AI 局部精修',
+        desc: isAudio ? '原地唤起音频工坊降噪或口型同步' : '原地唤起工坊抽屉局部精修/去物/改图',
+        icon: <Wand2 className="h-3.5 w-3.5" />,
+        onSelect: () => onClipMenuAction('ai_edit', clip, track),
+      });
+    }
+    items.push({
+      id: 'ripple_delete',
+      label: '波纹删除',
+      desc: '删除该片段并自动收拢后续轨道空隙',
+      icon: <Trash2 className="h-3.5 w-3.5" />,
+      danger: true,
+      disabled: track.locked,
+      separatorBefore: true,
+      onSelect: () => onClipMenuAction('ripple_delete', clip, track),
+    });
+    return items;
+  };
+
+  const renderClipMenuTrigger = (clip: TimelineClip, sel: boolean) => (
+    <StudioDropdownMenu
+      open={menuClipId === clip.id}
+      onOpenChange={(open) => {
+        if (open) onSelectClip(clip.id, track.kind);
+        setMenuClipId(open ? clip.id : null);
+      }}
+      align="end"
+      side="top"
+      contentClassName="w-[228px]"
+      testId={`timeline-clip-menu-${clip.id}`}
+      items={buildClipMenuItems(clip)}
+      trigger={
+        <button
+          type="button"
+          data-clip-menu-trigger="true"
+          aria-label={`片段「${clip.label}」快捷操作`}
+          title="片段快捷操作（右键片段也可打开）"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className={`relative z-20 ml-1 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded bg-black/45 text-white/85 transition hover:bg-[var(--accent)] hover:text-[var(--on-accent)] ${
+            sel || menuClipId === clip.id ? 'opacity-100' : 'opacity-0 group-hover/clip:opacity-100'
+          }`}
+        >
+          <MoreHorizontal className="h-3 w-3" />
+        </button>
+      }
+    />
+  );
 
   return (
     <div
@@ -215,25 +405,41 @@ const DropTrackLane: React.FC<{
             </div>
           ) : (
             track.clips.map((clip) => {
-              const left = Math.round(clip.timeline_start_frame * pxPerFrame);
-              const width = Math.max(72, Math.round(clip.timeline_duration_frames * pxPerFrame));
+              const isDraggingThis = dragState?.clipId === clip.id;
+              const liveStart = isDraggingThis ? dragState.startFrame : clip.timeline_start_frame;
+              const liveDur = isDraggingThis ? dragState.durationFrames : clip.timeline_duration_frames;
+              const left = Math.round(liveStart * pxPerFrame);
+              const width = Math.max(72, Math.round(liveDur * pxPerFrame));
               const sel = selectedClipId === clip.id;
               return (
                 <div
                   key={clip.id}
                   role="button"
                   tabIndex={0}
-                  onClick={() => onSelectClip(clip.id)}
+                  onMouseDown={(e) => startClipDrag(e, clip, 'move')}
+                  onClick={() => {
+                    if (justDraggedRef.current) return;
+                    onSelectClip(clip.id, track.kind);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSelectClip(clip.id, track.kind);
+                    setMenuClipId(clip.id);
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') onSelectClip(clip.id);
+                    if (e.key === 'Enter' || e.key === ' ') onSelectClip(clip.id, track.kind);
                   }}
                   style={{ left: `${left}px`, width: `${width}px` }}
-                  className={`absolute top-1 bottom-1 flex items-center gap-1.5 overflow-hidden rounded-lg border px-2 text-left text-[11px] transition-all cursor-pointer ${
+                  title={`${clip.label}（左右拖拽移动位置，拖动右边缘微调时长，右键打开快捷菜单）`}
+                  className={`group/clip absolute top-1 bottom-1 flex select-none items-center gap-1 overflow-hidden rounded-lg border px-2 pr-2.5 text-left text-[11px] transition-colors ${
+                    track.locked ? 'cursor-default' : isDraggingThis ? 'z-20 cursor-grabbing shadow-lg' : 'cursor-grab'
+                  } ${
                     track.id === 'A1' ? 'bg-[#163326]/90 text-[#BBF7D0]' : 'bg-[#1B2A32]/90 text-[#BAE6FD]'
                   } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
                 >
                   {clip.preview_url && (
-                    <div className="absolute inset-0 opacity-45">
+                    <div className="pointer-events-none absolute inset-0 opacity-45">
                       <WaveformTrack
                         color={track.id === 'A1' ? '#34D399' : '#38BDF8'}
                         progressColor="#FFFFFF"
@@ -244,10 +450,28 @@ const DropTrackLane: React.FC<{
                     </div>
                   )}
                   <Music className="relative z-10 h-3 w-3 shrink-0 opacity-90" />
-                  <span className="relative z-10 truncate font-medium">{clip.label}</span>
+                  <span className="relative z-10 truncate font-medium">
+                    {isDraggingThis
+                      ? dragState.mode === 'move'
+                        ? `起始 ${formatTimecode(liveStart, fpsInt)}`
+                        : `时长 ${formatShortDuration(liveDur, fpsInt)}`
+                      : clip.label}
+                  </span>
                   <span className="timecode relative z-10 ml-auto shrink-0 text-[9.5px] opacity-80">
                     {Math.round((clip.gain ?? 1) * 100)}%
                   </span>
+                  {renderClipMenuTrigger(clip, sel)}
+                  {!track.locked && (
+                    <span
+                      data-clip-trim-handle="true"
+                      title="拖动右边缘调整片段时长"
+                      onMouseDown={(e) => startClipDrag(e, clip, 'trim')}
+                      onClick={(e) => e.stopPropagation()}
+                      className={`absolute right-0 top-0 bottom-0 z-20 w-2 cursor-ew-resize transition-colors ${
+                        sel ? 'bg-[var(--accent)]/45 hover:bg-[var(--accent)]' : 'bg-transparent hover:bg-[var(--accent)]/70'
+                      }`}
+                    />
+                  )}
                 </div>
               );
             })
@@ -255,16 +479,36 @@ const DropTrackLane: React.FC<{
         </div>
       ) : (
         track.clips.map((clip) => {
-          const left = Math.round(clip.timeline_start_frame * pxPerFrame);
-          const width = Math.max(48, Math.round(clip.timeline_duration_frames * pxPerFrame));
+          const isDraggingThis = dragState?.clipId === clip.id;
+          const liveStart = isDraggingThis ? dragState.startFrame : clip.timeline_start_frame;
+          const liveDur = isDraggingThis ? dragState.durationFrames : clip.timeline_duration_frames;
+          const left = Math.round(liveStart * pxPerFrame);
+          const width = Math.max(56, Math.round(liveDur * pxPerFrame));
           const sel = selectedClipId === clip.id;
           return (
-            <button
+            <div
               key={clip.id}
-              type="button"
-              onClick={() => onSelectClip(clip.id)}
+              role="button"
+              tabIndex={0}
+              onMouseDown={(e) => startClipDrag(e, clip, 'move')}
+              onClick={() => {
+                if (justDraggedRef.current) return;
+                onSelectClip(clip.id, track.kind);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSelectClip(clip.id, track.kind);
+                setMenuClipId(clip.id);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') onSelectClip(clip.id, track.kind);
+              }}
               style={{ left: `${left}px`, width: `${width}px` }}
-              className={`absolute top-1.5 bottom-1.5 flex items-center overflow-hidden rounded-lg border px-2 text-left text-[11px] transition-all ${
+              title={`${clip.text || clip.label}（左右拖拽移动位置，拖动右边缘微调时长，右键打开快捷菜单）`}
+              className={`group/clip absolute top-1.5 bottom-1.5 flex select-none items-center overflow-hidden rounded-lg border px-2 pr-2.5 text-left text-[11px] transition-colors ${
+                track.locked ? 'cursor-default' : isDraggingThis ? 'z-20 cursor-grabbing shadow-lg' : 'cursor-grab'
+              } ${
                 track.kind === 'video'
                   ? 'bg-[#1E2422] text-[#F1F4F2]'
                   : track.kind === 'graphic'
@@ -273,10 +517,28 @@ const DropTrackLane: React.FC<{
               } ${sel ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
             >
               {track.kind === 'video' && clip.preview_url && (
-                <MediaPreview src={clip.preview_url} alt="" className="mr-1.5 h-6 w-10 shrink-0 rounded object-cover" />
+                <MediaPreview src={clip.preview_url} alt="" className="pointer-events-none mr-1.5 h-6 w-10 shrink-0 rounded object-cover" />
               )}
-              <span className="truncate font-medium">{clip.text || clip.label}</span>
-            </button>
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {isDraggingThis
+                  ? dragState.mode === 'move'
+                    ? `起始 ${formatTimecode(liveStart, fpsInt)}`
+                    : `时长 ${formatShortDuration(liveDur, fpsInt)}`
+                  : clip.text || clip.label}
+              </span>
+              {renderClipMenuTrigger(clip, sel)}
+              {!track.locked && (
+                <span
+                  data-clip-trim-handle="true"
+                  title="拖动右边缘调整片段时长"
+                  onMouseDown={(e) => startClipDrag(e, clip, 'trim')}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute right-0 top-0 bottom-0 z-20 w-2 cursor-ew-resize transition-colors ${
+                    sel ? 'bg-[var(--accent)]/45 hover:bg-[var(--accent)]' : 'bg-transparent hover:bg-[var(--accent)]/70'
+                  }`}
+                />
+              )}
+            </div>
           );
         })
       )}
@@ -308,6 +570,7 @@ export const ManualEditorPage: React.FC = () => {
     undoTimeline,
     redoTimeline,
     addTimelineMarker,
+    openStudioDrawer,
     backendOnline,
     sharedPlayheadFrame,
     setSharedPlayheadFrame,
@@ -869,10 +1132,35 @@ export const ManualEditorPage: React.FC = () => {
     : undefined;
   const selectedEntry = allClips.find((e) => e.clip.id === selectedClipId) || (activeVideoClip && v1Track ? { track: v1Track, clip: activeVideoClip } : allClips[0]);
   const selectedClip = selectedEntry?.clip;
+  const selectedTrackKind: TimelineTrack['kind'] = selectedEntry?.track.kind ?? 'video';
   const activeAudioClip =
     selectedEntry?.track.kind === 'audio'
       ? selectedEntry.clip
       : safeTracks.find((t) => t.kind === 'audio' && t.clips.length > 0)?.clips[0];
+  const resolveRealClipAssetId = (clip?: TimelineClip): string | undefined => {
+    if (!clip) return undefined;
+    const raw = clip.asset_id?.trim();
+    if (
+      raw &&
+      !raw.startsWith('sub-') &&
+      !raw.startsWith('local-') &&
+      !raw.startsWith('placeholder') &&
+      !raw.startsWith('clip-') &&
+      raw !== 'clip'
+    ) {
+      return raw;
+    }
+    return extractAssetIdFromPreviewUrl(clip.preview_url) || undefined;
+  };
+  const isClipImage = (clip?: TimelineClip): boolean => {
+    if (!clip) return false;
+    const aid = resolveRealClipAssetId(clip);
+    const matchedAsset = aid ? uploadedAssets.find((a) => a.id === aid) : undefined;
+    if (matchedAsset) return matchedAsset.kind === 'image';
+    return IMAGE_EXT_RE.test(clip.preview_url || '') || IMAGE_EXT_RE.test(clip.label || '');
+  };
+  const contextTargetClip = inspectorTab === 'audio' ? activeAudioClip : selectedClip;
+  const contextTargetTrackKind: TimelineTrack['kind'] = inspectorTab === 'audio' ? 'audio' : selectedTrackKind;
   const subtitleTrack = safeTracks.find((t) => t.kind === 'subtitle');
   const activeSubtitle = !subtitleTrack?.muted
     ? subtitleTrack?.clips.find(
@@ -1284,6 +1572,27 @@ export const ManualEditorPage: React.FC = () => {
     const clamped = Math.max(0, Math.min(totalFrames, Math.round(rawFrame)));
     if (!snapOn) return clamped;
     const boundaries: number[] = [0, ...timelineMarkers.map((m) => m.frame)];
+    for (const trk of safeTracks) {
+      for (const c of trk.clips ?? []) {
+        boundaries.push(c.timeline_start_frame, c.timeline_start_frame + c.timeline_duration_frames);
+      }
+    }
+    let best = clamped;
+    let bestDist = 9;
+    for (const b of boundaries) {
+      const d = Math.abs(b - clamped);
+      if (d < bestDist) {
+        bestDist = d;
+        best = b;
+      }
+    }
+    return best;
+  };
+
+  const snapMoveFrameIfEnabled = (rawFrame: number): number => {
+    const clamped = Math.max(0, Math.round(rawFrame));
+    if (!snapOn) return clamped;
+    const boundaries: number[] = [0, playheadFrame, ...timelineMarkers.map((m) => m.frame)];
     for (const trk of safeTracks) {
       for (const c of trk.clips ?? []) {
         boundaries.push(c.timeline_start_frame, c.timeline_start_frame + c.timeline_duration_frames);
@@ -2267,26 +2576,83 @@ export const ManualEditorPage: React.FC = () => {
               ))}
             </div>
 
-            {inspectorTab === 'video' ? (
-              <div className="flex flex-col gap-4 text-[12px]">
+            {contextTargetClip &&
+              contextTargetTrackKind !== 'subtitle' &&
+              (inspectorTab === 'video' || inspectorTab === 'audio' || (inspectorTab === 'brand' && selectedTrackKind === 'graphic')) && (
+                <div className="mb-3 shrink-0 space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2">
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] text-[var(--muted)]">
+                    <span className="truncate">
+                      当前片段 ·{' '}
+                      <strong className="text-[var(--text)]">
+                        {formatFriendlyAssetName({ original_name: contextTargetClip.label })}
+                      </strong>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-[var(--surface-raised)] px-1.5 py-0.5 text-[9.5px] text-[var(--muted)]">
+                      {contextTargetTrackKind === 'audio'
+                        ? '音频'
+                        : isClipImage(contextTargetClip)
+                          ? '图片'
+                          : '视频'}
+                    </span>
+                  </div>
+                  <ContextualActionBar
+                    compact
+                    projectId={project.id}
+                    objectType={
+                      contextTargetTrackKind === 'audio'
+                        ? 'audio'
+                        : isClipImage(contextTargetClip)
+                          ? 'image'
+                          : 'video'
+                    }
+                    assetId={resolveRealClipAssetId(contextTargetClip)}
+                    shotId={contextTargetClip.shot_id}
+                    previewUrl={contextTargetClip.preview_url || undefined}
+                    label={contextTargetClip.label}
+                  />
+                </div>
+              )}
 
+            {inspectorTab === 'video' ? (
+              <div className="flex flex-col gap-3.5 text-[12px]">
+                {/* Group 1 (Default Expanded): Transform, Entrance Transition & Playback Speed */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 font-medium text-[var(--text)]">
-                    <span className="min-w-0 truncate">变换 · {selectedClip?.label || '未选片段'}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const clip = requireSelectedClip('重置变换');
-                        if (!clip) return;
-                        updateClip(project.id, clip.id, {
-                          transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
-                        });
-                        setToast('已重置当前片段位置、缩放与旋转参数', 'success');
-                      }}
-                      className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)] hover:text-[var(--accent)]"
-                    >
-                      重置
-                    </button>
+                    <span className="min-w-0 truncate">变换与入场转场</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="manual-add-keyframe-btn"
+                        onClick={() => {
+                          const clip = requireSelectedClip('当前帧打点');
+                          if (!clip) return;
+                          const relFrame = Math.max(0, playheadFrame - clip.timeline_start_frame);
+                          const nextKf = [
+                            ...clipKeyframes.filter((k) => Number(k.frame) !== relFrame),
+                            { frame: relFrame, scale: scalePct / 100, x: posX, y: posY },
+                          ].sort((a, b) => Number(a.frame) - Number(b.frame));
+                          updateClip(project.id, clip.id, { keyframes: nextKf });
+                          setToast(`已在第 ${relFrame} 帧写入关键帧（缩放 ${scalePct}%）`, 'success');
+                        }}
+                        className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 text-[10.5px] text-[var(--accent)] hover:border-[var(--accent)]"
+                      >
+                        + 打点({clipKeyframes.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clip = requireSelectedClip('重置变换');
+                          if (!clip) return;
+                          updateClip(project.id, clip.id, {
+                            transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
+                          });
+                          setToast('已重置当前片段位置、缩放与旋转参数', 'success');
+                        }}
+                        className="shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)] hover:text-[var(--accent)]"
+                      >
+                        重置
+                      </button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1">
@@ -2320,67 +2686,69 @@ export const ManualEditorPage: React.FC = () => {
                       />
                     </label>
                   </div>
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">缩放</span>
-                    <input
-                      type="range"
+                  <div className="flex items-center justify-between gap-2.5">
+                    <span className="w-10 shrink-0 text-[var(--muted)]">缩放</span>
+                    <StudioSlider
+                      value={scalePct}
                       min={10}
                       max={300}
-                      value={scalePct}
-                      onChange={(e) => {
+                      step={1}
+                      defaultValue={100}
+                      ariaLabel="缩放"
+                      className="flex-1"
+                      onValueChange={(val) => {
                         const clip = requireSelectedClip('缩放画面');
                         if (!clip) return;
                         updateClip(project.id, clip.id, {
-                          transform: { ...clipTransform, scale: Number(e.target.value) / 100 },
+                          transform: { ...clipTransform, scale: val / 100 },
                         });
                       }}
-                      className="flex-1 accent-[var(--accent)]"
                     />
-                    <span className="timecode w-12 text-right">{scalePct}%</span>
-                  </label>
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">旋转</span>
-                    <input
-                      type="range"
+                    <span className="timecode w-11 text-right">{scalePct}%</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2.5">
+                    <span className="w-10 shrink-0 text-[var(--muted)]">旋转</span>
+                    <StudioSlider
+                      value={rotation}
                       min={-45}
                       max={45}
-                      value={rotation}
-                      onChange={(e) => {
+                      step={1}
+                      defaultValue={0}
+                      ariaLabel="旋转"
+                      className="flex-1"
+                      onValueChange={(val) => {
                         const clip = requireSelectedClip('旋转画面');
                         if (!clip) return;
                         updateClip(project.id, clip.id, {
-                          transform: { ...clipTransform, rotation: Number(e.target.value) },
+                          transform: { ...clipTransform, rotation: val },
                         });
                       }}
-                      className="flex-1 accent-[var(--accent)]"
                     />
-                    <span className="timecode w-12 text-right">{rotation}°</span>
-                  </label>
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">透明度</span>
-                    <input
-                      type="range"
+                    <span className="timecode w-11 text-right">{rotation}°</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2.5">
+                    <span className="w-10 shrink-0 text-[var(--muted)]">透明度</span>
+                    <StudioSlider
+                      value={clipOpacity}
                       min={10}
                       max={100}
-                      value={clipOpacity}
-                      onChange={(e) => {
+                      step={1}
+                      defaultValue={100}
+                      ariaLabel="透明度"
+                      className="flex-1"
+                      onValueChange={(val) => {
                         const clip = requireSelectedClip('调整透明度');
                         if (!clip) return;
                         updateClip(project.id, clip.id, {
-                          transform: { ...clipTransform, opacity: Number(e.target.value) / 100 },
+                          transform: { ...clipTransform, opacity: val / 100 },
                         });
                       }}
-                      className="flex-1 accent-[var(--accent)]"
                     />
-                    <span className="timecode w-12 text-right">{clipOpacity}%</span>
-                  </label>
-                </div>
+                    <span className="timecode w-11 text-right">{clipOpacity}%</span>
+                  </div>
 
-                {/* Real Transitions, Speed/Reverse, Source Trim & Keyframes (persisted to backend compositor!) */}
-                <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
-                  <div className="font-medium text-[var(--text)]">转场、变速与源素材裁切</div>
-                  <div className="space-y-1.5">
-                    <span className="text-[11px] text-[var(--muted)]">入场转场（点击即时切换效果）</span>
+                  <div className="space-y-1.5 pt-1">
+                    <span className="text-[11px] text-[var(--muted)]">入场转场（点击即时切换）</span>
                     <div className="grid grid-cols-3 gap-1">
                       {[
                         { value: 'none', label: '硬切', sw: 'from-[#18181b] via-[#18181b] to-[#52525b]' },
@@ -2409,7 +2777,7 @@ export const ManualEditorPage: React.FC = () => {
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
                     <span className="text-[var(--muted)]">播放倍速</span>
                     <StudioSelect
                       value={String(clipSpeedVal)}
@@ -2426,7 +2794,7 @@ export const ManualEditorPage: React.FC = () => {
                         const sp = map[v] || { num: 1, den: 1 };
                         updateClip(project.id, clip.id, { speed: { ...sp, reverse: clipReverse } });
                       }}
-                      className="min-w-[138px]"
+                      className="min-w-[134px]"
                       options={[
                         { value: '0.5', label: '0.5× 慢动作' },
                         { value: '0.75', label: '0.75× 舒缓' },
@@ -2451,92 +2819,9 @@ export const ManualEditorPage: React.FC = () => {
                       ariaLabel="画面倒放"
                     />
                   </div>
-                  {selectedClip && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1">
-                        <span className="text-[11px] text-[var(--muted)]">入点帧</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={selectedClip.source_pts}
-                          onChange={(e) =>
-                            updateClip(project.id, selectedClip.id, { source_pts: Math.max(0, Number(e.target.value)) })
-                          }
-                          className="timecode w-12 bg-transparent text-right text-[var(--text)] focus:outline-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1">
-                        <span className="text-[11px] text-[var(--muted)]">时长帧</span>
-                        <input
-                          type="number"
-                          min={12}
-                          value={selectedClip.timeline_duration_frames}
-                          onChange={(e) =>
-                            updateClip(project.id, selectedClip.id, { timeline_duration_frames: Math.max(12, Number(e.target.value)) })
-                          }
-                          className="timecode w-12 bg-transparent text-right text-[var(--text)] focus:outline-none"
-                        />
-                      </label>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-[var(--muted)]">关键帧（{clipKeyframes.length}）</span>
-                    <button
-                      type="button"
-                      data-testid="manual-add-keyframe-btn"
-                      onClick={() => {
-                        const clip = requireSelectedClip('当前帧打点');
-                        if (!clip) return;
-                        const relFrame = Math.max(0, playheadFrame - clip.timeline_start_frame);
-                        const nextKf = [
-                          ...clipKeyframes.filter((k) => Number(k.frame) !== relFrame),
-                          { frame: relFrame, scale: scalePct / 100, x: posX, y: posY },
-                        ].sort((a, b) => Number(a.frame) - Number(b.frame));
-                        updateClip(project.id, clip.id, { keyframes: nextKf });
-                        setToast(`已在第 ${relFrame} 帧写入关键帧（缩放 ${scalePct}%）`, 'success');
-                      }}
-                      className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]"
-                    >
-                      + 当前帧打点
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ['vignette', '暗角'],
-                        ['film_grain', '胶片颗粒'],
-                        ['optical_flare', '柔光'],
-                        ['sharpen', '锐化'],
-                        ['bw', '黑白'],
-                        ['denoise', '画质去噪'],
-                        ['stabilize', '画面防抖'],
-                      ] as const
-                    ).map(([fx, label]) => {
-                      const active = clipEffects.includes(fx);
-                      return (
-                        <button
-                          key={fx}
-                          type="button"
-                          onClick={() => {
-                            const clip = requireSelectedClip(`切换特效「${label}」`);
-                            if (!clip) return;
-                            const next = active ? clipEffects.filter((x) => x !== fx) : [...clipEffects, fx];
-                            updateClip(project.id, clip.id, { effects: next });
-                          }}
-                          className={`rounded-md border px-2 py-0.5 text-[11px] ${
-                            active
-                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                              : 'border-[var(--border-subtle)] bg-[var(--bg)] text-[var(--muted)]'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
-                {/* Color Grading + 3D LUT + Project StyleBible (Promoted to top in 'color' layout!) */}
+                {/* Group 2 (Default Expanded): Color Grading, 3D LUT & Color Space (Promoted in 'color' layout!) */}
                 <div
                   className={`space-y-2.5 ${
                     layoutPreset === 'color'
@@ -2545,7 +2830,7 @@ export const ManualEditorPage: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-center justify-between font-medium text-[var(--text)]">
-                    <span>色彩调色与影调控制</span>
+                    <span>调色与色彩空间</span>
                     <span className="timecode text-[10.5px] text-[var(--muted)]">{activeColorSpace}</span>
                   </div>
                   {(
@@ -2557,23 +2842,24 @@ export const ManualEditorPage: React.FC = () => {
                       ['saturation', '饱和度', -1, 1],
                     ] as const
                   ).map(([key, label, min, max]) => (
-                    <label key={key} className="flex items-center justify-between gap-2">
-                      <span className="w-11 text-[var(--muted)]">{label}</span>
-                      <input
-                        type="range"
+                    <div key={key} className="flex items-center justify-between gap-2.5">
+                      <span className="w-11 shrink-0 text-[var(--muted)]">{label}</span>
+                      <StudioSlider
+                        value={color[key]}
                         min={min}
                         max={max}
                         step={0.05}
-                        value={color[key]}
-                        onChange={(e) => updateColorConfig(project.id, { [key]: Number(e.target.value) })}
-                        className="flex-1 accent-[var(--accent)]"
+                        defaultValue={0}
+                        ariaLabel={label}
+                        className="flex-1"
+                        onValueChange={(val) => updateColorConfig(project.id, { [key]: val })}
                       />
                       <span className="timecode w-10 rounded bg-[var(--bg)] px-1 py-0.5 text-right text-[11px]">
                         {color[key].toFixed(2)}
                       </span>
-                    </label>
+                    </div>
                   ))}
-                  {/* .cube 3D LUT, Color Space & Nested Compound Sequence (A25-04, A25-08, A25-09, A25-17) */}
+
                   <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11.5px] font-medium text-[var(--text)]">风格调色预设 (3D LUT)</span>
@@ -2656,148 +2942,276 @@ export const ManualEditorPage: React.FC = () => {
                         </button>
                       ))}
                     </div>
-
-                    {/* UX-P1-1: Shooting StyleBible (GET/PATCH /api/v1/projects/{id}/style-bible) */}
-                    <div
-                      data-testid="manual-style-bible-card"
-                      className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/80 p-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--text)]">
-                          <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
-                          <span>项目视觉风格圣经</span>
-                        </span>
-                        <button
-                          type="button"
-                          data-testid="manual-save-style-bible-btn"
-                          disabled={styleBibleSaving}
-                          title={styleBibleSaving ? '正在保存项目风格圣经，请稍候…' : '保存影调、布光与镜头语言规范到当前工程'}
-                          onClick={() => void handleSaveStyleBible()}
-                          className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-45"
-                        >
-                          <Check className="h-3 w-3" />
-                          <span>{styleBibleSaving ? '保存中…' : '保存圣经'}</span>
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        data-testid="style-bible-tone-input"
-                        value={styleVisualTone}
-                        onChange={(e) => setStyleVisualTone(e.target.value)}
-                        placeholder="视觉影调（如：低饱和冷青电影胶片感）"
-                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
-                      />
-                      <input
-                        type="text"
-                        data-testid="style-bible-lighting-input"
-                        value={styleLightingRules}
-                        onChange={(e) => setStyleLightingRules(e.target.value)}
-                        placeholder="布光规则（如：自然逆光轮廓 + 柔和漫反射补光）"
-                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
-                      />
-                      <input
-                        type="text"
-                        data-testid="style-bible-lens-input"
-                        value={styleLensLanguage}
-                        onChange={(e) => setStyleLensLanguage(e.target.value)}
-                        placeholder="镜头语言（如：35mm 手持跟拍 + 85mm 浅景深特写）"
-                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
-                      />
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="text"
-                          value={styleColorPalette}
-                          onChange={(e) => setStyleColorPalette(e.target.value)}
-                          placeholder="主色调色板（逗号分隔）"
-                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)]"
-                        />
-                        <input
-                          type="text"
-                          value={styleForbiddenElements}
-                          onChange={(e) => setStyleForbiddenElements(e.target.value)}
-                          placeholder="禁用画面元素（逗号分隔）"
-                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)]"
-                        />
-                      </div>
-                      {styleColorPalette.trim() && (
-                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                          {styleColorPalette
-                            .split(/[,，、]/)
-                            .map((s) => s.trim())
-                            .filter(Boolean)
-                            .slice(0, 6)
-                            .map((tok, idx) => {
-                              const isHex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(tok);
-                              return (
-                                <span
-                                  key={`${tok}-${idx}`}
-                                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10px] text-[var(--muted)]"
-                                >
-                                  {isHex && <span className="h-2.5 w-2.5 rounded-full border border-white/20" style={{ backgroundColor: tok }} />}
-                                  <span>{tok}</span>
-                                </span>
-                              );
-                            })}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      <button
-                        type="button"
-                        data-testid="manual-compound-clip-btn"
-                        onClick={async () => {
-                          if (!backendOnline) {
-                            setToast('启动主控端后可将选中镜头合并为嵌套复合序列', 'warning');
-                            return;
-                          }
-                          const v1 = safeTracks.find((t) => t.id === 'V1');
-                          const ids = (v1?.clips || []).slice(0, 2).map((c) => c.id);
-                          if (ids.length === 0) {
-                            setToast('当前 V1 轨道暂无片段可合并为复合序列', 'warning');
-                            return;
-                          }
-                          try {
-                            await narralumeApi.createCompoundClip(project.id, '主线复合序列', ids);
-                            await selectProject(project.id);
-                            setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染', 'success');
-                          } catch (err) {
-                            setToast(`创建复合序列失败：${formatApiError(err)}`, 'error');
-                          }
-                        }}
-                        className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
-                      >
-                        创建嵌套复合片段
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!backendOnline) {
-                            setToast('主控服务未连接，请先启动主控服务后再打包字体排版包', 'warning');
-                            return;
-                          }
-                          try {
-                            const fb = await narralumeApi.exportFontBundle(project.id);
-                            if (fb.download_url) {
-                              const a = document.createElement('a');
-                              a.href = fb.download_url;
-                              a.download = `${project.id}_fonts_bundle.zip`;
-                              document.body.appendChild(a);
-                              a.click();
-                              a.remove();
-                            }
-                            setToast(`已打包并开始下载字体与字幕排版包 (${Math.max(1, Math.round(fb.bytes / 1024))} KB)`, 'success');
-                          } catch (err) {
-                            setToast(`打包字体排版包失败：${formatApiError(err)}`, 'error');
-                          }
-                        }}
-                        className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
-                      >
-                        打包字体排版包
-                      </button>
-                    </div>
                   </div>
                 </div>
+
+                {/* Group 3 (Progressive Disclosure <details>): In/Out Frames, Keyframes & FX Switches */}
+                <details className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-2.5 py-2">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[11.5px] font-medium text-[var(--text)] [&::-webkit-details-marker]:hidden">
+                    <span className="truncate">
+                      入出点帧 · 关键帧 ({clipKeyframes.length}) · 特效开关 ({clipEffects.length})
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-2.5 space-y-2.5 border-t border-[var(--border-subtle)] pt-2.5">
+                    {selectedClip && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-1">
+                          <span className="text-[11px] text-[var(--muted)]">入点帧</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={selectedClip.source_pts}
+                            onChange={(e) =>
+                              updateClip(project.id, selectedClip.id, { source_pts: Math.max(0, Number(e.target.value)) })
+                            }
+                            className="timecode w-12 bg-transparent text-right text-[var(--text)] focus:outline-none"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-1">
+                          <span className="text-[11px] text-[var(--muted)]">时长帧</span>
+                          <input
+                            type="number"
+                            min={12}
+                            value={selectedClip.timeline_duration_frames}
+                            onChange={(e) =>
+                              updateClip(project.id, selectedClip.id, { timeline_duration_frames: Math.max(12, Number(e.target.value)) })
+                            }
+                            className="timecode w-12 bg-transparent text-right text-[var(--text)] focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                    )}
+                    {clipKeyframes.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-[var(--muted)]">
+                          <span>已打点关键帧</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!selectedClip) return;
+                              updateClip(project.id, selectedClip.id, { keyframes: [] });
+                              setToast('已清空当前片段关键帧', 'info');
+                            }}
+                            className="text-[10.5px] hover:text-[var(--error)]"
+                          >
+                            清空
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {clipKeyframes.map((kf, idx) => (
+                            <button
+                              key={`${String(kf.frame)}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                if (!selectedClip) return;
+                                setPlayheadFrame(selectedClip.timeline_start_frame + Number(kf.frame || 0));
+                              }}
+                              className="timecode rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--text)] hover:border-[var(--accent)]"
+                            >
+                              F{String(kf.frame ?? 0)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-[var(--muted)]">画面特效开关</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ['vignette', '暗角'],
+                            ['film_grain', '胶片颗粒'],
+                            ['optical_flare', '柔光'],
+                            ['sharpen', '锐化'],
+                            ['bw', '黑白'],
+                            ['denoise', '画质去噪'],
+                            ['stabilize', '画面防抖'],
+                          ] as const
+                        ).map(([fx, label]) => {
+                          const active = clipEffects.includes(fx);
+                          return (
+                            <button
+                              key={fx}
+                              type="button"
+                              onClick={() => {
+                                const clip = requireSelectedClip(`切换特效「${label}」`);
+                                if (!clip) return;
+                                const next = active ? clipEffects.filter((x) => x !== fx) : [...clipEffects, fx];
+                                updateClip(project.id, clip.id, { effects: next });
+                              }}
+                              className={`rounded-md border px-2 py-0.5 text-[11px] ${
+                                active
+                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--muted)]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </details>
+
+                {/* Group 4 (Progressive Disclosure <details>): Nested Compound Clips & Font Bundle */}
+                <details className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-2.5 py-2">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[11.5px] font-medium text-[var(--text)] [&::-webkit-details-marker]:hidden">
+                    <span>嵌套复合片段与字体包</span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+                    <button
+                      type="button"
+                      data-testid="manual-compound-clip-btn"
+                      onClick={async () => {
+                        if (!backendOnline) {
+                          setToast('启动主控端后可将选中镜头合并为嵌套复合序列', 'warning');
+                          return;
+                        }
+                        const v1 = safeTracks.find((t) => t.id === 'V1');
+                        const ids = (v1?.clips || []).slice(0, 2).map((c) => c.id);
+                        if (ids.length === 0) {
+                          setToast('当前 V1 轨道暂无片段可合并为复合序列', 'warning');
+                          return;
+                        }
+                        try {
+                          await narralumeApi.createCompoundClip(project.id, '主线复合序列', ids);
+                          await selectProject(project.id);
+                          setToast('已创建非破坏嵌套复合序列，导出时自动展开渲染', 'success');
+                        } catch (err) {
+                          setToast(`创建复合序列失败：${formatApiError(err)}`, 'error');
+                        }
+                      }}
+                      className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
+                    >
+                      创建嵌套复合片段
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!backendOnline) {
+                          setToast('主控服务未连接，请先启动主控服务后再打包字体排版包', 'warning');
+                          return;
+                        }
+                        try {
+                          const fb = await narralumeApi.exportFontBundle(project.id);
+                          if (fb.download_url) {
+                            const a = document.createElement('a');
+                            a.href = fb.download_url;
+                            a.download = `${project.id}_fonts_bundle.zip`;
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                          }
+                          setToast(`已打包并开始下载字体与字幕排版包 (${Math.max(1, Math.round(fb.bytes / 1024))} KB)`, 'success');
+                        } catch (err) {
+                          setToast(`打包字体排版包失败：${formatApiError(err)}`, 'error');
+                        }
+                      }}
+                      className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
+                    >
+                      打包字体排版包
+                    </button>
+                  </div>
+                </details>
+
+                {/* Group 5 (Progressive Disclosure <details>): Project Shooting StyleBible (testid preserved in DOM!) */}
+                <details
+                  data-testid="manual-style-bible-card"
+                  className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)]/80 px-2.5 py-2"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[11.5px] font-semibold text-[var(--text)] [&::-webkit-details-marker]:hidden">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      <span>项目视觉风格圣经</span>
+                      {styleVisualTone.trim() && (
+                        <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--accent)]">
+                          已配置
+                        </span>
+                      )}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-2.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] text-[var(--muted)]">项目级影调与布光规范</span>
+                      <button
+                        type="button"
+                        data-testid="manual-save-style-bible-btn"
+                        disabled={styleBibleSaving}
+                        title={styleBibleSaving ? '正在保存项目风格圣经，请稍候…' : '保存影调、布光与镜头语言规范到当前工程'}
+                        onClick={() => void handleSaveStyleBible()}
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-45"
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>{styleBibleSaving ? '保存中…' : '保存圣经'}</span>
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      data-testid="style-bible-tone-input"
+                      value={styleVisualTone}
+                      onChange={(e) => setStyleVisualTone(e.target.value)}
+                      placeholder="视觉影调（如：低饱和冷青电影胶片感）"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      data-testid="style-bible-lighting-input"
+                      value={styleLightingRules}
+                      onChange={(e) => setStyleLightingRules(e.target.value)}
+                      placeholder="布光规则（如：自然逆光轮廓 + 柔和漫反射补光）"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      data-testid="style-bible-lens-input"
+                      value={styleLensLanguage}
+                      onChange={(e) => setStyleLensLanguage(e.target.value)}
+                      placeholder="镜头语言（如：35mm 手持跟拍 + 85mm 浅景深特写）"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--text)]"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={styleColorPalette}
+                        onChange={(e) => setStyleColorPalette(e.target.value)}
+                        placeholder="主色调色板（逗号分隔）"
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)]"
+                      />
+                      <input
+                        type="text"
+                        value={styleForbiddenElements}
+                        onChange={(e) => setStyleForbiddenElements(e.target.value)}
+                        placeholder="禁用画面元素（逗号分隔）"
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)]"
+                      />
+                    </div>
+                    {styleColorPalette.trim() && (
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        {styleColorPalette
+                          .split(/[,，、]/)
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                          .slice(0, 6)
+                          .map((tok, idx) => {
+                            const isHex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(tok);
+                            return (
+                              <span
+                                key={`${tok}-${idx}`}
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-0.5 text-[10px] text-[var(--muted)]"
+                              >
+                                {isHex && <span className="h-2.5 w-2.5 rounded-full border border-white/20" style={{ backgroundColor: tok }} />}
+                                <span>{tok}</span>
+                              </span>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+                </details>
 
                 <div className="border-t border-[var(--border-subtle)] pt-3">
                   <WorkstationAgentStrip
@@ -2844,75 +3258,71 @@ export const ManualEditorPage: React.FC = () => {
               </div>
             ) : inspectorTab === 'audio' ? (
               <div className="space-y-3 text-[12px]">
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-[11px] text-[var(--muted)]">
-                  {activeAudioClip ? (
-                    <span className="truncate">当前音轨片段：<strong className="text-[var(--text)]">{activeAudioClip.label}</strong></span>
-                  ) : (
-                    <span>尚未选中音频片段（单段音量与淡入淡出已禁用，请先导入或在下方生成配音/配乐；下方全局混音策略仍可直接配置）</span>
-                  )}
-                </div>
-                <label
-                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐后调节单段音量' : '调整当前音频片段增益'}
-                  className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}
+                {!activeAudioClip && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-[11px] text-[var(--muted)]">
+                    尚未选中音频片段（单段音量与淡入淡出已禁用，请先导入或展开下方 AI 音频生成；全局混音策略可直接配置）
+                  </div>
+                )}
+                <div
+                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或生成配音/配乐后调节单段音量' : '调整当前音频片段增益'}
+                  className={`flex items-center justify-between gap-2.5 ${!activeAudioClip ? 'opacity-45' : ''}`}
                 >
-                  <span className="w-12 text-[var(--muted)]">音量</span>
-                  <input
-                    type="range"
+                  <span className="w-11 shrink-0 text-[var(--muted)]">音量</span>
+                  <StudioSlider
+                    value={audioGain}
                     min={0}
                     max={150}
+                    step={1}
+                    defaultValue={100}
                     disabled={!activeAudioClip}
-                    title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐' : undefined}
-                    value={audioGain}
-                    onChange={(e) =>
-                      activeAudioClip &&
-                      updateClip(project.id, activeAudioClip.id, { gain: Number(e.target.value) / 100 })
+                    ariaLabel="音量"
+                    className="flex-1"
+                    onValueChange={(val) =>
+                      activeAudioClip && updateClip(project.id, activeAudioClip.id, { gain: val / 100 })
                     }
-                    className="flex-1 accent-[var(--accent)] disabled:cursor-not-allowed"
                   />
                   <span className="timecode w-10 text-right">{audioGain}%</span>
-                </label>
-                <label
-                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐后调节淡入时长' : '调整音频淡入时长'}
-                  className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}
+                </div>
+                <div
+                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或生成配音/配乐后调节淡入时长' : '调整音频淡入时长'}
+                  className={`flex items-center justify-between gap-2.5 ${!activeAudioClip ? 'opacity-45' : ''}`}
                 >
-                  <span className="w-12 text-[var(--muted)]">淡入</span>
-                  <input
-                    type="range"
+                  <span className="w-11 shrink-0 text-[var(--muted)]">淡入</span>
+                  <StudioSlider
+                    value={fadeInSec}
                     min={0}
                     max={3}
                     step={0.1}
+                    defaultValue={0.3}
                     disabled={!activeAudioClip}
-                    title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐' : undefined}
-                    value={fadeInSec}
-                    onChange={(e) =>
-                      activeAudioClip &&
-                      updateClip(project.id, activeAudioClip.id, { fade_in_s: Number(e.target.value) })
+                    ariaLabel="淡入"
+                    className="flex-1"
+                    onValueChange={(val) =>
+                      activeAudioClip && updateClip(project.id, activeAudioClip.id, { fade_in_s: val })
                     }
-                    className="flex-1 accent-[var(--accent)] disabled:cursor-not-allowed"
                   />
                   <span className="timecode w-10 text-right">{fadeInSec.toFixed(1)}s</span>
-                </label>
-                <label
-                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐后调节淡出时长' : '调整音频淡出时长'}
-                  className={`flex items-center justify-between gap-2 ${!activeAudioClip ? 'opacity-45' : ''}`}
+                </div>
+                <div
+                  title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或生成配音/配乐后调节淡出时长' : '调整音频淡出时长'}
+                  className={`flex items-center justify-between gap-2.5 ${!activeAudioClip ? 'opacity-45' : ''}`}
                 >
-                  <span className="w-12 text-[var(--muted)]">淡出</span>
-                  <input
-                    type="range"
+                  <span className="w-11 shrink-0 text-[var(--muted)]">淡出</span>
+                  <StudioSlider
+                    value={fadeOutSec}
                     min={0}
                     max={3}
                     step={0.1}
+                    defaultValue={0.4}
                     disabled={!activeAudioClip}
-                    title={!activeAudioClip ? '当前时间线暂无音频片段，请先导入或在下方生成配音/配乐' : undefined}
-                    value={fadeOutSec}
-                    onChange={(e) =>
-                      activeAudioClip &&
-                      updateClip(project.id, activeAudioClip.id, { fade_out_s: Number(e.target.value) })
+                    ariaLabel="淡出"
+                    className="flex-1"
+                    onValueChange={(val) =>
+                      activeAudioClip && updateClip(project.id, activeAudioClip.id, { fade_out_s: val })
                     }
-                    className="flex-1 accent-[var(--accent)] disabled:cursor-not-allowed"
                   />
                   <span className="timecode w-10 text-right">{fadeOutSec.toFixed(1)}s</span>
-                </label>
+                </div>
 
                 <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5">
                   <span className="text-[var(--muted)]">目标响度</span>
@@ -2955,129 +3365,141 @@ export const ManualEditorPage: React.FC = () => {
                   <StudioSwitch checked={stemSplitEnabled} onCheckedChange={setStemSplitEnabled} ariaLabel="人声与伴奏分轨" />
                 </div>
 
-                <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
-                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                    <span className="font-medium text-[var(--text)]">AI 配音 · 口型同步 · 音效</span>
-                    <span className={`rounded-full px-2 py-0.5 ${liveAvailability.audio_studio?.ready ? 'bg-[var(--success)]/15 text-[var(--success)]' : 'bg-[var(--warning)]/15 text-[var(--warning)]'}`}>
-                      {liveAvailability.audio_studio?.label || '音频算力待机'}
-                    </span>
+                {/* Progressive Disclosure <details>: AI Voice / Music / SFX Generation Form */}
+                <details className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/50 px-2.5 py-2">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[11.5px] font-medium text-[var(--text)] [&::-webkit-details-marker]:hidden">
+                    <span className="truncate">AI 生成配音 / 配乐 / 音效</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[9.5px] ${
+                          liveAvailability.audio_studio?.ready
+                            ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                            : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                        }`}
+                      >
+                        {liveAvailability.audio_studio?.label || '音频待机'}
+                      </span>
+                      <ChevronDown className="h-3.5 w-3.5 text-[var(--muted)] transition-transform group-open:rotate-180" />
+                    </div>
+                  </summary>
+                  <div className="mt-2.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        value={audioLang}
+                        onChange={(e) => setAudioLang(e.target.value)}
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--text)]"
+                      >
+                        <option value="zh-CN">普通话配音</option>
+                        <option value="en-US">美式英语</option>
+                        <option value="ja-JP">日语配音</option>
+                        <option value="es-ES">西班牙语</option>
+                      </select>
+                      <select
+                        value={audioEmotion}
+                        onChange={(e) => setAudioEmotion(e.target.value)}
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--text)]"
+                      >
+                        <option value="warm">温暖叙事</option>
+                        <option value="tense">低沉悬疑</option>
+                        <option value="excited">热情紧凑</option>
+                        <option value="calm">冷静纪录片</option>
+                      </select>
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[var(--muted)]">角色台词（留空默认取当前字幕）</span>
+                      <input
+                        type="text"
+                        value={audioDialogueText}
+                        onChange={(e) => setAudioDialogueText(e.target.value)}
+                        placeholder={activeSubtitle?.text || '输入需要生成的角色对白…'}
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[var(--muted)]">原创配乐描述</span>
+                      <input
+                        type="text"
+                        value={audioMusicPrompt}
+                        onChange={(e) => setAudioMusicPrompt(e.target.value)}
+                        placeholder="输入原创场景配乐的乐器、节奏与情绪…"
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[var(--muted)]">画面同步音效描述 (SFX)</span>
+                      <input
+                        type="text"
+                        value={audioSfxPrompt}
+                        onChange={(e) => setAudioSfxPrompt(e.target.value)}
+                        placeholder="输入环境声、脚步、风声等同步音效描述…"
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const sample = audioDialogueText.trim() || activeSubtitle?.text || '叙光智能配音情绪试听效果';
+                          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                            window.speechSynthesis.cancel();
+                            const u = new SpeechSynthesisUtterance(sample);
+                            u.lang = audioLang;
+                            u.rate = audioEmotion === 'excited' ? 1.15 : audioEmotion === 'tense' ? 0.92 : 1.0;
+                            window.speechSynthesis.speak(u);
+                            setToast(`正在试听（${audioLang} · ${audioEmotion}）`);
+                          } else {
+                            setToast('当前浏览器未启用语音试听');
+                          }
+                        }}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-1.5 text-center text-[11px] font-medium hover:border-[var(--accent)]"
+                      >
+                        ▶ 即时试听
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDispatchAudioJob('audio.tts', '多语种情绪配音')}
+                        className="btn-iris rounded-lg px-2 py-1.5 text-center text-[11px] font-medium"
+                      >
+                        生成角色配音
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDispatchAudioJob('audio.lip', '人物口型同步')}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-center text-[11px] hover:border-[var(--accent)]"
+                      >
+                        人物口型同步
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDispatchAudioJob('asr.transcribe', '语音自动转字幕')}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-center text-[11px] hover:border-[var(--accent)]"
+                      >
+                        语音转字幕
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDispatchAudioJob('audio.music', '商业级配乐生成')}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-center text-[11px] hover:border-[var(--accent)]"
+                      >
+                        原创场景配乐
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDispatchAudioJob('audio.sfx', '视频同步氛围音效')}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-center text-[11px] hover:border-[var(--accent)]"
+                      >
+                        画面同步音效
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDispatchAudioJob('audio.mix', '人声伴奏分离与深度降噪')}
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-raised)] py-1.5 text-center text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
+                    >
+                      应用降噪 / 人声伴奏分离
+                    </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <select
-                      value={audioLang}
-                      onChange={(e) => setAudioLang(e.target.value)}
-                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)]"
-                    >
-                      <option value="zh-CN">普通话配音</option>
-                      <option value="en-US">美式英语</option>
-                      <option value="ja-JP">日语配音</option>
-                      <option value="es-ES">西班牙语</option>
-                    </select>
-                    <select
-                      value={audioEmotion}
-                      onChange={(e) => setAudioEmotion(e.target.value)}
-                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)]"
-                    >
-                      <option value="warm">温暖叙事</option>
-                      <option value="tense">低沉悬疑</option>
-                      <option value="excited">热情紧凑</option>
-                      <option value="calm">冷静纪录片</option>
-                    </select>
-                  </div>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-[var(--muted)]">角色台词（留空默认取当前字幕）</span>
-                    <input
-                      type="text"
-                      value={audioDialogueText}
-                      onChange={(e) => setAudioDialogueText(e.target.value)}
-                      placeholder={activeSubtitle?.text || '输入需要生成的角色对白…'}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-[var(--muted)]">原创配乐描述</span>
-                    <input
-                      type="text"
-                      value={audioMusicPrompt}
-                      onChange={(e) => setAudioMusicPrompt(e.target.value)}
-                      placeholder="输入原创场景配乐的乐器、节奏与情绪…"
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-[var(--muted)]">画面同步音效描述 (SFX)</span>
-                    <input
-                      type="text"
-                      value={audioSfxPrompt}
-                      onChange={(e) => setAudioSfxPrompt(e.target.value)}
-                      placeholder="输入环境声、脚步、风声等同步音效描述…"
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg)] px-2.5 py-1.5 text-[11.5px] text-[var(--text)]"
-                    />
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const sample = audioDialogueText.trim() || activeSubtitle?.text || '叙光智能配音情绪试听效果';
-                        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                          window.speechSynthesis.cancel();
-                          const u = new SpeechSynthesisUtterance(sample);
-                          u.lang = audioLang;
-                          u.rate = audioEmotion === 'excited' ? 1.15 : audioEmotion === 'tense' ? 0.92 : 1.0;
-                          window.speechSynthesis.speak(u);
-                          setToast(`正在试听（${audioLang} · ${audioEmotion}）`);
-                        } else {
-                          setToast('当前浏览器未启用语音试听');
-                        }
-                      }}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-1.5 text-center text-[11px] font-medium hover:border-[var(--accent)]"
-                    >
-                      ▶ 即时试听
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDispatchAudioJob('audio.tts', '多语种情绪配音')}
-                      className="btn-iris rounded-lg px-2 py-1.5 text-center text-[11px] font-medium"
-                    >
-                      生成角色配音
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDispatchAudioJob('audio.lip', '人物口型同步')}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-center text-[11px] hover:border-[var(--accent)]"
-                    >
-                      人物口型同步
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDispatchAudioJob('asr.transcribe', '语音自动转字幕')}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-center text-[11px] hover:border-[var(--accent)]"
-                    >
-                      语音转字幕
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDispatchAudioJob('audio.music', '商业级配乐生成')}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-center text-[11px] hover:border-[var(--accent)]"
-                    >
-                      原创场景配乐
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDispatchAudioJob('audio.sfx', '视频同步氛围音效')}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-center text-[11px] hover:border-[var(--accent)]"
-                    >
-                      画面同步音效
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDispatchAudioJob('audio.mix', '人声伴奏分离与深度降噪')}
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-raised)] py-1.5 text-center text-[11px] text-[var(--text)] hover:border-[var(--accent)]"
-                  >
-                    应用降噪 / 人声伴奏分离
-                  </button>
-                </div>
+                </details>
 
                 <div className="border-t border-[var(--border-subtle)] pt-2.5">
                   <WorkstationAgentStrip
@@ -3133,18 +3555,20 @@ export const ManualEditorPage: React.FC = () => {
             ) : inspectorTab === 'subtitle' ? (
               <div className="space-y-3 text-[12px]">
                 <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg)]/60 p-2.5">
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">字号</span>
-                    <input
-                      type="range"
+                  <div className="flex items-center justify-between gap-2.5">
+                    <span className="shrink-0 text-[var(--muted)]">字号</span>
+                    <StudioSlider
+                      value={subtitleFontSize}
                       min={12}
                       max={28}
-                      value={subtitleFontSize}
-                      onChange={(e) => handleSubtitleFontSizeChange(Number(e.target.value))}
-                      className="flex-1 accent-[var(--accent)]"
+                      step={1}
+                      defaultValue={15}
+                      ariaLabel="字幕字号"
+                      className="flex-1"
+                      onValueChange={(val) => handleSubtitleFontSizeChange(val)}
                     />
                     <span className="timecode w-9 text-right">{subtitleFontSize}px</span>
-                  </label>
+                  </div>
                   <div className="flex items-center justify-between">
                     <span className="text-[var(--muted)]">显示字幕安全区</span>
                     <StudioSwitch
@@ -3503,7 +3927,16 @@ export const ManualEditorPage: React.FC = () => {
               <button type="button" onClick={() => setZoomPps((z) => computeTimelineZoom(z, 0.85))} aria-label="缩小时间线">
                 <ZoomOut className="h-3.5 w-3.5" />
               </button>
-              <input type="range" min={14} max={120} value={zoomPps} onChange={(e) => setZoomPps(Number(e.target.value))} className="w-24 accent-[var(--accent)]" />
+              <StudioSlider
+                value={zoomPps}
+                min={14}
+                max={120}
+                step={1}
+                defaultValue={32}
+                ariaLabel="时间线缩放"
+                className="w-24"
+                onValueChange={(val) => setZoomPps(Math.round(val))}
+              />
               <button type="button" onClick={() => setZoomPps((z) => computeTimelineZoom(z, 1.15))} aria-label="放大时间线">
                 <ZoomIn className="h-3.5 w-3.5" />
               </button>
@@ -3612,8 +4045,20 @@ export const ManualEditorPage: React.FC = () => {
                     selectedClipId={selectedClipId}
                     pxPerFrame={pxPerFrame}
                     playheadLeftPx={playheadLeftPx}
-                    onSelectClip={(cid) => {
+                    tool={tool}
+                    fpsInt={tlFpsInt}
+                    snapFrame={snapMoveFrameIfEnabled}
+                    onSelectClip={(cid, kind) => {
                       setSelectedClipId(cid);
+                      const targetTab: 'video' | 'audio' | 'subtitle' | 'brand' =
+                        kind === 'audio'
+                          ? 'audio'
+                          : kind === 'subtitle'
+                            ? 'subtitle'
+                            : kind === 'graphic'
+                              ? 'brand'
+                              : 'video';
+                      setInspectorTab(targetTab);
                       if (tool === 'trim') {
                         const entry = allClips.find((e) => e.clip.id === cid);
                         const target = entry?.clip;
@@ -3630,6 +4075,95 @@ export const ManualEditorPage: React.FC = () => {
                           updateClip(project.id, cid, { timeline_duration_frames: insideOffset });
                           setToast(`已将「${target.label}」修剪至 ${formatShortDuration(insideOffset)}（Ctrl+Z 可撤销）`);
                         }
+                      }
+                    }}
+                    onMoveClip={(cid, nextStartFrame) => {
+                      updateClip(project.id, cid, { timeline_start_frame: nextStartFrame });
+                      setToast(`已移动片段至 ${formatTimecode(nextStartFrame, tlFpsInt)}（Ctrl+Z 可撤销）`, 'info');
+                    }}
+                    onTrimClip={(cid, nextDurationFrames) => {
+                      updateClip(project.id, cid, { timeline_duration_frames: nextDurationFrames });
+                      setToast(`已微调片段时长至 ${formatShortDuration(nextDurationFrames, tlFpsInt)}（Ctrl+Z 可撤销）`, 'info');
+                    }}
+                    onClipMenuAction={(action, clip, ownerTrack) => {
+                      if (action === 'split') {
+                        if (ownerTrack.locked) {
+                          setToast('当前轨道已锁定，请先解锁后再分割', 'warning');
+                          return;
+                        }
+                        const inside =
+                          playheadFrame > clip.timeline_start_frame &&
+                          playheadFrame < clip.timeline_start_frame + clip.timeline_duration_frames;
+                        const splitAt = inside
+                          ? playheadFrame
+                          : Math.round(clip.timeline_start_frame + clip.timeline_duration_frames / 2);
+                        splitClip(project.id, clip.id, splitAt);
+                        return;
+                      }
+                      if (action === 'duplicate') {
+                        if (ownerTrack.locked) {
+                          setToast('当前轨道已锁定，请先解锁后再复制', 'warning');
+                          return;
+                        }
+                        appendClipToTrack(project.id, ownerTrack.id, {
+                          asset_id: clip.asset_id,
+                          shot_id: clip.shot_id,
+                          label: `${clip.label} (副本)`,
+                          text: clip.text,
+                          duration_frames: clip.timeline_duration_frames,
+                          preview_url: clip.preview_url || undefined,
+                        });
+                        setToast(`已复制片段「${clip.label}」至 ${ownerTrack.id} 轨道`, 'success');
+                        return;
+                      }
+                      if (action === 'reverse') {
+                        if (ownerTrack.locked) {
+                          setToast('当前轨道已锁定，请先解锁后再调整倒放', 'warning');
+                          return;
+                        }
+                        const nextRev = !clip.speed?.reverse;
+                        updateClip(project.id, clip.id, {
+                          speed: { num: clip.speed?.num ?? 1, den: clip.speed?.den ?? 1, reverse: nextRev },
+                        });
+                        setToast(nextRev ? `已开启「${clip.label}」倒放` : `已恢复「${clip.label}」正向播放`, 'success');
+                        return;
+                      }
+                      if (action === 'extract_frame') {
+                        openStudioDrawer('video', {
+                          assetId: resolveRealClipAssetId(clip),
+                          previewUrl: clip.preview_url || undefined,
+                          shotId: clip.shot_id,
+                          subMode: 'extract_frame',
+                        });
+                        return;
+                      }
+                      if (action === 'ai_edit') {
+                        const aid = resolveRealClipAssetId(clip);
+                        if (ownerTrack.kind === 'audio') {
+                          openStudioDrawer('audio', {
+                            assetId: aid,
+                            previewUrl: clip.preview_url || undefined,
+                            subMode: 'audio_clean',
+                          });
+                        } else if (isClipImage(clip)) {
+                          openStudioDrawer('image', {
+                            assetId: aid,
+                            previewUrl: clip.preview_url || undefined,
+                            shotId: clip.shot_id,
+                            subMode: 'image_edit',
+                          });
+                        } else {
+                          openStudioDrawer('video', {
+                            assetId: aid,
+                            previewUrl: clip.preview_url || undefined,
+                            shotId: clip.shot_id,
+                            subMode: 'video_edit',
+                          });
+                        }
+                        return;
+                      }
+                      if (action === 'ripple_delete') {
+                        deleteClip(project.id, clip.id, true);
                       }
                     }}
                     onDropBinClip={(tid, data) => {
